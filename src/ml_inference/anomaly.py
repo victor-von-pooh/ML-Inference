@@ -1315,7 +1315,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     # 正解の無い実験の, 分布と上位の行を人が見る文
     if not evaluations:
         sentences = ["異常の正解の無い実験なので, 度合いの分布と上位の行を"
-                     "人が見て確かめる"]
+                     "人が見て確認する"]
         return sentences
     sentences = [
         f"{SPLIT_NAMES.get(split, split)}の上位 {row['k']} 件の適合率 "
@@ -1410,7 +1410,7 @@ def check_anomaly_decision(decision: dict) -> list[str]:
         for key in decision if key not in TRIAGE_KEYS
     ]
     if not is_whole(decision.get("capacity"), 1):
-        errors.append("capacity (人が 1 回に確かめる件数の上限) は 1 以上の"
+        errors.append("capacity (人が 1 回に確認する件数の上限) は 1 以上の"
                       "整数にしてください")
 
     return errors
@@ -1477,8 +1477,8 @@ def decide_anomaly(
     frame[ACTION_COLUMN] = action
 
     # 回す件数と度合いの下限, 上限で回さない外れた行の文と前提
-    sentence = (f"度合いの高い順に {summary['acted']:,} 件を人の確かめに回す "
-                f"(人が 1 回に確かめる件数の上限 {capacity:,} 件)")
+    sentence = (f"度合いの高い順に {summary['acted']:,} 件を人の確認に回す "
+                f"(人が 1 回に確認する件数の上限 {capacity:,} 件)")
     if summary["lowest"] is not None:
         sentence += f". 回す行の度合いは {summary['lowest']:.3g} 以上"
     sentences = [sentence]
@@ -1491,7 +1491,7 @@ def decide_anomaly(
         "度合いは確率ではないので, 回す件数は損得のしきい値でなく人手の上限"
         "で決めた",
         "学習用の正常の行の分布から外れた度合いは異常の目安で, 異常かは人の"
-        "確かめで決める (機械学習の結果は判断の材料)",
+        "確認で決める (機械学習の結果は判断の材料)",
     ]
     result = {"frame": frame, "summary": summary, "sentences": sentences,
               "notes": notes, "decision": decision}

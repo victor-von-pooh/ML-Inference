@@ -63,7 +63,7 @@ def counted_rows(
         mark = np.asarray(count, dtype=bool)
         if mark.shape != keep.shape:
             raise ValueError(
-                f"count の印の数 ({mark.size:,}) が行の数 ({len(keep):,}) "
+                f"count の要素の数 ({mark.size:,}) が行の数 ({len(keep):,}) "
                 "と違います"
             )
         keep &= mark
@@ -555,7 +555,7 @@ def remeasure_sentences(
         if excluded:
             sentences.append(
                 f"予測が 0 以下の {excluded:,} 行は, 今の記録 (比の形) では"
-                "幅を出せないので確かめから除いた"
+                "幅を出せないので確認から除いた"
             )
         kind = uncertainty["kind"]
         lower, upper = uncertainty[kind][9], uncertainty[kind][89]

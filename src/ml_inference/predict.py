@@ -538,7 +538,7 @@ def check_preprocessed(bundle: Bundle, data: Data) -> None:
     if data.source.get(FINGERPRINT) != fingerprint(bundle.dataset):
         raise ValueError(
             "前処理を済ませた分割は, この一式を作ったデータセットと説明か"
-            "レシピが違います. この一式で分割を読み直してください"
+            "レシピが違います. この一式で分割を読み込み直してください"
         )
 
 

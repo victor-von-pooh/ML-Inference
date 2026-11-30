@@ -4,20 +4,20 @@
 
 ## できること
 
-- **推論の一式**: モデルの定義 (ML-ModelControl), 学習した重み (ML-Found の実験), 前処理 (ML-EDA のデータセット) を 1 つのディレクトリにまとめ, 見本を推論できることを確かめてから作る
+- **推論の一式**: モデルの定義 (ML-ModelControl), 学習した重み (ML-Found の実験), 前処理 (ML-EDA のデータセット) を 1 つのディレクトリにまとめ, 見本を推論できることを確認してから作る
 - **予測**: 新しいデータに学習のときと同じ前処理をかけて推論し, クラスの名前と確率, 元の単位の値で返す. 予測できない行 (前処理の後に欠損がある, 中身を読めない) は理由を付けて飛ばす. 領域, 点群, ベクトル, 文, 作った表などの出力と, 拡散のサンプリングのような繰り返しの手順も扱う
 - **結論**: 確信の低いものを保留にする, 決めた確率で陽性を決める, 値を帯に分ける, 列の値ごとにまとめる. 全体のまとめを日本語の文でも返す
 - **何段も先の予測と列の効き**: 予測した値を次の入力に使って先の行を埋める. どの列が予測を動かしているかを並べ替えで求める
-- **意思決定**: 予測から次の行動 (量, 選ぶ対象, 人が確かめる対象) と見込みの得と損を出し, 過去のデータでたどり直して, 素朴なやり方と今のやり方 (問題の設定と同じ決まりでも書ける) と比べる. 新しい実績で外れ方を測り直す
+- **意思決定**: 予測から次の行動 (量, 選ぶ対象, 人が確認する対象) と見込みの得と損を出し, 過去のデータでたどり直して, 素朴なやり方と今のやり方 (問題の設定と同じ決まりでも書ける) と比べる. 新しい実績で外れ方を測り直す
 - **方策の一式**: ML-Found が書き出す強化学習の方策を読み, 観測から行動と守り (行動の範囲, 止める条件, 外れたときの動き) の結果を返す. 実機では動かさない
 - **既製のモデルの一式**: 学習しない既製のモデル (torchvision の学習済みの画像の分類など) を, 重みの版と hash を固定し, 種類の名前の表と前処理を持たせて一式にする. 種類の予測の他に, 分類の最後の層の手前の出力を埋め込みとして返せる
 - **並べるの一式**: 利用者と品物の 2 塔のモデル (ML-Quest の並べるの骨組みの実験) から, 品物の埋め込みを索引に持つ一式を作り, 利用者ごとに上位 K 件の品物と点数を返す. 前に反応した品物を除くかを選べ, 後の反応から Recall@K と NDCG を数える
 - **群分けの一式**: 表の行の埋め込みと群の中心 (ML-Quest のまとめるの骨組みの実験) から, 列の符号化と群の安定性を持つ一式を作り, 新しい行を最も近い群に割り当てて, 群ごとの件数と特徴 (群の要約) と, 群の中心に近い行 (代表の行) を返す. 既製のモデルの埋め込みで写真を群に分ける一式も作れる
-- **異常の度合いの一式**: 正常の行が多い表の度合いの決め方 (ML-Quest の異常の検知の骨組みの実験. 自己符号化器か距離に基づく度合い) から一式を作り, 新しい行の異常の度合いを出して, 度合いの上位から人が確かめる件数の上限まで人の確かめに回す. 人が確かめた結果は 1 件ごとに結果の隣に記録する
-- **効果の一式**: 無作為に配った記録から学んだ, 処置の群と対照の群の 2 つの予測か, 処置の列を入力に足した 1 つの予測 (ML-Quest の効果の見積もりの骨組みの実験) から一式を作り, 新しい行の効果 (クーポンを配ったときに買う確率がどれだけ上がるか) を見積もって, 効果の高い順に配る数の上限まで配る. 実験の Qini の係数と上位 K 割の効果の差を結論に写し, 処置と結果のある表では数え直す
-- **値段の一式**: 試しに値段を変えた売れ行きの記録から学んだ, 値段を入力に入れて売れた数を予測するモデル (ML-Quest の値段を変える判断の骨組みの実験) から一式を作り, 新しい行の値段を今の値段として候補の値段ごとに売れた数を予測し, 変える幅の上限の中で見込みの利益 ((値段 − 原価) × 予測した数) が最も大きい値段を選ぶ. 実験の誤差, 弾力性, 見込みの利益の比べを結論に写し, 売れた数のある表では誤差を数え直す
+- **異常の度合いの一式**: 正常の行が多い表の度合いの決め方 (ML-Quest の異常の検知の骨組みの実験. 自己符号化器か距離に基づく度合い) から一式を作り, 新しい行の異常の度合いを出して, 度合いの上位から人が確認する件数の上限まで人の確認に回す. 人が確認した結果は 1 件ごとに結果の隣に記録する
+- **効果の一式**: 無作為に配った記録から学んだ, 処置の群と対照の群の 2 つの予測か, 処置の列を入力に足した 1 つの予測 (ML-Quest の効果の見積もりの骨組みの実験) から一式を作り, 新しい行の効果 (クーポンを配ったときに買う確率がどれだけ上がるか) を見積もって, 効果の高い順に配る数の上限まで配る. 実験の Qini の係数と上位 K 割の効果の差を結論に載せ, 処置と結果のある表では数え直す
+- **値段の一式**: 試しに値段を変えた売れ行きの記録から学んだ, 値段を入力に入れて売れた数を予測するモデル (ML-Quest の値段を変える判断の骨組みの実験) から一式を作り, 新しい行の値段を今の値段として候補の値段ごとに売れた数を予測し, 変える幅の上限の中で見込みの利益 ((値段 − 原価) × 予測した数) が最も大きい値段を選ぶ. 実験の誤差, 弾力性, 見込みの利益の比べを結論に載せ, 売れた数のある表では誤差を数え直す
 - **需要の一式**: 商品ごとの日ごとの売れた数の記録から学んだ, 先の期間の需要の分位点を予測するモデル (ML-Quest の時間をまたぐ量の判断の学習のスクリプトの実験) から一式を作り, 日ごとの記録の表の商品ごとに最後の日を発注を決める日として先の期間の需要の分位点を予測し, 品切れの損と売れ残りの損の比から決まる水準の分位点から在庫の数を引いた数を, 発注の数の上限の中で発注する. 見込みの損と, 前の期間と同じ数を発注する決め方との比べを結論に出す
-- **検索の一式**: 学習しない既製のモデルの埋め込みの索引 (ML-Quest の似た写真を探す骨組みの成果物) から一式を作り, 問いの写真ごとに余弦の近さで近い写真を登録した写真から上位 K 件返す. 1 件の問いの待ち時間を測り, 上限を超えた問いの数を知らせる. 骨組みの Recall@K と NDCG@K を結論に写す
+- **検索の一式**: 学習しない既製のモデルの埋め込みの索引 (ML-Quest の似た写真を探す骨組みの成果物) から一式を作り, 問いの写真ごとに余弦の近さで近い写真を登録した写真から上位 K 件返す. 1 件の問いの待ち時間を測り, 上限を超えた問いの数を通知する. 骨組みの Recall@K と NDCG@K を結論に載せる
 - **見本の一式**: 表か文のデータから小さなモデルをその場で学習し, 画面で操作を試すための一式を作る
 
 前処理は [ML-EDA](https://github.com/victor-von-pooh/ML-EDA), モデルの組み立ては [ML-ModelControl](https://github.com/victor-von-pooh/ML-ModelControl) を使い, [ML-Found](https://github.com/victor-von-pooh/ML-Found) で学習した重みを読む.
@@ -26,7 +26,7 @@
 
 | 相手 | 使うもの |
 | --- | --- |
-| ML-Provide (推論) | 推論の一式の作成と確かめ (並べるの一式は `make_rank_bundle` と `rank_metrics`, 群分けの一式は `make_group_bundle`, `group_summary`, `group_representatives`, `group_far`, 異常の度合いの一式は `make_anomaly_bundle`, 効果の一式は `make_uplift_bundle`, 値段の一式は `make_price_bundle`, 需要の一式は `make_demand_bundle`), 人の確かめの記録 (`record_review`, `read_reviews`), 版 2 のデータセットの説明 (`describe_items`), 予測と同じデータの読み込み (`read_source`), 正解の種類と出どころ (`target_of`, `origin_sentence`), 結論 (決め方の項目 `RULE_KEYS`, 件数だけの結論 `conclude_outputs`, まとめからの文 `summary_sentences`), 撮影の深度から点 (`backproject`), 意思決定, 先の予測と列の効き, 方策の一式. 自作の繰り返しの手順 (`register_procedure`, `PROCEDURES`) と自作の部品 (`register_units`) の登録. 問題の設定 (ML-Quest) の損得と今のやり方は, 画面が引数で渡す |
+| ML-Provide (推論) | 推論の一式の作成と確認 (並べるの一式は `make_rank_bundle` と `rank_metrics`, 群分けの一式は `make_group_bundle`, `group_summary`, `group_representatives`, `group_far`, 異常の度合いの一式は `make_anomaly_bundle`, 効果の一式は `make_uplift_bundle`, 値段の一式は `make_price_bundle`, 需要の一式は `make_demand_bundle`), 人の確認の記録 (`record_review`, `read_reviews`), 版 2 のデータセットの説明 (`describe_items`), 予測と同じデータの読み込み (`read_source`), 正解の種類と出どころ (`target_of`, `origin_sentence`), 結論 (決め方の項目 `RULE_KEYS`, 件数だけの結論 `conclude_outputs`, まとめからの文 `summary_sentences`), 撮影の深度から点 (`backproject`), 意思決定, 先の予測と列の効き, 方策の一式. 自作の繰り返しの手順 (`register_procedure`, `PROCEDURES`) と自作の部品 (`register_units`) の登録. 問題の設定 (ML-Quest) の損得と今のやり方は, 画面が引数で渡す |
 | ML-Found の学習のスクリプト (ML-Quest の骨組みを含む) | 学習の後に `make_bundle` で実験のディレクトリの中に一式を作る |
 
 ## 導入
@@ -76,7 +76,7 @@ make_bundle(
 )
 ```
 
-作るときに, 学習用の見本を推論して入力の形と出力の幅を確かめ, 検証用の分割の評価を実験の記録と比べる (合わなければ `notes` に注意). 入力が複数のモデルや並びの先頭に足した番号 (`inputs`), 使う出力 (`output`), 目的の値の標準化 (`target_scale`) の書き方は [docs/DESIGN.md](docs/DESIGN.md) の「推論の一式の形」.
+作るときに, 学習用の見本を推論して入力の形と出力の幅を確認し, 検証用の分割の評価を実験の記録と比べる (合わなければ `notes` に注意). 入力が複数のモデルや並びの先頭に足した番号 (`inputs`), 使う出力 (`output`), 目的の値の標準化 (`target_scale`) の書き方は [docs/DESIGN.md](docs/DESIGN.md) の「推論の一式の形」.
 
 ### 学習のスクリプトの最後に作る (勧める形)
 
@@ -124,7 +124,7 @@ write_result(result, "results/reviews")   # predictions.csv と result.yaml
 | `bands` | 回帰, 予測 | `[{label: 少ない, upper: 100}, {label: 多い}]` のような値の帯 |
 | `group_by` | 全て | 列の値ごとに件数, 判断の内訳, 値の合計などをまとめる |
 
-書き出した結果は `read_result(path)` で読み直せる (表は `frame`). 数に見える文字 (`"001"`) や欠けのある整数の列は, そのまま読み直すと値が変わるので, `write_result` がその列の型を `result.yaml` の `column_types` に残し (結果の形の版 3), `read_result` は文字と欠損を持てる整数 (`Int64`) で読む. 数と文字の混ざる列 (`962.8` と `"abc"` など) は `mixed` を残し (結果の形の版 4), 値ごとの型 (数は数, 文字は文字) で読む. どの一式の種類の結果も同じ (DESIGN の「書き出し」). 呼び手の都合の列の型は `read_result(path, override_types={"status": "text"}, fallback_types={"rank": "integer"})` のように渡す (`override_types` は `column_types` より強く当て, `fallback_types` は `column_types` に無い列だけに当てる. 型は `text` か `integer`).
+書き出した結果は `read_result(path)` で読み込み直せる (表は `frame`). 数に見える文字 (`"001"`) や欠けのある整数の列は, そのまま読み込み直すと値が変わるので, `write_result` がその列の型を `result.yaml` の `column_types` に残し (結果の形の版 3), `read_result` は文字と欠損を持てる整数 (`Int64`) で読む. 数と文字の混ざる列 (`962.8` と `"abc"` など) は `mixed` を残し (結果の形の版 4), 値ごとの型 (数は数, 文字は文字) で読む. どの一式の種類の結果も同じ (DESIGN の「書き出し」). 呼び手の都合の列の型は `read_result(path, override_types={"status": "text"}, fallback_types={"rank": "integer"})` のように渡す (`override_types` は `column_types` より強く当て, `fallback_types` は `column_types` に無い列だけに当てる. 型は `text` か `integer`).
 
 書き出したデータセットの分割 (学習に使わなかったテスト用の分割など) は, 名前で指して前処理をかけずに推論できる (表と時系列の一式だけ. 一式を作ったのと同じ前処理のデータセットに限る). 目的の列は元の値に戻るので, 同じ辞書を `remeasure` と `backtest` にも渡せる. 結果は `split` に分割を残す (結果の形の版 5).
 
@@ -155,7 +155,7 @@ make_bundle(
 result = infer("bundles/gen", {"count": 8, "seed": 1})   # 同じ件数と種なら同じ出力
 
 # 表を作る拡散のモデル. 列の符号化 (ML-Quest の骨組みの table_columns.json) を
-# 一式に写し (版 7), 件数と種から列の名前と型のある表を返す
+# 一式にコピーし (版 7), 件数と種から列の名前と型のある表を返す
 make_bundle(
     "bundles/rows", spec, None, run_dir, form="table",
     output_options={"columns": f"{run_dir}/table_columns.json"},
@@ -167,7 +167,7 @@ rows = predict("bundles/rows", {"count": 100, "seed": 0})   # sample, seed, stat
 
 表の出力 (`table`) は, 符号化した行 (数の列は標準化, 種類の列はワンホット) を, 数の列は値 × `std` + `mean` (整数の列は丸める), 種類の列は区間で最も大きい値の種類に戻す (DESIGN の「表の出力の雑音だけの一式」). 結果は配列を持たないので, 書き出しは `predictions.csv` だけ.
 
-繰り返しの手順 (`ddim`, `euler`, `greedy`, `sample`) と学習済みの重みの置き方は, DESIGN の「繰り返しの手順」「学習済みの重みの置き方」. 学習済みの重みは, 定義の一番上のノードと部分モデル (`subgraphs`) の中のノードのどちらも, 再配布できるものだけ一式に写し, できないものは出どころから読んで hash で確かめる (外部の重みを重ねたもの, 学習で変わったもの, ライセンスか版を読めなかったものは, 注意を付けて一式に残す. DESIGN の「学習済みの重みの置き方」). 部分モデルの中のノードの情報を `pretrained` で渡すときは `block.inner.fc` のように外のノードの名前とつなぐ. 研究の自作の部品を使う一式は, 一式を読む前に `ml_inference.register_units(["my_lab.units"])` で部品を登録する (ML-Provide なら起動の `--units` か `ML_PROVIDE_UNITS`. DESIGN の「自作の部品」).
+繰り返しの手順 (`ddim`, `euler`, `greedy`, `sample`) と学習済みの重みの置き方は, DESIGN の「繰り返しの手順」「学習済みの重みの置き方」. 学習済みの重みは, 定義の一番上のノードと部分モデル (`subgraphs`) の中のノードのどちらも, 再配布できるものだけ一式にコピーし, できないものは出どころから読んで hash で確認する (外部の重みを重ねたもの, 学習で変わったもの, ライセンスか版を読めなかったものは, 注意を付けて一式に残す. DESIGN の「学習済みの重みの置き方」). 部分モデルの中のノードの情報を `pretrained` で渡すときは `block.inner.fc` のように外のノードの名前とつなぐ. 研究の自作の部品を使う一式は, 一式を読む前に `ml_inference.register_units(["my_lab.units"])` で部品を登録する (ML-Provide なら起動の `--units` か `ML_PROVIDE_UNITS`. DESIGN の「自作の部品」).
 
 ### 領域と点群 (ML-EDA の版 2 と 3 のデータセット. 一式の版 4)
 
@@ -196,7 +196,7 @@ write_result(result, "results/shape")   # 点群は artifacts/000000.npy など
 
 ### 学習しない既製のモデル (一式の版 6)
 
-ライブラリの学習済みの重みを学習せずにそのまま使う一式も作れる. 今は torchvision の画像の分類 (ML-ModelControl の追加の依存 `torchvision` で入れる). 種類の名前の表と前処理 (大きさ, 切り出し, 正規化) は重みの説明から一式に書き, 重みは写さずに名前 (版) と hash で固定する. 重みは初回に取りに行くか, 利用者が PyTorch の置き場 (`torch.hub.get_dir()` の `checkpoints`) に置く. 置くファイルは信頼できるものだけにする (hash の照合の前に torchvision が読み込むため).
+ライブラリの学習済みの重みを学習せずにそのまま使う一式も作れる. 今は torchvision の画像の分類 (ML-ModelControl の追加の依存 `torchvision` で入れる). 種類の名前の表と前処理 (大きさ, 切り出し, 正規化) は重みの説明から一式に書き, 重みはコピーせずに名前 (版) と hash で固定する. 重みは初回に取りに行くか, 利用者が PyTorch の保存場所 (`torch.hub.get_dir()` の `checkpoints`) に置く. 置くファイルは信頼できるものだけにする (hash の照合の前に torchvision が読み込むため).
 
 ```python
 from ml_inference import describe_bundle, infer, make_ready_bundle, predict
@@ -215,7 +215,7 @@ frame = predict("bundles/resnet18_embedding", "photos/")
 
 ### 利用者ごとに品物を並べる (一式の版 8)
 
-並べるの実験 (重み `final_model.pt`, 定義 `model_spec.yaml`, 利用者と品物の番号の表 `rank_index.json`) から一式を作る. モデルの入力は利用者と品物の番号のワンホット `user` と `item`, 出力は点数 `score` と埋め込み `user_embedding`, `item_embedding`. 作るときに全ての品物の埋め込みを索引にし, 点数が埋め込みの内積の定数倍であることを確かめる.
+並べるの実験 (重み `final_model.pt`, 定義 `model_spec.yaml`, 利用者と品物の番号の表 `rank_index.json`) から一式を作る. モデルの入力は利用者と品物の番号のワンホット `user` と `item`, 出力は点数 `score` と埋め込み `user_embedding`, `item_embedding`. 作るときに全ての品物の埋め込みを索引にし, 点数が埋め込みの内積の定数倍であることを確認する.
 
 ```python
 import pandas as pd
@@ -234,14 +234,14 @@ frame = predict("bundles/shop", ["m001", "m002", "m999"], seen=seen)
 result = infer("bundles/shop", ["m001", "m002"], k=5)
 result["sentences"]   # ['利用者 2 人のうち 2 人に, 上位 5 件の品物を並べた']
 
-# 後の反応で確かめる (前の反応は正解から除く)
+# 後の反応で確認する (前の反応は正解から除く)
 rank_metrics("bundles/shop", frame, truth=pd.read_csv("later.csv"),
              seen=seen)  # {'users': ..., 'k': 10, 'recall_at_k': ..., 'ndcg': ...}
 ```
 
 ### 行を群に割り当てる (一式の版 9 と 16)
 
-群分けの実験 (重み `final_model.pt`, 定義 `model_spec.yaml`, 列の符号化と群の中心 `group_centers.json`, 群の割り当て `group_assignments.csv`, 群の安定性と群の要約 `evaluations/group_stability.json`, `evaluations/group_summary.json`) から一式を作る. モデルの入力は符号化した行の特徴 `x`, 出力は埋め込み `embedding`. 学習に使った表を渡すと, 割り当て直して実験の割り当てと比べ, 群ごとの学習の行の距離の 99 % 点を群の中心から遠い行の上限として持つ一式 (版 16) になる. 上限より遠い行 (学習のときに無かった種類の行) には `far` の印が付く. 表を渡さない一式 (版 9) は印を付けない.
+群分けの実験 (重み `final_model.pt`, 定義 `model_spec.yaml`, 列の符号化と群の中心 `group_centers.json`, 群の割り当て `group_assignments.csv`, 群の安定性と群の要約 `evaluations/group_stability.json`, `evaluations/group_summary.json`) から一式を作る. モデルの入力は符号化した行の特徴 `x`, 出力は埋め込み `embedding`. 学習に使った表を渡すと, 割り当て直して実験の割り当てと比べ, 群ごとの学習の行の距離の 99 % 点を群の中心から遠い行の上限として持つ一式 (版 16) になる. 上限より遠い行 (学習のときに無かった種類の行) には `far` の目印が付く. 表を渡さない一式 (版 9) は目印を付けない.
 
 ```python
 from ml_inference import (
@@ -265,7 +265,7 @@ result["summary"]["representatives"]   # 群ごとの代表の行 (既定の 3 �
 
 ### 写真を既製の埋め込みで群に分ける (一式の版 10 と 17)
 
-学習しない torchvision の画像の分類のモデルの, 分類の最後の層の手前の出力 (埋め込み) で写真を群に分ける一式も作れる. 群の中心, 割り当て, 群の安定性と群の要約は ML-Quest の群分けの骨組みが成果物のディレクトリに書き (`group_centers.json` は列の符号化の代わりに既製のモデルの名前と重みの hash を持つ), 一式は重みを写さず出どころから読んで hash で確かめる. 群に分けた写真を渡すと, 行の群分けと同じく遠い写真の上限を持つ一式 (版 17) になる.
+学習しない torchvision の画像の分類のモデルの, 分類の最後の層の手前の出力 (埋め込み) で写真を群に分ける一式も作れる. 群の中心, 割り当て, 群の安定性と群の要約は ML-Quest の群分けの骨組みが成果物のディレクトリに書き (`group_centers.json` は列の符号化の代わりに既製のモデルの名前と重みの hash を持つ), 一式は重みをコピーせず出どころから読んで hash で確認する. 群に分けた写真を渡すと, 行の群分けと同じく遠い写真の上限を持つ一式 (版 17) になる.
 
 ```python
 from ml_inference import group_representatives, make_group_bundle, predict
@@ -279,9 +279,9 @@ frame = predict("bundles/products", "new_photos/")
 group_representatives("bundles/products", frame)   # 群ごとに中心に近い写真 (path, width, height)
 ```
 
-### 異常の度合いで人の確かめに回す (一式の版 11)
+### 異常の度合いで人の確認に回す (一式の版 11)
 
-異常の検知の実験 (度合いの決め方 `anomaly_scorer.json`, 前処理のレシピの写し `anomaly_recipe.yaml`, 行ごとの度合い `anomaly_scores.csv`. 自己符号化器は重み `final_model.pt` と定義 `model_spec.yaml` も) から一式を作る. 学習に使った元の表を渡すと, 一式で出した度合いを実験の度合いと比べる. 振り分けは確率のしきい値でなく, 度合いの高い順に人が確かめる件数の上限 (`capacity`) まで回す.
+異常の検知の実験 (度合いの決め方 `anomaly_scorer.json`, 前処理のレシピのコピー `anomaly_recipe.yaml`, 行ごとの度合い `anomaly_scores.csv`. 自己符号化器は重み `final_model.pt` と定義 `model_spec.yaml` も) から一式を作る. 学習に使った元の表を渡すと, 一式で出した度合いを実験の度合いと比べる. 振り分けは確率のしきい値でなく, 度合いの高い順に人が確認する件数の上限 (`capacity`) まで回す.
 
 ```python
 from ml_inference import (
@@ -292,20 +292,20 @@ make_anomaly_bundle("bundles/sensors", "outputs/anomaly/run",
                     data="data/readings.csv")
 
 # 行ごとの度合い (元の列と status, reason, score, rank, column, column_share) と,
-# 上位 20 件を人の確かめに回す列 action
+# 上位 20 件を人の確認に回す列 action
 result = infer("bundles/sensors", "new_readings.csv",
                decision={"type": "triage", "capacity": 20})
-result["decision"]["sentences"]   # ['度合いの高い順に 20 件を人の確かめに回す ...', ...]
+result["decision"]["sentences"]   # ['度合いの高い順に 20 件を人の確認に回す ...', ...]
 write_result(result, "results/sensors")
 
-# 人が確かめた結果を 1 件ずつ足し, 読み直す
+# 人が確認した結果を 1 件ずつ足し, 読み込み直す
 record_review("results/sensors", "r0042", "anomaly", "山田")
 read_reviews("results/sensors")   # id, judgment, reviewer, reviewed_at の表
 ```
 
 ### 効果の上位から配る (一式の版 12 と 18)
 
-効果の見積もりの実験 (効果の決め方 `uplift_estimator.json`, 前処理のレシピの写し `uplift_recipe.yaml`, 行ごとの効果 `uplift_effects.csv`, 重み `final_model.pt` と定義 `model_spec.yaml`) から一式を作る. 効果の決め方が処置の群と対照の群の 2 つの予測 (`t_learner`) なら版 12, 処置の列を入力の最後に足した 1 つの予測 (`s_learner`. 処置の列を 1 と 0 にした 2 つの予測の差を効果にする) なら版 18 で書く. 学習に使った元の表を渡すと, 一式で出した効果を実験の効果と比べる. 配る判断は損得のしきい値でなく, 効果の高い順に配る数の上限 (`budget`) まで配る (効果が 0 以下の行は配らない). 効果は無作為に配った記録を前提にした見積もりなので, 配った効果は配る相手を無作為に分けた試験で確かめる.
+効果の見積もりの実験 (効果の決め方 `uplift_estimator.json`, 前処理のレシピのコピー `uplift_recipe.yaml`, 行ごとの効果 `uplift_effects.csv`, 重み `final_model.pt` と定義 `model_spec.yaml`) から一式を作る. 効果の決め方が処置の群と対照の群の 2 つの予測 (`t_learner`) なら版 12, 処置の列を入力の最後に足した 1 つの予測 (`s_learner`. 処置の列を 1 と 0 にした 2 つの予測の差を効果にする) なら版 18 で書く. 学習に使った元の表を渡すと, 一式で出した効果を実験の効果と比べる. 配る判断は損得のしきい値でなく, 効果の高い順に配る数の上限 (`budget`) まで配る (効果が 0 以下の行は配らない). 効果は無作為に配った記録を前提にした見積もりなので, 配った効果は配る相手を無作為に分けた試験で確認する.
 
 ```python
 from ml_inference import (
@@ -327,7 +327,7 @@ write_result(result, "results/coupons")
 
 ### 上限の中で利益が最も大きい値段を選ぶ (一式の版 13)
 
-値段を変える判断の実験 (値段の決め方 `price_estimator.json`, 前処理のレシピの写し `price_recipe.yaml`, 商品ごとの選んだ値段 `price_choices.csv`, 重み `final_model.pt` と定義 `model_spec.yaml`) から一式を作る. 学習に使った元の表を渡すと, 一式で選んだ値段を実験の選んだ値段と比べる. 新しい行の値段の列を今の値段とし, 候補 (`candidates`. 今の値段に対する変える割合. 0 を含む) のうち変える幅の上限 (`max_change`. 守る指標なので省けない) の中で, 見込みの利益が最も大きい値段を選ぶ (同じ利益なら今の値段に近い候補. 原価の列が無ければ売上で選ぶ). 売れた数は試しに値段を変えた記録を前提にした予測なので, 選んだ値段の利益は値段を変える試験で確かめる.
+値段を変える判断の実験 (値段の決め方 `price_estimator.json`, 前処理のレシピのコピー `price_recipe.yaml`, 商品ごとの選んだ値段 `price_choices.csv`, 重み `final_model.pt` と定義 `model_spec.yaml`) から一式を作る. 学習に使った元の表を渡すと, 一式で選んだ値段を実験の選んだ値段と比べる. 新しい行の値段の列を今の値段とし, 候補 (`candidates`. 今の値段に対する変える割合. 0 を含む) のうち変える幅の上限 (`max_change`. 守る指標なので省けない) の中で, 見込みの利益が最も大きい値段を選ぶ (同じ利益なら今の値段に近い候補. 原価の列が無ければ売上で選ぶ). 売れた数は試しに値段を変えた記録を前提にした予測なので, 選んだ値段の利益は値段を変える試験で確認する.
 
 ```python
 from ml_inference import infer, make_price_bundle, write_result
@@ -350,7 +350,7 @@ write_result(result, "results/prices")
 
 ### 先の需要の分位点から発注の数を決める (一式の版 14)
 
-時間をまたぐ量の判断の実験 (需要の決め方 `demand_estimator.json`, 前処理のレシピの写し `demand_recipe.yaml`, 発注の数の表 `demand_orders.csv`, 重み `final_model.pt` と定義 `model_spec.yaml`) から一式を作る. 学習に使った元の日ごとの記録の表を渡すと, 一式で決めた発注の数を実験の発注の数と比べる. 推論に渡す日ごとの記録の表の商品ごとに, 最も遅い日を発注を決める日 (その日の売れた数は空でよい) として先の期間の需要の分位点を予測し, 水準 τ = 品切れの損 / (品切れの損 + 売れ残りの損) の分位点 (学んだ水準の間は直線で補い, 外は端の水準) から在庫の数を引いた数を, 整数にして 0 から上限 (`max_order`. 守る指標なので省けない) の間で発注する. 見込みの損は予測した分位点の分布から数えたもので, 実際の損は発注の後の売れた数で確かめる.
+時間をまたぐ量の判断の実験 (需要の決め方 `demand_estimator.json`, 前処理のレシピのコピー `demand_recipe.yaml`, 発注の数の表 `demand_orders.csv`, 重み `final_model.pt` と定義 `model_spec.yaml`) から一式を作る. 学習に使った元の日ごとの記録の表を渡すと, 一式で決めた発注の数を実験の発注の数と比べる. 推論に渡す日ごとの記録の表の商品ごとに, 最も遅い日を発注を決める日 (その日の売れた数は空でよい) として先の期間の需要の分位点を予測し, 水準 τ = 品切れの損 / (品切れの損 + 売れ残りの損) の分位点 (学んだ水準の間は直線で補い, 外は端の水準) から在庫の数を引いた数を, 整数にして 0 から上限 (`max_order`. 守る指標なので省けない) の間で発注する. 見込みの損は予測した分位点の分布から数えたもので, 実際の損は発注の後の売れた数で確認する.
 
 ```python
 from ml_inference import infer, make_demand_bundle, write_result
@@ -373,7 +373,7 @@ write_result(result, "results/orders")
 
 ### 問いの写真に近い写真を返す (一式の版 15)
 
-似た写真を探す骨組みの成果物 (埋め込みを作った既製のモデルと索引の写真の並び `search_index.json`, 索引の埋め込み `search_embeddings.npy`, 写真に種類があれば検証用の問いの評価 `evaluations/search_valid.json`) から一式を作る. 索引の埋め込みを一式に持つので, 推論のときに索引の写真を埋め込み直さない. 問いの写真を 1 枚ずつ既製のモデルで埋め込み, 索引の写真との余弦の近さで近い順に上位 K 件を返し (問いと中身が同じ索引の写真は除く), 1 件の問いの待ち時間を測って, 上限 (`max_latency_ms`. 守る指標) を超えた問いの数を知らせる.
+似た写真を探す骨組みの成果物 (埋め込みを作った既製のモデルと索引の写真の並び `search_index.json`, 索引の埋め込み `search_embeddings.npy`, 写真に種類があれば検証用の問いの評価 `evaluations/search_valid.json`) から一式を作る. 索引の埋め込みを一式に持つので, 推論のときに索引の写真を埋め込み直さない. 問いの写真を 1 枚ずつ既製のモデルで埋め込み, 索引の写真との余弦の近さで近い順に上位 K 件を返し (問いと中身が同じ索引の写真は除く), 1 件の問いの待ち時間を測って, 上限 (`max_latency_ms`. 守る指標) を超えた問いの数を通知する.
 
 ```python
 from ml_inference import infer, make_search_bundle, write_result
@@ -451,7 +451,7 @@ print(backtest("bundles/sales", "last_month.csv", decision)["sentences"])
 | --- | --- | --- |
 | `quantity` | 補充, 仕入れ, 人員 | `under_cost`, `over_cost` (1 単位の足りない損と余る損), `stock` (今ある量), `step` (刻み) |
 | `select` | 引き止め, 営業先, 点検 | `positive`, `value` (当たりの価値), `cost` (行動の費用), `effect` (行動で防げる割合. 仮定), `effect_kind` (`uplift` なら `effect` は 行動したとき − しないときの当たりの確率), `effect_goal` (`uplift` の向き. `reduce` か `raise`), `budget` か `budget_cost` |
-| `triage` | 人が確かめる, 再検査 | `positive`, `miss_cost` (見逃しの損), `false_alarm_cost` (空振りの損), `capacity` (回せる件数) |
+| `triage` | 人が確認する, 再検査 | `positive`, `miss_cost` (見逃しの損), `false_alarm_cost` (空振りの損), `capacity` (回せる件数) |
 
 今のやり方 (`current`) は列の名前か, 問題の設定 (ML-Quest) と同じ決まりで書く. 決まりなら, たどり直しが行ごとの値を作って比べる (`current_from_baseline` で列だけを作ることもできる. DESIGN の「今のやり方を決まりで書く」).
 
@@ -481,7 +481,7 @@ result = backtest("bundles/sales", "last_month.csv", decision, guard=guard)
 print(result["guard"]["value"], result["guard"]["kept"])
 ```
 
-損得の値は数か, 予測の表の列の名前. 文は「書いた損得と外れ方の記録が正しいとすれば」の前提を先に述べるので, 実際の差は `backtest` で確かめる. 値段を変える判断は扱わない (DESIGN の「意思決定」).
+損得の値は数か, 予測の表の列の名前. 文は「書いた損得と外れ方の記録が正しいとすれば」の前提を先に述べるので, 実際の差は `backtest` で確認する. 値段を変える判断は扱わない (DESIGN の「意思決定」).
 
 選ぶと振り分けの型は確率を額面どおりに使う. 分類の確率がずれている (説明の `uncertainty.ece` が大きい) 一式は, 作るときに検証用の分割で確率を補正できる (`make_bundle(..., calibrate="platt")` か `"isotonic"`). 補正の前と後のずれは `calibrate.before` と `calibrate.after` に残り, 予測と意思決定は補正した確率を使う (DESIGN の「確率の補正」).
 
@@ -497,7 +497,7 @@ print(result["sentences"])
 
 ### 強化学習の方策に守りを当てる
 
-ML-Found が書き出した方策の一式 (`policy/`) を読み, 観測から行動と守りの結果 (`ok`, `clipped`, `fallback`, `stop`, `handover`) を返す. モデルは一式に写したモデルの定義 (`metadata.model.spec`) から組み立てるか, 同じ組み立てのモデルを渡す (DESIGN の「方策の一式」).
+ML-Found が書き出した方策の一式 (`policy/`) を読み, 観測から行動と守りの結果 (`ok`, `clipped`, `fallback`, `stop`, `handover`) を返す. モデルは一式にコピーしたモデルの定義 (`metadata.model.spec`) から組み立てるか, 同じ組み立てのモデルを渡す (DESIGN の「方策の一式」).
 
 ```python
 from ml_inference import load_policy

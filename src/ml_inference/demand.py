@@ -1791,7 +1791,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     """
     # 評価の無い実験の, 分位点の予測を見る文
     if not evaluations:
-        sentences = ["実験の評価が無いので, 分位点の予測を見て確かめる"]
+        sentences = ["実験の評価が無いので, 分位点の予測を見て確認する"]
         return sentences
     sentences = []
     for split, row in evaluations.items():
@@ -2001,7 +2001,7 @@ def decision_notes(
     notes.append(
         "見込みの損と前の期間と同じ数の発注との比べは同じ予測の分布から数え"
         "たもので, 必ずこの決め方が良く出る. 実際の損は発注の後の売れた数で"
-        "確かめる (機械学習の結果は判断の材料)"
+        "確認する (機械学習の結果は判断の材料)"
     )
 
     return notes

@@ -73,7 +73,7 @@ FAR_COLUMN = "far"
 FAR_TOLERANCE = (1e-6, 1e-9)
 
 # 学習の表を渡さずに作った一式の注意
-NO_FAR = "学習の表を渡さなかったので, 群の中心から遠い行に印を付けません"
+NO_FAR = "学習の表を渡さなかったので, 群の中心から遠い行に目印を付けません"
 
 # 作るときに確かめる 0 の行の数
 PROBE_ROWS = 2
@@ -1386,7 +1386,7 @@ def place_far(info: dict, far: Optional[dict], data: Any) -> None:
         info["notes"].append(
             NO_FAR if data is None else
             "学習の表で群に割り当てた行が無いので, 群の中心から遠い行に"
-            "印を付けません"
+            "目印を付けません"
         )
         return
     info["group"]["far"] = far
