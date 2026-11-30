@@ -973,7 +973,7 @@ def evaluation_sentence(evaluation: Optional[dict]) -> str:
     # 種類の無い索引は正解が無い
     if evaluation is None:
         sentence = ("索引の写真に種類が無いので評価は無い. 並べた写真と近さを"
-                    "見て確かめる")
+                    "見て確認する")
         return sentence
     name = evaluation.get("baseline") or "比べる相手"
     sentence = (
@@ -1102,7 +1102,7 @@ def decision_notes(bundle: Bundle) -> list[str]:
         f"近さは既製のモデル ({ready['library']} の {ready['model']}) の埋め"
         "込みの余弦の近さで, 見た目が近いことを表し, 同じ商品であることは"
         "保証しない",
-        "待ち時間はこの場所で測った値なので, 本番の場所では確かめ直す",
+        "待ち時間はこの場所で測った値なので, 本番の場所では確認し直す",
     ]
 
     return notes
@@ -1185,7 +1185,7 @@ def decide_search(
         if over:
             sentences.append(
                 "上限を超えた問いがあるので, 写真の大きさ, 索引の数, 動かす"
-                "場所を確かめる"
+                "場所を確認する"
             )
     result = {"frame": frame, "summary": summary, "sentences": sentences,
               "notes": notes, "decision": decision}

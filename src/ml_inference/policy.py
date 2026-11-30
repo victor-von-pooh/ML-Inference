@@ -916,7 +916,7 @@ def policy_model(directory: Path, spec: dict) -> nn.Module:
     relative = how.get("spec") if isinstance(how, dict) else None
     if not isinstance(relative, str) or not relative:
         raise ValueError(
-            "policy.json の metadata.model.spec (一式に写したモデルの定義の"
+            "policy.json の metadata.model.spec (一式にコピーしたモデルの定義の"
             "場所) がありません. 書き出したときと同じ組み立てのモデルを "
             "model に渡してください (クラスの名前からはコードを読み込み"
             "ません)"

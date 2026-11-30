@@ -421,7 +421,7 @@ def test_make_group_bundle(tmp_path: Path, group_run: Path) -> None:
     info = make_group_bundle(tmp_path / "plain", group_run)
     assert info["group"]["check"] is None
     assert info["format_version"] == 9 and "far" not in info["group"]
-    assert any("遠い行に印を付けません" in note for note in info["notes"])
+    assert any("遠い行に目印を付けません" in note for note in info["notes"])
 
 
 def test_predict_group(tmp_path: Path, group_run: Path) -> None:

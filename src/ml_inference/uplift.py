@@ -1718,7 +1718,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     # 評価の無い実験の, 分布と上位の行を見る文
     if not evaluations:
         sentences = ["実験の評価が無いので, 効果の分布と上位の行を見て"
-                     "確かめる"]
+                     "確認する"]
         return sentences
     sentences = [
         f"{SPLIT_NAMES.get(split, split)}の Qini の係数 {row['qini']:.3f}, "
@@ -1798,7 +1798,7 @@ def conclude_uplift(bundle: Bundle, prediction: pd.DataFrame) -> dict:
             f"渡した表の処置と結果で数えた Qini の係数 {measured['qini']:.3f}"
             f", {lift_text(measured['uplift_at_k'], measured['k'])} (処置 "
             f"{measured['treated']:,} 行 / 対照 {measured['control']:,} 行. "
-            "配る相手を無作為に分けた記録でだけ効果の確かめになる)"
+            "配る相手を無作為に分けた記録でだけ効果の確認になる)"
         )
     elif unmeasured is not None:
         sentences.append(unmeasured)
@@ -1904,7 +1904,7 @@ def decide_uplift(
         "効果は処置したときとしないときの 2 つの予測の差の見積もりで, 処置を"
         "無作為に配った記録を前提にしている (配る相手を選んだ記録から学ぶと"
         "偏る)",
-        "配った効果は, 配る相手を無作為に分けた試験で確かめる (機械学習の"
+        "配った効果は, 配る相手を無作為に分けた試験で確認する (機械学習の"
         "結果は判断の材料)",
         "配る数は損得のしきい値でなく, 配る数の上限で決めた",
     ]

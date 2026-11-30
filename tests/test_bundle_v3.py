@@ -821,7 +821,7 @@ def test_pretrained_weights_placement(
     info = make_bundle(path, spec, table_dataset, trained,
                        pretrained={"base": license_info(False)})
     assert info["model"]["pretrained"][0]["place"] == "bundle"
-    assert any("ライセンスを確かめて" in n for n in info["notes"])
+    assert any("ライセンスを確認して" in n for n in info["notes"])
     assert len(torch.load(path / "final_model.pt", weights_only=True)) == 2
 
     # 出どころを読めないとノードと版を添えた誤り

@@ -1597,7 +1597,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     """
     # 評価の無い実験の, 予測した数と弾力性を見る文
     if not evaluations:
-        sentences = ["実験の評価が無いので, 予測した数と弾力性を見て確かめる"]
+        sentences = ["実験の評価が無いので, 予測した数と弾力性を見て確認する"]
         return sentences
     sentences = []
     for split, row in evaluations.items():
@@ -1914,7 +1914,7 @@ def decide_price(
         "売れた数は値段を入力に入れたモデルの予測で, 試しに値段を変えた記録"
         " (無作為に近い) を前提にしている (売れ行きに合わせて値段を決めた記録"
         "から学ぶと偏る)",
-        "選んだ値段の利益は見込みで, 値段を変える試験で確かめる (機械学習の"
+        "選んだ値段の利益は見込みで, 値段を変える試験で確認する (機械学習の"
         "結果は判断の材料)",
         f"候補は今の値段に対する変える割合で, 変える幅の上限 "
         f"{decision['max_change']:g} (守る指標) を超える候補は選ばない",

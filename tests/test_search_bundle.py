@@ -314,7 +314,7 @@ def test_search_over_latency(search: dict) -> None:
     assert result["summary"]["over_latency"] == 2
     assert any("上限 1e-09 ms を超えた問いは 2 枚" in s
                for s in result["sentences"])
-    assert any("動かす場所を確かめる" in s
+    assert any("動かす場所を確認する" in s
                for s in result["decision"]["sentences"])
 
 

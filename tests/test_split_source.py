@@ -302,13 +302,13 @@ def test_split_data_from_other_bundle(
     # 一式 A で読んだ Data は一式 B では断り, A では推論できる
     data = read_source(load_bundle(first),
                        {"dataset": table_dataset, "split": "test"})
-    with pytest.raises(ValueError, match="この一式で分割を読み直して"):
+    with pytest.raises(ValueError, match="この一式で分割を読み込み直して"):
         predict(second, data)
     assert (predict(first, data)["status"] == "ok").all()
 
     # 指紋の無い印付きの Data も断る
     del data.source["fingerprint"]
-    with pytest.raises(ValueError, match="この一式で分割を読み直して"):
+    with pytest.raises(ValueError, match="この一式で分割を読み込み直して"):
         predict(first, data)
 
 

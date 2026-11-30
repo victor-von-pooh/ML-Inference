@@ -76,7 +76,7 @@ def ready_license(info: dict) -> dict:
         license["message"] = (
             f"ライセンス: {license['license'] or '不明'} "
             f"({STATUS_TEXT[license['status']]}). 配布元のページで条件を"
-            "確かめる"
+            "確認する"
         )
 
     return license
@@ -634,7 +634,7 @@ def check_head(embedder: ReadyEmbedding, crop: int) -> int:
         if not isinstance(output, torch.Tensor):
             raise ValueError(
                 "既製のモデルの出力が 1 つのテンソルではないので, 埋め込みを"
-                "確かめられません"
+                "確認できません"
             )
         again = embedder.head(embedding)
     scale = float(output.abs().max()) if output.numel() else 0.0

@@ -102,7 +102,7 @@ def test_remeasure_count_and_errors(tmp_path: Path) -> None:
         remeasure(path, recent.head(15), write=False)
     with pytest.raises(ValueError, match="目的の列"):
         remeasure(path, recent.drop(columns="y"), write=False)
-    with pytest.raises(ValueError, match="印の数"):
+    with pytest.raises(ValueError, match="要素の数"):
         remeasure(path, recent, count=count[:10], write=False)
 
     # 比の形の記録では, 予測が 0 以下の行を確かめから除く

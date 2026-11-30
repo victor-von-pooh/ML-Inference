@@ -823,7 +823,7 @@ class Bundle:
             raise ValueError(
                 f"出どころから読むノード {names} を含むモデルを組み立てられ"
                 f"ません ({type(error).__name__}: {error}). ネットワーク, "
-                "トークン (HF_TOKEN), 出どころの版が残っているかを確かめて"
+                "トークン (HF_TOKEN), 出どころの版が残っているかを確認して"
                 "ください"
             ) from error
         state = torch.load(
@@ -2645,7 +2645,7 @@ def ready_record(
             f"{library} の {model} の重み {version} を読めません "
             f"({type(error).__name__}: {error}). 初回はネットワークから"
             f"取りに行きます. ネットワークを使えない場合は "
-            f"{found.get('file') or '重みのファイル'} を PyTorch の置き場 "
+            f"{found.get('file') or '重みのファイル'} を PyTorch の保存場所 "
             "(torch.hub.get_dir() の checkpoints) に置いてください"
         ) from error
     keys = node_keys(state, "model")
@@ -2681,13 +2681,13 @@ def ready_record(
     notes = list(notes) + [
         f"重みは一式に写さず, 使うときに {library} の {model} の "
         f"{version} を出どころから読み, hash "
-        f"({record['sha256'][:12]}…) で確かめます"
+        f"({record['sha256'][:12]}…) で確認します"
     ]
     if info.get("status") != "commercial":
         notes.append(
             f"重みのライセンスは {info.get('license') or '分からない'} "
             f"({info.get('status') or 'unknown'}) です. 商用で使う前に配布"
-            "元で確かめてください"
+            "元で確認してください"
         )
     if info.get("gated"):
         notes.append("重みは申請制です. 使う人ごとに配布元で申請してください")
@@ -2923,7 +2923,7 @@ def sample_inference(bundle: Bundle, tensors: list) -> None:
         hint = (
             "重みが定義と合いません. 学習に使った定義と重みの組を選んで"
             "ください" if "state_dict" in text else
-            "入力のつなぎ方 (inputs) と定義の入力の形を確かめてください"
+            "入力のつなぎ方 (inputs) と定義の入力の形を確認してください"
         )
         raise ValueError(
             f"見本の推論に失敗しました ({type(error).__name__}: {text}). "
@@ -3334,7 +3334,7 @@ def check_note(check: dict) -> str:
         f"{check['value']:.4g} が, 実験の記録 {check['recorded']:.4g} と"
         "合いません. 学習のスクリプトが前処理の外でしたこと (並びの先頭の"
         "番号 prepend, 目的の値の標準化 target_scale など) を一式に書いたか"
-        "確かめてください (学習のスクリプトが指標を元の単位でない値や違う"
+        "確認してください (学習のスクリプトが指標を元の単位でない値や違う"
         "決まりで求めている場合も合いません)"
     )
 
@@ -3489,7 +3489,7 @@ def check_item_sample(bundle: Bundle, dataset: ItemDataset) -> None:
         hint = (
             "重みが定義と合いません. 学習に使った定義と重みの組を選んで"
             "ください" if "state_dict" in text else
-            "1 件の扱い (items) と定義の入力の形を確かめてください"
+            "1 件の扱い (items) と定義の入力の形を確認してください"
         )
         raise ValueError(
             f"見本の推論に失敗しました ({type(error).__name__}: {text}). "
@@ -3617,7 +3617,7 @@ def item_check_note(check: dict) -> str:
         f"{check['value']:.4g} が, 実験の記録 {check['recorded']:.4g} と"
         "合いません. 1 件の扱い (items の prepare, 点の数 points と "
         "target_points, 乱数の種 seed, 領域の値 values) が学習のスクリプト"
-        "と同じか確かめてください (学習のスクリプトが指標を違う決まりで"
+        "と同じか確認してください (学習のスクリプトが指標を違う決まりで"
         "求めている場合も合いません)"
     )
 
