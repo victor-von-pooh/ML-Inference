@@ -13,7 +13,8 @@ from ml_eda import export_dataset, load_data, load_dataset
 from ml_modelcontrol import build_model, load_example
 
 import ml_inference.bundle as bundle_module
-from ml_inference.anomaly import distance_parts, read_scorer
+from ml_inference.anomaly import (distance_parts, evaluation_sentences,
+                                  read_scorer)
 from ml_inference import (
     backtest, check_decision, decide, describe_bundle, infer, load_bundle,
     make_anomaly_bundle, predict, read_result, read_reviews, record_review,
@@ -674,3 +675,20 @@ def test_reviews_at_once(tmp_path: Path, raw: Path) -> None:
     assert sorted(read_reviews(place)["id"]) == [f"r{n:03d}"
                                                  for n in range(8)]
     assert not list(place.glob(".reviews.csv.*"))
+
+
+def test_evaluation_sentences_split() -> None:
+    """
+    評価を述べる文が, 分割の名前に「の上位」を続けた形になることを確かめる
+    関数
+
+    Returns
+    ----------
+    None
+    """
+    # 正解なしの分割も「正解なしの上位」と読める
+    row = {"k": 3, "precision_at_k": 0.5, "average_precision": 0.25,
+           "anomalies": 2, "rows": 10}
+    sentences = evaluation_sentences({"valid": row, "unlabeled": row})
+    assert sentences[0].startswith("検証用の上位 3 件の適合率 0.500")
+    assert sentences[1].startswith("正解なしの上位 3 件の適合率 0.500")
