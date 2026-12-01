@@ -168,7 +168,7 @@ def check_encoding(encoding: Any) -> list[str]:
     if not isinstance(encoding, dict) or not isinstance(
         encoding.get("numeric"), dict
     ) or not isinstance(encoding.get("categories"), dict):
-        return ["列の符号化は numeric と categories の辞書にしてください"]
+        return ["列のエンコードは numeric と categories の辞書にしてください"]
     errors = []
     for name, stats in encoding["numeric"].items():
         if not isinstance(stats, dict) or not is_number(stats.get("mean")) or (
@@ -184,9 +184,9 @@ def check_encoding(encoding: Any) -> list[str]:
                           "してください")
     names = [*encoding["numeric"], *encoding["categories"]]
     if not names:
-        errors.append("列の符号化に列がありません")
+        errors.append("列のエンコードに列がありません")
     if len(set(names)) != len(names):
-        errors.append("列の符号化の数の列と種類の列に同じ列があります")
+        errors.append("列のエンコードの数の列と種類の列に同じ列があります")
 
     return errors
 
@@ -238,7 +238,7 @@ def read_centers(path: Path) -> dict:
     """
     # 群の数, 列の符号化, 群の中心
     if not path.is_file():
-        raise FileNotFoundError(f"列の符号化とグループの中心 {path} がありません")
+        raise FileNotFoundError(f"列のエンコードとグループの中心 {path} がありません")
     loaded = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(loaded, dict):
         raise ValueError(f"{path.name} が辞書ではありません")
@@ -247,7 +247,7 @@ def read_centers(path: Path) -> dict:
     if not is_whole(k, 2):
         errors.append("k (グループの数) は 2 以上の整数にしてください")
     if ("encoding" in loaded) == ("ready" in loaded):
-        errors.append("encoding (列の符号化) か ready (埋め込みを作った既製"
+        errors.append("encoding (列のエンコード) か ready (埋め込みを作った既製"
                       "のモデル) のどちらか 1 つが必要です")
     elif "encoding" in loaded:
         errors.extend(check_encoding(loaded["encoding"]))
@@ -488,7 +488,7 @@ def summary_of(evaluation: dict, k: int, names: list) -> tuple[list, list]:
     columns = [key for key in rows[-1] if key not in SUMMARY_KEYS]
     if sorted(columns) != sorted(names):
         raise ValueError(
-            f"グループの要約の列 ({', '.join(columns)}) が, 列の符号化の列 "
+            f"グループの要約の列 ({', '.join(columns)}) が, 列のエンコードの列 "
             f"({', '.join(names)}) と違います"
         )
     found = (rows, columns)
@@ -571,7 +571,7 @@ def check_group_info(info: dict) -> list[str]:
         errors.append("グループ分けの推論パッケージは結論の決め方の既定値を持てません")
     if info.get("inputs"):
         errors.append("グループ分けの推論パッケージの inputs は空にしてください (入力は "
-                      "符号化した行の特徴 x か画像に決まっています)")
+                      "エンコードした行の特徴 x か画像に決まっています)")
     if info.get("role") != "group":
         errors.append("グループ分けの推論パッケージの role は group にしてください")
     model = info.get("model") if isinstance(info.get("model"), dict) else {}
@@ -699,7 +699,7 @@ def check_group_spec(spec: dict, features: int) -> None:
     ):
         raise ValueError(
             f"モデルの入力 {FEATURE_INPUT} の形の最後の大きさ {shape[-1]} "
-            f"が, 符号化した行の幅 {features} と違います"
+            f"が, エンコード後の列数 {features} と違います"
         )
 
 
@@ -1318,7 +1318,7 @@ def data_check(
     if agreement < AGREEMENT:
         notes.append(
             f"{what}を推論パッケージで割り当て直したグループが, 実験のグループの割り当てと "
-            f"{agreement * 100:.1f} % しか同じになりません (列の符号化か重み"
+            f"{agreement * 100:.1f} % しか同じになりません (列のエンコードか重み"
             "が学習と違う可能性があります)"
         )
     found = ({"rows": len(frame), "agreement": agreement}, notes)
@@ -1766,7 +1766,7 @@ def check_group_bundle(bundle: Bundle) -> None:
     encoding = found["encoding"]
     if encoding is None:
         raise ValueError(
-            f"{group['centers']} に列の符号化 (encoding) がありません"
+            f"{group['centers']} に列のエンコード (encoding) がありません"
         )
     names = [*encoding["numeric"], *encoding["categories"]]
     width = found["centers"].shape[1]
@@ -1774,7 +1774,7 @@ def check_group_bundle(bundle: Bundle) -> None:
         group["k"], group["features"], group["width"]
     ) or sorted(names) != sorted(group["columns"]):
         raise ValueError(
-            f"{group['centers']} のグループの数, 列, 符号化した行の幅, 埋め込みの"
+            f"{group['centers']} のグループの数, 列, エンコード後の列数, 埋め込みの"
             "幅が group の欄と違います"
         )
     check_group_spec(bundle.spec, group["features"])

@@ -154,7 +154,7 @@ make_bundle(
 )
 result = infer("bundles/gen", {"count": 8, "seed": 1})   # 同じ件数と種なら同じ出力
 
-# 表を作る拡散のモデル. 列の符号化 (ML-Quest の雛形の table_columns.json) を
+# 表を作る拡散のモデル. 列のエンコード (ML-Quest の雛形の table_columns.json) を
 # 推論パッケージにコピーし (版 7), 件数と種から列の名前と型のある表を返す
 make_bundle(
     "bundles/rows", spec, None, run_dir, form="table",

@@ -1185,7 +1185,7 @@ def caveats(
     notes = []
     if summary["missing"]:
         notes.append(
-            f"損得の値が欠けた (か範囲の外の) {summary['missing']:,} 行は"
+            f"損得の値が欠損した (か範囲の外の) {summary['missing']:,} 行は"
             "決めていない"
         )
     rows = uncertainty.get("rows")

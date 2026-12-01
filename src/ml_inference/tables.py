@@ -66,7 +66,7 @@ def check_table_columns(columns: Any) -> list[str]:
     if not isinstance(columns, list) or not columns or not all(
         isinstance(c, dict) for c in columns
     ):
-        return ["output.columns は列の符号化 (辞書) の 1 つ以上の並びに"
+        return ["output.columns は列のエンコード (辞書) の 1 つ以上の並びに"
                 "してください"]
     errors = []
     names = [c.get("name") for c in columns]
@@ -181,12 +181,12 @@ def read_table_columns(value: Union[str, Path, list, dict]) -> list:
     if isinstance(value, (str, Path)):
         path = Path(value).expanduser()
         if not path.is_file():
-            raise ValueError(f"列の符号化のファイル {path} がありません")
+            raise ValueError(f"列のエンコードのファイル {path} がありません")
         try:
             value = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as error:
             raise ValueError(
-                f"列の符号化のファイル {path} を JSON で読めません ({error})"
+                f"列のエンコードのファイル {path} を JSON で読めません ({error})"
             ) from error
 
     # columns を持つ辞書は中の並び
