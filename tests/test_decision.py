@@ -229,7 +229,7 @@ def test_backtest_guard_quantity(tmp_path: Path) -> None:
     for wrong in (dict(guard, counted="missed"), dict(guard, better="up"),
                   dict(guard, line=float("nan")), dict(guard, name=" "),
                   dict(guard, counted=["shortage"]), dict(guard, line=True)):
-        with pytest.raises(ValueError, match="守る指標"):
+        with pytest.raises(ValueError, match="ガードレール指標"):
             backtest(path, frame, decision, guard=wrong)
 
     # 測り直しの結果には並ばない

@@ -193,7 +193,7 @@ def read_source(
         raise ValueError(f"{path} がありません")
     if path.is_dir() and kind in TABLE_KINDS:
         raise ValueError(
-            f"{path} はディレクトリです. {kind} の一式にはファイルを選んで"
+            f"{path} はディレクトリです. {kind} の推論パッケージにはファイルを選んで"
             "ください"
         )
     recorded = bundle.dataset.info.get("source") or {}
@@ -346,7 +346,7 @@ def require_split_bundle(bundle: Bundle) -> None:
     if special or bundle.kind not in TABLE_KINDS:
         raise ValueError(
             "書き出したデータセットの分割は, 表と時系列の版 1 のデータ"
-            "セットの一式だけに渡せます"
+            "セットの推論パッケージだけに渡せます"
         )
 
 
@@ -407,7 +407,7 @@ def read_split(
     different = [key for key in own if own[key] != theirs[key]]
     if different:
         raise ValueError(
-            f"{root} は一式を作ったデータセットと違います "
+            f"{root} は推論パッケージを作ったデータセットと違います "
             f"({', '.join(different)} が違う). 前処理を済ませた分割は, 同じ"
             "前処理のデータセットだけを推論できます"
         )
@@ -537,8 +537,8 @@ def check_preprocessed(bundle: Bundle, data: Data) -> None:
     # 前処理を飛ばすので, 同じ前処理のデータセットの値だけ
     if data.source.get(FINGERPRINT) != fingerprint(bundle.dataset):
         raise ValueError(
-            "前処理を済ませた分割は, この一式を作ったデータセットと説明か"
-            "レシピが違います. この一式で分割を読み込み直してください"
+            "前処理を済ませた分割は, この推論パッケージを作ったデータセットと説明か"
+            "レシピが違います. この推論パッケージで分割を読み込み直してください"
         )
 
 
@@ -565,7 +565,7 @@ def refuse_preprocessed(source: Any, what: str) -> None:
     # 前処理の前の列から作り直す処理の拒否 (分割の列では動かないため)
     if is_preprocessed(source):
         raise ValueError(
-            f"{what}は前処理の前の行が要るので, 書き出したデータセットの"
+            f"{what}は前処理の前の行が必要なので, 書き出したデータセットの"
             "分割には使えません"
         )
 
@@ -895,7 +895,7 @@ def step_placeholder(
     # 文の手順は渡した番号の並びから
     if "items" not in sources:
         raise ValueError(
-            f"手順 {procedure['name']} は始まりの番号の並び (items) が要ります"
+            f"手順 {procedure['name']} は始まりの番号の並び (items) が必要です"
         )
     tensor = torch.from_numpy(np.array(sources["items"], dtype=np.int64))
     if item["prepend"]:
@@ -1689,7 +1689,7 @@ def predict(
     if bundle.from_rank:
         if options:
             raise ValueError(
-                "並べるの一式は利用者の値を受け取るので, 読み込みの設定 "
+                "ランキングの推論パッケージは利用者の値を受け取るので, 読み込みの設定 "
                 "(options) は使えません"
             )
         result = predict_rank(bundle, source, k, seen, batch_size, device)
@@ -1697,15 +1697,15 @@ def predict(
     if bundle.from_search:
         if options or seen is not None:
             raise ValueError(
-                "検索の一式は問いの写真を一式の前処理で読むので, 読み込みの"
-                "設定 (options) と前に反応した品物の表 (seen) は使えません"
+                "検索の推論パッケージは問いの写真を推論パッケージの前処理で読むので, 読み込みの"
+                "設定 (options) と前に反応したアイテムの表 (seen) は使えません"
             )
         result = predict_search(bundle, source, k, device)
         return result
     if k is not None or seen is not None:
         raise ValueError(
-            "並べる件数 (k) と前に反応した品物の表 (seen) は, 並べるの一式"
-            "と検索の一式 (k だけ) だけに渡せます"
+            "並べる件数 (k) と前に反応したアイテムの表 (seen) は, ランキングの推論パッケージ"
+            "と検索の推論パッケージ (k だけ) だけに渡せます"
         )
     if bundle.from_group:
         result = predict_group(bundle, source, options, batch_size, device)
@@ -1729,7 +1729,7 @@ def predict(
     if bundle.from_ready:
         if options:
             raise ValueError(
-                "既製のモデルの一式は画像を一式の前処理で読むので, 読み込み"
+                "既製のモデルの推論パッケージは画像を推論パッケージの前処理で読むので, 読み込み"
                 "の設定 (options) は使えません"
             )
         result = predict_ready(bundle, source, batch_size, device)
@@ -1737,15 +1737,15 @@ def predict(
     if bundle.from_noise:
         if options:
             raise ValueError(
-                "雑音だけの一式はデータを読まないので, 読み込みの設定 "
+                "ノイズだけの推論パッケージはデータを読まないので, 読み込みの設定 "
                 "(options) は使えません"
             )
         result = predict_noise(bundle, source, batch_size, device)
         return result
     if isinstance(source, dict) and not is_split(source):
         raise ValueError(
-            "件数と種 (count, seed) は雑音だけの一式 (データセットを持たない"
-            "一式) だけに渡せます. この一式にはデータを渡してください"
+            "件数と種 (count, seed) はノイズだけの推論パッケージ (データセットを持たない"
+            "推論パッケージ) だけに渡せます. この推論パッケージにはデータを渡してください"
         )
     data = read_source(bundle, source, options)
     count = len(data.frame)
@@ -1919,7 +1919,7 @@ def noise_request(bundle: Bundle, source: Any) -> tuple[int, int]:
     # 件数と種だけの辞書
     if not isinstance(source, dict):
         raise ValueError(
-            "雑音だけの一式には, データの代わりに件数と種の辞書 "
+            "ノイズだけの推論パッケージには, データの代わりに件数と種の辞書 "
             '{"count": 件数, "seed": 種} を渡してください'
         )
     unknown = [str(k) for k in source if k not in ("count", "seed")]
@@ -2491,7 +2491,7 @@ def item_rows(
     # 場所だけ (表と ML-EDA の Data は 1 件の扱いを決められない)
     if not isinstance(source, (str, Path)):
         raise ValueError(
-            "版 2 のデータセットの一式には, 版 2 のデータセットか元の"
+            "版 2 のデータセットの推論パッケージには, 版 2 のデータセットか元の"
             "ファイルの場所を渡してください"
         )
     path = Path(source).expanduser()
@@ -2544,8 +2544,8 @@ def dataset_rows(
     steps = bundle.dataset.info["entries"][name].get("steps") or []
     if (dataset.entries[name].get("steps") or []) != steps:
         raise ValueError(
-            f"データセットの項目 {name} の中身の手順が一式と違います. 元の"
-            "ファイルを渡すと, 一式と同じ手順をかけて推論します"
+            f"データセットの項目 {name} の中身の手順が推論パッケージと違います. 元の"
+            "ファイルを渡すと, 推論パッケージと同じ手順をかけて推論します"
         )
     frame = dataset.items.reset_index(drop=True)
     part = ItemSplit(root=dataset.path, entries={name: dataset.entries[name]},

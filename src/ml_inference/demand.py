@@ -220,7 +220,7 @@ def check_order_values(values: dict, where: str) -> list[str]:
     if not (is_number(limit) and math.isfinite(limit) and limit >= 0):
         errors.append(
             f"{where}max_order (発注の数の上限) は 0 以上の数にしてください "
-            "(守る指標なので省けません)"
+            "(ガードレール指標なので省けません)"
         )
 
     return errors
@@ -570,7 +570,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     if not spec.is_file():
         raise ValueError(
             f"モデルの定義 {spec} がありません (仮のモデル "
-            "PlaceholderModel で学習した実験は一式にできません. 定義を"
+            "PlaceholderModel で学習した実験は推論パッケージにできません. 定義を"
             "置いて学習し直してください)"
         )
     sources = {
@@ -600,18 +600,18 @@ def check_demand_info(info: dict) -> list[str]:
     # 欄, 受け持ち, 出力の形
     demand = info.get("demand")
     if not isinstance(demand, dict):
-        return [f"版 {DEMAND_BUNDLE_VERSION} の一式には demand が要ります"]
+        return [f"版 {DEMAND_BUNDLE_VERSION} の推論パッケージには demand が必要です"]
     errors = [f"demand に {key} がありません"
               for key in DEMAND_KEYS if key not in demand]
     unknown = [str(key) for key in demand if key not in DEMAND_KEYS]
     if unknown:
         errors.append(f"demand に知らない項目があります: {', '.join(unknown)}")
     if info.get("role") != "predict":
-        errors.append(f"版 {DEMAND_BUNDLE_VERSION} の一式の受け持ちは "
+        errors.append(f"版 {DEMAND_BUNDLE_VERSION} の推論パッケージの役割は "
                       "predict (予測する) にしてください")
     output = info.get("output") if isinstance(info.get("output"), dict) else {}
     if output.get("form") != "distribution":
-        errors.append(f"版 {DEMAND_BUNDLE_VERSION} の一式の出力の形は "
+        errors.append(f"版 {DEMAND_BUNDLE_VERSION} の推論パッケージの出力の形は "
                       "distribution (分位点) にしてください")
     if errors:
         return errors
@@ -1439,7 +1439,7 @@ def order_check(
     missing = [estimator[key] for key in ("product", "date")
                if estimator[key] not in frame.columns]
     if missing:
-        note = (f"元の表に {', '.join(missing)} の列が無いので, 一式で決めた"
+        note = (f"元の表に {', '.join(missing)} の列が無いので, 推論パッケージで決めた"
                 "発注の数を実験の発注の数と比べません")
         found = (None, [note])
         return found
@@ -1457,7 +1457,7 @@ def order_check(
     good = np.array([not r for r in reasons], dtype=bool)
     if not good.any():
         note = ("元の表に, 実験の発注の数の行と同じ商品と日の出せる行が無い"
-                "ので, 一式で決めた発注の数を実験の発注の数と比べません")
+                "ので, 推論パッケージで決めた発注の数を実験の発注の数と比べません")
         found = (None, [note])
         return found
 
@@ -1484,7 +1484,7 @@ def order_check(
     notes = []
     if check["agreement"] < AGREEMENT:
         notes.append(
-            f"元の表で一式が決めた発注の数が, 実験の発注の数と "
+            f"元の表で推論パッケージが決めた発注の数が, 実験の発注の数と "
             f"{check['agreement'] * 100:.1f} % の行でしか同じになりません "
             "(前処理のレシピか重みが学習と違う可能性があります)"
         )
@@ -1630,7 +1630,7 @@ def make_demand_bundle(
         if not overwrite:
             raise FileExistsError(f"{final} は既にあります")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論の一式ではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
     if batch_size < 1:
         raise ValueError("batch_size は 1 以上にしてください")
 
@@ -1938,9 +1938,9 @@ def check_order_decision(decision: dict) -> list[str]:
     # 発注の判断の型と書ける項目 (type, shortage_cost, holding_cost,
     # max_order)
     if decision.get("type") != "order":
-        return ["需要の一式の意思決定は発注の判断 (type: order) だけです"]
+        return ["需要の推論パッケージの意思決定は発注の判断 (type: order) だけです"]
     errors = [
-        f"需要の一式の発注の判断に書けない項目です: {key} (書けるのは type, "
+        f"需要の推論パッケージの発注の判断に書けない項目です: {key} (書けるのは type, "
         "shortage_cost, holding_cost, max_order だけ. 在庫の数は表の在庫の"
         "数の列から読む)"
         for key in decision if key not in ORDER_DECISION_KEYS
@@ -1980,7 +1980,7 @@ def decision_notes(
         f"{decision['holding_cost']:g}. 商品 1 つあたり) と, 先の {horizon} "
         "日の需要の分位点の予測が正しいとすれば, 見込みの損が最も小さいのは"
         f"水準 τ = {float(tau):.4g} の分位点から在庫を引いた数で, 発注の数は"
-        f"整数にして 0 から上限 {decision['max_order']:g} (守る指標) に"
+        f"整数にして 0 から上限 {decision['max_order']:g} (ガードレール指標) に"
         "収める",
         "需要は在庫が 0 の日の売れた数 (需要より少ない) も含む記録から"
         "学んでいるので, 品切れの多い商品では少なめに出ることがある",
@@ -2043,7 +2043,7 @@ def decision_sentences(summary: dict) -> list[str]:
     if summary["capped"]:
         sentences.append(
             f"上限で切った商品が {summary['capped']:,} 商品ある (τ の分位点"
-            "から在庫を引いた数が上限を超える. 上限は守る指標なので超えない)"
+            "から在庫を引いた数が上限を超える. 上限はガードレール指標なので超えない)"
         )
     if summary["undecided"]:
         sentences.append(f"分位点を予測できない {summary['undecided']:,} 商品"

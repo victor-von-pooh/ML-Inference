@@ -114,7 +114,7 @@ def check_rules(
     if positive is not None and floor is not None:
         errors.append(
             "positive と min_confidence は一緒に使えません (しきい値で決めた"
-            "陽性を, 確信の下限で保留にしてしまうため)"
+            "陽性を, 信頼度の下限で保留にしてしまうため)"
         )
 
     # 回帰と予測だけの値の帯 (上限の小さい順, 最後は上限無し)
@@ -416,7 +416,7 @@ def conclude(
     if "prediction" not in prediction.columns:
         raise ValueError(
             "予測の表に prediction の列がありません. 出力の形が列 (class, "
-            "value, distribution) でない一式の予測には conclude を使えず, "
+            "value, distribution) でない推論パッケージの予測には conclude を使えず, "
             "結論は件数だけ (conclude_outputs) です"
         )
 

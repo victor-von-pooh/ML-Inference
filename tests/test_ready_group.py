@@ -22,7 +22,7 @@ PHOTOS = [
 ]
 
 # 骨組みが書く比べる相手の名前と, 群の安定性の行
-BASELINE = "写真を縮めた画素をそのまま k-means で分けた群"
+BASELINE = "写真を縮めた画素をそのまま k-means で分けたグループ"
 STABILITY = {
     "k": 2, "method": "seed", "repeats": 5, "ari": 1.0,
     "ari_baseline": 0.8, "ari_diff": 0.2, "ari_min": 1.0,
@@ -236,7 +236,7 @@ def test_predict_ready_group(ready_group: dict, tmp_path: Path) -> None:
     # した小数の桁の分の違いまで)
     result = infer(bundle, ready_group["photos"])
     assert result["summary"]["predicted"] == 6
-    assert result["sentences"][0] == "7 行のうち 6 行を 2 個の群に割り当てた"\
+    assert result["sentences"][0] == "7 行のうち 6 行を 2 個のグループに割り当てた"\
         " (1 行は割り当てられず)"
     out = tmp_path / "result"
     write_result(result, out)
@@ -320,15 +320,15 @@ def test_ready_group_errors(
     inner = bundle / "group_centers.json"
     inner.write_text(json.dumps({**centers, "ready": {
         **centers["ready"], "model": "other"}}), encoding="utf-8")
-    with pytest.raises(ValueError, match="群の中心を作った既製のモデル"):
+    with pytest.raises(ValueError, match="グループの中心を作った既製のモデル"):
         load_bundle(bundle)
     inner.write_text(json.dumps(centers), encoding="utf-8")
 
     # 出どころの重みの入れ替わりで止まる推論と一式づくり
     monkeypatch.setitem(SOURCE, "scale", 2.0)
-    with pytest.raises(ValueError, match="hash が一式と違います"):
+    with pytest.raises(ValueError, match="hash が推論パッケージと違います"):
         predict(bundle, ready_group["photos"])
-    with pytest.raises(ValueError, match="群の中心を作った重みの hash"):
+    with pytest.raises(ValueError, match="グループの中心を作った重みの hash"):
         make_group_bundle(tmp_path / "x", artifacts, license=LICENSE)
     assert not (tmp_path / "x").exists()
 
@@ -358,7 +358,7 @@ def test_ready_group_check_notes(
     info = make_group_bundle(tmp_path / "bundle", artifacts, data=photos,
                              license=LICENSE)
     assert info["group"]["check"] is None
-    assert any("群に分けた写真の行の数 5" in n for n in info["notes"])
+    assert any("グループに分けた写真の行の数 5" in n for n in info["notes"])
 
 
 def test_ready_group_far(ready_group: dict, tmp_path: Path) -> None:
@@ -399,5 +399,5 @@ def test_ready_group_far(ready_group: dict, tmp_path: Path) -> None:
     assert not bool(rows.loc["a_red.png", "far"])
     assert result["summary"]["far"]["rows"] == 1
     assert result["sentences"][2].startswith(
-        "1 行は群の中心から学習のときより遠い"
+        "1 行はグループの中心から学習のときより遠い"
     )

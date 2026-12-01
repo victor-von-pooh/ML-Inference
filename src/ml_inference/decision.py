@@ -72,9 +72,9 @@ GUARD_COUNTS = {
     "quantity": {
         "shortage_rate": {"description": "足りなかった行の割合",
                           "better": "lower"},
-        "shortage": {"description": "足りなかった量の合計 (目的の列の単位)",
+        "shortage": {"description": "足りなかった量の合計 (目的変数の列の単位)",
                      "better": "lower"},
-        "surplus": {"description": "余った量の合計 (目的の列の単位)",
+        "surplus": {"description": "余った量の合計 (目的変数の列の単位)",
                     "better": "lower"},
     },
     "select": {
@@ -281,9 +281,9 @@ def check_decision(
     # 型と一式の組み合わせ
     if kind == "quantity":
         if bundle.task == "classification":
-            errors.append("quantity は回帰と予測の一式にだけ使えます")
+            errors.append("quantity は回帰と予測の推論パッケージにだけ使えます")
     elif bundle.task != "classification" or len(bundle.classes) != 2:
-        errors.append(f"{kind} は 2 クラスの分類の一式にだけ使えます")
+        errors.append(f"{kind} は 2 クラスの分類の推論パッケージにだけ使えます")
     elif str(decision.get("positive")) not in bundle.classes:
         errors.append(
             f"positive は {', '.join(bundle.classes)} のどれかにして"
@@ -462,7 +462,7 @@ def residual_samples(bundle: Bundle) -> tuple[str, np.ndarray]:
     kind = uncertainty.get("kind")
     if not kind or not uncertainty.get(kind):
         raise ValueError(
-            "この一式は予測の外れ方を残していません. 量を決めるには一式を"
+            "この推論パッケージは予測の外れ方を残していません. 量を決めるには推論パッケージを"
             "作り直してください (版 2 から外れ方を測る)"
         )
     samples = (kind, np.asarray(uncertainty[kind], dtype=float))
@@ -1290,7 +1290,7 @@ def caveats(
             f"行動で当たりの損を防げる割合 ({decision['effect']}) と, その"
             "効果が当たりの確率に比例することは仮定 (確率の高い行ほど防げ"
             "るとは限らない. 確認するには, 行動した組としない組を比べる"
-            "試験が要る)"
+            "試験が必要)"
         )
     notes.append(
         "人の判断を補う材料で, 自動で決めるものではない (重い判断では, "
@@ -1327,7 +1327,7 @@ def sentences_of(
     target = bundle.dataset.info.get("target") or "値"
     if rows == 0:
         sentences = ["決められる行がありません (予測でき, 損得の値が揃った"
-                     "行が要る)"]
+                     "行が必要)"]
         return sentences
     tail = (
         " (同じ前提から計算した比べなので, この方針は必ず同じか良く出る. "
@@ -1911,27 +1911,27 @@ def check_guard(guard: Optional[dict], kind: str) -> list[str]:
     if guard is None:
         return []
     if not isinstance(guard, dict):
-        return ["守る指標は辞書で書いてください"]
+        return ["ガードレール指標は辞書で書いてください"]
     errors = []
     name = guard.get("name")
     if not isinstance(name, str) or not name.strip():
-        errors.append("守る指標の name を書いてください")
+        errors.append("ガードレール指標の name を書いてください")
     counted = guard.get("counted")
     counts = GUARD_COUNTS.get(kind, {})
     if counted is not None and (
         not isinstance(counted, str) or counted not in counts
     ):
         errors.append(
-            f"守る指標の counted は {', '.join(counts)} のどれかか, "
+            f"ガードレール指標の counted は {', '.join(counts)} のどれかか, "
             "None にしてください"
         )
     if guard.get("better") not in (None, *GUARD_BETTER):
-        errors.append("守る指標の better は lower か higher にしてください")
+        errors.append("ガードレール指標の better は lower か higher にしてください")
     line = guard.get("line")
     if line is not None and (
         not is_number(line) or not np.isfinite(float(line))
     ):
-        errors.append("守る指標の line は有限の数にしてください")
+        errors.append("ガードレール指標の line は有限の数にしてください")
 
     return errors
 
@@ -2021,7 +2021,7 @@ def guard_result(
             "better": guard.get("better"), "kept": None, "note": None}
     if counted is None:
         item["note"] = GUARD_UNCOUNTED
-        return item, f"守る指標「{name}」は, {GUARD_UNCOUNTED}"
+        return item, f"ガードレール指標「{name}」は, {GUARD_UNCOUNTED}"
 
     # 向きは守る指標の答え (無ければ量の向き). 線があれば守れたか
     count = GUARD_COUNTS[kind][counted]
@@ -2031,7 +2031,7 @@ def guard_result(
                 better=better)
     if value is None:
         item["note"] = "数える行が無い"
-        return item, (f"守る指標「{name}」({count['description']}) は, "
+        return item, (f"ガードレール指標「{name}」({count['description']}) は, "
                       "数える行が無いので数えなかった")
     # 割合 (0 から 1) は値も線も % で書く
     scale, mark = (100, " %") if counted.endswith("_rate") else (1, "")
@@ -2039,14 +2039,14 @@ def guard_result(
         f" {unit}" if unit else ""
     )
     if line is None:
-        return item, (f"守る指標「{name}」({count['description']}) は, "
+        return item, (f"ガードレール指標「{name}」({count['description']}) は, "
                       f"この方針で {text} (守る線は無い)")
     item["kept"] = bool(value <= line if better == "lower" else
                         value >= line)
     side = "以下" if better == "lower" else "以上"
     verdict = "守れた" if item["kept"] else "守れなかった"
     sentence = (
-        f"守る指標「{name}」({count['description']}) は, この方針で "
+        f"ガードレール指標「{name}」({count['description']}) は, この方針で "
         f"{text} (守る線は {amount_text(scale * line)}{mark} {side}. "
         f"{verdict})"
     )
@@ -2122,11 +2122,11 @@ def backtest(
         raise ValueError("意思決定の決め方の誤り: " + " / ".join(errors))
     errors = check_guard(guard, str(decision["type"]))
     if errors:
-        raise ValueError("守る指標の誤り: " + " / ".join(errors))
+        raise ValueError("ガードレール指標の誤り: " + " / ".join(errors))
     table = predict(bundle, source, options)
     target = bundle.dataset.info.get("target")
     if target not in table.columns:
-        raise ValueError(f"たどり直すには目的の列 {target} が要ります")
+        raise ValueError(f"たどり直すには目的変数の列 {target} が必要です")
     keep = np.array(
         (table["status"] == "ok") & table[target].notna(), dtype=bool
     )

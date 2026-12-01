@@ -172,17 +172,17 @@ ITEM_METRICS = {"mask": "iou", "point_cloud": "chamfer"}
 
 # 並べるの出力の形を make_bundle に渡したときの誤り
 RANKING_ONLY = (
-    "並べるの出力の形 (ranking) の一式は make_rank_bundle で作ってください"
+    "ランキングの出力の形 (ranking) の推論パッケージは make_rank_bundle で作ってください"
 )
 
 # 群分けの出力の形を make_bundle に渡したときの誤り
 GROUP_ONLY = (
-    "群分けの出力の形 (cluster) の一式は make_group_bundle で作ってください"
+    "グループ分けの出力の形 (cluster) の推論パッケージは make_group_bundle で作ってください"
 )
 
 # 効果の出力の形を make_bundle に渡したときの誤り
 EFFECT_ONLY = (
-    "効果の出力の形 (effect) の一式は make_uplift_bundle か "
+    "効果の出力の形 (effect) の推論パッケージは make_uplift_bundle か "
     "make_price_bundle で作ってください"
 )
 
@@ -753,38 +753,38 @@ class Bundle:
         # 発注を決める日の分位点, 検索の一式は問いごとの上位 K 件なので誤り
         if self.from_search:
             raise ValueError(
-                f"検索の一式には {what} を使えません (使えるのは検索の判断 "
+                f"検索の推論パッケージには {what} を使えません (使えるのは検索の判断 "
                 "{type: search, k} だけ)"
             )
         if self.from_demand:
             raise ValueError(
-                f"需要の一式には {what} を使えません (使えるのは発注の判断 "
+                f"需要の推論パッケージには {what} を使えません (使えるのは発注の判断 "
                 "{type: order, shortage_cost, holding_cost, max_order} だけ)"
             )
         if self.from_price:
             raise ValueError(
-                f"値段の一式には {what} を使えません (使えるのは値段の判断 "
+                f"値段の推論パッケージには {what} を使えません (使えるのは値段の判断 "
                 "{type: price, candidates, max_change} だけ)"
             )
         if self.from_uplift:
             raise ValueError(
-                f"効果の一式には {what} を使えません (使えるのは効果の上位"
+                f"効果の推論パッケージには {what} を使えません (使えるのは効果の上位"
                 "から配る判断 {type: treat, budget} だけ)"
             )
         if self.from_anomaly:
             raise ValueError(
-                f"異常の度合いの一式には {what} を使えません (使えるのは度合い"
+                f"異常スコアの推論パッケージには {what} を使えません (使えるのは異常スコア"
                 "の上位から回す振り分け {type: triage, capacity} だけ)"
             )
         if self.from_ready:
             raise ValueError(
-                f"既製のモデルの一式はデータセットと外れ方の記録を持たない"
+                f"既製のモデルの推論パッケージはデータセットと外れ方の記録を持たない"
                 f"ので, {what} を使えません"
             )
         if not self.column_output:
             raise ValueError(
-                f"出力の形が {self.form} の一式には {what} を使えません "
-                f"(使えるのは {', '.join(COLUMN_FORMS)} の一式だけ)"
+                f"出力の形が {self.form} の推論パッケージには {what} を使えません "
+                f"(使えるのは {', '.join(COLUMN_FORMS)} の推論パッケージだけ)"
             )
 
     def model(self) -> Any:
@@ -818,7 +818,7 @@ class Bundle:
                 raise
             names = ", ".join(
                 f"{r['node']} ({r.get('hub_id') or r.get('model') or ''} "
-                f"版 {r.get('pinned_revision')})" for r in sourced
+                f"リビジョン {r.get('pinned_revision')})" for r in sourced
             )
             raise ValueError(
                 f"出どころから読むノード {names} を含むモデルを組み立てられ"
@@ -889,7 +889,7 @@ def load_sourced(
     extra = set(state) - set(built)
     if missing != expected or extra:
         raise ValueError(
-            "一式の重みが定義と合いません (足りない重み "
+            "推論パッケージの重みが定義と合いません (足りない重み "
             f"{len(missing - expected)} 個, 余る重み {len(extra)} 個)"
         )
     model.load_state_dict(state, strict=False)
@@ -903,17 +903,17 @@ def load_sourced(
         if found != record.get("sha256") and layers_weights(spec, node):
             raise ValueError(
                 f"ノード {node} は出どころから読む記録ですが, 定義で外部の"
-                "重み (weights) を重ねています. 一式は外部の重みを読まずに"
-                "組み立てるので, 一式を作ったときの重みになりません. 今の"
-                "ライブラリで一式を作り直してください (重ねたノードの重みは"
-                "一式に含めます)"
+                "重み (weights) を重ねています. 推論パッケージは外部の重みを読まずに"
+                "組み立てるので, 推論パッケージを作ったときの重みになりません. 今の"
+                "ライブラリで推論パッケージを作り直してください (重ねたノードの重みは"
+                "推論パッケージに含めます)"
             )
         if found != record.get("sha256") and pinned:
             raise ValueError(
-                f"既製のモデルの一式のノード {node} の出どころから読んだ重み "
+                f"既製のモデルの推論パッケージのノード {node} の出どころから読んだ重み "
                 f"({record.get('model') or ''} 版 "
-                f"{record.get('pinned_revision')}) の hash が一式と違います "
-                f"(一式 {str(record.get('sha256'))[:12]}…, 読んだもの "
+                f"{record.get('pinned_revision')}) の hash が推論パッケージと違います "
+                f"(推論パッケージ {str(record.get('sha256'))[:12]}…, 読んだもの "
                 f"{found[:12]}…). 置いた重みのファイルが違うか, 出どころの"
                 "重みが入れ替わりました"
             )
@@ -921,9 +921,9 @@ def load_sourced(
             message = (
                 f"ノード {node} の出どころから読んだ重み "
                 f"({record.get('hub_id') or record.get('model') or ''} "
-                f"版 {record.get('pinned_revision')}) が, 一式を作ったとき"
+                f"リビジョン {record.get('pinned_revision')}) が, 推論パッケージを作ったとき"
                 "と違います. 出どころの重みが入れ替わったか, 版を固定できない"
-                "部品です. 予測が一式を作ったときと変わることがあります"
+                "部品です. 予測が推論パッケージを作ったときと変わることがあります"
             )
             warnings.warn(message)
             messages.append(message)
@@ -978,7 +978,7 @@ def inside(root: Path, relative: str) -> Path:
     if Path(relative).is_absolute() or (
         path != base and base not in path.parents
     ):
-        raise ValueError(f"{relative} は一式の外を指しています")
+        raise ValueError(f"{relative} は推論パッケージの外を指しています")
 
     return path
 
@@ -1017,7 +1017,7 @@ def check_info(info: Any) -> list[str]:
     elif not isinstance(model, dict) or not model.get("spec") or (
         not model.get("weights")
     ):
-        errors.append("model に spec と weights が要ります")
+        errors.append("model に spec と weights が必要です")
     elif model.get("kind") not in (None, *OUTPUT_KINDS):
         errors.append(
             f"model.kind は {', '.join(OUTPUT_KINDS)} のどれかにしてください"
@@ -1035,7 +1035,7 @@ def check_info(info: Any) -> list[str]:
                 "model.target_scale は center と scale の数にしてください"
             )
     if info.get("dataset") is None and version not in DATASETLESS_VERSIONS:
-        errors.append("dataset (データセットの説明の場所) が要ります")
+        errors.append("dataset (データセットの説明の場所) が必要です")
     elif info.get("dataset") is not None and not info.get("dataset"):
         errors.append("dataset (データセットの説明の場所) が空です")
 
@@ -1064,21 +1064,21 @@ def check_info(info: Any) -> list[str]:
     errors.extend(check_procedure(info.get("procedure"), info))
     if info.get("items") is not None:
         if isinstance(version, int) and version < 4:
-            errors.append(f"版 {version} の一式は items を持てません")
+            errors.append(f"版 {version} の推論パッケージは items を持てません")
         errors.extend(check_items(info["items"]))
     if version in (NOISE_BUNDLE_VERSION, TABLE_BUNDLE_VERSION):
         errors.extend(check_noise(info))
     output = info.get("output") if isinstance(info.get("output"), dict) else {}
     if (output.get("form") == "table") != (version == TABLE_BUNDLE_VERSION):
         errors.append(
-            f"出力の形 table は版 {TABLE_BUNDLE_VERSION} の雑音だけの一式"
-            f"だけで, 版 {TABLE_BUNDLE_VERSION} の一式の出力の形は table "
+            f"出力の形 table は版 {TABLE_BUNDLE_VERSION} のノイズだけの推論パッケージ"
+            f"だけで, 版 {TABLE_BUNDLE_VERSION} の推論パッケージの出力の形は table "
             "だけです"
         )
     if info.get("ready") is not None and version not in READY_VERSIONS:
         errors.append(
-            f"ready を持つ一式は版 {READY_BUNDLE_VERSION} にしてください "
-            f"(既製の埋め込みの群分けは版 {READY_GROUP_BUNDLE_VERSION} か "
+            f"ready を持つ推論パッケージは版 {READY_BUNDLE_VERSION} にしてください "
+            f"(既製の埋め込みのグループ分けは版 {READY_GROUP_BUNDLE_VERSION} か "
             f"{READY_FAR_GROUP_BUNDLE_VERSION}, 検索は版 "
             f"{SEARCH_BUNDLE_VERSION})"
         )
@@ -1086,13 +1086,13 @@ def check_info(info: Any) -> list[str]:
         errors.extend(check_ready_info(info))
     if (output.get("form") == "ranking") != (version in RANKING_VERSIONS):
         errors.append(
-            f"出力の形 ranking は版 {RANK_BUNDLE_VERSION} の並べるの一式と版 "
-            f"{SEARCH_BUNDLE_VERSION} の検索の一式だけで, この版の一式の出力"
+            f"出力の形 ranking は版 {RANK_BUNDLE_VERSION} のランキングの推論パッケージと版 "
+            f"{SEARCH_BUNDLE_VERSION} の検索の推論パッケージだけで, この版の推論パッケージの出力"
             "の形は ranking だけです"
         )
     if info.get("rank") is not None and version != RANK_BUNDLE_VERSION:
         errors.append(
-            f"rank を持つ一式は版 {RANK_BUNDLE_VERSION} にしてください"
+            f"rank を持つ推論パッケージは版 {RANK_BUNDLE_VERSION} にしてください"
         )
     if version == RANK_BUNDLE_VERSION:
         # 並べるの一式の決まりは並べるのモジュールが持つ
@@ -1102,12 +1102,12 @@ def check_info(info: Any) -> list[str]:
     if (output.get("form") == "cluster") != (version in GROUP_VERSIONS):
         errors.append(
             "出力の形 cluster は版 "
-            f"{', '.join(map(str, GROUP_VERSIONS))} の群分けの一式だけで, "
-            "この版の一式の出力の形は cluster だけです"
+            f"{', '.join(map(str, GROUP_VERSIONS))} のグループ分けの推論パッケージだけで, "
+            "この版の推論パッケージの出力の形は cluster だけです"
         )
     if info.get("group") is not None and version not in GROUP_VERSIONS:
         errors.append(
-            f"group を持つ一式は版 {GROUP_BUNDLE_VERSION} (既製の埋め込みは"
+            f"group を持つ推論パッケージは版 {GROUP_BUNDLE_VERSION} (既製の埋め込みは"
             f"版 {READY_GROUP_BUNDLE_VERSION}. 遠さの上限を持てば版 "
             f"{FAR_GROUP_BUNDLE_VERSION} と {READY_FAR_GROUP_BUNDLE_VERSION})"
             " にしてください"
@@ -1119,7 +1119,7 @@ def check_info(info: Any) -> list[str]:
         errors.extend(check_group_info(info))
     if info.get("anomaly") is not None and version != ANOMALY_BUNDLE_VERSION:
         errors.append(
-            f"anomaly を持つ一式は版 {ANOMALY_BUNDLE_VERSION} にしてください"
+            f"anomaly を持つ推論パッケージは版 {ANOMALY_BUNDLE_VERSION} にしてください"
         )
     if version == ANOMALY_BUNDLE_VERSION:
         # 異常の度合いの一式の決まりは異常のモジュールの受け持ち
@@ -1129,13 +1129,13 @@ def check_info(info: Any) -> list[str]:
     if (output.get("form") == "effect") != (version in EFFECT_VERSIONS):
         errors.append(
             f"出力の形 effect は版 {UPLIFT_BUNDLE_VERSION} と "
-            f"{SINGLE_UPLIFT_BUNDLE_VERSION} の効果の一式と版 "
-            f"{PRICE_BUNDLE_VERSION} の値段の一式だけで, この版の一式の出力の"
+            f"{SINGLE_UPLIFT_BUNDLE_VERSION} の効果の推論パッケージと版 "
+            f"{PRICE_BUNDLE_VERSION} の値段の推論パッケージだけで, この版の推論パッケージの出力の"
             "形は effect だけです"
         )
     if info.get("uplift") is not None and version not in UPLIFT_VERSIONS:
         errors.append(
-            f"uplift を持つ一式は版 {UPLIFT_BUNDLE_VERSION} か "
+            f"uplift を持つ推論パッケージは版 {UPLIFT_BUNDLE_VERSION} か "
             f"{SINGLE_UPLIFT_BUNDLE_VERSION} にしてください"
         )
     if version in UPLIFT_VERSIONS:
@@ -1145,7 +1145,7 @@ def check_info(info: Any) -> list[str]:
         errors.extend(check_uplift_info(info))
     if info.get("price") is not None and version != PRICE_BUNDLE_VERSION:
         errors.append(
-            f"price を持つ一式は版 {PRICE_BUNDLE_VERSION} にしてください"
+            f"price を持つ推論パッケージは版 {PRICE_BUNDLE_VERSION} にしてください"
         )
     if version == PRICE_BUNDLE_VERSION:
         # 値段の一式の決まりは値段のモジュールの受け持ち
@@ -1154,7 +1154,7 @@ def check_info(info: Any) -> list[str]:
         errors.extend(check_price_info(info))
     if info.get("demand") is not None and version != DEMAND_BUNDLE_VERSION:
         errors.append(
-            f"demand を持つ一式は版 {DEMAND_BUNDLE_VERSION} にしてください"
+            f"demand を持つ推論パッケージは版 {DEMAND_BUNDLE_VERSION} にしてください"
         )
     if version == DEMAND_BUNDLE_VERSION:
         # 需要の一式の決まりは需要のモジュールの受け持ち
@@ -1163,7 +1163,7 @@ def check_info(info: Any) -> list[str]:
         errors.extend(check_demand_info(info))
     if info.get("search") is not None and version != SEARCH_BUNDLE_VERSION:
         errors.append(
-            f"search を持つ一式は版 {SEARCH_BUNDLE_VERSION} にしてください"
+            f"search を持つ推論パッケージは版 {SEARCH_BUNDLE_VERSION} にしてください"
         )
     if version == SEARCH_BUNDLE_VERSION:
         # 検索の一式の決まりは検索のモジュールの受け持ち
@@ -1190,15 +1190,15 @@ def check_ready_info(info: dict) -> list[str]:
     """
     # ready が要り, データセット, items, 手順を持たない
     if info.get("ready") is None:
-        return [f"版 {READY_BUNDLE_VERSION} の一式には ready (既製のモデル"
-                "の出どころと前処理) が要ります"]
+        return [f"版 {READY_BUNDLE_VERSION} の推論パッケージには ready (既製のモデル"
+                "の出どころと前処理) が必要です"]
     errors = check_ready(info["ready"])
     held = [k for k in ("dataset", "items", "procedure", "decision",
                         "check", "uncertainty", "target")
             if info.get(k) is not None]
     if held:
         errors.append(
-            f"既製のモデルの一式の {', '.join(held)} は null にしてください "
+            f"既製のモデルの推論パッケージの {', '.join(held)} は null にしてください "
             "(データセットと正解を持たず, 学習しないため)"
         )
 
@@ -1209,7 +1209,7 @@ def check_ready_info(info: dict) -> list[str]:
     shape = output.get("shape")
     if output.get("form") not in READY_FORMS:
         errors.append(
-            f"既製のモデルの一式の出力の形は {', '.join(READY_FORMS)} だけ"
+            f"既製のモデルの推論パッケージの出力の形は {', '.join(READY_FORMS)} だけ"
             "です"
         )
     elif output["form"] == "vector":
@@ -1217,32 +1217,32 @@ def check_ready_info(info: dict) -> list[str]:
             shape[0], int
         ) and not isinstance(shape[0], bool) and shape[0] >= 1):
             errors.append(
-                "既製のモデルの埋め込みの一式の output.shape は [埋め込みの"
+                "既製のモデルの埋め込みの推論パッケージの output.shape は [埋め込みの"
                 "幅] にしてください"
             )
         if classes is not None:
             errors.append(
-                "既製のモデルの埋め込みの一式は output.classes を持てません"
+                "既製のモデルの埋め込みの推論パッケージは output.classes を持てません"
             )
         if info.get("conclusion"):
             errors.append(
-                "既製のモデルの埋め込みの一式は結論の決め方の既定値を持てま"
+                "既製のモデルの埋め込みの推論パッケージは結論の決め方の既定値を持てま"
                 "せん"
             )
     elif not isinstance(classes, list) or not classes or not all(
         isinstance(c, str) for c in classes
     ) or len(set(classes)) != len(classes):
         errors.append(
-            "既製のモデルの一式の output.classes は重ならない種類の名前の"
+            "既製のモデルの推論パッケージの output.classes は重ならない種類の名前の"
             "並びにしてください"
         )
     inputs = info.get("inputs") if isinstance(info.get("inputs"), dict) else {}
     if any(isinstance(item, dict) and item.get("source", "items") != "items"
            for item in inputs.values()):
-        errors.append("既製のモデルの一式の入力の source は items だけです")
+        errors.append("既製のモデルの推論パッケージの入力の source は items だけです")
     model = info.get("model") if isinstance(info.get("model"), dict) else {}
     if model.get("target_scale") is not None:
-        errors.append("既製のモデルの一式は model.target_scale を持てません")
+        errors.append("既製のモデルの推論パッケージは model.target_scale を持てません")
     errors.extend(check_sourced(model))
 
     return errors
@@ -1269,7 +1269,7 @@ def check_sourced(model: dict) -> list[str]:
         isinstance(r, dict) and r.get("place") == "source" for r in records
     ):
         errors.append(
-            "既製のモデルの一式の model.pretrained は, 出どころから読む "
+            "既製のモデルの推論パッケージの model.pretrained は, 出どころから読む "
             "(place: source) ノードの記録にしてください"
         )
 
@@ -1295,19 +1295,19 @@ def check_noise(info: dict) -> list[str]:
     version = info.get("format_version")
     if info.get("dataset") is not None:
         errors.append(
-            f"版 {version} の一式は dataset を持てません "
-            "(雑音だけの一式だけを書く版)"
+            f"版 {version} の推論パッケージは dataset を持てません "
+            "(ノイズだけの推論パッケージだけを書く版)"
         )
     if info.get("items") is not None:
-        errors.append(f"版 {version} の一式は items を持てません")
+        errors.append(f"版 {version} の推論パッケージは items を持てません")
     procedure = info.get("procedure")
     name = procedure.get("name") if isinstance(procedure, dict) else None
     if name is None:
-        errors.append("雑音だけの一式には procedure (雑音から始まる手順) が"
-                      "要ります")
+        errors.append("ノイズだけの推論パッケージには procedure (ノイズから始まる手順) が"
+                      "必要です")
     elif str(name) in PROCEDURES and PROCEDURES[str(name)].start != "noise":
         errors.append(
-            f"雑音だけの一式の手順 {name} は雑音から始まる手順にしてください"
+            f"ノイズだけの推論パッケージの手順 {name} はノイズから始まる手順にしてください"
         )
 
     # 入力は手順の中身と時刻だけ (書かない入力は中身)
@@ -1319,20 +1319,20 @@ def check_noise(info: dict) -> list[str]:
     ]
     if others:
         errors.append(
-            f"雑音だけの一式の入力 {', '.join(others)} は source を "
+            f"ノイズだけの推論パッケージの入力 {', '.join(others)} は source を "
             f"{', '.join(NOISE_SOURCES)} にしてください (データの入力は"
             "持てません)"
         )
     if (info.get("conclusion") or {}) or info.get("decision"):
-        errors.append("雑音だけの一式は結論の決め方と意思決定の既定値を"
+        errors.append("ノイズだけの推論パッケージは結論の決め方と意思決定の既定値を"
                       "持てません")
     if (info.get("model") or {}).get("target_scale") is not None:
-        errors.append("雑音だけの一式は model.target_scale を持てません")
+        errors.append("ノイズだけの推論パッケージは model.target_scale を持てません")
     held = [k for k in ("check", "uncertainty", "target")
             if info.get(k) is not None]
     if held:
         errors.append(
-            f"雑音だけの一式の {', '.join(held)} は null にしてください "
+            f"ノイズだけの推論パッケージの {', '.join(held)} は null にしてください "
             "(比べる正解が無いため)"
         )
 
@@ -1496,7 +1496,7 @@ def check_procedure(procedure: Any, info: dict) -> list[str]:
     errors: list[str] = []
     if procedure is None:
         if "state" in sources or "time" in sources:
-            errors.append("入力の state と time は procedure が要ります")
+            errors.append("入力の state と time は procedure が必要です")
         return errors
     if not isinstance(procedure, dict):
         errors.append("procedure は name, steps, seed の辞書にしてください")
@@ -1536,17 +1536,17 @@ def check_procedure(procedure: Any, info: dict) -> list[str]:
 
     # 中身の入力は 1 つ, 時刻は時刻を使う手順だけ
     if sources.count("state") != 1:
-        errors.append("procedure を使う一式は source が state の入力を 1 つ"
+        errors.append("procedure を使う推論パッケージは source が state の入力を 1 つ"
                       "持ってください")
     if "time" in sources and not found.time:
         errors.append(f"手順 {name} は時刻を渡さないので time の入力を使えません")
     if found.time and sources.count("time") != 1:
-        errors.append(f"手順 {name} は source が time の入力を 1 つ要ります")
+        errors.append(f"手順 {name} は source が time の入力を 1 つ必要です")
     output = info.get("output") if isinstance(info.get("output"), dict) else {}
     if found.start == "noise" and not output.get("shape"):
         errors.append(
-            f"手順 {name} は雑音から始まるので output.shape (1 件の形) が"
-            "要ります"
+            f"手順 {name} はノイズから始まるので output.shape (1 件の形) が"
+            "必要です"
         )
 
     # 手順の始まりと出力の形の組 (雑音からは配列, 番号の並びからは文)
@@ -1554,7 +1554,7 @@ def check_procedure(procedure: Any, info: dict) -> list[str]:
     if form is not None and found.start == "noise" and form in (
         "class", "value", "distribution", "text"
     ):
-        errors.append(f"雑音から始まる手順 {name} は出力の形 {form} に"
+        errors.append(f"ノイズから始まる手順 {name} は出力の形 {form} に"
                       "使えません")
     if form is not None and found.start == "given" and form != "text":
         errors.append(f"番号の並びから始まる手順 {name} は出力の形 text に"
@@ -1644,7 +1644,7 @@ def check_pretrained(records: Any) -> list[str]:
             )
         elif record["place"] == "source" and not record.get("sha256"):
             errors.append(
-                f"model.pretrained の {record['node']} は sha256 が要ります"
+                f"model.pretrained の {record['node']} は sha256 が必要です"
             )
 
     return errors
@@ -1681,7 +1681,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
     version = info.get("format_version") if isinstance(info, dict) else None
     if isinstance(version, int) and version > BUNDLE_FORMAT_VERSION:
         raise ValueError(
-            f"format_version {version} の一式は, このライブラリ (版 "
+            f"format_version {version} の推論パッケージは, このライブラリ (版 "
             f"{BUNDLE_FORMAT_VERSION} まで) では読めません"
         )
     errors = check_info(info)
@@ -1716,7 +1716,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
     if info.get("model") is not None and not bundle.weights_path.is_file():
         raise FileNotFoundError(
             f"重み {bundle.weights_path} がありません (実験のディレクトリを"
-            "動かしたか消した場合は, 一式を作り直してください)"
+            "動かしたか消した場合は, 推論パッケージを作り直してください)"
         )
     kind = (info.get("model") or {}).get("kind")
     form = bundle.form
@@ -1742,7 +1742,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
     ) and bundle.kind != "text":
         raise ValueError(
             f"手順 {procedure['name']} は文の番号の並びから始めるので, 文の"
-            f"データセットの一式だけに使えます (今は {bundle.kind})"
+            f"データセットの推論パッケージだけに使えます (今は {bundle.kind})"
         )
     check_items_bundle(bundle)
     check_ready_spec(bundle)
@@ -1818,7 +1818,7 @@ def check_ready_spec(bundle: Bundle) -> None:
     node = (bundle.spec.get("nodes") or {}).get("model")
     params = (node.get("params") or {}) if isinstance(node, dict) else {}
     if not isinstance(node, dict):
-        raise ValueError("既製のモデルの一式の定義に model のノードが"
+        raise ValueError("既製のモデルの推論パッケージの定義に model のノードが"
                          "ありません")
     for key, name in (("model", "name"), ("weights", "weights")):
         if params.get(name) != ready[key]:
@@ -1854,23 +1854,23 @@ def check_items_bundle(bundle: Bundle) -> None:
     data_version = bundle.dataset.info.get("format_version")
     if (data_version in ITEMS_FORMAT_VERSIONS) != (items is not None):
         raise ValueError(
-            "版 2 と 3 のデータセットの一式には items が要り, 版 1 のデータ"
-            "セットの一式は items を持てません"
+            "版 2 と 3 のデータセットの推論パッケージには items が必要です. "
+            "版 1 のデータセットの推論パッケージは items を持てません"
         )
     if items is None and info.get("format_version") == ITEMS_BUNDLE_VERSION:
         raise ValueError(
-            f"版 {ITEMS_BUNDLE_VERSION} の一式には items (版 2 のデータ"
-            "セットの 1 件の扱い) が要ります"
+            f"版 {ITEMS_BUNDLE_VERSION} の推論パッケージには items (版 2 のデータ"
+            "セットの 1 件の扱い) が必要です"
         )
     if items is None:
         return
     if info.get("format_version") != ITEMS_BUNDLE_VERSION:
         raise ValueError(
-            f"items を持つ一式は版 {ITEMS_BUNDLE_VERSION} にしてください"
+            f"items を持つ推論パッケージは版 {ITEMS_BUNDLE_VERSION} にしてください"
         )
     if bundle.form not in ITEM_FORMS:
         raise ValueError(
-            f"版 2 のデータセットの一式の出力の形は {', '.join(ITEM_FORMS)}"
+            f"版 2 のデータセットの推論パッケージの出力の形は {', '.join(ITEM_FORMS)}"
             f" だけです (今は {bundle.form})"
         )
 
@@ -1889,7 +1889,7 @@ def check_items_bundle(bundle: Bundle) -> None:
             "ません"
         )
     if bundle.form == "mask" and not items.get("values"):
-        raise ValueError("領域の一式の items には values が要ります")
+        raise ValueError("領域の推論パッケージの items には values が必要です")
 
 
 def check_entries(info: dict) -> None:
@@ -2052,7 +2052,7 @@ def bundle_notes(
         columns = [columns] if isinstance(columns, str) else columns or []
         if spec["op"] == "clip" and target in columns:
             notes.append(
-                f"目的の列 {target} を外れ値で切り詰めているので, 予測は "
+                f"目的変数の列 {target} を外れ値で切り詰めているので, 予測は "
                 "切り詰めた範囲の値になります"
             )
 
@@ -2156,7 +2156,7 @@ def make_bundle(
         if not overwrite:
             raise FileExistsError(f"{final} は既にあります")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論の一式ではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
 
     # 確率の補正の選び方
     if calibrate is not None and calibrate not in CALIBRATE_METHODS:
@@ -2197,7 +2197,7 @@ def make_bundle(
         full = read_dataset(data_dir, frames=True)
     if isinstance(full, ItemDataset):
         if target_scale is not None:
-            raise ValueError("版 2 のデータセットの一式に target_scale は"
+            raise ValueError("版 2 のデータセットの推論パッケージに target_scale は"
                              "使えません")
         kinds, item_info = item_fields(
             full, role, form, output_options, target, items
@@ -2205,7 +2205,7 @@ def make_bundle(
         check_point_count(spec_dict, inputs, item_info)
     elif data_dir is not None:
         if items is not None:
-            raise ValueError("items は版 2 のデータセットの一式だけに使え"
+            raise ValueError("items は版 2 のデータセットの推論パッケージだけに使え"
                              "ます")
         if isinstance(target_scale, str):
             target_scale = train_scale(full, target_scale)
@@ -2274,7 +2274,7 @@ def make_bundle(
             bundle.column_output and bundle.form == "class"
         ):
             raise ValueError(
-                "確率の補正 (calibrate) は, 版 1 のデータセットの分類の一式"
+                "確率の補正 (calibrate) は, 版 1 のデータセットの分類の推論パッケージ"
                 f"だけに使えます (今は出力の形 {bundle.form})"
             )
         # 結論と意思決定の決め方は重い推論の前に確かめる (列の出力だけ)
@@ -2292,7 +2292,7 @@ def make_bundle(
             errors = check_decision(decision, bundle)
             if isinstance(decision.get("current"), dict):
                 errors.append(
-                    "一式の既定値の current は列の名前にしてください "
+                    "推論パッケージの既定値の current は列の名前にしてください "
                     "(決まりで書いた今のやり方は, たどり直しで渡す)"
                 )
             if errors:
@@ -2437,7 +2437,7 @@ def make_ready_bundle(
         if not overwrite:
             raise FileExistsError(f"{final} は既にあります")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論の一式ではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
     if library not in READY_LIBRARIES:
         raise ValueError(
             f"既製のモデルの出どころ {library} はありません (出どころ: "
@@ -2445,12 +2445,12 @@ def make_ready_bundle(
         )
     if form not in READY_FORMS:
         raise ValueError(
-            f"既製のモデルの一式の出力の形 {form} はありません (形: "
+            f"既製のモデルの推論パッケージの出力の形 {form} はありません (形: "
             f"{', '.join(READY_FORMS)})"
         )
     if form == "vector" and conclusion:
         raise ValueError(
-            "既製のモデルの埋め込みの一式は結論の決め方を持てません"
+            "既製のモデルの埋め込みの推論パッケージは結論の決め方を持てません"
         )
 
     # 重みの説明 (種類の名前の表と前処理) と, 1 つのノードの定義
@@ -2679,7 +2679,7 @@ def ready_record(
     }
     ready["license"]["redistributable"] = record["redistributable"]
     notes = list(notes) + [
-        f"重みは一式に写さず, 使うときに {library} の {model} の "
+        f"重みは推論パッケージにコピーせず, 使うときに {library} の {model} の "
         f"{version} を出どころから読み, hash "
         f"({record['sha256'][:12]}…) で確認します"
     ]
@@ -2808,17 +2808,17 @@ def noise_fields(
     # データセットの要る項目は使えない
     if target_scale is not None or items is not None or target is not None:
         raise ValueError(
-            "雑音だけの一式 (データセット無し) に target_scale, items, "
+            "ノイズだけの推論パッケージ (データセット無し) に target_scale, items, "
             "target は使えません"
         )
     if not procedure:
         raise ValueError(
-            "雑音だけの一式 (データセット無し) には雑音から始まる手順 "
-            "(procedure) が要ります"
+            "ノイズだけの推論パッケージ (データセット無し) にはノイズから始まる手順 "
+            "(procedure) が必要です"
         )
     if form is None:
         raise ValueError(
-            "雑音だけの一式 (データセット無し) では出力の形 (form) を選んで"
+            "ノイズだけの推論パッケージ (データセット無し) では出力の形 (form) を選んで"
             "ください"
         )
     if form == "ranking":
@@ -2837,7 +2837,7 @@ def noise_fields(
         if output.get("columns") is None:
             raise ValueError(
                 "表の出力の形 (table) には output_options の columns (列の"
-                "符号化の並びか, その JSON のファイル) が要ります"
+                "符号化の並びか, その JSON のファイル) が必要です"
             )
         output["columns"] = plain(read_table_columns(output["columns"]))
         errors = check_table_columns(output["columns"])
@@ -3034,7 +3034,7 @@ def output_fields(
         form = form_of_task(task)
     if form == "table":
         raise ValueError(
-            "表の出力の形 (table) は雑音だけの一式 (データセット無し) だけに"
+            "表の出力の形 (table) はノイズだけの推論パッケージ (データセット無し) だけに"
             "使えます"
         )
     if form == "ranking":
@@ -3330,10 +3330,10 @@ def check_note(check: dict) -> str:
     """
     # 前処理の外でしたことの書き忘れを疑う
     note = (
-        f"{check['split']} の分割を一式で推論した {check['metric']} "
+        f"{check['split']} の分割を推論パッケージで推論した {check['metric']} "
         f"{check['value']:.4g} が, 実験の記録 {check['recorded']:.4g} と"
         "合いません. 学習のスクリプトが前処理の外でしたこと (並びの先頭の"
-        "番号 prepend, 目的の値の標準化 target_scale など) を一式に書いたか"
+        "番号 prepend, 目的の値の標準化 target_scale など) を推論パッケージに書いたか"
         "確認してください (学習のスクリプトが指標を元の単位でない値や違う"
         "決まりで求めている場合も合いません)"
     )
@@ -3613,7 +3613,7 @@ def item_check_note(check: dict) -> str:
     """
     # 1 件の扱いの書き違いを疑う
     note = (
-        f"{check['split']} の分割を一式で推論した {check['metric']} "
+        f"{check['split']} の分割を推論パッケージで推論した {check['metric']} "
         f"{check['value']:.4g} が, 実験の記録 {check['recorded']:.4g} と"
         "合いません. 1 件の扱い (items の prepare, 点の数 points と "
         "target_points, 乱数の種 seed, 領域の値 values) が学習のスクリプト"

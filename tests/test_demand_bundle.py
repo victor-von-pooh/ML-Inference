@@ -545,9 +545,9 @@ def test_order_decision(tmp_path: Path) -> None:
     assert pd.isna(found["frame"].loc[0, "order"])
 
     # 結論の決め方とたどり直しは誤り
-    with pytest.raises(ValueError, match="需要の一式には"):
+    with pytest.raises(ValueError, match="需要の推論パッケージには"):
         infer(bundle, rows, rules={"min_confidence": 0.5})
-    with pytest.raises(ValueError, match="需要の一式には"):
+    with pytest.raises(ValueError, match="需要の推論パッケージには"):
         backtest(bundle, rows, quest)
 
 
@@ -778,14 +778,14 @@ def test_demand_sources(
 
     # 版 13 までしか知らない読む側と, 食い違う一式
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 13)
-    with pytest.raises(ValueError, match="format_version 14 の一式"):
+    with pytest.raises(ValueError, match="format_version 14 の推論パッケージ"):
         load_bundle(tmp_path / "bundle")
     monkeypatch.undo()
     path = tmp_path / "bundle" / "inference.yaml"
     info = yaml.safe_load(path.read_text("utf-8"))
-    for change, words in (({"format_version": 13}, "demand を持つ一式"),
+    for change, words in (({"format_version": 13}, "demand を持つ推論パッケージ"),
                           ({"output": {"form": "value"}}, "distribution"),
-                          ({"role": "effect"}, "受け持ち"),
+                          ({"role": "effect"}, "役割"),
                           ({"output": {"form": "distribution",
                                        "quantiles": [0.5]}},
                            "output.quantiles"),

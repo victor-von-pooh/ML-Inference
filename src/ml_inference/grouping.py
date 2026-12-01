@@ -73,7 +73,7 @@ FAR_COLUMN = "far"
 FAR_TOLERANCE = (1e-6, 1e-9)
 
 # 学習の表を渡さずに作った一式の注意
-NO_FAR = "学習の表を渡さなかったので, 群の中心から遠い行に目印を付けません"
+NO_FAR = "学習の表を渡さなかったので, グループの中心から遠い行に目印を付けません"
 
 # 作るときに確かめる 0 の行の数
 PROBE_ROWS = 2
@@ -238,17 +238,17 @@ def read_centers(path: Path) -> dict:
     """
     # 群の数, 列の符号化, 群の中心
     if not path.is_file():
-        raise FileNotFoundError(f"列の符号化と群の中心 {path} がありません")
+        raise FileNotFoundError(f"列の符号化とグループの中心 {path} がありません")
     loaded = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(loaded, dict):
         raise ValueError(f"{path.name} が辞書ではありません")
     errors = []
     k = loaded.get("k")
     if not is_whole(k, 2):
-        errors.append("k (群の数) は 2 以上の整数にしてください")
+        errors.append("k (グループの数) は 2 以上の整数にしてください")
     if ("encoding" in loaded) == ("ready" in loaded):
         errors.append("encoding (列の符号化) か ready (埋め込みを作った既製"
-                      "のモデル) のどちらか 1 つが要ります")
+                      "のモデル) のどちらか 1 つが必要です")
     elif "encoding" in loaded:
         errors.extend(check_encoding(loaded["encoding"]))
     else:
@@ -260,7 +260,7 @@ def read_centers(path: Path) -> dict:
     if centers.ndim != 2 or centers.shape[1] < 1 or (
         is_whole(k, 2) and len(centers) != k
     ) or not np.isfinite(centers).all():
-        errors.append("centers は (群の数, 埋め込みの幅) の数の並びにして"
+        errors.append("centers は (グループの数, 埋め込みの幅) の数の並びにして"
                       "ください")
     if errors:
         raise ValueError(f"{path.name} の誤り: " + " / ".join(errors))
@@ -294,7 +294,7 @@ def check_centers_ready(ready: Any) -> list[str]:
         errors.append(f"ready に知らない欄があります: {', '.join(unknown)}")
     for key in ("library", "model", "weights"):
         if not isinstance(ready.get(key), str) or not ready.get(key):
-            errors.append(f"ready.{key} に名前の文字が要ります")
+            errors.append(f"ready.{key} に名前の文字が必要です")
     sha256 = ready.get("sha256")
     if not isinstance(sha256, str) or len(sha256) != 64 or any(
         c not in "0123456789abcdef" for c in sha256
@@ -355,7 +355,7 @@ def read_assignments(path: Path, k: int) -> tuple[Optional[str], pd.Series]:
     """
     # 行を見分ける列, group, split の 3 列 (行を見分ける値は文字のまま)
     if not path.is_file():
-        raise FileNotFoundError(f"群の割り当ての表 {path} がありません")
+        raise FileNotFoundError(f"グループの割り当ての表 {path} がありません")
     table = pd.read_csv(path, dtype=str, keep_default_na=False)
     columns = list(table.columns)
     if len(columns) != 3 or tuple(columns[1:]) != ASSIGNMENT_COLUMNS:
@@ -437,14 +437,14 @@ def stability_of(evaluation: dict, k: int) -> dict:
     row = evaluation["rows"][0]
     if row.get("k") != k:
         raise ValueError(
-            f"群の安定性の k {row.get('k')} が, 群の中心の数 {k} と違います"
+            f"グループの安定性の k {row.get('k')} が, グループの中心の数 {k} と違います"
         )
     names = [f"{name}{end}" for name in STABILITY_METRICS
              for end in ("", "_baseline", "_diff")]
     wrong = [name for name in names if not is_number(row.get(name))]
     if wrong:
         raise ValueError(
-            f"群の安定性の行の {', '.join(wrong)} が数ではありません"
+            f"グループの安定性の行の {', '.join(wrong)} が数ではありません"
         )
     stability = {**copy.deepcopy(row),
                  "baseline": evaluation.get("baseline"),
@@ -482,13 +482,13 @@ def summary_of(evaluation: dict, k: int, names: list) -> tuple[list, list]:
     groups = [row.get("group") for row in rows]
     if groups != [*range(k), ALL_ROWS]:
         raise ValueError(
-            f"群の要約の group は 0 から {k - 1} と最後の {ALL_ROWS} に"
+            f"グループの要約の group は 0 から {k - 1} と最後の {ALL_ROWS} に"
             "してください"
         )
     columns = [key for key in rows[-1] if key not in SUMMARY_KEYS]
     if sorted(columns) != sorted(names):
         raise ValueError(
-            f"群の要約の列 ({', '.join(columns)}) が, 列の符号化の列 "
+            f"グループの要約の列 ({', '.join(columns)}) が, 列の符号化の列 "
             f"({', '.join(names)}) と違います"
         )
     found = (rows, columns)
@@ -515,14 +515,14 @@ def check_group_info(info: dict) -> list[str]:
     ready = version in READY_GROUP_VERSIONS
     group = info.get("group")
     if not isinstance(group, dict):
-        return [f"版 {version} の一式には group (群の中心) が要ります"]
+        return [f"版 {version} の推論パッケージには group (グループの中心) が必要です"]
     errors = []
     unknown = [str(k) for k in group if k not in GROUP_KEYS]
     if unknown:
         errors.append(f"group の知らない項目: {', '.join(unknown)}")
     name = group.get("centers")
     if not isinstance(name, str) or not name or Path(name).name != name:
-        errors.append("group.centers は一式の中のファイルの名前にして"
+        errors.append("group.centers は推論パッケージの中のファイルの名前にして"
                       "ください")
     if not is_whole(group.get("k"), 2):
         errors.append("group.k は 2 以上の整数にしてください")
@@ -538,9 +538,9 @@ def check_group_info(info: dict) -> list[str]:
     if group.get("id") is not None and not isinstance(group["id"], str):
         errors.append("group.id は列の名前か null にしてください")
     if not isinstance(group.get("stability"), dict):
-        errors.append("group.stability は群の安定性の辞書にしてください")
+        errors.append("group.stability はグループの安定性の辞書にしてください")
     if not isinstance(group.get("summary"), list):
-        errors.append("group.summary は群の要約の行の並びにしてください")
+        errors.append("group.summary はグループの要約の行の並びにしてください")
     check = group.get("check")
     if check is not None and not (
         isinstance(check, dict) and is_whole(check.get("rows"), 1)
@@ -552,8 +552,8 @@ def check_group_info(info: dict) -> list[str]:
         errors.extend(check_far(group.get("far"), group.get("k")))
     elif group.get("far") is not None:
         errors.append(
-            f"版 {version} の一式は group.far を持てません (遠さの上限を持つ"
-            f"一式は版 {FAR_GROUP_BUNDLE_VERSION} か "
+            f"版 {version} の推論パッケージは group.far を持てません (遠さの上限を持つ"
+            f"推論パッケージは版 {FAR_GROUP_BUNDLE_VERSION} か "
             f"{READY_FAR_GROUP_BUNDLE_VERSION})"
         )
     if ready:
@@ -564,19 +564,19 @@ def check_group_info(info: dict) -> list[str]:
             if info.get(k) is not None]
     if held:
         errors.append(
-            f"群分けの一式の {', '.join(held)} は null にしてください "
+            f"グループ分けの推論パッケージの {', '.join(held)} は null にしてください "
             "(データセットと正解を持たないため)"
         )
     if info.get("conclusion"):
-        errors.append("群分けの一式は結論の決め方の既定値を持てません")
+        errors.append("グループ分けの推論パッケージは結論の決め方の既定値を持てません")
     if info.get("inputs"):
-        errors.append("群分けの一式の inputs は空にしてください (入力は "
+        errors.append("グループ分けの推論パッケージの inputs は空にしてください (入力は "
                       "符号化した行の特徴 x か画像に決まっています)")
     if info.get("role") != "group":
-        errors.append("群分けの一式の role は group にしてください")
+        errors.append("グループ分けの推論パッケージの role は group にしてください")
     model = info.get("model") if isinstance(info.get("model"), dict) else {}
     if model.get("target_scale") is not None or model.get("output"):
-        errors.append("群分けの一式は model.target_scale と model.output を"
+        errors.append("グループ分けの推論パッケージは model.target_scale と model.output を"
                       "持てません")
 
     return errors
@@ -600,20 +600,20 @@ def check_ready_group(info: dict) -> list[str]:
     # ready が要り, 重みは出どころから. 符号化した行の幅を持たず, 行を
     # 見分ける列と群の要約の列は画像の読み込みの表の列
     if info.get("ready") is None:
-        return [f"版 {info.get('format_version')} の一式には ready (既製の"
-                "モデルの出どころと前処理) が要ります"]
+        return [f"版 {info.get('format_version')} の推論パッケージには ready (既製の"
+                "モデルの出どころと前処理) が必要です"]
     errors = check_ready(info["ready"])
     model = info.get("model") if isinstance(info.get("model"), dict) else {}
     errors.extend(check_sourced(model))
     group = info["group"]
     if group.get("features") is not None:
-        errors.append("既製の埋め込みの群分けの一式の group.features は null"
+        errors.append("既製の埋め込みのグループ分けの推論パッケージの group.features は null"
                       "にしてください")
     if group.get("id") != READY_ID:
-        errors.append(f"既製の埋め込みの群分けの一式の group.id は "
+        errors.append(f"既製の埋め込みのグループ分けの推論パッケージの group.id は "
                       f"{READY_ID} にしてください")
     if group.get("columns") != list(READY_COLUMNS):
-        errors.append("既製の埋め込みの群分けの一式の group.columns は "
+        errors.append("既製の埋め込みのグループ分けの推論パッケージの group.columns は "
                       f"[{', '.join(READY_COLUMNS)}] にしてください")
 
     return errors
@@ -653,7 +653,7 @@ def check_far(far: Any, k: Any) -> list[str]:
         is_whole(k, 2) and len(thresholds) != k
     ) or not all(t is None or (is_number(t) and t >= 0)
                  for t in thresholds):
-        errors.append("group.far.thresholds は群の数の長さの, 0 以上の数か "
+        errors.append("group.far.thresholds はグループの数の長さの, 0 以上の数か "
                       "null の並びにしてください")
 
     return errors
@@ -685,13 +685,13 @@ def check_group_spec(spec: dict, features: int) -> None:
     inputs = list(spec.get("inputs") or {})
     if inputs != [FEATURE_INPUT]:
         raise ValueError(
-            f"群分けの一式のモデルの入力は {FEATURE_INPUT} の 1 つにして"
+            f"グループ分けの推論パッケージのモデルの入力は {FEATURE_INPUT} の 1 つにして"
             f"ください (今は {', '.join(map(str, inputs)) or '無し'})"
         )
     if EMBEDDING_OUTPUT not in (spec.get("outputs") or {}):
         raise ValueError(
-            f"群分けの一式のモデルの出力に {EMBEDDING_OUTPUT} が要ります "
-            "(行の埋め込みを群の中心に割り当てるため)"
+            f"グループ分けの推論パッケージのモデルの出力に {EMBEDDING_OUTPUT} が必要です "
+            "(行の埋め込みをグループの中心に割り当てるため)"
         )
     shape = (spec["inputs"][FEATURE_INPUT] or {}).get("shape")
     if isinstance(shape, list) and shape and shape[-1] is not None and (
@@ -943,7 +943,7 @@ def assign_frame(
     missing = [c for c in group["columns"] if c not in frame.columns]
     if missing:
         raise ValueError(
-            f"表に群を作る列 {', '.join(missing)} がありません (列: "
+            f"表にグループを作る列 {', '.join(missing)} がありません (列: "
             f"{', '.join(map(str, frame.columns))})"
         )
     encoding = bundle.cache["group_encoding"]
@@ -1079,14 +1079,14 @@ def predict_group(
     if bundle.from_ready:
         if options:
             raise ValueError(
-                "既製の埋め込みの群分けの一式は画像を一式の前処理で読むので, "
+                "既製の埋め込みのグループ分けの推論パッケージは画像を推論パッケージの前処理で読むので, "
                 "読み込みの設定 (options) は使えません"
             )
         frame, reasons, labels, distance = assign_images(
             bundle, source, batch_size, device
         )
     else:
-        frame = read_table(source, options, "群に割り当てる表")
+        frame = read_table(source, options, "グループに割り当てる表")
         reasons, labels, distance = assign_frame(bundle, frame, batch_size,
                                                  device)
 
@@ -1204,7 +1204,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     if spec is not None and not spec.is_file():
         raise ValueError(
             f"モデルの定義 {spec} がありません (仮のモデルで学習した実験"
-            "は一式にできません. 定義を置いて学習し直してください)"
+            "は推論パッケージにできません. 定義を置いて学習し直してください)"
         )
 
     # 列の符号化 (か既製のモデル) と群の中心, 割り当て, 群の安定性と
@@ -1214,7 +1214,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     key, assignments = read_assignments(root / ASSIGNMENT_FILE, k)
     if ready and key != READY_ID:
         raise ValueError(
-            f"既製の埋め込みの群の割り当ての表の行を見分ける列は {READY_ID} "
+            f"既製の埋め込みのグループの割り当ての表の行を見分ける列は {READY_ID} "
             f"(写真の場所) にしてください (今は {key or ROW_KEY})"
         )
     stability = stability_of(read_evaluation(root / STABILITY_FILE), k)
@@ -1262,7 +1262,7 @@ def assign_data(
     # 既製の埋め込みは読めた写真だけ (骨組みの割り当ての表も読めた写真
     # だけ)
     if bundle.from_ready:
-        what = "群に分けた写真"
+        what = "グループに分けた写真"
         frame, reasons, labels, distance = assign_images(bundle, data,
                                                          batch_size, "cpu")
         read = np.array([r in ("", NOT_FINITE) for r in reasons],
@@ -1303,21 +1303,21 @@ def data_check(
     # 比べるのは, 行の数と行を見分ける列の値の並びがそろう場合だけ
     expected = sources["assignments"]
     if len(frame) != len(expected):
-        note = (f"{what}の行の数 {len(frame)} が, 実験の群の割り当ての行の"
+        note = (f"{what}の行の数 {len(frame)} が, 実験のグループの割り当ての行の"
                 f"数 {len(expected)} と違うので, 割り当て直しを比べません")
         return None, [note]
     key = sources["id"]
     if key is not None and (key not in frame.columns or list(
         frame[key].astype(str)
     ) != list(map(str, expected.index))):
-        note = (f"{what}の行を見分ける列 {key} の値の並びが実験の群の割り"
+        note = (f"{what}の行を見分ける列 {key} の値の並びが実験のグループの割り"
                 "当てと違うので, 割り当て直しを比べません")
         return None, [note]
     agreement = float((labels == expected.to_numpy()).mean())
     notes = []
     if agreement < AGREEMENT:
         notes.append(
-            f"{what}を一式で割り当て直した群が, 実験の群の割り当てと "
+            f"{what}を推論パッケージで割り当て直したグループが, 実験のグループの割り当てと "
             f"{agreement * 100:.1f} % しか同じになりません (列の符号化か重み"
             "が学習と違う可能性があります)"
         )
@@ -1385,7 +1385,7 @@ def place_far(info: dict, far: Optional[dict], data: Any) -> None:
     if far is None:
         info["notes"].append(
             NO_FAR if data is None else
-            "学習の表で群に割り当てた行が無いので, 群の中心から遠い行に"
+            "学習の表でグループに割り当てた行が無いので, グループの中心から遠い行に"
             "目印を付けません"
         )
         return
@@ -1462,7 +1462,7 @@ def make_group_bundle(
         if not overwrite:
             raise FileExistsError(f"{final} は既にあります")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論の一式ではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
     if batch_size < 1:
         raise ValueError("batch_size は 1 以上にしてください")
 
@@ -1471,8 +1471,8 @@ def make_group_bundle(
     if sources["ready"] is not None:
         if options or pretrained is not None:
             raise ValueError(
-                "既製の埋め込みの群分けの一式には, 読み込みの設定 (options) "
-                "と pretrained を渡せません (写真は一式の前処理で読み, "
+                "既製の埋め込みのグループ分けの推論パッケージには, 読み込みの設定 (options) "
+                "と pretrained を渡せません (写真は推論パッケージの前処理で読み, "
                 "ライセンスの情報は license で渡す)"
             )
         info = make_ready_group(final, sources, name, data, license,
@@ -1480,7 +1480,7 @@ def make_group_bundle(
         return info
     if license is not None:
         raise ValueError(
-            "license は既製の埋め込みの群分けの一式だけに渡せます (学習した"
+            "license は既製の埋め込みのグループ分けの推論パッケージだけに渡せます (学習した"
             "重みのライセンスは pretrained)"
         )
 
@@ -1545,7 +1545,7 @@ def make_group_bundle(
             probe
         ).all():
             raise ValueError(
-                f"0 の行の埋め込みの形 {tuple(probe.shape)} が (件数, 群の"
+                f"0 の行の埋め込みの形 {tuple(probe.shape)} が (件数, グループの"
                 f"中心の幅 {width}) の数の配列ではありません"
             )
         info["group"] = {
@@ -1640,7 +1640,7 @@ def make_ready_group(
     if record["sha256"] != wanted["sha256"]:
         raise ValueError(
             f"{library} の {model} の重み {record['pinned_revision']} の hash "
-            f"({record['sha256'][:12]}…) が, 群の中心を作った重みの hash "
+            f"({record['sha256'][:12]}…) が, グループの中心を作った重みの hash "
             f"({wanted['sha256'][:12]}…) と違います"
         )
 
@@ -1651,7 +1651,7 @@ def make_ready_group(
     found_width = check_head(embedder, int(ready["preprocess"]["crop"]))
     if found_width != width:
         raise ValueError(
-            f"既製のモデルの埋め込みの幅 {found_width} が, 群の中心の幅 "
+            f"既製のモデルの埋め込みの幅 {found_width} が, グループの中心の幅 "
             f"{width} と違います"
         )
 
@@ -1774,7 +1774,7 @@ def check_group_bundle(bundle: Bundle) -> None:
         group["k"], group["features"], group["width"]
     ) or sorted(names) != sorted(group["columns"]):
         raise ValueError(
-            f"{group['centers']} の群の数, 列, 符号化した行の幅, 埋め込みの"
+            f"{group['centers']} のグループの数, 列, 符号化した行の幅, 埋め込みの"
             "幅が group の欄と違います"
         )
     check_group_spec(bundle.spec, group["features"])
@@ -1814,7 +1814,7 @@ def check_ready_centers(bundle: Bundle, found: dict) -> None:
     if (found["k"], found["centers"].shape[1]) != (group["k"],
                                                      group["width"]):
         raise ValueError(
-            f"{group['centers']} の群の数と埋め込みの幅が group の欄と"
+            f"{group['centers']} のグループの数と埋め込みの幅が group の欄と"
             "違います"
         )
     ready = bundle.info["ready"]
@@ -1823,8 +1823,8 @@ def check_ready_centers(bundle: Bundle, found: dict) -> None:
         ready["library"], ready["model"]
     ) or hashes != {wanted["sha256"]}:
         raise ValueError(
-            f"{group['centers']} の群の中心を作った既製のモデルか重みの hash"
-            " が, 一式の ready と model.pretrained と違います"
+            f"{group['centers']} のグループの中心を作った既製のモデルか重みの hash"
+            " が, 推論パッケージの ready と model.pretrained と違います"
         )
 
 
@@ -1856,7 +1856,7 @@ def frame_column(
     # 予測の列と同じ名前の元の列は「(入力)」付き
     key = f"{name} (入力)" if name in added else name
     if key not in prediction.columns:
-        raise ValueError(f"予測の表に群を作る列 {key} がありません")
+        raise ValueError(f"予測の表にグループを作る列 {key} がありません")
     column = prediction[key]
 
     return column
@@ -1890,7 +1890,7 @@ def group_summary(
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
     if not bundle.from_group:
-        raise ValueError("group_summary は群分けの一式だけに使えます")
+        raise ValueError("group_summary はグループ分けの推論パッケージだけに使えます")
     group = bundle.info["group"]
     done = prediction[prediction["status"] == OK]
     if done.empty:
@@ -1998,7 +1998,7 @@ def group_representatives(
         bundle = load_bundle(bundle)
     if not bundle.from_group:
         raise ValueError(
-            "group_representatives は群分けの一式だけに使えます"
+            "group_representatives はグループ分けの推論パッケージだけに使えます"
         )
     if not is_whole(count, 1):
         raise ValueError(
@@ -2071,7 +2071,7 @@ def group_far(
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
     if not bundle.from_group:
-        raise ValueError("group_far は群分けの一式だけに使えます")
+        raise ValueError("group_far はグループ分けの推論パッケージだけに使えます")
     limits = bundle.info["group"].get("far")
     if limits is None:
         return None
@@ -2113,12 +2113,12 @@ def far_sentence(far: dict) -> str:
     # 分位点は百分率
     point = f"{far['quantile'] * 100:g} % 点"
     if not far["rows"]:
-        sentence = ("群の中心から学習のときより遠い行は無い (群ごとの学習の"
+        sentence = ("グループの中心から学習のときより遠い行は無い (グループごとの学習の"
                     f"行の距離の {point}まで)")
         return sentence
-    counts = ", ".join(f"群 {row['group']} {row['rows']:,} 行"
+    counts = ", ".join(f"グループ {row['group']} {row['rows']:,} 行"
                        for row in far["groups"] if row["rows"])
-    sentence = (f"{far['rows']:,} 行は群の中心から学習のときより遠い (群ごと"
+    sentence = (f"{far['rows']:,} 行はグループの中心から学習のときより遠い (グループごと"
                 f"の学習の行の距離の {point}を超える. {counts})")
 
     return sentence
@@ -2143,7 +2143,7 @@ def stability_sentence(stability: dict) -> str:
                                  str(stability.get("method")))
     baseline = stability.get("baseline") or "比べる相手"
     sentence = (
-        f"学習の群の安定性 ({method}, {stability.get('repeats')} 回): 調整"
+        f"学習のグループの安定性 ({method}, {stability.get('repeats')} 回): 調整"
         f"ランド指数 {stability['ari']:.3f} (最も低い "
         f"{stability['ari_min']:.3f}), シルエット係数 "
         f"{stability['silhouette']:.3f}. {baseline}は "
@@ -2188,13 +2188,13 @@ def conclude_groups(bundle: Bundle, prediction: pd.DataFrame) -> dict:
         "far": group_far(bundle, prediction),
     }
     head = (f"{summary['rows']:,} 行のうち {summary['predicted']:,} 行を "
-            f"{group['k']} 個の群に割り当てた")
+            f"{group['k']} 個のグループに割り当てた")
     if summary["skipped"]:
         head += f" ({summary['skipped']:,} 行は割り当てられず)"
     sentences = [head]
     if groups:
         sentences.append(", ".join(
-            f"群 {row['group']} {row['rows']:,} 行 "
+            f"グループ {row['group']} {row['rows']:,} 行 "
             f"({row['share'] * 100:.1f} %)" for row in groups[:-1]
         ))
         if summary["far"] is not None:

@@ -31,7 +31,7 @@ EVALUATION_FILE = "evaluations/anomaly_{split}.json"
 SCORER_VERSION = 1
 
 # 度合いの決め方と, 文に使う名前 (骨組みの SCORE_NAMES と同じ)
-SCORE_NAMES = {"autoencoder": "自己符号化器の再構成の誤差",
+SCORE_NAMES = {"autoencoder": "オートエンコーダーの再構成の誤差",
                "distance": "学習用の正常の行の中心からの距離"}
 
 # 度合いの決め方の成果物の鍵
@@ -75,7 +75,7 @@ OK = "ok"
 SKIPPED = "skipped"
 
 # 度合いが数でない行の理由
-NOT_FINITE = "度合いが数ではありません"
+NOT_FINITE = "異常スコアが数ではありません"
 
 # 振り分けで書ける項目と, 足す列
 TRIAGE_KEYS = ("type", "capacity")
@@ -152,12 +152,12 @@ def check_scorer(scorer: Any) -> list[str]:
     """
     # 版と決め方
     if not isinstance(scorer, dict):
-        return ["度合いの決め方が辞書ではありません"]
+        return ["異常スコアの決め方が辞書ではありません"]
     version = scorer.get("format_version")
     if version != SCORER_VERSION:
-        return [f"度合いの決め方の版 {version} は読めません (版 "
+        return [f"異常スコアの決め方の版 {version} は読めません (版 "
                 f"{SCORER_VERSION} だけ)"]
-    errors = [f"度合いの決め方に {key} がありません"
+    errors = [f"異常スコアの決め方に {key} がありません"
               for key in SCORER_KEYS if key not in scorer]
     if errors:
         return errors
@@ -193,16 +193,16 @@ def check_scorer(scorer: Any) -> list[str]:
     model, distance = scorer["model"], scorer["distance"]
     if score == "autoencoder":
         if distance is not None:
-            errors.append("自己符号化器の distance は null にしてください")
+            errors.append("オートエンコーダーの distance は null にしてください")
         if not isinstance(model, dict) or not all(
             isinstance(model.get(key), str) and model[key]
             for key in ("input", "output")
         ):
-            errors.append("自己符号化器の model は input と output の名前"
+            errors.append("オートエンコーダーの model は input と output の名前"
                           "にしてください")
     elif score == "distance":
         if model is not None:
-            errors.append("距離に基づく度合いの model は null にして"
+            errors.append("距離に基づく異常スコアの model は null にして"
                           "ください")
         width = len(features)
         if not isinstance(distance, dict) or not finite_matrix(
@@ -261,7 +261,7 @@ def read_scorer(path: Path) -> dict:
     """
     # JSON の外の NaN と Infinity も誤り
     if not path.is_file():
-        raise FileNotFoundError(f"度合いの決め方 {path} がありません")
+        raise FileNotFoundError(f"異常スコアの決め方 {path} がありません")
     try:
         scorer = json.loads(path.read_text(encoding="utf-8"),
                             parse_constant=refuse_constant)
@@ -335,7 +335,7 @@ def read_scores(path: Path, key: str) -> pd.DataFrame:
     """
     # 行の id は文字 (先頭の 0 などを残すため)
     if not path.is_file():
-        raise FileNotFoundError(f"行ごとの度合いの表 {path} がありません")
+        raise FileNotFoundError(f"行ごとの異常スコアの表 {path} がありません")
     scores = pd.read_csv(path, dtype={key: str}, keep_default_na=False,
                          na_values=[""])
     expected = [key, *SCORES_COLUMNS]
@@ -427,7 +427,7 @@ def run_sources(run: Union[str, Path]) -> dict:
         if not spec.is_file():
             raise ValueError(
                 f"モデルの定義 {spec} がありません (仮のモデル "
-                "PlaceholderModel で学習した実験は一式にできません. 定義を"
+                "PlaceholderModel で学習した実験は推論パッケージにできません. 定義を"
                 "置いて学習し直してください)"
             )
     sources = {
@@ -457,7 +457,7 @@ def check_anomaly_info(info: dict) -> list[str]:
     # 欄と出力の形
     anomaly = info.get("anomaly")
     if not isinstance(anomaly, dict):
-        return [f"版 {ANOMALY_BUNDLE_VERSION} の一式には anomaly が要ります"]
+        return [f"版 {ANOMALY_BUNDLE_VERSION} の推論パッケージには anomaly が必要です"]
     errors = [f"anomaly に {key} がありません"
               for key in ANOMALY_KEYS if key not in anomaly]
     unknown = [str(key) for key in anomaly if key not in ANOMALY_KEYS]
@@ -467,8 +467,8 @@ def check_anomaly_info(info: dict) -> list[str]:
     output = info.get("output") if isinstance(info.get("output"),
                                               dict) else {}
     if output.get("form") != "value":
-        errors.append(f"版 {ANOMALY_BUNDLE_VERSION} の一式の出力の形は "
-                      "value (行ごとの異常の度合い) にしてください")
+        errors.append(f"版 {ANOMALY_BUNDLE_VERSION} の推論パッケージの出力の形は "
+                      "value (行ごとの異常スコア) にしてください")
     if errors:
         return errors
 
@@ -479,9 +479,9 @@ def check_anomaly_info(info: dict) -> list[str]:
         errors.append(f"anomaly.score は {', '.join(SCORE_NAMES)} の"
                       "どちらかにしてください")
     elif score == "autoencoder" and not isinstance(model, dict):
-        errors.append("自己符号化器の一式には model が要ります")
+        errors.append("オートエンコーダーの推論パッケージには model が必要です")
     elif score == "distance" and model is not None:
-        errors.append("距離に基づく度合いの一式の model は null にして"
+        errors.append("距離に基づく異常スコアの推論パッケージの model は null にして"
                       "ください")
     for key in ("scorer", "recipe"):
         if not isinstance(anomaly[key], str) or not anomaly[key]:
@@ -518,13 +518,13 @@ def check_anomaly_spec(spec: dict, names: dict) -> None:
     inputs = list(spec.get("inputs") or {})
     if inputs != [names["input"]]:
         raise ValueError(
-            f"自己符号化器の入力は {names['input']} の 1 つにしてください "
+            f"オートエンコーダーの入力は {names['input']} の 1 つにしてください "
             f"(今は {', '.join(inputs) or '無し'})"
         )
     outputs = spec.get("outputs") or {}
     if names["output"] not in outputs:
         raise ValueError(
-            f"自己符号化器の出力に {names['output']} がありません (出力: "
+            f"オートエンコーダーの出力に {names['output']} がありません (出力: "
             f"{', '.join(map(str, outputs)) or '無し'})"
         )
 
@@ -798,7 +798,7 @@ def predict_anomaly(
         表でない場合と, 前処理に要る列が無い場合
     """
     # 表の読み込みと前処理, 出せる行だけの度合い
-    frame = read_table(source, options, "異常の度合いを出す表")
+    frame = read_table(source, options, "異常スコアを出す表")
     x, reasons = row_features(bundle.cache["anomaly_dataset"], frame)
     features = bundle.info["anomaly"]["features"]
     scores = np.full(len(x), math.nan)
@@ -898,7 +898,7 @@ def score_check(
     key = id_column(bundle, prediction)
     if key is None:
         note = (f"元の表に行の id の列 {bundle.info['anomaly']['id']} が"
-                "無いので, 一式の度合いを実験の度合いと比べません")
+                "無いので, 推論パッケージの異常スコアを実験の異常スコアと比べません")
         found = (None, [note])
         return found
     expected = sources["scores"]
@@ -909,8 +909,8 @@ def score_check(
     ids = ok[key].astype(str)
     matched = ids.isin(known.index).to_numpy()
     if not matched.any():
-        note = ("元の表の行の id が実験の行ごとの度合いの表に無いので, 一式"
-                "の度合いを実験の度合いと比べません")
+        note = ("元の表の行の id が実験の行ごとの異常スコアの表に無いので, 推論パッケージ"
+                "の異常スコアを実験の異常スコアと比べません")
         found = (None, [note])
         return found
 
@@ -925,14 +925,14 @@ def score_check(
     notes = []
     if agreement < AGREEMENT:
         notes.append(
-            f"元の表を一式で出した度合いが, 実験の度合いと "
+            f"元の表を推論パッケージで出した異常スコアが, 実験の異常スコアと "
             f"{agreement * 100:.1f} % の行でしか同じになりません (前処理の"
             "レシピか重みが学習と違う可能性があります)"
         )
     if check["rows"] < len(expected):
         notes.append(
-            f"実験の行ごとの度合いの {len(expected):,} 行のうち, 比べたのは"
-            f" {check['rows']:,} 行です (元の表に無い行か, 度合いを出せない"
+            f"実験の行ごとの異常スコアの {len(expected):,} 行のうち, 比べたのは"
+            f" {check['rows']:,} 行です (元の表に無い行か, 異常スコアを出せない"
             "行があります)"
         )
     found = (check, notes)
@@ -1065,7 +1065,7 @@ def make_anomaly_bundle(
         if not overwrite:
             raise FileExistsError(f"{final} は既にあります")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論の一式ではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
     if batch_size < 1:
         raise ValueError("batch_size は 1 以上にしてください")
 
@@ -1074,7 +1074,7 @@ def make_anomaly_bundle(
     scorer = sources["scorer"]
     autoencoder = scorer["score"] == "autoencoder"
     if not autoencoder and pretrained is not None:
-        raise ValueError("距離に基づく度合いの一式には pretrained を渡せ"
+        raise ValueError("距離に基づく異常スコアの推論パッケージには pretrained を渡せ"
                          "ません (モデルを持たない)")
     spec_dict: dict = {}
     records: list = []
@@ -1197,7 +1197,7 @@ def check_anomaly_bundle(bundle: Bundle) -> None:
     ]
     if mismatch:
         raise ValueError(
-            f"anomaly の {', '.join(mismatch)} が度合いの決め方 "
+            f"anomaly の {', '.join(mismatch)} が異常スコアの決め方 "
             f"{anomaly['scorer']} と違います"
         )
     bundle.cache["anomaly_scorer"] = scorer
@@ -1314,7 +1314,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     """
     # 正解の無い実験の, 分布と上位の行を人が見る文
     if not evaluations:
-        sentences = ["異常の正解の無い実験なので, 度合いの分布と上位の行を"
+        sentences = ["異常の正解の無い実験なので, 異常スコアの分布と上位の行を"
                      "人が見て確認する"]
         return sentences
     sentences = [
@@ -1366,7 +1366,7 @@ def conclude_anomaly(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
     # 件数, 分布と学習用の正常の行の 99 % 点, 実験の評価の文
     head = (f"{summary['rows']:,} 行のうち {summary['predicted']:,} 行の"
-            f"異常の度合い ({SCORE_NAMES[anomaly['score']]}) を出した")
+            f"異常スコア ({SCORE_NAMES[anomaly['score']]}) を出した")
     if summary["skipped"]:
         head += f" ({summary['skipped']:,} 行は出せず)"
     sentences = [head]
@@ -1374,7 +1374,7 @@ def conclude_anomaly(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     if found is not None:
         share = summary["beyond_normal"] / summary["predicted"] * 100
         sentences.append(
-            f"度合いの中央 {found['p50']:.3g}, 90 % 点 {found['p90']:.3g}, "
+            f"異常スコアの中央値 {found['p50']:.3g}, 90 % 点 {found['p90']:.3g}, "
             f"99 % 点 {found['p99']:.3g}, 最大 {found['max']:.3g}. 学習用の"
             f"正常の行の 99 % 点 {normal['p99']:.3g} を超えた行は "
             f"{summary['beyond_normal']:,} 行 ({share:.1f} %)"
@@ -1402,11 +1402,11 @@ def check_anomaly_decision(decision: dict) -> list[str]:
     """
     # 振り分けの型と書ける項目 (type, capacity)
     if decision.get("type") != "triage":
-        return ["異常の度合いの一式の意思決定は振り分け (type: triage) "
+        return ["異常スコアの推論パッケージの意思決定は振り分け (type: triage) "
                 "だけです"]
     errors = [
-        f"異常の度合いの一式の振り分けに書けない項目です: {key} (書けるの"
-        "は type と capacity だけ. 度合いは確率でないので損の値は使わない)"
+        f"異常スコアの推論パッケージの振り分けに書けない項目です: {key} (書けるの"
+        "は type と capacity だけ. 異常スコアは確率でないので損の値は使わない)"
         for key in decision if key not in TRIAGE_KEYS
     ]
     if not is_whole(decision.get("capacity"), 1):
@@ -1477,10 +1477,10 @@ def decide_anomaly(
     frame[ACTION_COLUMN] = action
 
     # 回す件数と度合いの下限, 上限で回さない外れた行の文と前提
-    sentence = (f"度合いの高い順に {summary['acted']:,} 件を人の確認に回す "
+    sentence = (f"異常スコアの高い順に {summary['acted']:,} 件を人の確認に回す "
                 f"(人が 1 回に確認する件数の上限 {capacity:,} 件)")
     if summary["lowest"] is not None:
-        sentence += f". 回す行の度合いは {summary['lowest']:.3g} 以上"
+        sentence += f". 回す行の異常スコアは {summary['lowest']:.3g} 以上"
     sentences = [sentence]
     if summary["left_beyond"]:
         sentences.append(
@@ -1488,9 +1488,9 @@ def decide_anomaly(
             f"ない行が {summary['left_beyond']:,} 行ある"
         )
     notes = [
-        "度合いは確率ではないので, 回す件数は損得のしきい値でなく人手の上限"
+        "異常スコアは確率ではないので, 回す件数は損得のしきい値でなく人手の上限"
         "で決めた",
-        "学習用の正常の行の分布から外れた度合いは異常の目安で, 異常かは人の"
+        "学習用の正常の行の分布から外れた異常スコアは異常の目安で, 異常かは人の"
         "確認で決める (機械学習の結果は判断の材料)",
     ]
     result = {"frame": frame, "summary": summary, "sentences": sentences,

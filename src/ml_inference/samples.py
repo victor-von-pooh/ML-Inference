@@ -48,7 +48,7 @@ def sample_spec(dataset: Dataset, outputs: int) -> dict[str, Any]:
              if step["op"] == "vocabulary"), None
         )
         if vocabulary is None:
-            raise ValueError("文の見本は, 中身の手順に vocabulary が要ります")
+            raise ValueError("文の見本は, 中身の手順に vocabulary が必要です")
         nodes: dict[str, Any] = {
             "bag": {"unit": "nn.EmbeddingBag",
                     "params": {"num_embeddings": vocabulary,
@@ -78,7 +78,7 @@ def sample_spec(dataset: Dataset, outputs: int) -> dict[str, Any]:
         inputs = {"x": {"shape": [2, width]}}
     else:
         raise ValueError(
-            f"見本の一式は表, 時系列, 文のデータだけで作れます (このデータは"
+            f"見本の推論パッケージは表, 時系列, 文のデータだけで作れます (このデータは"
             f" {kind})"
         )
     spec = {"format_version": 1, "name": "sample", "inputs": inputs,

@@ -231,7 +231,7 @@ def infer(
         return result
     if k is not None or seen is not None:
         raise ValueError(
-            "並べる件数 (k) と前に反応した品物の表 (seen) は, 並べるの一式"
+            "並べる件数 (k) と前に反応したアイテムの表 (seen) は, ランキングの推論パッケージ"
             "だけに渡せます"
         )
 
@@ -242,8 +242,8 @@ def infer(
         ahead = prediction.attrs.get("ahead")
         if ahead is None or not ahead.any():
             raise ValueError(
-                "先の行 (系列ごとに最後の分かる値より後の, 目的の列が空の行)"
-                "がありません. 予測したい行の目的の列を空にして渡してください"
+                "先の行 (系列ごとに最後の分かる値より後の, 目的変数の列が空の行)"
+                "がありません. 予測したい行の目的変数の列を空にして渡してください"
             )
         prediction = prediction[ahead].reset_index(drop=True)
     else:

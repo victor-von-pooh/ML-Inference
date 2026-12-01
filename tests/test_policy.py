@@ -346,7 +346,7 @@ def test_rejects_links_outside(tmp_path: Path, name: str) -> None:
     outside = tmp_path / name
     shutil.move(directory / name, outside)
     (directory / name).symlink_to(outside)
-    with pytest.raises(ValueError, match="一式の外"):
+    with pytest.raises(ValueError, match="推論パッケージの外"):
         load_policy(directory)
 
 
@@ -359,7 +359,7 @@ def test_rejects_links_outside(tmp_path: Path, name: str) -> None:
     ({"weights_sha256": "ABC"}, "weights_sha256"),
     (
         {"metadata": {"model": {"spec": "../cartpole/model_spec.yaml"}}},
-        "一式の外"
+        "推論パッケージの外"
     ),
     ({"metadata": {"model": {"spec": "."}}}, "ファイルではありません")
 ])

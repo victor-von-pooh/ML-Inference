@@ -210,7 +210,7 @@ def test_calibration_errors(tmp_path: Path) -> None:
     export_dataset(load_data(tmp_path / "r.csv"), recipe, tmp_path / "rd")
     one = linear_spec(1, 1)
     torch.save(build_model(one).state_dict(), tmp_path / "r.pt")
-    with pytest.raises(ValueError, match="分類の一式"):
+    with pytest.raises(ValueError, match="分類の推論パッケージ"):
         make_bundle(tmp_path / "x", one, tmp_path / "rd",
                     tmp_path / "r.pt", calibrate="platt")
 

@@ -282,7 +282,7 @@ def test_noise_bundle_requests(tmp_path: Path, table_dataset: Path) -> None:
     spec = linear_spec(width, 3)
     weights = save_weights(spec, tmp_path / "table.pt")
     make_bundle(tmp_path / "table", spec, table_dataset, weights)
-    with pytest.raises(ValueError, match="雑音だけの一式"):
+    with pytest.raises(ValueError, match="ノイズだけの推論パッケージ"):
         predict(tmp_path / "table", {"count": 2})
 
 
@@ -307,7 +307,7 @@ def test_make_noise_bundle_errors(tmp_path: Path) -> None:
         ({**DIFFUSION}, "procedure"),
         ({**DIFFUSION, "form": None, "procedure": ddim}, "form"),
         ({**DIFFUSION, "procedure": {"name": "greedy", "steps": 2,
-                                     "seed": 0}}, "雑音から始まる"),
+                                     "seed": 0}}, "ノイズから始まる"),
         ({**DIFFUSION, "procedure": ddim,
           "inputs": {"x": {"source": "features"},
                      "t": {"source": "time"}}}, "source"),

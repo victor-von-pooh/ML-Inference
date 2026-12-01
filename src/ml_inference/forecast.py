@@ -44,7 +44,7 @@ def target_values(frame: pd.DataFrame, target: str) -> pd.Series:
     if bad.any():
         examples = ", ".join(map(str, raw[bad].unique()[:3]))
         raise ValueError(
-            f"目的の列 {target} に数にできない値があります ({examples}). "
+            f"目的変数の列 {target} に数にできない値があります ({examples}). "
             "load_data で読んだ形にそろえてください"
         )
 
@@ -141,13 +141,13 @@ def forecast(
         bundle = load_bundle(bundle)
     bundle.require_column("何段も先の予測")
     if bundle.task == "classification":
-        raise ValueError("何段も先の予測は, 回帰と予測の一式だけです")
+        raise ValueError("何段も先の予測は, 回帰と予測の推論パッケージだけです")
     refuse_preprocessed(source, "何段も先の予測")
     data = read_source(bundle, source, options)
     target = bundle.dataset.info.get("target")
     if not target or target not in data.frame.columns:
         raise ValueError(
-            f"目的の列 {target} が要ります (過去の行は値を, 先の行は空を書く)"
+            f"目的変数の列 {target} が必要です (過去の行は値を, 先の行は空を書く)"
         )
     settings = lag_settings(bundle)
     order = time_order(data.frame.reset_index(drop=True), settings)

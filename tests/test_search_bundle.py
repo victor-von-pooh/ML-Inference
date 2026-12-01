@@ -416,7 +416,7 @@ def test_search_errors(
     info = yaml.safe_load(file.read_text("utf-8"))
     cases = [
         ({**info, "ready": None}, "ready"),
-        ({**info, "format_version": 8}, "search を持つ一式は版 15"),
+        ({**info, "format_version": 8}, "search を持つ推論パッケージは版 15"),
         ({**info, "search": {**info["search"], "k": 0}}, "search.k"),
         ({**info, "search": {**info["search"], "evaluation": None}},
          "search.evaluation"),
@@ -442,7 +442,7 @@ def test_search_errors(
 
     # 出どころの重みの入れ替わりで止まる推論と一式づくり
     monkeypatch.setitem(SOURCE, "scale", 2.0)
-    with pytest.raises(ValueError, match="hash が一式と違います"):
+    with pytest.raises(ValueError, match="hash が推論パッケージと違います"):
         predict(bundle, search["queries"])
     with pytest.raises(ValueError, match="索引を作った重みの hash"):
         make_search_bundle(tmp_path / "x", artifacts, license=LICENSE)

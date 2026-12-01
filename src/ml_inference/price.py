@@ -500,7 +500,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     if not spec.is_file():
         raise ValueError(
             f"モデルの定義 {spec} がありません (仮のモデル "
-            "PlaceholderModel で学習した実験は一式にできません. 定義を"
+            "PlaceholderModel で学習した実験は推論パッケージにできません. 定義を"
             "置いて学習し直してください)"
         )
     sources = {
@@ -530,14 +530,14 @@ def check_price_info(info: dict) -> list[str]:
     # 欄, 受け持ち
     price = info.get("price")
     if not isinstance(price, dict):
-        return [f"版 {PRICE_BUNDLE_VERSION} の一式には price が要ります"]
+        return [f"版 {PRICE_BUNDLE_VERSION} の推論パッケージには price が必要です"]
     errors = [f"price に {key} がありません"
               for key in PRICE_KEYS if key not in price]
     unknown = [str(key) for key in price if key not in PRICE_KEYS]
     if unknown:
         errors.append(f"price に知らない項目があります: {', '.join(unknown)}")
     if info.get("role") != "effect":
-        errors.append(f"版 {PRICE_BUNDLE_VERSION} の一式の受け持ちは "
+        errors.append(f"版 {PRICE_BUNDLE_VERSION} の推論パッケージの役割は "
                       "effect (効果を見積もる) にしてください")
     if errors:
         return errors
@@ -1224,7 +1224,7 @@ def choice_check(
     key = estimator["product"] or estimator["id"]
     frame = read_table(data, options, "元の表")
     if key not in frame.columns:
-        note = (f"元の表に鍵の列 {key} が無いので, 一式で選んだ値段を実験の"
+        note = (f"元の表に鍵の列 {key} が無いので, 推論パッケージで選んだ値段を実験の"
                 "選んだ値段と比べません")
         found = (None, [note])
         return found
@@ -1244,7 +1244,7 @@ def choice_check(
     ], dtype=bool)
     if not matched.any():
         note = ("元の表の鍵に, 実験と同じ行で選んだ鍵が無いので (商品が分割"
-                "をまたぐ表など), 一式で選んだ値段を実験の選んだ値段と比べ"
+                "をまたぐ表など), 推論パッケージで選んだ値段を実験の選んだ値段と比べ"
                 "ません")
         found = (None, [note])
         return found
@@ -1261,7 +1261,7 @@ def choice_check(
     notes = []
     if check["agreement"] < AGREEMENT:
         notes.append(
-            f"元の表で一式が選んだ値段が, 実験の選んだ値段と "
+            f"元の表で推論パッケージが選んだ値段が, 実験の選んだ値段と "
             f"{check['agreement'] * 100:.1f} % の鍵でしか同じになりません "
             "(前処理のレシピか重みが学習と違う可能性があります)"
         )
@@ -1404,7 +1404,7 @@ def make_price_bundle(
         if not overwrite:
             raise FileExistsError(f"{final} は既にあります")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論の一式ではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
     if batch_size < 1:
         raise ValueError("batch_size は 1 以上にしてください")
 
@@ -1746,9 +1746,9 @@ def check_price_decision(decision: dict) -> list[str]:
     """
     # 値段の判断の型と書ける項目 (type, candidates, max_change)
     if decision.get("type") != "price":
-        return ["値段の一式の意思決定は値段の判断 (type: price) だけです"]
+        return ["値段の推論パッケージの意思決定は値段の判断 (type: price) だけです"]
     errors = [
-        f"値段の一式の値段の判断に書けない項目です: {key} (書けるのは type, "
+        f"値段の推論パッケージの値段の判断に書けない項目です: {key} (書けるのは type, "
         "candidates, max_change だけ. 原価は表の原価の列から読む)"
         for key in decision if key not in PRICE_DECISION_KEYS
     ]
@@ -1815,7 +1815,7 @@ def decision_sentences(summary: dict) -> list[str]:
     if summary["limited"]:
         sentences.append(
             f"上限を超える候補の方が見込みの利益の大きい行が "
-            f"{summary['limited']:,} 行ある (上限は守る指標なので選ばない)"
+            f"{summary['limited']:,} 行ある (上限はガードレール指標なので選ばない)"
         )
     if summary["undecided"]:
         sentences.append(f"候補の値段で予測できない {summary['undecided']:,}"
@@ -1917,7 +1917,7 @@ def decide_price(
         "選んだ値段の利益は見込みで, 値段を変える試験で確認する (機械学習の"
         "結果は判断の材料)",
         f"候補は今の値段に対する変える割合で, 変える幅の上限 "
-        f"{decision['max_change']:g} (守る指標) を超える候補は選ばない",
+        f"{decision['max_change']:g} (ガードレール指標) を超える候補は選ばない",
     ]
     cost_note = cost_sentence(bundle, prediction)
     if cost_note is not None:

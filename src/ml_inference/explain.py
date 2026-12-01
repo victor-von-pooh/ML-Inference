@@ -311,7 +311,7 @@ def explain(
     bundle.require_column("列の効き")
     if bundle.kind not in TABLE_KINDS:
         raise ValueError(
-            f"{bundle.kind} の一式は, 1 件の中身が列ではないので列の効きを"
+            f"{bundle.kind} の推論パッケージは, 1 件の中身が列ではないので列の効きを"
             "求めません"
         )
     refuse_preprocessed(source, "列の効き")
@@ -513,7 +513,7 @@ def explain_rows(
         raise ValueError("repeats は 1 以上の整数にしてください")
     if bundle.kind not in TABLE_KINDS:
         raise ValueError(
-            f"{bundle.kind} の一式は, 1 件の中身が列ではないので行ごとの"
+            f"{bundle.kind} の推論パッケージは, 1 件の中身が列ではないので行ごとの"
             "理由を求めません"
         )
     refuse_preprocessed(source, "行ごとの予測の理由")

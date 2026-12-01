@@ -55,7 +55,7 @@ def counted_rows(
     # 目的の列と, backtest と同じ行の選び方
     target = bundle.dataset.info.get("target")
     if target not in table.columns:
-        raise ValueError(f"測り直すには目的の列 {target} が要ります")
+        raise ValueError(f"測り直すには目的変数の列 {target} が必要です")
     keep = np.array(
         (table["status"] == "ok") & table[target].notna(), dtype=bool
     )
@@ -70,7 +70,7 @@ def counted_rows(
     if keep.sum() < REMEASURE_MIN_ROWS:
         raise ValueError(
             f"測り直せる行 (予測し, 目的の値が分かる行) が {int(keep.sum())}"
-            f" 行です. {REMEASURE_MIN_ROWS} 行以上要ります"
+            f" 行です. {REMEASURE_MIN_ROWS} 行以上必要です"
         )
 
     return keep
@@ -153,7 +153,7 @@ def class_remeasure(
     known = labels.notna().to_numpy()
     if known.sum() < REMEASURE_MIN_ROWS:
         raise ValueError(
-            "目的の列のラベルが一式のクラス ("
+            "目的変数の列のラベルが推論パッケージのクラス ("
             + ", ".join(bundle.classes) + ") と合う行が少なすぎます"
         )
     part = table[known]
@@ -422,8 +422,8 @@ def step_time(
     settings = lag_settings(bundle)
     target = bundle.dataset.info.get("target")
     if bundle.task == "classification" or target not in settings["columns"]:
-        raise ValueError("何段も先の外れ方は, 目的の列の過去の値を使う回帰"
-                         "と予測の一式だけで測れます")
+        raise ValueError("何段も先の外れ方は, 目的変数の列の過去の値を使う回帰"
+                         "と予測の推論パッケージだけで測れます")
     if not isinstance(horizon, (int, np.integer)) or horizon < 2:
         raise ValueError("horizon は 2 以上の整数にしてください")
     times = sorted(c for c in settings["time"] if c in table.columns)
@@ -585,7 +585,7 @@ def remeasure_sentences(
     )
     if before.get("dropped"):
         sentences.append(
-            f"一式のクラスに無いラベルの {before['dropped']:,} 行は除いた"
+            f"推論パッケージのクラスに無いラベルの {before['dropped']:,} 行は除いた"
         )
 
     return sentences
@@ -684,11 +684,11 @@ def remeasure(
     part = table[keep]
     if groups is not None:
         if bundle.task == "classification":
-            raise ValueError("種類ごとの外れ方 (groups) は回帰と予測の一式"
+            raise ValueError("種類ごとの外れ方 (groups) は回帰と予測の推論パッケージ"
                              "だけです")
         if groups == target or groups not in table.columns:
             raise ValueError(
-                f"groups の列 {groups} が渡した実績に無いか, 目的の列です"
+                f"groups の列 {groups} が渡した実績に無いか, 目的変数の列です"
             )
 
     # 回帰は誤りの分位点, 分類は確率の当たり具合
@@ -776,8 +776,8 @@ def restore_uncertainty(bundle: Union[str, Path, Bundle]) -> dict:
         bundle = load_bundle(bundle)
     now = bundle.info.get("uncertainty") or {}
     if now.get("split") != "recent" or not now.get("original"):
-        raise ValueError("戻せる記録がありません (測り直していない一式か,"
-                         " 作ったときの記録が残っていない一式です)")
+        raise ValueError("戻せる記録がありません (測り直していない推論パッケージか,"
+                         " 作ったときの記録が残っていない推論パッケージです)")
     uncertainty = dict(now["original"])
     write_uncertainty(bundle, uncertainty)
 
