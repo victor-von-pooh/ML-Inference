@@ -1331,7 +1331,7 @@ def sentences_of(
         return sentences
     tail = (
         " (同じ前提から計算した比べなので, この方針は必ず同じか良く出る. "
-        "実際の差は過去のデータでたどり直して確認する)"
+        "実際の差は過去のデータでバックテストして確認する)"
     )
     if is_uplift(decision):
         tail = (
@@ -2107,7 +2107,7 @@ def backtest(
     # (行動しなかった場合の結果が分からない)
     if is_uplift(decision):
         raise ValueError(
-            "効果を確率の差 (uplift) で渡した対象を選ぶ型は, たどり直せ"
+            "効果を確率の差 (uplift) で渡した対象を選ぶ型は, バックテストでき"
             "ません. 効果のモデルは, 行動を無作為に割り当てた記録で確認"
             "してください"
         )
@@ -2116,7 +2116,7 @@ def backtest(
     # (上限のある選び方を, 数えない行に使わないように)
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
-    bundle.require_column("たどり直し")
+    bundle.require_column("バックテスト")
     errors = check_decision(decision, bundle, with_current=False)
     if errors:
         raise ValueError("意思決定の決め方の誤り: " + " / ".join(errors))
@@ -2126,21 +2126,21 @@ def backtest(
     table = predict(bundle, source, options)
     target = bundle.dataset.info.get("target")
     if target not in table.columns:
-        raise ValueError(f"たどり直すには目的変数の列 {target} が必要です")
+        raise ValueError(f"バックテストするには目的変数の列 {target} が必要です")
     keep = np.array(
         (table["status"] == "ok") & table[target].notna(), dtype=bool
     )
     if count is not None:
         keep &= np.asarray(count, dtype=bool)
     if not keep.any():
-        raise ValueError("たどり直せる行 (予測し, 目的の値が分かる行) が"
+        raise ValueError("バックテストできる行 (予測し, 目的の値が分かる行) が"
                          "ありません")
     table, current, dropped = current_column(
         bundle, table, decision.get("current"), keep, decision["type"]
     )
     keep &= ~dropped
     if not keep.any():
-        raise ValueError("今のやり方の値のある, たどり直せる行がありません")
+        raise ValueError("今のやり方の値のある, バックテストできる行がありません")
     decided = decide(bundle, table[keep].reset_index(drop=True), decision)
     frame, decision = decided["frame"], decided["decision"]
     acted = frame["action"].notna().to_numpy()
@@ -2172,7 +2172,7 @@ def backtest(
     word = "得" if kind == "select" else "損"
     sign = 1 if kind == "select" else -1
     sentences = [
-        f"過去の {len(part):,} 行でたどり直すと, 実際の{word}はこの方針で "
+        f"過去の {len(part):,} 行でバックテストすると, 実際の{word}はこの方針で "
         f"{amount_text(sign * policies['この方針'])}, " + ", ".join(
             f"{name}なら {amount_text(sign * value)}"
             for name, value in policies.items() if name != "この方針"

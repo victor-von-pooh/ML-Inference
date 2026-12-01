@@ -2293,7 +2293,7 @@ def make_bundle(
             if isinstance(decision.get("current"), dict):
                 errors.append(
                     "推論パッケージの既定値の current は列の名前にしてください "
-                    "(決まりで書いた今のやり方は, たどり直しで渡す)"
+                    "(決まりで書いた今のやり方は, バックテストで渡す)"
                 )
             if errors:
                 raise ValueError(
