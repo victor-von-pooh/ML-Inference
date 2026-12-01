@@ -849,7 +849,7 @@ def captured(
     if not normalize:
         if steps:
             raise ValueError(
-                "正規化しないデータセットの撮影には, 中身の手順をかけられ"
+                "正規化しないデータセットの撮影には, 1 件ごとの前処理をかけられ"
                 "ません"
             )
         capture = (read_capture(path), np.zeros(3))

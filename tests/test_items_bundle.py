@@ -562,7 +562,7 @@ def test_resized_mask_bundle(tmp_path: Path) -> None:
     # 手順の違うデータセット (版 2) は, 黙って読まずに止める
     export_image_masks(raw["images"], raw["masks"], tmp_path / "full",
                        classes=raw["classes"], origin={"type": "synthetic"})
-    with pytest.raises(ValueError, match="中身の手順が推論パッケージと違います"):
+    with pytest.raises(ValueError, match="1 件ごとの前処理が推論パッケージと違います"):
         predict(bundle, tmp_path / "full")
 
 

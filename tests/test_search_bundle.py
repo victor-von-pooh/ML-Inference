@@ -21,7 +21,7 @@ PHOTOS = [
 ]
 
 # 骨組みが書く比べる相手の名前と評価の行
-BASELINE = "写真を縮めた画素をそのまま余弦の近さで並べたもの"
+BASELINE = "写真を縮めた画素をそのままコサイン類似度で並べたもの"
 EVALUATION = {
     "k": 2, "queries": 4, "recall_at_k": 0.75, "ndcg_at_k": 0.7,
     "recall_at_k_baseline": 0.5, "ndcg_at_k_baseline": 0.45,
@@ -241,7 +241,7 @@ def test_infer_and_decide_search(search: dict, tmp_path: Path) -> None:
     assert summary["over_latency"] == 0
     assert summary["latency"]["max"] >= summary["latency"]["median"] > 0
     assert result["sentences"][0] == (
-        "問いの写真 3 枚のうち 2 枚に, 索引の写真 6 枚から近い順に上位 2 件"
+        "クエリの写真 3 枚のうち 2 枚に, 索引の写真 6 枚から近い順に上位 2 件"
         "を並べた (1 枚は並べられず)"
     )
     assert any("Recall@K 0.750" in s and BASELINE in s
@@ -312,7 +312,7 @@ def test_search_over_latency(search: dict) -> None:
                     encoding="utf-8")
     result = infer(bundle, search["queries"])
     assert result["summary"]["over_latency"] == 2
-    assert any("上限 1e-09 ms を超えた問いは 2 枚" in s
+    assert any("上限 1e-09 ms を超えたクエリは 2 枚" in s
                for s in result["sentences"])
     assert any("動かす場所を確認する" in s
                for s in result["decision"]["sentences"])

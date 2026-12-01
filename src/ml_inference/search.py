@@ -977,7 +977,7 @@ def evaluation_sentence(evaluation: Optional[dict]) -> str:
         return sentence
     name = evaluation.get("baseline") or "比べる相手"
     sentence = (
-        f"骨組みの評価 (検証用の問い {evaluation['queries']:,} 枚, 上位 "
+        f"雛形の評価 (検証用のクエリ {evaluation['queries']:,} 枚, 上位 "
         f"{evaluation['k']} 件): Recall@K {evaluation['recall_at_k']:.3f}, "
         f"NDCG@K {evaluation['ndcg_at_k']:.3f}. {name}は "
         f"{evaluation['recall_at_k_baseline']:.3f}, "
@@ -1026,7 +1026,7 @@ def conclude_search(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     }
 
     # 件数, 待ち時間, 上限, 索引の少なさ, 骨組みの評価の文
-    head = (f"問いの写真 {summary['rows']:,} 枚のうち {predicted:,} 枚に, "
+    head = (f"クエリの写真 {summary['rows']:,} 枚のうち {predicted:,} 枚に, "
             f"索引の写真 {summary['items']:,} 枚から近い順に上位 {k} 件を"
             "並べた")
     if skipped:
@@ -1034,17 +1034,17 @@ def conclude_search(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     sentences = [head]
     if latency is not None:
         sentences.append(
-            f"1 件の問いの待ち時間は中央値 {latency['median']:.1f} ms, "
+            f"1 件のクエリの待ち時間は中央値 {latency['median']:.1f} ms, "
             f"最大 {latency['max']:.1f} ms"
         )
     if over is not None:
         sentences.append(
-            f"待ち時間の上限 {search['max_latency_ms']:g} ms を超えた問いは "
+            f"待ち時間の上限 {search['max_latency_ms']:g} ms を超えたクエリは "
             f"{over:,} 枚"
         )
     if summary["items"] < k:
         sentences.append(
-            f"索引の写真が {summary['items']:,} 枚なので, 問いごとに "
+            f"索引の写真が {summary['items']:,} 枚なので, クエリごとに "
             f"{summary['items']:,} 件まで並べた"
         )
     sentences.append(evaluation_sentence(search["evaluation"]))
@@ -1100,7 +1100,7 @@ def decision_notes(bundle: Bundle) -> list[str]:
     ready = bundle.info["ready"]
     notes = [
         f"近さは既製のモデル ({ready['library']} の {ready['model']}) の埋め"
-        "込みの余弦の近さで, 見た目が近いことを表し, 同じ商品であることは"
+        "込みのコサイン類似度で, 見た目が近いことを表し, 同じ商品であることは"
         "保証しない",
         "待ち時間はこの場所で測った値なので, 本番の場所では確認し直す",
     ]
@@ -1174,17 +1174,17 @@ def decide_search(
     notes = decision_notes(bundle)
     sentences = [
         *notes,
-        f"問いの写真 {summary['queries']:,} 枚それぞれに, 近い順に {k} 件を"
+        f"クエリの写真 {summary['queries']:,} 枚それぞれに, 近い順に {k} 件を"
         f"返す (返す行 {summary['returned']:,} 行)",
     ]
     if over is not None:
         sentences.append(
             f"待ち時間の上限 {search['max_latency_ms']:g} ms (ガードレール指標) を"
-            f"超えた問いは {over:,} 枚"
+            f"超えたクエリは {over:,} 枚"
         )
         if over:
             sentences.append(
-                "上限を超えた問いがあるので, 写真の大きさ, 索引の数, 動かす"
+                "上限を超えたクエリがあるので, 写真の大きさ, 索引の数, 動かす"
                 "場所を確認する"
             )
     result = {"frame": frame, "summary": summary, "sentences": sentences,

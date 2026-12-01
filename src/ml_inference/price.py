@@ -271,7 +271,7 @@ def check_estimator(estimator: Any) -> list[str]:
         errors.append("model は input と units の名前にしてください")
     elif model.get("link") != LINK:
         errors.append(f"model.link は {LINK} にしてください (出力がそのまま"
-                      "売れた数)")
+                      "販売数)")
     scale = estimator["scale"]
     if not (is_number(scale) and math.isfinite(scale) and scale > 0):
         errors.append("scale は 0 より大きい数にしてください")
@@ -366,7 +366,7 @@ def read_recipe(path: Path, estimator: dict) -> dict:
     others = [*estimator["features"],
               *(estimator[key] for key in ("cost", "product", "id"))]
     if not isinstance(target, str) or not target or target in others:
-        raise ValueError(f"{path} の target (売れた数の列) は予測に使わない"
+        raise ValueError(f"{path} の target (販売数の列) は予測に使わない"
                          "他と重ならない列の名前にしてください")
 
     return recipe
@@ -1224,7 +1224,7 @@ def choice_check(
     key = estimator["product"] or estimator["id"]
     frame = read_table(data, options, "元の表")
     if key not in frame.columns:
-        note = (f"元の表に鍵の列 {key} が無いので, 推論パッケージで選んだ値段を実験の"
+        note = (f"元の表にキーの列 {key} が無いので, 推論パッケージで選んだ値段を実験の"
                 "選んだ値段と比べません")
         found = (None, [note])
         return found
@@ -1304,7 +1304,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
         bundle.cache["price_estimator"]["model"], batch_size, "cpu"
     )
     if not np.isfinite(units).all():
-        raise ValueError("0 の行の売れた数の予測が数ではありません")
+        raise ValueError("0 の行の販売数の予測が数ではありません")
 
 
 def price_section(sources: dict) -> dict:
@@ -1614,7 +1614,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
             lift += (f". 値段を変える商品 {row['changed']} / "
                      f"{row['products']})")
         sentences.append(
-            f"{SPLIT_NAMES.get(split, split)}の売れた数の平均絶対誤差 "
+            f"{SPLIT_NAMES.get(split, split)}の販売数の平均絶対誤差 "
             f"{row['mae']:.4g}, {elasticity}, {lift}"
         )
 
@@ -1698,7 +1698,7 @@ def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
     # 件数, 予測した数, 弾力性, 原価, 実験の評価, 数え直しの文
     head = (f"{summary['rows']:,} 行のうち {summary['predicted']:,} 行の"
-            "売れた数を今の値段 (行の値段の列) で予測した")
+            "販売数を今の値段 (行の値段の列) で予測した")
     if summary["skipped"]:
         head += f" ({summary['skipped']:,} 行は出せず)"
     sentences = [head]
@@ -1720,7 +1720,7 @@ def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     measured = summary["measured"]
     if measured is not None:
         sentences.append(
-            f"渡した表の売れた数で数えた平均絶対誤差 {measured['mae']:.4g}, "
+            f"渡した表の販売数で数えた平均絶対誤差 {measured['mae']:.4g}, "
             f"二乗平均平方根誤差 {measured['rmse']:.4g} "
             f"({measured['rows']:,} 行. 記録の値段での予測の誤差)"
         )
@@ -1911,7 +1911,7 @@ def decide_price(
 
     # 前提, 値段を変える行の数と見込みの利益の文 (前提は notes にも)
     notes = [
-        "売れた数は値段を入力に入れたモデルの予測で, 試しに値段を変えた記録"
+        "販売数は値段を入力に入れたモデルの予測で, 試しに値段を変えた記録"
         " (無作為に近い) を前提にしている (売れ行きに合わせて値段を決めた記録"
         "から学ぶと偏る)",
         "選んだ値段の利益は見込みで, 値段を変える試験で確認する (機械学習の"

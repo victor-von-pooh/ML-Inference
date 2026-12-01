@@ -412,10 +412,10 @@ def test_price_bundle(tmp_path: Path, product: bool) -> None:
         ok["elasticity"].notna().sum()
     )
     assert summary["measured"] is None
-    assert "売れた数を今の値段 (行の値段の列) で予測した" in result[
+    assert "販売数を今の値段 (行の値段の列) で予測した" in result[
         "sentences"
     ][0]
-    assert any("検証用の売れた数の平均絶対誤差 3.5" in s
+    assert any("検証用の販売数の平均絶対誤差 3.5" in s
                for s in result["sentences"])
     assert any("比は無し" in s for s in result["sentences"])
     decided = result["frame"][result["frame"]["status"] == "ok"]
@@ -604,7 +604,7 @@ def test_measured(tmp_path: Path) -> None:
     assert measured["rmse"] == pytest.approx(
         math.sqrt((errors ** 2).mean())
     )
-    assert any("渡した表の売れた数で数えた平均絶対誤差" in s
+    assert any("渡した表の販売数で数えた平均絶対誤差" in s
                for s in result["sentences"])
 
 

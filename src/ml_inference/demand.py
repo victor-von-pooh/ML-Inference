@@ -839,7 +839,7 @@ def table_keys(bundle: Bundle, frame: pd.DataFrame) -> tuple:
     products = frame[demand["product"]]
     if int(products.isna().sum()):
         raise ValueError(
-            f"商品の id の列 {demand['product']} に欠けた値が "
+            f"商品の id の列 {demand['product']} に欠損値が "
             f"{int(products.isna().sum()):,} 行あります"
         )
     days = parse_days(frame[demand["date"]], demand["date"])
@@ -1907,7 +1907,7 @@ def conclude_demand(bundle: Bundle, prediction: pd.DataFrame) -> dict:
         )
     if summary["previous"] is not None and summary["previous"]["counted"]:
         sentences.append(
-            f"前の {summary['horizon']} 日の売れた数の合計の平均 "
+            f"前の {summary['horizon']} 日の販売数の合計の平均 "
             f"{summary['previous']['mean']:.4g} "
             f"({summary['previous']['counted']:,} 商品)"
         )
@@ -1982,7 +1982,7 @@ def decision_notes(
         f"水準 τ = {float(tau):.4g} の分位点から在庫を引いた数で, 発注の数は"
         f"整数にして 0 から上限 {decision['max_order']:g} (ガードレール指標) に"
         "収める",
-        "需要は在庫が 0 の日の売れた数 (需要より少ない) も含む記録から"
+        "需要は在庫が 0 の日の販売数 (需要より少ない) も含む記録から"
         "学んでいるので, 品切れの多い商品では少なめに出ることがある",
     ]
 
@@ -2000,7 +2000,7 @@ def decision_notes(
         notes.append(stock.replace("数える", "発注の数を決めた"))
     notes.append(
         "見込みの損と前の期間と同じ数の発注との比べは同じ予測の分布から数え"
-        "たもので, 必ずこの決め方が良く出る. 実際の損は発注の後の売れた数で"
+        "たもので, 必ずこの決め方が良く出る. 実際の損は発注の後の販売数で"
         "確認する (機械学習の結果は判断の材料)"
     )
 

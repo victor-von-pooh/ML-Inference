@@ -1692,8 +1692,8 @@ def lift_text(lift: Optional[float], k: float) -> str:
     """
     # 上位に片方の群が無い場合
     if lift is None:
-        text = (f"上位 {k * 100:g} % の効果の差は無し (上位に片方のグループが"
-                "無い)")
+        text = (f"上位 {k * 100:g} % の効果の差は無し (上位に処置群か対照群の"
+                "片方が無い)")
         return text
     text = f"上位 {k * 100:g} % の効果の差 {lift:.3g}"
 

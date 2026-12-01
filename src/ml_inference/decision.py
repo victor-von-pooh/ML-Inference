@@ -631,7 +631,7 @@ def group_notes(grouped: dict) -> list[str]:
     notes.append(
         f"外れ方は {column} ごとに測ったものを当てた "
         f"({grouped.get('grouped', 0):,} 行"
-        + (f". 記録に無い {column} と欠けた値の "
+        + (f". 記録に無い {column} と欠損値の "
            f"{grouped['fallback']:,} 行は全ての行の外れ方"
            if grouped.get("fallback") else "")
         + ")"
@@ -1553,7 +1553,7 @@ def acted_flags(column: pd.Series) -> np.ndarray:
     name = column.name
     if column.isna().any():
         raise ValueError(
-            f"今のやり方の列 {name} に欠けた値があります"
+            f"今のやり方の列 {name} に欠損値があります"
             " (行動したかを全ての行に書いてください)"
         )
     if pd.api.types.is_bool_dtype(column):
@@ -1618,7 +1618,7 @@ def policies_of(
             values = values_of(part, current[0])
             if np.isnan(values).any():
                 raise ValueError(
-                    f"今のやり方の列 {current[0]} に欠けた値か"
+                    f"今のやり方の列 {current[0]} に欠損値か"
                     "数でない値があります (足した量を全ての行に書いて"
                     "ください)"
                 )

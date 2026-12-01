@@ -1541,7 +1541,7 @@ def check_procedure(procedure: Any, info: dict) -> list[str]:
     if "time" in sources and not found.time:
         errors.append(f"手順 {name} は時刻を渡さないので time の入力を使えません")
     if found.time and sources.count("time") != 1:
-        errors.append(f"手順 {name} は source が time の入力を 1 つ必要です")
+        errors.append(f"手順 {name} には, source が time の入力が 1 つ必要です")
     output = info.get("output") if isinstance(info.get("output"), dict) else {}
     if found.start == "noise" and not output.get("shape"):
         errors.append(

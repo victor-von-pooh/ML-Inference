@@ -1697,7 +1697,7 @@ def predict(
     if bundle.from_search:
         if options or seen is not None:
             raise ValueError(
-                "検索の推論パッケージは問いの写真を推論パッケージの前処理で読むので, 読み込みの"
+                "検索の推論パッケージはクエリの写真を推論パッケージの前処理で読むので, 読み込みの"
                 "設定 (options) と前に反応したアイテムの表 (seen) は使えません"
             )
         result = predict_search(bundle, source, k, device)
@@ -2544,7 +2544,7 @@ def dataset_rows(
     steps = bundle.dataset.info["entries"][name].get("steps") or []
     if (dataset.entries[name].get("steps") or []) != steps:
         raise ValueError(
-            f"データセットの項目 {name} の中身の手順が推論パッケージと違います. 元の"
+            f"データセットの項目 {name} の1 件ごとの前処理が推論パッケージと違います. 元の"
             "ファイルを渡すと, 推論パッケージと同じ手順をかけて推論します"
         )
     frame = dataset.items.reset_index(drop=True)

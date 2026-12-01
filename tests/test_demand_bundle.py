@@ -570,7 +570,7 @@ def test_daily_table(tmp_path: Path) -> None:
     for change, words in (
         (lambda f: pd.concat([f, f.iloc[:1]]), "同じ商品の同じ日"),
         (lambda f: f.assign(product_id=f["product_id"].where(
-            f.index != 3)), "欠けた値"),
+            f.index != 3)), "欠損値"),
         (lambda f: f.assign(date=f["date"].where(f.index != 3, "不明")),
          "読めない"),
         (lambda f: f.assign(date=f["date"].where(
