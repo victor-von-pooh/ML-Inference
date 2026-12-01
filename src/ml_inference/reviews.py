@@ -126,7 +126,7 @@ def row_key(result: Path, row: Any) -> str:
         key in summary for key in ANOMALY_SUMMARY_KEYS
     ):
         raise ValueError(
-            f"{result} は異常の度合いの結果ではありません (summary に id と "
+            f"{result} は異常スコアの結果ではありません (summary に id と "
             "score がありません)"
         )
 

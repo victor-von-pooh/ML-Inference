@@ -271,7 +271,7 @@ def check_estimator(estimator: Any) -> list[str]:
         errors.append("model は input と units の名前にしてください")
     elif model.get("link") != LINK:
         errors.append(f"model.link は {LINK} にしてください (出力がそのまま"
-                      "売れた数)")
+                      "販売数)")
     scale = estimator["scale"]
     if not (is_number(scale) and math.isfinite(scale) and scale > 0):
         errors.append("scale は 0 より大きい数にしてください")
@@ -366,7 +366,7 @@ def read_recipe(path: Path, estimator: dict) -> dict:
     others = [*estimator["features"],
               *(estimator[key] for key in ("cost", "product", "id"))]
     if not isinstance(target, str) or not target or target in others:
-        raise ValueError(f"{path} の target (売れた数の列) は予測に使わない"
+        raise ValueError(f"{path} の target (販売数の列) は予測に使わない"
                          "他と重ならない列の名前にしてください")
 
     return recipe
@@ -500,7 +500,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     if not spec.is_file():
         raise ValueError(
             f"モデルの定義 {spec} がありません (仮のモデル "
-            "PlaceholderModel で学習した実験は一式にできません. 定義を"
+            "PlaceholderModel で学習した実験は推論パッケージにできません. 定義を"
             "置いて学習し直してください)"
         )
     sources = {
@@ -530,14 +530,14 @@ def check_price_info(info: dict) -> list[str]:
     # 欄, 受け持ち
     price = info.get("price")
     if not isinstance(price, dict):
-        return [f"版 {PRICE_BUNDLE_VERSION} の一式には price が要ります"]
+        return [f"版 {PRICE_BUNDLE_VERSION} の推論パッケージには price が必要です"]
     errors = [f"price に {key} がありません"
               for key in PRICE_KEYS if key not in price]
     unknown = [str(key) for key in price if key not in PRICE_KEYS]
     if unknown:
         errors.append(f"price に知らない項目があります: {', '.join(unknown)}")
     if info.get("role") != "effect":
-        errors.append(f"版 {PRICE_BUNDLE_VERSION} の一式の受け持ちは "
+        errors.append(f"版 {PRICE_BUNDLE_VERSION} の推論パッケージの役割は "
                       "effect (効果を見積もる) にしてください")
     if errors:
         return errors
@@ -1224,7 +1224,7 @@ def choice_check(
     key = estimator["product"] or estimator["id"]
     frame = read_table(data, options, "元の表")
     if key not in frame.columns:
-        note = (f"元の表に鍵の列 {key} が無いので, 一式で選んだ値段を実験の"
+        note = (f"元の表にキーの列 {key} が無いので, 推論パッケージで選んだ値段を実験の"
                 "選んだ値段と比べません")
         found = (None, [note])
         return found
@@ -1244,7 +1244,7 @@ def choice_check(
     ], dtype=bool)
     if not matched.any():
         note = ("元の表の鍵に, 実験と同じ行で選んだ鍵が無いので (商品が分割"
-                "をまたぐ表など), 一式で選んだ値段を実験の選んだ値段と比べ"
+                "をまたぐ表など), 推論パッケージで選んだ値段を実験の選んだ値段と比べ"
                 "ません")
         found = (None, [note])
         return found
@@ -1261,7 +1261,7 @@ def choice_check(
     notes = []
     if check["agreement"] < AGREEMENT:
         notes.append(
-            f"元の表で一式が選んだ値段が, 実験の選んだ値段と "
+            f"元の表で推論パッケージが選んだ値段が, 実験の選んだ値段と "
             f"{check['agreement'] * 100:.1f} % の鍵でしか同じになりません "
             "(前処理のレシピか重みが学習と違う可能性があります)"
         )
@@ -1304,7 +1304,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
         bundle.cache["price_estimator"]["model"], batch_size, "cpu"
     )
     if not np.isfinite(units).all():
-        raise ValueError("0 の行の売れた数の予測が数ではありません")
+        raise ValueError("0 の行の販売数の予測が数ではありません")
 
 
 def price_section(sources: dict) -> dict:
@@ -1404,7 +1404,7 @@ def make_price_bundle(
         if not overwrite:
             raise FileExistsError(f"{final} は既にあります")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論の一式ではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
     if batch_size < 1:
         raise ValueError("batch_size は 1 以上にしてください")
 
@@ -1614,7 +1614,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
             lift += (f". 値段を変える商品 {row['changed']} / "
                      f"{row['products']})")
         sentences.append(
-            f"{SPLIT_NAMES.get(split, split)}の売れた数の平均絶対誤差 "
+            f"{SPLIT_NAMES.get(split, split)}の販売数の平均絶対誤差 "
             f"{row['mae']:.4g}, {elasticity}, {lift}"
         )
 
@@ -1698,7 +1698,7 @@ def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
     # 件数, 予測した数, 弾力性, 原価, 実験の評価, 数え直しの文
     head = (f"{summary['rows']:,} 行のうち {summary['predicted']:,} 行の"
-            "売れた数を今の値段 (行の値段の列) で予測した")
+            "販売数を今の値段 (行の値段の列) で予測した")
     if summary["skipped"]:
         head += f" ({summary['skipped']:,} 行は出せず)"
     sentences = [head]
@@ -1720,7 +1720,7 @@ def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     measured = summary["measured"]
     if measured is not None:
         sentences.append(
-            f"渡した表の売れた数で数えた平均絶対誤差 {measured['mae']:.4g}, "
+            f"渡した表の販売数で数えた平均絶対誤差 {measured['mae']:.4g}, "
             f"二乗平均平方根誤差 {measured['rmse']:.4g} "
             f"({measured['rows']:,} 行. 記録の値段での予測の誤差)"
         )
@@ -1746,9 +1746,9 @@ def check_price_decision(decision: dict) -> list[str]:
     """
     # 値段の判断の型と書ける項目 (type, candidates, max_change)
     if decision.get("type") != "price":
-        return ["値段の一式の意思決定は値段の判断 (type: price) だけです"]
+        return ["値段の推論パッケージの意思決定は値段の判断 (type: price) だけです"]
     errors = [
-        f"値段の一式の値段の判断に書けない項目です: {key} (書けるのは type, "
+        f"値段の推論パッケージの値段の判断に書けない項目です: {key} (書けるのは type, "
         "candidates, max_change だけ. 原価は表の原価の列から読む)"
         for key in decision if key not in PRICE_DECISION_KEYS
     ]
@@ -1815,7 +1815,7 @@ def decision_sentences(summary: dict) -> list[str]:
     if summary["limited"]:
         sentences.append(
             f"上限を超える候補の方が見込みの利益の大きい行が "
-            f"{summary['limited']:,} 行ある (上限は守る指標なので選ばない)"
+            f"{summary['limited']:,} 行ある (上限はガードレール指標なので選ばない)"
         )
     if summary["undecided"]:
         sentences.append(f"候補の値段で予測できない {summary['undecided']:,}"
@@ -1911,13 +1911,13 @@ def decide_price(
 
     # 前提, 値段を変える行の数と見込みの利益の文 (前提は notes にも)
     notes = [
-        "売れた数は値段を入力に入れたモデルの予測で, 試しに値段を変えた記録"
+        "販売数は値段を入力に入れたモデルの予測で, 試しに値段を変えた記録"
         " (無作為に近い) を前提にしている (売れ行きに合わせて値段を決めた記録"
         "から学ぶと偏る)",
         "選んだ値段の利益は見込みで, 値段を変える試験で確認する (機械学習の"
         "結果は判断の材料)",
         f"候補は今の値段に対する変える割合で, 変える幅の上限 "
-        f"{decision['max_change']:g} (守る指標) を超える候補は選ばない",
+        f"{decision['max_change']:g} (ガードレール指標) を超える候補は選ばない",
     ]
     cost_note = cost_sentence(bundle, prediction)
     if cost_note is not None:

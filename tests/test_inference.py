@@ -365,7 +365,7 @@ def test_bundle_from_run_dir_and_overwrite(
     make_bundle(path, spec, table_dataset, run, overwrite=True)
     other = tmp_path / "other"
     other.mkdir()
-    with pytest.raises(FileExistsError, match="一式ではない"):
+    with pytest.raises(FileExistsError, match="推論パッケージではない"):
         make_bundle(other, spec, table_dataset, run, overwrite=True)
 
 
@@ -485,7 +485,7 @@ def test_load_bundle_checks(tmp_path: Path, table_dataset: Path) -> None:
         )
 
     write(dataset="../dataset")
-    with pytest.raises(ValueError, match="一式の外"):
+    with pytest.raises(ValueError, match="推論パッケージの外"):
         load_bundle(path)
     write(format_version=19)
     with pytest.raises(ValueError, match="読めません"):

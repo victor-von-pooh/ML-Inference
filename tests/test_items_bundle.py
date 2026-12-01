@@ -381,7 +381,7 @@ def test_mask_bundle_skips_and_errors(tmp_path: Path, masks: dict) -> None:
     original = yaml.safe_load(file.read_text(encoding="utf-8"))
     for change, message in (
         ({"format_version": 3}, "items を持てません"),
-        ({"items": None}, "items が要り"),
+        ({"items": None}, "items が必要です"),
         ({"items": {**original["items"], "prepare": "points",
                     "options": {"points": 8}}}, "扱い方"),
         ({"items": {**original["items"], "values": None}}, "values"),
@@ -562,7 +562,7 @@ def test_resized_mask_bundle(tmp_path: Path) -> None:
     # 手順の違うデータセット (版 2) は, 黙って読まずに止める
     export_image_masks(raw["images"], raw["masks"], tmp_path / "full",
                        classes=raw["classes"], origin={"type": "synthetic"})
-    with pytest.raises(ValueError, match="中身の手順が一式と違います"):
+    with pytest.raises(ValueError, match="1 件ごとの前処理が推論パッケージと違います"):
         predict(bundle, tmp_path / "full")
 
 

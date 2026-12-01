@@ -57,7 +57,7 @@ UNKNOWN_USER = (
     "番号の表に無い利用者です (学習用の反応に無い利用者は並べられません)"
 )
 EMPTY_USER = "利用者が空です"
-NOTHING_LEFT = "前に反応した品物を除くと, 並べる品物が残りません"
+NOTHING_LEFT = "前に反応したアイテムを除くと, 並べるアイテムが残りません"
 
 # 結論の判断 (conclude の NO_PREDICTION と同じ値)
 NOT_RANKED = "予測なし"
@@ -138,8 +138,8 @@ def check_rank_info(info: dict) -> list[str]:
     # rank が要り, データセット, items, 手順, 正解, 意思決定を持たない
     rank = info.get("rank")
     if not isinstance(rank, dict):
-        return [f"版 {RANK_BUNDLE_VERSION} の一式には rank (番号の表と品物"
-                "の埋め込みの索引) が要ります"]
+        return [f"版 {RANK_BUNDLE_VERSION} の推論パッケージには rank (番号の表とアイテム"
+                "の埋め込みの索引) が必要です"]
     errors = []
     unknown = [str(k) for k in rank if k not in RANK_KEYS]
     if unknown:
@@ -147,7 +147,7 @@ def check_rank_info(info: dict) -> list[str]:
     for key in ("index", "embeddings"):
         name = rank.get(key)
         if not isinstance(name, str) or not name or Path(name).name != name:
-            errors.append(f"rank.{key} は一式の中のファイルの名前にして"
+            errors.append(f"rank.{key} は推論パッケージの中のファイルの名前にして"
                           "ください")
     for key in ("users", "items", "width", "k"):
         if not is_count(rank.get(key)):
@@ -164,19 +164,19 @@ def check_rank_info(info: dict) -> list[str]:
             if info.get(k) is not None]
     if held:
         errors.append(
-            f"並べるの一式の {', '.join(held)} は null にしてください "
+            f"ランキングの推論パッケージの {', '.join(held)} は null にしてください "
             "(データセットと正解を持たないため)"
         )
     if info.get("conclusion"):
-        errors.append("並べるの一式は結論の決め方の既定値を持てません")
+        errors.append("ランキングの推論パッケージは結論の決め方の既定値を持てません")
     if info.get("inputs"):
-        errors.append("並べるの一式の inputs は空にしてください (入力は "
+        errors.append("ランキングの推論パッケージの inputs は空にしてください (入力は "
                       "user と item のワンホットに決まっています)")
     if info.get("role") != "rank":
-        errors.append("並べるの一式の role は rank にしてください")
+        errors.append("ランキングの推論パッケージの role は rank にしてください")
     model = info.get("model") if isinstance(info.get("model"), dict) else {}
     if model.get("target_scale") is not None or model.get("output"):
-        errors.append("並べるの一式は model.target_scale と model.output を"
+        errors.append("ランキングの推論パッケージは model.target_scale と model.output を"
                       "持てません")
 
     return errors
@@ -210,15 +210,15 @@ def check_rank_spec(spec: dict, users: int, items: int) -> None:
     inputs = list(spec.get("inputs") or {})
     if sorted(inputs) != sorted([USER_INPUT, ITEM_INPUT]):
         raise ValueError(
-            f"並べるの一式のモデルの入力は {USER_INPUT} と {ITEM_INPUT} の"
+            f"ランキングの推論パッケージのモデルの入力は {USER_INPUT} と {ITEM_INPUT} の"
             f" 2 つにしてください (今は {', '.join(inputs) or '無し'})"
         )
     missing = [name for name in RANK_OUTPUTS
                if name not in (spec.get("outputs") or {})]
     if missing:
         raise ValueError(
-            f"並べるの一式のモデルの出力に {', '.join(missing)} が要ります "
-            "(品物の埋め込みを索引にするため)"
+            f"ランキングの推論パッケージのモデルの出力に {', '.join(missing)} が必要です "
+            "(アイテムの埋め込みを索引にするため)"
         )
 
     # ワンホットの幅は番号の表の数
@@ -388,7 +388,7 @@ def item_index(
         embedding = found[ITEM_EMBEDDING]
         if embedding.ndim != 2 or len(embedding) != len(items):
             raise ValueError(
-                f"{ITEM_EMBEDDING} の形 {tuple(embedding.shape)} が (品物の"
+                f"{ITEM_EMBEDDING} の形 {tuple(embedding.shape)} が (アイテムの"
                 "件数, 幅) ではありません"
             )
         parts.append(embedding)
@@ -464,13 +464,13 @@ def score_scale(
     if score.shape != (len(users), len(items)):
         raise ValueError(
             f"{SCORE_OUTPUT} の形 {tuple(score.shape)} が (利用者の件数, "
-            f"品物の件数) = ({len(users)}, {len(items)}) ではありません"
+            f"アイテムの件数) = ({len(users)}, {len(items)}) ではありません"
         )
     if not np.allclose(found[ITEM_EMBEDDING], chosen,
                        rtol=SCALE_TOLERANCE, atol=SCALE_TOLERANCE):
         raise ValueError(
-            f"{ITEM_EMBEDDING} が一緒に渡した利用者で変わります (品物の塔"
-            "が品物の入力だけから埋め込みを作るモデルにしてください)"
+            f"{ITEM_EMBEDDING} が一緒に渡した利用者で変わります (アイテムの塔"
+            "がアイテムの入力だけから埋め込みを作るモデルにしてください)"
         )
     inner = found[USER_EMBEDDING] @ chosen.T
 
@@ -482,8 +482,8 @@ def score_scale(
         score, scale * inner, rtol=SCALE_TOLERANCE, atol=limit
     ):
         raise ValueError(
-            f"点数 ({SCORE_OUTPUT}) が, 利用者と品物の埋め込みの内積の正の"
-            "定数倍になっていません (並べるの一式は品物の埋め込みの内積で"
+            f"点数 ({SCORE_OUTPUT}) が, 利用者とアイテムの埋め込みの内積の正の"
+            "定数倍になっていません (ランキングの推論パッケージはアイテムの埋め込みの内積で"
             "並べるため)"
         )
 
@@ -537,7 +537,7 @@ def rank_sources(
         if not spec.is_file():
             raise ValueError(
                 f"モデルの定義 {spec} がありません (仮のモデルで学習した実験"
-                "は一式にできません. 定義を置いて学習し直してください)"
+                "は推論パッケージにできません. 定義を置いて学習し直してください)"
             )
     sources = (source, spec, Path(index).expanduser(), run)
 
@@ -605,7 +605,7 @@ def make_rank_bundle(
         if not overwrite:
             raise FileExistsError(f"{final} は既にあります")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論の一式ではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
     if not is_count(k):
         raise ValueError(f"k は 1 以上の整数にしてください (今は {k})")
     if batch_size < 1:
@@ -730,7 +730,7 @@ def check_rank_bundle(bundle: Bundle) -> None:
     sizes = (len(found["users"]), len(found["items"]))
     if sizes != (rank["users"], rank["items"]):
         raise ValueError(
-            f"番号の表の利用者と品物の数 {sizes} が rank の users と items "
+            f"番号の表の利用者とアイテムの数 {sizes} が rank の users と items "
             f"({rank['users']}, {rank['items']}) と違います"
         )
     check_rank_spec(bundle.spec, *sizes)
@@ -738,15 +738,15 @@ def check_rank_bundle(bundle: Bundle) -> None:
     # 索引は (品物の数, 幅) の数の配列
     file = inside(bundle.path, rank["embeddings"])
     if not file.is_file():
-        raise FileNotFoundError(f"品物の埋め込みの索引 {file} がありません")
+        raise FileNotFoundError(f"アイテムの埋め込みの索引 {file} がありません")
     embeddings = np.load(file, allow_pickle=False)
     if embeddings.shape != (rank["items"], rank["width"]) or not (
         np.issubdtype(embeddings.dtype, np.floating)
         and np.isfinite(embeddings).all()
     ):
         raise ValueError(
-            f"品物の埋め込みの索引の形 {tuple(embeddings.shape)} が "
-            f"(品物の数, 幅) = ({rank['items']}, {rank['width']}) の数の"
+            f"アイテムの埋め込みの索引の形 {tuple(embeddings.shape)} が "
+            f"(アイテムの数, 幅) = ({rank['items']}, {rank['width']}) の数の"
             "配列ではありません"
         )
     bundle.cache["rank_index"] = found
@@ -789,7 +789,7 @@ def request_users(bundle: Bundle, source: Any) -> list:
         source, (list, tuple, np.ndarray, pd.Series)
     ):
         raise ValueError(
-            "並べるの一式には, 利用者の値の並びか, 利用者の列 "
+            "ランキングの推論パッケージには, 利用者の値の並びか, 利用者の列 "
             f"({column}) を持つ表を渡してください"
         )
     users = list(source.tolist() if hasattr(source, "tolist") else source)
@@ -998,7 +998,7 @@ def predict_rank(
     if not is_count(k):
         raise ValueError(f"k は 1 以上の整数にしてください (今は {k})")
     users = request_users(bundle, source)
-    excluded = reaction_pairs(bundle, seen, "前に反応した品物の表") if (
+    excluded = reaction_pairs(bundle, seen, "前に反応したアイテムの表") if (
         seen is not None
     ) else {}
 
@@ -1076,12 +1076,12 @@ def conclude_ranking(prediction: pd.DataFrame) -> dict:
     summary = {"rows": rows, "predicted": predicted,
                "skipped": rows - predicted, "k": k, "excluded": excluded}
     head = (f"利用者 {rows:,} 人のうち {predicted:,} 人に, 上位 {k} 件の"
-            "品物を並べた")
+            "アイテムを並べた")
     if summary["skipped"]:
         head += f" ({summary['skipped']:,} 人は並べられず)"
     sentences = [head]
     if excluded:
-        sentences.append("前に反応した品物は除いて並べた")
+        sentences.append("前に反応したアイテムは除いて並べた")
     conclusion = {"frame": frame, "summary": summary,
                   "sentences": sentences, "rules": {}}
 
@@ -1121,7 +1121,7 @@ def rank_metrics(
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
     if not bundle.from_rank:
-        raise ValueError("rank_metrics は並べるの一式だけに使えます")
+        raise ValueError("rank_metrics はランキングの推論パッケージだけに使えます")
     done = prediction[prediction["status"] == OK]
     if k is None:
         k = prediction.attrs.get("k")
@@ -1133,7 +1133,7 @@ def rank_metrics(
         raise ValueError(f"k は 1 以上の整数にしてください (今は {k})")
     relevant = reaction_pairs(bundle, truth, "正解の反応の表")
     if seen is not None:
-        before = reaction_pairs(bundle, seen, "前に反応した品物の表")
+        before = reaction_pairs(bundle, seen, "前に反応したアイテムの表")
         relevant = {u: items - before.get(u, set())
                     for u, items in relevant.items()}
 

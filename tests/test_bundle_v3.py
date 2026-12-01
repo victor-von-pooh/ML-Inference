@@ -273,16 +273,16 @@ def test_newer_bundle_stops(tmp_path: Path, table_dataset: Path) -> None:
     with pytest.raises(ValueError, match="effect だけ"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 17})
-    with pytest.raises(ValueError, match="版 17 の一式には group"):
+    with pytest.raises(ValueError, match="版 17 の推論パッケージには group"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 16})
-    with pytest.raises(ValueError, match="版 16 の一式には group"):
+    with pytest.raises(ValueError, match="版 16 の推論パッケージには group"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 15})
-    with pytest.raises(ValueError, match="版 15 の一式には search"):
+    with pytest.raises(ValueError, match="版 15 の推論パッケージには search"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 14})
-    with pytest.raises(ValueError, match="版 14 の一式には demand"):
+    with pytest.raises(ValueError, match="版 14 の推論パッケージには demand"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 13})
     with pytest.raises(ValueError, match="effect だけ"):
@@ -291,10 +291,10 @@ def test_newer_bundle_stops(tmp_path: Path, table_dataset: Path) -> None:
     with pytest.raises(ValueError, match="effect だけ"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 11})
-    with pytest.raises(ValueError, match="版 11 の一式には anomaly"):
+    with pytest.raises(ValueError, match="版 11 の推論パッケージには anomaly"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 10})
-    with pytest.raises(ValueError, match="版 10 の一式には group"):
+    with pytest.raises(ValueError, match="版 10 の推論パッケージには group"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 9})
     with pytest.raises(ValueError, match="group"):
@@ -784,7 +784,7 @@ def test_pretrained_weights_placement(
                 pretrained={"base": license_info(False)})
     record = read_info(path)["model"]["pretrained"][0]
     assert record["place"] == "source" and record["keys"] == 2
-    assert any("一式に写さず" in n and "abc123" in n
+    assert any("推論パッケージにコピーせず" in n and "abc123" in n
                for n in read_info(path)["notes"])
     assert record["pinned_revision"] == "abc123"
     assert torch.load(path / "final_model.pt", weights_only=True) == {}
@@ -806,7 +806,7 @@ def test_pretrained_weights_placement(
     SOURCE["seed"] = 2
     try:
         bundle = load_bundle(path)
-        with pytest.warns(UserWarning, match="一式を作ったときと違います"):
+        with pytest.warns(UserWarning, match="推論パッケージを作ったときと違います"):
             predict(bundle, table_csv)
         assert len(describe_bundle(bundle)["pretrained_warnings"]) == 1
     finally:
@@ -919,7 +919,7 @@ def test_layered_pretrained_node(
         layered_state, sorted(layered_state)
     )
     rewrite(old, info)
-    with pytest.raises(ValueError, match="一式を作り直して"):
+    with pytest.raises(ValueError, match="推論パッケージを作り直して"):
         predict(old, table_csv)
 
 
@@ -1052,7 +1052,7 @@ def test_subgraph_pretrained_placement(
     assert record["node"] == "block.inner.fc"
     assert record["place"] == "source" and record["keys"] == 2
     assert any("ノード block.inner.fc の学習済みの重み" in n
-               and "一式に写さず" in n for n in info["notes"])
+               and "推論パッケージにコピーせず" in n for n in info["notes"])
     kept = set(torch.load(path / "final_model.pt", weights_only=True))
     assert not kept & inner_keys and len(kept) == 2
     pinned = yaml.safe_load((path / "model_spec.yaml").read_text("utf-8"))

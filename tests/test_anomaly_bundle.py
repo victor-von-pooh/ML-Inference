@@ -321,7 +321,7 @@ def test_anomaly_bundle(tmp_path: Path, raw: Path, score: str) -> None:
     assert summary["skipped"] == 1 and summary["id"] == "reading_id"
     assert len(summary["top"]) == CAPACITY
     assert summary["top"][0]["row"] == int(ok["rank"].idxmin())
-    assert "異常の度合い" in result["sentences"][0]
+    assert "異常スコア" in result["sentences"][0]
     assert "検証用の上位 3 件の適合率" in result["sentences"][-1]
     acted = result["frame"]["action"]
     assert int(acted.sum()) == CAPACITY
@@ -333,7 +333,7 @@ def test_anomaly_bundle(tmp_path: Path, raw: Path, score: str) -> None:
     assert decided["summary"]["lowest"] == pytest.approx(
         chosen["score"].min()
     )
-    assert "度合いの高い順に 3 件を人の確認に回す" in decided["sentences"][0]
+    assert "異常スコアの高い順に 3 件を人の確認に回す" in decided["sentences"][0]
     assert any("確率ではない" in note for note in decided["notes"])
 
     # 上限より少ない行は全ての行, 空の辞書は振り分け無し
@@ -386,9 +386,9 @@ def test_anomaly_decision(tmp_path: Path, raw: Path) -> None:
     assert int(found["frame"]["action"].sum()) == 2
 
     # 結論の決め方とたどり直しは誤り
-    with pytest.raises(ValueError, match="異常の度合いの一式には"):
+    with pytest.raises(ValueError, match="異常スコアの推論パッケージには"):
         infer(bundle, raw, rules={"min_confidence": 0.5})
-    with pytest.raises(ValueError, match="異常の度合いの一式には"):
+    with pytest.raises(ValueError, match="異常スコアの推論パッケージには"):
         backtest(bundle, raw, {"type": "triage", "capacity": 2})
 
 
@@ -463,7 +463,7 @@ def test_anomaly_reviews(tmp_path: Path, raw: Path) -> None:
     (other / "result.yaml").write_text(yaml.safe_dump(meta,
                                                       allow_unicode=True),
                                        encoding="utf-8")
-    with pytest.raises(ValueError, match="異常の度合いの結果ではありません"):
+    with pytest.raises(ValueError, match="異常スコアの結果ではありません"):
         record_review(other, 3, "normal", "山田")
     (place / "reviews.csv").write_text("id,who\n", encoding="utf-8")
     with pytest.raises(ValueError, match="列は"):
@@ -528,12 +528,12 @@ def test_anomaly_sources(
 
     # 版 10 までしか知らない読む側と, 食い違う一式
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 10)
-    with pytest.raises(ValueError, match="format_version 11 の一式"):
+    with pytest.raises(ValueError, match="format_version 11 の推論パッケージ"):
         load_bundle(tmp_path / "bundle")
     monkeypatch.undo()
     path = tmp_path / "bundle" / "inference.yaml"
     info = yaml.safe_load(path.read_text("utf-8"))
-    for change, words in (({"format_version": 10}, "anomaly を持つ一式"),
+    for change, words in (({"format_version": 10}, "anomaly を持つ推論パッケージ"),
                           ({"output": {"form": "class"}}, "value")):
         path.write_text(yaml.safe_dump({**info, **change},
                                        allow_unicode=True), encoding="utf-8")

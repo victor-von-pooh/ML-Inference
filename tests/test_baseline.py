@@ -120,7 +120,7 @@ def test_baseline_errors() -> None:
     for baseline, message in cases:
         with pytest.raises(ValueError, match=message):
             current_from_baseline(frame, baseline, target="sales")
-    with pytest.raises(ValueError, match="目的の列"):
+    with pytest.raises(ValueError, match="目的変数の列"):
         current_from_baseline(frame, {"type": "lag", "periods": 1,
                                       "time": "date"})
     single = frame.head(1)

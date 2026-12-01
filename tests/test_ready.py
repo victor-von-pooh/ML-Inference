@@ -271,7 +271,7 @@ def test_ready_bundle_predicts_class_names(
     concluded = infer(ready_bundle, folder)
     assert concluded["summary"]["rows"] == 4
     assert concluded["rules"] == {"min_confidence": 0.5}
-    with pytest.raises(ValueError, match="既製のモデルの一式"):
+    with pytest.raises(ValueError, match="既製のモデルの推論パッケージ"):
         decide(load_bundle(ready_bundle), result,
                {"type": "triage", "positive": "cat"})
     with pytest.raises(ValueError, match="options"):
@@ -303,7 +303,7 @@ def test_ready_bundle_stops_on_other_weights(
     info = yaml.safe_load((ready_bundle / "inference.yaml").read_text("utf-8"))
     pinned = info["model"]["pretrained"][0]["sha256"]
     monkeypatch.setitem(SOURCE, "scale", 2.0)
-    with pytest.raises(ValueError, match="hash が一式と違います"):
+    with pytest.raises(ValueError, match="hash が推論パッケージと違います"):
         predict(ready_bundle, folder)
 
     # 決めておいた hash と違えば作らない
@@ -655,7 +655,7 @@ def test_embedding_bundle_checks(
     changed = {**info, "output": {"form": "vector", "shape": [4]}}
     file.write_text(yaml.safe_dump(changed, allow_unicode=True),
                     encoding="utf-8")
-    with pytest.raises(ValueError, match="幅 3 が, 一式の埋め込みの幅 4"):
+    with pytest.raises(ValueError, match="幅 3 が, 推論パッケージの埋め込みの幅 4"):
         load_bundle(embedding_bundle).model()
 
 

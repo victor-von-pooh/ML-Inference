@@ -100,7 +100,7 @@ def test_remeasure_count_and_errors(tmp_path: Path) -> None:
     # 少なすぎる行と, 目的の列の無いデータ
     with pytest.raises(ValueError, match="20 行以上"):
         remeasure(path, recent.head(15), write=False)
-    with pytest.raises(ValueError, match="目的の列"):
+    with pytest.raises(ValueError, match="目的変数の列"):
         remeasure(path, recent.drop(columns="y"), write=False)
     with pytest.raises(ValueError, match="要素の数"):
         remeasure(path, recent, count=count[:10], write=False)
@@ -193,7 +193,7 @@ def test_remeasure_groups(tmp_path: Path) -> None:
     assert level[0] < prediction[0] * 1.1 < level[1]
     assert level[2] == level[3] and level[0] < level[2] < level[1]
     assert any("store ごとに測ったものを当てた (2 行. 記録に無い store と"
-               "欠けた値の 2 行" in note for note in made["notes"])
+               "欠損値の 2 行" in note for note in made["notes"])
     assert not any("粗い" in note and "store" in note
                    for note in made["notes"])
 
@@ -232,7 +232,7 @@ def test_remeasure_groups(tmp_path: Path) -> None:
         remeasure(path, recent, groups="id", write=False)
     (tmp_path / "class").mkdir()
     label = classifier_bundle(tmp_path / "class")
-    with pytest.raises(ValueError, match="回帰と予測の一式だけ"):
+    with pytest.raises(ValueError, match="回帰と予測の推論パッケージだけ"):
         remeasure(label, pd.DataFrame({"x": x, "store": store,
                                        "label": ["yes"] * 450}),
                   groups="store", write=False)

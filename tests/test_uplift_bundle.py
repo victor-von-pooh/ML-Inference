@@ -451,7 +451,7 @@ def test_uplift_bundle(tmp_path: Path, outcome: str) -> None:
     assert back["frame"]["effect"].tolist() == pytest.approx(
         result["frame"]["effect"].tolist(), nan_ok=True
     )
-    with pytest.raises(ValueError, match="異常の度合いの結果ではありません"):
+    with pytest.raises(ValueError, match="異常スコアの結果ではありません"):
         record_review(tmp_path / "result", "c000", "normal", "山田")
 
 
@@ -507,9 +507,9 @@ def test_treat_decision(tmp_path: Path) -> None:
         decide(bundle, frame, {"type": "treat", "budget": 2, "value": 1})
 
     # 結論の決め方, たどり直し, 列の予測の形の一式づくりは誤り
-    with pytest.raises(ValueError, match="効果の一式には"):
+    with pytest.raises(ValueError, match="効果の推論パッケージには"):
         infer(bundle, raw, rules={"min_confidence": 0.5})
-    with pytest.raises(ValueError, match="効果の一式には"):
+    with pytest.raises(ValueError, match="効果の推論パッケージには"):
         backtest(bundle, raw, {"type": "treat", "budget": 2})
     with pytest.raises(ValueError, match="make_uplift_bundle"):
         make_bundle(tmp_path / "other", uplift_spec(),
@@ -695,14 +695,14 @@ def test_uplift_sources(
 
     # 版 11 までしか知らない読む側と, 食い違う一式
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 11)
-    with pytest.raises(ValueError, match="format_version 12 の一式"):
+    with pytest.raises(ValueError, match="format_version 12 の推論パッケージ"):
         load_bundle(tmp_path / "bundle")
     monkeypatch.undo()
     path = tmp_path / "bundle" / "inference.yaml"
     info = yaml.safe_load(path.read_text("utf-8"))
-    for change, words in (({"format_version": 11}, "uplift を持つ一式"),
+    for change, words in (({"format_version": 11}, "uplift を持つ推論パッケージ"),
                           ({"output": {"form": "value"}}, "effect"),
-                          ({"role": "predict"}, "受け持ち"),
+                          ({"role": "predict"}, "役割"),
                           ({"uplift": {**info["uplift"],
                                        "outcome": ["binary"]}}, "outcome"),
                           ({"uplift": {**info["uplift"],
@@ -774,7 +774,7 @@ def test_s_learner_bundle(
 
     # 版 17 までしか知らない読む側と, 版と食い違う一式
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 17)
-    with pytest.raises(ValueError, match="format_version 18 の一式"):
+    with pytest.raises(ValueError, match="format_version 18 の推論パッケージ"):
         load_bundle(tmp_path / "bundle")
     monkeypatch.undo()
     path = tmp_path / "bundle" / "inference.yaml"

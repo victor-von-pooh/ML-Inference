@@ -59,7 +59,7 @@ def check_items(items: Any) -> list[str]:
     if unknown:
         errors.append(f"items に知らない欄があります: {', '.join(unknown)}")
     if not isinstance(items.get("input"), str):
-        errors.append("items.input (入力の項目の名前) が要ります")
+        errors.append("items.input (入力の項目の名前) が必要です")
     if items.get("target") is not None and not isinstance(
         items["target"], str
     ):
@@ -197,7 +197,7 @@ def item_form(dataset: ItemDataset) -> str:
     form = (dataset.info.get("target") or {}).get("kind")
     if dataset.info.get("role") != "predict" or form not in ITEM_FORMS:
         raise ValueError(
-            f"版 2 のデータセットから一式を作れるのは, 予測する (role: "
+            f"版 2 のデータセットから推論パッケージを作れるのは, 予測する (role: "
             f"predict) で正解の種類が {', '.join(ITEM_FORMS)} のものだけ"
             f"です (今は role: {dataset.info.get('role')}, 正解の種類: "
             f"{form})"
@@ -258,7 +258,7 @@ def item_defaults(
             f"(扱えるのは {', '.join(sorted(set(PREPARE_KINDS.values())))})"
         )
     if form == "mask" and prepare != "image":
-        raise ValueError("領域の一式の入力は画像 (扱い方 image) だけです")
+        raise ValueError("領域の推論パッケージの入力は画像 (扱い方 image) だけです")
 
     # 領域の値と名前, 点群の戻し方
     names = None
@@ -519,7 +519,7 @@ def check_point_count(spec: dict, inputs: Optional[dict], items: dict) -> None:
         if points is not None and points != chosen:
             raise ValueError(
                 f"モデルの定義の入力 {name} の点の数は {points} (shape "
-                f"{defined.get('shape')}) ですが, 一式の点の数 "
+                f"{defined.get('shape')}) ですが, 推論パッケージの点の数 "
                 f"items.options.points は {chosen} です. 学習のスクリプト"
                 "が選んだ点の数が正しい方に合わせ, items.options.points "
                 f"か定義の inputs.{name}.shape を直してください"
@@ -849,7 +849,7 @@ def captured(
     if not normalize:
         if steps:
             raise ValueError(
-                "正規化しないデータセットの撮影には, 中身の手順をかけられ"
+                "正規化しないデータセットの撮影には, 1 件ごとの前処理をかけられ"
                 "ません"
             )
         capture = (read_capture(path), np.zeros(3))

@@ -283,7 +283,7 @@ def test_infer_and_result(tmp_path: Path, rank_run: Path) -> None:
     assert result["source"] == "利用者 3 人"
     assert result["summary"] == {"rows": 3, "predicted": 2, "skipped": 1,
                                  "k": 2, "excluded": True}
-    assert "前に反応した品物は除いて並べた" in result["sentences"]
+    assert "前に反応したアイテムは除いて並べた" in result["sentences"]
     assert list(result["frame"]["decision"]) == ["", "", "", "",
                                                  "予測なし"]
 
@@ -369,7 +369,7 @@ def test_contract_errors(tmp_path: Path, rank_run: Path) -> None:
     # 埋め込みの出力が無い
     plain = two_tower_spec(len(USERS), len(ITEMS))
     del plain["outputs"]["item_embedding"]
-    with pytest.raises(ValueError, match="item_embedding が要ります"):
+    with pytest.raises(ValueError, match="item_embedding が必要です"):
         make_rank_bundle(tmp_path / "b", rank_run, spec=plain)
 
     # 点数が内積の定数倍でない (sigmoid を通す)
@@ -444,14 +444,14 @@ def test_rank_bundle_format(
     root = tmp_path / "bundle"
     make_rank_bundle(root, rank_run)
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 7)
-    with pytest.raises(ValueError, match="format_version 8 の一式"):
+    with pytest.raises(ValueError, match="format_version 8 の推論パッケージ"):
         load_bundle(root)
     monkeypatch.undo()
 
     # rank と版と出力の形の食い違い, 索引の大きさの違い
     info = yaml.safe_load((root / "inference.yaml").read_text())
     for change, message in (
-        ({"format_version": 7}, "rank を持つ一式は版 8"),
+        ({"format_version": 7}, "rank を持つ推論パッケージは版 8"),
         ({"output": {"form": "vector"}}, "出力の形 ranking"),
         ({"decision": {"type": "triage"}}, "null にしてください"),
         ({"rank": {**info["rank"], "k": 0}}, "rank.k"),

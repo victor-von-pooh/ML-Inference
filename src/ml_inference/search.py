@@ -497,7 +497,7 @@ def make_search_bundle(
         if not overwrite:
             raise FileExistsError(f"{final} は既にあります")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論の一式ではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
     sources = run_sources(run)
 
     # 出どころの重みの説明, 1 つのノードの定義, 出どころの重みの hash
@@ -606,22 +606,22 @@ def check_search_info(info: dict) -> list[str]:
     # ready と出どころから読む重みが要る
     errors = []
     if info.get("ready") is None:
-        errors.append(f"版 {SEARCH_BUNDLE_VERSION} の一式には ready (既製の"
-                      "モデルの出どころと前処理) が要ります")
+        errors.append(f"版 {SEARCH_BUNDLE_VERSION} の推論パッケージには ready (既製の"
+                      "モデルの出どころと前処理) が必要です")
     else:
         errors.extend(check_ready(info["ready"]))
     model = info.get("model") if isinstance(info.get("model"), dict) else {}
     errors.extend(check_sourced(model))
     if info.get("role") != "rank":
-        errors.append("検索の一式の role は rank にしてください")
+        errors.append("検索の推論パッケージの role は rank にしてください")
     if info.get("rank") is not None:
-        errors.append("検索の一式は rank を持てません")
+        errors.append("検索の推論パッケージは rank を持てません")
 
     # search の項目と値
     search = info.get("search")
     if not isinstance(search, dict):
-        errors.append(f"版 {SEARCH_BUNDLE_VERSION} の一式には search が"
-                      "要ります")
+        errors.append(f"版 {SEARCH_BUNDLE_VERSION} の推論パッケージには search が"
+                      "必要です")
         return errors
     errors.extend(f"search に知らない項目です: {key}"
                   for key in search if key not in SEARCH_KEYS)
@@ -629,7 +629,7 @@ def check_search_info(info: dict) -> list[str]:
                   for key in SEARCH_KEYS if key not in search)
     for key in ("index", "embeddings"):
         if not isinstance(search.get(key), str) or not search[key]:
-            errors.append(f"search.{key} は一式の中のファイルの名前にして"
+            errors.append(f"search.{key} は推論パッケージの中のファイルの名前にして"
                           "ください")
     for key in ("items", "width", "k"):
         if not is_whole(search.get(key), 1):
@@ -693,7 +693,7 @@ def check_search_bundle(bundle: Bundle) -> None:
     ) or hashes != {wanted["sha256"]}:
         raise ValueError(
             f"{search['index']} の索引を作った既製のモデルか重みの hash が, "
-            "一式の ready と model.pretrained と違います"
+            "推論パッケージの ready と model.pretrained と違います"
         )
     labeled = index["items"][0].get("label") is not None
     if labeled != search["labeled"]:
@@ -977,7 +977,7 @@ def evaluation_sentence(evaluation: Optional[dict]) -> str:
         return sentence
     name = evaluation.get("baseline") or "比べる相手"
     sentence = (
-        f"骨組みの評価 (検証用の問い {evaluation['queries']:,} 枚, 上位 "
+        f"雛形の評価 (検証用のクエリ {evaluation['queries']:,} 枚, 上位 "
         f"{evaluation['k']} 件): Recall@K {evaluation['recall_at_k']:.3f}, "
         f"NDCG@K {evaluation['ndcg_at_k']:.3f}. {name}は "
         f"{evaluation['recall_at_k_baseline']:.3f}, "
@@ -1026,7 +1026,7 @@ def conclude_search(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     }
 
     # 件数, 待ち時間, 上限, 索引の少なさ, 骨組みの評価の文
-    head = (f"問いの写真 {summary['rows']:,} 枚のうち {predicted:,} 枚に, "
+    head = (f"クエリの写真 {summary['rows']:,} 枚のうち {predicted:,} 枚に, "
             f"索引の写真 {summary['items']:,} 枚から近い順に上位 {k} 件を"
             "並べた")
     if skipped:
@@ -1034,17 +1034,17 @@ def conclude_search(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     sentences = [head]
     if latency is not None:
         sentences.append(
-            f"1 件の問いの待ち時間は中央値 {latency['median']:.1f} ms, "
+            f"1 件のクエリの待ち時間は中央値 {latency['median']:.1f} ms, "
             f"最大 {latency['max']:.1f} ms"
         )
     if over is not None:
         sentences.append(
-            f"待ち時間の上限 {search['max_latency_ms']:g} ms を超えた問いは "
+            f"待ち時間の上限 {search['max_latency_ms']:g} ms を超えたクエリは "
             f"{over:,} 枚"
         )
     if summary["items"] < k:
         sentences.append(
-            f"索引の写真が {summary['items']:,} 枚なので, 問いごとに "
+            f"索引の写真が {summary['items']:,} 枚なので, クエリごとに "
             f"{summary['items']:,} 件まで並べた"
         )
     sentences.append(evaluation_sentence(search["evaluation"]))
@@ -1070,9 +1070,9 @@ def check_search_decision(decision: Any) -> list[str]:
     """
     # 検索の判断の型と書ける項目 (type, k)
     if not isinstance(decision, dict) or decision.get("type") != "search":
-        return ["検索の一式の意思決定は検索の判断 (type: search) だけです"]
+        return ["検索の推論パッケージの意思決定は検索の判断 (type: search) だけです"]
     errors = [
-        f"検索の一式の検索の判断に書けない項目です: {key} (書けるのは type,"
+        f"検索の推論パッケージの検索の判断に書けない項目です: {key} (書けるのは type,"
         " k だけ)"
         for key in decision if key not in SEARCH_DECISION_KEYS
     ]
@@ -1100,7 +1100,7 @@ def decision_notes(bundle: Bundle) -> list[str]:
     ready = bundle.info["ready"]
     notes = [
         f"近さは既製のモデル ({ready['library']} の {ready['model']}) の埋め"
-        "込みの余弦の近さで, 見た目が近いことを表し, 同じ商品であることは"
+        "込みのコサイン類似度で, 見た目が近いことを表し, 同じ商品であることは"
         "保証しない",
         "待ち時間はこの場所で測った値なので, 本番の場所では確認し直す",
     ]
@@ -1174,17 +1174,17 @@ def decide_search(
     notes = decision_notes(bundle)
     sentences = [
         *notes,
-        f"問いの写真 {summary['queries']:,} 枚それぞれに, 近い順に {k} 件を"
+        f"クエリの写真 {summary['queries']:,} 枚それぞれに, 近い順に {k} 件を"
         f"返す (返す行 {summary['returned']:,} 行)",
     ]
     if over is not None:
         sentences.append(
-            f"待ち時間の上限 {search['max_latency_ms']:g} ms (守る指標) を"
-            f"超えた問いは {over:,} 枚"
+            f"待ち時間の上限 {search['max_latency_ms']:g} ms (ガードレール指標) を"
+            f"超えたクエリは {over:,} 枚"
         )
         if over:
             sentences.append(
-                "上限を超えた問いがあるので, 写真の大きさ, 索引の数, 動かす"
+                "上限を超えたクエリがあるので, 写真の大きさ, 索引の数, 動かす"
                 "場所を確認する"
             )
     result = {"frame": frame, "summary": summary, "sentences": sentences,

@@ -241,7 +241,7 @@ def fit_calibration(
     if missing:
         raise ValueError(
             f"検証用の分割にクラス {', '.join(missing)} の行が無いので, 確率"
-            "を補正できません (全てのクラスの行が要ります)"
+            "を補正できません (全てのクラスの行が必要です)"
         )
 
     # 補正するクラスの番号
@@ -340,7 +340,7 @@ def check_calibrate(calibrate: Any, classes: Optional[list]) -> list[str]:
             "にしてください"
         )
     if not classes:
-        errors.append("確率の補正 (calibrate) は分類の一式だけに使えます")
+        errors.append("確率の補正 (calibrate) は分類の推論パッケージだけに使えます")
         return errors
     fitted = calibrate.get("classes")
     names = [str(classes[1])] if len(classes) == 2 else [
@@ -361,8 +361,8 @@ def check_calibrate(calibrate: Any, classes: Optional[list]) -> list[str]:
         if not isinstance(params, dict) or any(k not in params
                                                for k in wanted):
             errors.append(
-                f"calibrate.classes.{name} には {', '.join(wanted)} が要り"
-                "ます"
+                f"calibrate.classes.{name} には {', '.join(wanted)} が必要"
+                "です"
             )
         elif method == "isotonic" and not (
             isinstance(params["x"], list) and isinstance(params["y"], list)

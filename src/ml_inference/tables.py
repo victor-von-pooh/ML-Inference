@@ -111,7 +111,7 @@ def check_table_columns(columns: Any) -> list[str]:
             ):
                 errors.append(
                     f"output.columns の {name} は mean (数) と std (正の数) "
-                    "が要ります"
+                    "が必要です"
                 )
             if not isinstance(column.get("integer"), bool):
                 errors.append(

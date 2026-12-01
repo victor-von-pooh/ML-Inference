@@ -459,7 +459,7 @@ def check_policy_spec(spec: Any) -> None:
         raise ValueError(
             f"policy.json の版 {version} はこの ML-Inference が読める版 "
             f"{POLICY_FORMAT_VERSION} より新しいです. ML-Inference を新しく"
-            "してください (守りを読み違えないように止めます)"
+            "してください (安全上の制約を読み違えないように止めます)"
         )
     if spec.get("kind") != "policy":
         raise ValueError(
@@ -916,7 +916,7 @@ def policy_model(directory: Path, spec: dict) -> nn.Module:
     relative = how.get("spec") if isinstance(how, dict) else None
     if not isinstance(relative, str) or not relative:
         raise ValueError(
-            "policy.json の metadata.model.spec (一式にコピーしたモデルの定義の"
+            "policy.json の metadata.model.spec (方策パッケージにコピーしたモデルの定義の"
             "場所) がありません. 書き出したときと同じ組み立てのモデルを "
             "model に渡してください (クラスの名前からはコードを読み込み"
             "ません)"

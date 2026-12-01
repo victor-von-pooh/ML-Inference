@@ -72,9 +72,9 @@ GUARD_COUNTS = {
     "quantity": {
         "shortage_rate": {"description": "足りなかった行の割合",
                           "better": "lower"},
-        "shortage": {"description": "足りなかった量の合計 (目的の列の単位)",
+        "shortage": {"description": "足りなかった量の合計 (目的変数の列の単位)",
                      "better": "lower"},
-        "surplus": {"description": "余った量の合計 (目的の列の単位)",
+        "surplus": {"description": "余った量の合計 (目的変数の列の単位)",
                     "better": "lower"},
     },
     "select": {
@@ -281,9 +281,9 @@ def check_decision(
     # 型と一式の組み合わせ
     if kind == "quantity":
         if bundle.task == "classification":
-            errors.append("quantity は回帰と予測の一式にだけ使えます")
+            errors.append("quantity は回帰と予測の推論パッケージにだけ使えます")
     elif bundle.task != "classification" or len(bundle.classes) != 2:
-        errors.append(f"{kind} は 2 クラスの分類の一式にだけ使えます")
+        errors.append(f"{kind} は 2 クラスの分類の推論パッケージにだけ使えます")
     elif str(decision.get("positive")) not in bundle.classes:
         errors.append(
             f"positive は {', '.join(bundle.classes)} のどれかにして"
@@ -462,7 +462,7 @@ def residual_samples(bundle: Bundle) -> tuple[str, np.ndarray]:
     kind = uncertainty.get("kind")
     if not kind or not uncertainty.get(kind):
         raise ValueError(
-            "この一式は予測の外れ方を残していません. 量を決めるには一式を"
+            "この推論パッケージは予測の外れ方を残していません. 量を決めるには推論パッケージを"
             "作り直してください (版 2 から外れ方を測る)"
         )
     samples = (kind, np.asarray(uncertainty[kind], dtype=float))
@@ -631,7 +631,7 @@ def group_notes(grouped: dict) -> list[str]:
     notes.append(
         f"外れ方は {column} ごとに測ったものを当てた "
         f"({grouped.get('grouped', 0):,} 行"
-        + (f". 記録に無い {column} と欠けた値の "
+        + (f". 記録に無い {column} と欠損値の "
            f"{grouped['fallback']:,} 行は全ての行の外れ方"
            if grouped.get("fallback") else "")
         + ")"
@@ -1290,7 +1290,7 @@ def caveats(
             f"行動で当たりの損を防げる割合 ({decision['effect']}) と, その"
             "効果が当たりの確率に比例することは仮定 (確率の高い行ほど防げ"
             "るとは限らない. 確認するには, 行動した組としない組を比べる"
-            "試験が要る)"
+            "試験が必要)"
         )
     notes.append(
         "人の判断を補う材料で, 自動で決めるものではない (重い判断では, "
@@ -1327,11 +1327,11 @@ def sentences_of(
     target = bundle.dataset.info.get("target") or "値"
     if rows == 0:
         sentences = ["決められる行がありません (予測でき, 損得の値が揃った"
-                     "行が要る)"]
+                     "行が必要)"]
         return sentences
     tail = (
         " (同じ前提から計算した比べなので, この方針は必ず同じか良く出る. "
-        "実際の差は過去のデータでたどり直して確認する)"
+        "実際の差は過去のデータでバックテストして確認する)"
     )
     if is_uplift(decision):
         tail = (
@@ -1553,7 +1553,7 @@ def acted_flags(column: pd.Series) -> np.ndarray:
     name = column.name
     if column.isna().any():
         raise ValueError(
-            f"今のやり方の列 {name} に欠けた値があります"
+            f"今のやり方の列 {name} に欠損値があります"
             " (行動したかを全ての行に書いてください)"
         )
     if pd.api.types.is_bool_dtype(column):
@@ -1618,7 +1618,7 @@ def policies_of(
             values = values_of(part, current[0])
             if np.isnan(values).any():
                 raise ValueError(
-                    f"今のやり方の列 {current[0]} に欠けた値か"
+                    f"今のやり方の列 {current[0]} に欠損値か"
                     "数でない値があります (足した量を全ての行に書いて"
                     "ください)"
                 )
@@ -1911,27 +1911,27 @@ def check_guard(guard: Optional[dict], kind: str) -> list[str]:
     if guard is None:
         return []
     if not isinstance(guard, dict):
-        return ["守る指標は辞書で書いてください"]
+        return ["ガードレール指標は辞書で書いてください"]
     errors = []
     name = guard.get("name")
     if not isinstance(name, str) or not name.strip():
-        errors.append("守る指標の name を書いてください")
+        errors.append("ガードレール指標の name を書いてください")
     counted = guard.get("counted")
     counts = GUARD_COUNTS.get(kind, {})
     if counted is not None and (
         not isinstance(counted, str) or counted not in counts
     ):
         errors.append(
-            f"守る指標の counted は {', '.join(counts)} のどれかか, "
+            f"ガードレール指標の counted は {', '.join(counts)} のどれかか, "
             "None にしてください"
         )
     if guard.get("better") not in (None, *GUARD_BETTER):
-        errors.append("守る指標の better は lower か higher にしてください")
+        errors.append("ガードレール指標の better は lower か higher にしてください")
     line = guard.get("line")
     if line is not None and (
         not is_number(line) or not np.isfinite(float(line))
     ):
-        errors.append("守る指標の line は有限の数にしてください")
+        errors.append("ガードレール指標の line は有限の数にしてください")
 
     return errors
 
@@ -2021,7 +2021,7 @@ def guard_result(
             "better": guard.get("better"), "kept": None, "note": None}
     if counted is None:
         item["note"] = GUARD_UNCOUNTED
-        return item, f"守る指標「{name}」は, {GUARD_UNCOUNTED}"
+        return item, f"ガードレール指標「{name}」は, {GUARD_UNCOUNTED}"
 
     # 向きは守る指標の答え (無ければ量の向き). 線があれば守れたか
     count = GUARD_COUNTS[kind][counted]
@@ -2031,7 +2031,7 @@ def guard_result(
                 better=better)
     if value is None:
         item["note"] = "数える行が無い"
-        return item, (f"守る指標「{name}」({count['description']}) は, "
+        return item, (f"ガードレール指標「{name}」({count['description']}) は, "
                       "数える行が無いので数えなかった")
     # 割合 (0 から 1) は値も線も % で書く
     scale, mark = (100, " %") if counted.endswith("_rate") else (1, "")
@@ -2039,14 +2039,14 @@ def guard_result(
         f" {unit}" if unit else ""
     )
     if line is None:
-        return item, (f"守る指標「{name}」({count['description']}) は, "
+        return item, (f"ガードレール指標「{name}」({count['description']}) は, "
                       f"この方針で {text} (守る線は無い)")
     item["kept"] = bool(value <= line if better == "lower" else
                         value >= line)
     side = "以下" if better == "lower" else "以上"
     verdict = "守れた" if item["kept"] else "守れなかった"
     sentence = (
-        f"守る指標「{name}」({count['description']}) は, この方針で "
+        f"ガードレール指標「{name}」({count['description']}) は, この方針で "
         f"{text} (守る線は {amount_text(scale * line)}{mark} {side}. "
         f"{verdict})"
     )
@@ -2107,7 +2107,7 @@ def backtest(
     # (行動しなかった場合の結果が分からない)
     if is_uplift(decision):
         raise ValueError(
-            "効果を確率の差 (uplift) で渡した対象を選ぶ型は, たどり直せ"
+            "効果を確率の差 (uplift) で渡した対象を選ぶ型は, バックテストでき"
             "ません. 効果のモデルは, 行動を無作為に割り当てた記録で確認"
             "してください"
         )
@@ -2116,31 +2116,31 @@ def backtest(
     # (上限のある選び方を, 数えない行に使わないように)
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
-    bundle.require_column("たどり直し")
+    bundle.require_column("バックテスト")
     errors = check_decision(decision, bundle, with_current=False)
     if errors:
         raise ValueError("意思決定の決め方の誤り: " + " / ".join(errors))
     errors = check_guard(guard, str(decision["type"]))
     if errors:
-        raise ValueError("守る指標の誤り: " + " / ".join(errors))
+        raise ValueError("ガードレール指標の誤り: " + " / ".join(errors))
     table = predict(bundle, source, options)
     target = bundle.dataset.info.get("target")
     if target not in table.columns:
-        raise ValueError(f"たどり直すには目的の列 {target} が要ります")
+        raise ValueError(f"バックテストするには目的変数の列 {target} が必要です")
     keep = np.array(
         (table["status"] == "ok") & table[target].notna(), dtype=bool
     )
     if count is not None:
         keep &= np.asarray(count, dtype=bool)
     if not keep.any():
-        raise ValueError("たどり直せる行 (予測し, 目的の値が分かる行) が"
+        raise ValueError("バックテストできる行 (予測し, 目的の値が分かる行) が"
                          "ありません")
     table, current, dropped = current_column(
         bundle, table, decision.get("current"), keep, decision["type"]
     )
     keep &= ~dropped
     if not keep.any():
-        raise ValueError("今のやり方の値のある, たどり直せる行がありません")
+        raise ValueError("今のやり方の値のある, バックテストできる行がありません")
     decided = decide(bundle, table[keep].reset_index(drop=True), decision)
     frame, decision = decided["frame"], decided["decision"]
     acted = frame["action"].notna().to_numpy()
@@ -2172,7 +2172,7 @@ def backtest(
     word = "得" if kind == "select" else "損"
     sign = 1 if kind == "select" else -1
     sentences = [
-        f"過去の {len(part):,} 行でたどり直すと, 実際の{word}はこの方針で "
+        f"過去の {len(part):,} 行でバックテストすると, 実際の{word}はこの方針で "
         f"{amount_text(sign * policies['この方針'])}, " + ", ".join(
             f"{name}なら {amount_text(sign * value)}"
             for name, value in policies.items() if name != "この方針"

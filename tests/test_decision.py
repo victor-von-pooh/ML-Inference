@@ -118,7 +118,7 @@ def test_backtest_quantity(tmp_path: Path) -> None:
     half = backtest(path, frame, decision, count=np.arange(300) < 150)
     assert half["rows"] == 150
     holes = frame.assign(now=frame["now"].where(np.arange(300) % 7 > 0))
-    with pytest.raises(ValueError, match="欠けた値"):
+    with pytest.raises(ValueError, match="欠損値"):
         backtest(path, holes, decision)
 
     # 時刻でずらさない一式の自動は行ごと. まとまりで選び直すと幅が広がる
@@ -229,7 +229,7 @@ def test_backtest_guard_quantity(tmp_path: Path) -> None:
     for wrong in (dict(guard, counted="missed"), dict(guard, better="up"),
                   dict(guard, line=float("nan")), dict(guard, name=" "),
                   dict(guard, counted=["shortage"]), dict(guard, line=True)):
-        with pytest.raises(ValueError, match="守る指標"):
+        with pytest.raises(ValueError, match="ガードレール指標"):
             backtest(path, frame, decision, guard=wrong)
 
     # 測り直しの結果には並ばない
@@ -474,7 +474,7 @@ def test_current_flags(tmp_path: Path) -> None:
     # 読めない値と欠けた値は誤り
     with pytest.raises(ValueError, match="読めない値"):
         backtest(path, past.assign(now="たぶん"), triage)
-    with pytest.raises(ValueError, match="欠けた値"):
+    with pytest.raises(ValueError, match="欠損値"):
         backtest(path, past.assign(now=np.where(x > 0, "yes", None)),
                  triage)
 

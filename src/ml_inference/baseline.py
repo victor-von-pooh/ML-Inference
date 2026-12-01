@@ -109,7 +109,7 @@ def check_baseline(
     target = baseline.get("target")
     if isinstance(target, str) and target in [baseline.get("time"),
                                               *series_columns(baseline)]:
-        errors.append(f"今のやり方の目的の列 {target} は, 時刻の列と系列を"
+        errors.append(f"今のやり方の目的変数の列 {target} は, 時刻の列と系列を"
                       "分ける列にできません")
     if columns is not None:
         wanted = [baseline.get("target"), baseline.get("time"),
@@ -220,10 +220,10 @@ def current_from_baseline(
     name = baseline.get("target") or target
     time = baseline.get("time")
     if not name or name not in frame.columns:
-        raise ValueError(f"今のやり方を求める目的の列 {name} がデータに"
+        raise ValueError(f"今のやり方を求める目的変数の列 {name} がデータに"
                          "ありません")
     if name == baseline.get("time") or name in series_columns(baseline):
-        raise ValueError(f"今のやり方の目的の列 {name} は, 時刻の列と系列を"
+        raise ValueError(f"今のやり方の目的変数の列 {name} は, 時刻の列と系列を"
                          "分ける列にできません")
     if not time:
         raise ValueError(

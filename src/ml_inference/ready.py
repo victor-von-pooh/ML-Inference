@@ -112,7 +112,7 @@ def torchvision_weights(model: str, weights: str) -> dict:
         from torchvision import models
     except ImportError as error:
         raise ImportError(
-            "torchvision の既製のモデルには torchvision が要ります "
+            "torchvision の既製のモデルには torchvision が必要です "
             "(ML-ModelControl の追加の依存 torchvision を入れる)"
         ) from error
     try:
@@ -143,7 +143,7 @@ def torchvision_weights(model: str, weights: str) -> dict:
     ):
         raise ValueError(
             f"{model} の {chosen.name} は画像の分類の重みではありません "
-            "(既製のモデルの一式は今は画像の分類だけ)"
+            "(既製のモデルの推論パッケージは今は画像の分類だけ)"
         )
     found = {
         "unit": "tv.Model",
@@ -193,7 +193,7 @@ def check_ready(ready: Any) -> list[str]:
         errors.append(f"ready に知らない欄があります: {', '.join(unknown)}")
     for key in ("library", "model", "weights"):
         if not isinstance(ready.get(key), str) or not ready.get(key):
-            errors.append(f"ready.{key} に名前の文字が要ります")
+            errors.append(f"ready.{key} に名前の文字が必要です")
     if isinstance(ready.get("library"), str) and (
         ready["library"] not in READY_LIBRARIES
     ):
@@ -412,7 +412,7 @@ def read_images(
     # 画像だけ (表と ML-EDA の Data は渡せない)
     if not isinstance(source, (str, Path)):
         raise ValueError(
-            "既製のモデルの一式には画像のファイルかディレクトリの場所を渡して"
+            "既製のモデルの推論パッケージには画像のファイルかディレクトリの場所を渡して"
             "ください"
         )
     path = Path(source).expanduser()
@@ -502,7 +502,7 @@ class ReadyEmbedding(nn.Module):
         self.head = last_linear(model)
         if width is not None and self.head.in_features != width:
             raise ValueError(
-                f"分類の最後の層の入力の幅 {self.head.in_features} が, 一式の"
+                f"分類の最後の層の入力の幅 {self.head.in_features} が, 推論パッケージの"
                 f"埋め込みの幅 {width} と違います"
             )
         self.found: list = []

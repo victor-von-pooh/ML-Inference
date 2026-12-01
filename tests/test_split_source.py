@@ -221,7 +221,7 @@ def test_split_errors(
         step.pop("state", None)
     other = tmp_path / "other"
     export_dataset(load_data(table_csv), recipe, other)
-    with pytest.raises(ValueError, match="一式を作ったデータセットと違い"):
+    with pytest.raises(ValueError, match="推論パッケージを作ったデータセットと違い"):
         predict(path, {"dataset": str(other), "split": "test"})
 
     # 前処理の前の行が要る処理
@@ -302,13 +302,13 @@ def test_split_data_from_other_bundle(
     # 一式 A で読んだ Data は一式 B では断り, A では推論できる
     data = read_source(load_bundle(first),
                        {"dataset": table_dataset, "split": "test"})
-    with pytest.raises(ValueError, match="この一式で分割を読み込み直して"):
+    with pytest.raises(ValueError, match="この推論パッケージで分割を読み込み直して"):
         predict(second, data)
     assert (predict(first, data)["status"] == "ok").all()
 
     # 指紋の無い印付きの Data も断る
     del data.source["fingerprint"]
-    with pytest.raises(ValueError, match="この一式で分割を読み込み直して"):
+    with pytest.raises(ValueError, match="この推論パッケージで分割を読み込み直して"):
         predict(first, data)
 
 

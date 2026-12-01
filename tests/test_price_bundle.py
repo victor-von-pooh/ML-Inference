@@ -412,10 +412,10 @@ def test_price_bundle(tmp_path: Path, product: bool) -> None:
         ok["elasticity"].notna().sum()
     )
     assert summary["measured"] is None
-    assert "売れた数を今の値段 (行の値段の列) で予測した" in result[
+    assert "販売数を今の値段 (行の値段の列) で予測した" in result[
         "sentences"
     ][0]
-    assert any("検証用の売れた数の平均絶対誤差 3.5" in s
+    assert any("検証用の販売数の平均絶対誤差 3.5" in s
                for s in result["sentences"])
     assert any("比は無し" in s for s in result["sentences"])
     decided = result["frame"][result["frame"]["status"] == "ok"]
@@ -519,9 +519,9 @@ def test_price_decision(tmp_path: Path) -> None:
                for note in result["decision"]["notes"])
 
     # 結論の決め方, たどり直し, 列の予測の形の一式づくりは誤り
-    with pytest.raises(ValueError, match="値段の一式には"):
+    with pytest.raises(ValueError, match="値段の推論パッケージには"):
         infer(bundle, raw, rules={"min_confidence": 0.5})
-    with pytest.raises(ValueError, match="値段の一式には"):
+    with pytest.raises(ValueError, match="値段の推論パッケージには"):
         backtest(bundle, raw, quest)
     with pytest.raises(ValueError, match="make_price_bundle"):
         make_bundle(tmp_path / "other", price_spec(),
@@ -604,7 +604,7 @@ def test_measured(tmp_path: Path) -> None:
     assert measured["rmse"] == pytest.approx(
         math.sqrt((errors ** 2).mean())
     )
-    assert any("渡した表の売れた数で数えた平均絶対誤差" in s
+    assert any("渡した表の販売数で数えた平均絶対誤差" in s
                for s in result["sentences"])
 
 
@@ -688,14 +688,14 @@ def test_price_sources(
 
     # 版 12 までしか知らない読む側と, 食い違う一式
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 12)
-    with pytest.raises(ValueError, match="format_version 13 の一式"):
+    with pytest.raises(ValueError, match="format_version 13 の推論パッケージ"):
         load_bundle(tmp_path / "bundle")
     monkeypatch.undo()
     path = tmp_path / "bundle" / "inference.yaml"
     info = yaml.safe_load(path.read_text("utf-8"))
-    for change, words in (({"format_version": 12}, "price を持つ一式"),
+    for change, words in (({"format_version": 12}, "price を持つ推論パッケージ"),
                           ({"output": {"form": "value"}}, "effect"),
-                          ({"role": "predict"}, "受け持ち"),
+                          ({"role": "predict"}, "役割"),
                           ({"price": {**info["price"],
                                       "max_change": None}}, "省けません"),
                           ({"price": {**info["price"],

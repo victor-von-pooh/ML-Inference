@@ -491,7 +491,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     if not spec.is_file():
         raise ValueError(
             f"モデルの定義 {spec} がありません (仮のモデル "
-            "PlaceholderModel で学習した実験は一式にできません. 定義を"
+            "PlaceholderModel で学習した実験は推論パッケージにできません. 定義を"
             "置いて学習し直してください)"
         )
     sources = {
@@ -545,7 +545,7 @@ def check_uplift_info(info: dict) -> list[str]:
                    if value == version)
     uplift = info.get("uplift")
     if not isinstance(uplift, dict):
-        return [f"版 {version} の一式には uplift が要ります"]
+        return [f"版 {version} の推論パッケージには uplift が必要です"]
     keys = uplift_keys(learner)
     errors = [f"uplift に {key} がありません"
               for key in keys if key not in uplift]
@@ -554,12 +554,12 @@ def check_uplift_info(info: dict) -> list[str]:
         errors.append(f"uplift に知らない項目があります: "
                       f"{', '.join(unknown)}")
     if info.get("role") != "effect":
-        errors.append(f"版 {version} の一式の受け持ちは effect (効果を"
+        errors.append(f"版 {version} の推論パッケージの役割は effect (効果を"
                       "見積もる) にしてください")
     if errors:
         return errors
     if uplift["learner"] != learner:
-        errors.append(f"版 {version} の一式の uplift.learner は {learner} "
+        errors.append(f"版 {version} の推論パッケージの uplift.learner は {learner} "
                       "にしてください")
 
     # 結果の種類, ファイルの名前, 配る数の上限と K
@@ -982,7 +982,7 @@ def effect_check(
     key = id_column(bundle, prediction)
     if key is None:
         note = (f"元の表に行の id の列 {bundle.info['uplift']['id']} が"
-                "無いので, 一式の効果を実験の効果と比べません")
+                "無いので, 推論パッケージの効果を実験の効果と比べません")
         found = (None, [note])
         return found
     expected = sources["effects"]
@@ -993,7 +993,7 @@ def effect_check(
     ids = ok[key].astype(str)
     matched = ids.isin(known.index).to_numpy()
     if not matched.any():
-        note = ("元の表の行の id が実験の行ごとの効果の表に無いので, 一式"
+        note = ("元の表の行の id が実験の行ごとの効果の表に無いので, 推論パッケージ"
                 "の効果を実験の効果と比べません")
         found = (None, [note])
         return found
@@ -1009,7 +1009,7 @@ def effect_check(
     notes = []
     if agreement < AGREEMENT:
         notes.append(
-            f"元の表を一式で出した効果が, 実験の効果と "
+            f"元の表を推論パッケージで出した効果が, 実験の効果と "
             f"{agreement * 100:.1f} % の行でしか同じになりません (前処理の"
             "レシピか重みが学習と違う可能性があります)"
         )
@@ -1175,7 +1175,7 @@ def make_uplift_bundle(
         if not overwrite:
             raise FileExistsError(f"{final} は既にあります")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論の一式ではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
     if batch_size < 1:
         raise ValueError("batch_size は 1 以上にしてください")
 
@@ -1657,7 +1657,7 @@ def measure(
     effects = ok["effect"].to_numpy(dtype=np.float64)[use]
     t, y = t[use], y[use]
     if not (t == 1).any() or not (t == 0).any():
-        found = (None, "渡した表の処置と結果では, 処置の群か対照の群の行が"
+        found = (None, "渡した表の処置と結果では, 処置群か対照群の行が"
                  "無いので, 効果の見積もりの評価を数え直さない")
         return found
     k = float(bundle.info["uplift"]["k"])
@@ -1692,8 +1692,8 @@ def lift_text(lift: Optional[float], k: float) -> str:
     """
     # 上位に片方の群が無い場合
     if lift is None:
-        text = (f"上位 {k * 100:g} % の効果の差は無し (上位に片方の群が"
-                "無い)")
+        text = (f"上位 {k * 100:g} % の効果の差は無し (上位に処置群か対照群の"
+                "片方が無い)")
         return text
     text = f"上位 {k * 100:g} % の効果の差 {lift:.3g}"
 
@@ -1824,9 +1824,9 @@ def check_uplift_decision(decision: dict) -> list[str]:
     """
     # 配る判断の型と書ける項目 (type, budget)
     if decision.get("type") != "treat":
-        return ["効果の一式の意思決定は配る判断 (type: treat) だけです"]
+        return ["効果の推論パッケージの意思決定は配る判断 (type: treat) だけです"]
     errors = [
-        f"効果の一式の配る判断に書けない項目です: {key} (書けるのは type "
+        f"効果の推論パッケージの配る判断に書けない項目です: {key} (書けるのは type "
         "と budget だけ. 効果の高い順に上限まで配るので損の値は使わない)"
         for key in decision if key not in TREAT_KEYS
     ]

@@ -24,7 +24,7 @@ GROUPS = 3
 ROWS = 20
 
 # ML-Quest のまとめるの骨組みの比べる相手の名前
-BASELINE = "列の特徴をそのまま k-means で分けた群"
+BASELINE = "列の特徴をそのまま k-means で分けたグループ"
 
 
 def customer_rows(count: int = ROWS) -> pd.DataFrame:
@@ -253,7 +253,7 @@ def write_group_run(root: Path, frame: pd.DataFrame) -> Path:
     (evaluations / "group_stability.json").write_text(json.dumps({
         "name": "group_stability", "split": "all", "kind": "table",
         "x": None, "columns": list(row), "rows": [row],
-        "description": "群の安定性", "baseline": BASELINE, "guard": False,
+        "description": "グループの安定性", "baseline": BASELINE, "guard": False,
         "better": {}, "epoch": 2, "created_at": "2026-11-25T00:00:00+09:00"
     }, ensure_ascii=False), encoding="utf-8")
     found = describe_groups(Data(kind="table", frame=columns),
@@ -265,7 +265,7 @@ def write_group_run(root: Path, frame: pd.DataFrame) -> Path:
     (evaluations / "group_summary.json").write_text(json.dumps({
         "name": "group_summary", "split": "all", "kind": "table",
         "x": None, "columns": list(rows[0]), "rows": rows,
-        "description": "群の要約", "baseline": None, "guard": False,
+        "description": "グループの要約", "baseline": None, "guard": False,
         "better": {"stability": "higher"}, "epoch": 2,
         "created_at": "2026-11-25T00:00:00+09:00"
     }, ensure_ascii=False), encoding="utf-8")
@@ -474,11 +474,11 @@ def test_predict_group(tmp_path: Path, group_run: Path) -> None:
     )
 
     # 群を作る列が無い, 表に読み込みの設定, 並べる件数は誤り
-    with pytest.raises(ValueError, match="群を作る列 region"):
+    with pytest.raises(ValueError, match="グループを作る列 region"):
         predict(root, frame.drop(columns="region"))
     with pytest.raises(ValueError, match="options"):
         predict(root, frame, options={"loader": "csv"})
-    with pytest.raises(ValueError, match="並べるの一式"):
+    with pytest.raises(ValueError, match="ランキングの推論パッケージ"):
         predict(root, frame, k=3)
     with pytest.raises(ValueError, match="表のファイル"):
         predict(root, [1, 2])
@@ -543,9 +543,9 @@ def test_group_summary(tmp_path: Path, group_run: Path) -> None:
     assert summary["groups"] == rows
     assert summary["stability"]["ari"] == 0.97
     assert result["sentences"][0] == (
-        "40 行のうち 39 行を 3 個の群に割り当てた (1 行は割り当てられず)"
+        "40 行のうち 39 行を 3 個のグループに割り当てた (1 行は割り当てられず)"
     )
-    assert result["sentences"][1].startswith("群 0 19 行 (48.7 %)")
+    assert result["sentences"][1].startswith("グループ 0 19 行 (48.7 %)")
     assert "種を変えて作り直す, 5 回" in result["sentences"][2]
     assert BASELINE in result["sentences"][2]
     assert list(result["frame"]["decision"][-2:]) == ["", "予測なし"]
@@ -737,14 +737,14 @@ def test_group_bundle_errors(
     root = tmp_path / "bundle"
     make_group_bundle(root, group_run)
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 8)
-    with pytest.raises(ValueError, match="format_version 9 の一式"):
+    with pytest.raises(ValueError, match="format_version 9 の推論パッケージ"):
         load_bundle(root)
     monkeypatch.undo()
 
     # group と版と出力の形の食い違い
     info = yaml.safe_load((root / "inference.yaml").read_text())
     for change, message in (
-        ({"format_version": 8}, "group を持つ一式は版 9"),
+        ({"format_version": 8}, "group を持つ推論パッケージは版 9"),
         ({"output": {"form": "vector"}}, "出力の形 cluster"),
         ({"decision": {"type": "triage"}}, "null にしてください"),
         ({"group": {**info["group"], "k": 1}}, "group.k"),
@@ -759,7 +759,7 @@ def test_group_bundle_errors(
     # 成果物の食い違い (書き換えた実験の写しで)
     cases = [
         ("model_spec.yaml", lambda f: f.unlink(), "仮のモデル"),
-        ("group_centers.json", lambda f: f.unlink(), "群の中心"),
+        ("group_centers.json", lambda f: f.unlink(), "グループの中心"),
         ("group_centers.json",
          rewrite(lambda d: d.update(centers=d["centers"][:2])), "centers"),
         ("group_centers.json",
@@ -769,7 +769,7 @@ def test_group_bundle_errors(
          lambda f: f.write_text("customer,group,split\nc,7,train\n"),
          "0 から 2"),
         ("evaluations/group_stability.json",
-         rewrite(lambda d: d["rows"][0].update(k=4)), "群の中心の数 3"),
+         rewrite(lambda d: d["rows"][0].update(k=4)), "グループの中心の数 3"),
         ("evaluations/group_stability.json",
          rewrite(lambda d: d["rows"][0].pop("ari_min")), "ari_min"),
         ("evaluations/group_summary.json",
@@ -979,12 +979,12 @@ def test_far_rows(tmp_path: Path, group_run: Path) -> None:
         far["thresholds"]
     )
     assert result["sentences"][2] == (
-        "1 行は群の中心から学習のときより遠い (群ごとの学習の行の距離の "
-        f"99 % 点を超える. 群 {big} 1 行)"
+        "1 行はグループの中心から学習のときより遠い (グループごとの学習の行の距離の "
+        f"99 % 点を超える. グループ {big} 1 行)"
     )
     assert group_far(root, result["frame"]) == summary
     assert infer(root, frame)["sentences"][2] == (
-        "群の中心から学習のときより遠い行は無い (群ごとの学習の行の距離の "
+        "グループの中心から学習のときより遠い行は無い (グループごとの学習の行の距離の "
         "99 % 点まで)"
     )
 
@@ -1088,7 +1088,7 @@ def test_far_errors(
     root = tmp_path / "bundle"
     make_group_bundle(root, group_run, data=frame)
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 15)
-    with pytest.raises(ValueError, match="format_version 16 の一式"):
+    with pytest.raises(ValueError, match="format_version 16 の推論パッケージ"):
         load_bundle(root)
     monkeypatch.undo()
 
@@ -1100,7 +1100,7 @@ def test_far_errors(
     plain = {key: value for key, value in group.items() if key != "far"}
     cases: list[tuple[dict, str]] = [
         ({"group": plain}, "group.far は quantile"),
-        ({"format_version": 9}, "版 9 の一式は group.far を持てません"),
+        ({"format_version": 9}, "版 9 の推論パッケージは group.far を持てません"),
         ({"group": {**group, "far": {**far, "quantile": 1.5}}},
          "group.far.quantile"),
         ({"group": {**group, "far": {**far, "rows": 0}}}, "group.far.rows"),
