@@ -774,7 +774,7 @@ def test_group_bundle_errors(
          rewrite(lambda d: d["rows"][0].pop("ari_min")), "ari_min"),
         ("evaluations/group_summary.json",
          rewrite(lambda d: [r.pop("region") for r in d["rows"]]),
-         "列の符号化の列"),
+         "列のエンコードの列"),
     ]
     for number, (name, edit, message) in enumerate(cases):
         run = broken_run(group_run, tmp_path / f"run{number}", name, edit)
@@ -783,7 +783,7 @@ def test_group_bundle_errors(
 
     # 定義の入力の幅が符号化と違えば作らない
     run = broken_run(group_run, tmp_path / "wide", "model_spec.yaml", widen)
-    with pytest.raises(ValueError, match="符号化した行の幅 5"):
+    with pytest.raises(ValueError, match="エンコード後の列数 5"):
         make_group_bundle(tmp_path / "x", run)
     assert not (tmp_path / "x").exists()
 

@@ -1442,7 +1442,7 @@ def check_table_output(output: dict) -> list[str]:
     width = table_width(output["columns"])
     if output.get("shape") != [width]:
         errors.append(
-            f"表の出力の output.shape は符号化した行の幅 [{width}] にして"
+            f"表の出力の output.shape はエンコード後の列数 [{width}] にして"
             "ください"
         )
 
@@ -2837,12 +2837,12 @@ def noise_fields(
         if output.get("columns") is None:
             raise ValueError(
                 "表の出力の形 (table) には output_options の columns (列の"
-                "符号化の並びか, その JSON のファイル) が必要です"
+                "エンコードの並びか, その JSON のファイル) が必要です"
             )
         output["columns"] = plain(read_table_columns(output["columns"]))
         errors = check_table_columns(output["columns"])
         if errors:
-            raise ValueError("列の符号化の誤り: " + " / ".join(errors))
+            raise ValueError("列のエンコードの誤り: " + " / ".join(errors))
         output.setdefault("shape", [table_width(output["columns"])])
     fields = {
         "role": role or "generate",

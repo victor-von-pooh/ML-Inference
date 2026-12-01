@@ -51,7 +51,7 @@ EVALUATION_KEYS = ("rows", "anomalies", "k", "precision_at_k",
 
 # 分割の日本語の名前
 SPLIT_NAMES = {"valid": "検証用", "test": "テスト用",
-               "unlabeled": "正解の欠けた"}
+               "unlabeled": "正解が欠損した"}
 
 # anomaly の欄
 ANOMALY_KEYS = ("scorer", "recipe", "score", "features", "id", "input",

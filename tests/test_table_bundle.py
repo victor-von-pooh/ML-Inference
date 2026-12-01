@@ -242,7 +242,7 @@ def test_make_table_bundle_errors(
                        "categories": [1, "1"]}]}, "categories"),
         ({"columns": [{"name": "a", "type": "category",
                        "categories": []}]}, "categories は"),
-        ({"columns": COLUMNS, "shape": [8]}, "幅"),
+        ({"columns": COLUMNS, "shape": [8]}, "エンコード後の列数"),
         ({"columns": tmp_path / "missing.json"}, "ありません"),
     ]
     for index, (options, message) in enumerate(cases):
@@ -293,7 +293,7 @@ def test_table_bundle_versions(
         load_bundle(path)
     rewrite(path, {**original, "output": {**original["output"],
                                           "shape": [15]}})
-    with pytest.raises(ValueError, match="幅"):
+    with pytest.raises(ValueError, match="エンコード後の列数"):
         load_bundle(path)
     rewrite(path, {**original, "output": {**original["output"],
                                           "columns": "x"}})

@@ -802,7 +802,7 @@ def parse_days(values: pd.Series, name: str) -> pd.Series:
     bad = int((parsed.isna() | (parsed != days)).sum())
     if bad:
         raise ValueError(
-            f"日付の列 {name} に, 欠けたか読めないか時刻のある値が {bad:,} 行"
+            f"日付の列 {name} に, 欠損か, 読めない値か, 時刻を含む値が {bad:,} 行"
             "あります (日ごとの日付にしてください)"
         )
 
