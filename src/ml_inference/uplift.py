@@ -1657,7 +1657,7 @@ def measure(
     effects = ok["effect"].to_numpy(dtype=np.float64)[use]
     t, y = t[use], y[use]
     if not (t == 1).any() or not (t == 0).any():
-        found = (None, "渡した表の処置と結果では, 処置グループか対照群の行が"
+        found = (None, "渡した表の処置と結果では, 処置群か対照群の行が"
                  "無いので, 効果の見積もりの評価を数え直さない")
         return found
     k = float(bundle.info["uplift"]["k"])
