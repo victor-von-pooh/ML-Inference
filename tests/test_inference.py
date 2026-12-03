@@ -20,7 +20,7 @@ from ml_inference import (
 
 def table_bundle(tmp_path: Path, dataset: Path, **options: Any) -> Path:
     """
-    表の分類の一式を作る関数
+    表の分類の推論パッケージを作る関数
 
     Parameters
     ----------
@@ -34,7 +34,7 @@ def table_bundle(tmp_path: Path, dataset: Path, **options: Any) -> Path:
     Returns
     ----------
     path: Path
-        一式のディレクトリ
+        推論パッケージのディレクトリ
     """
     # 学習に使う列の数に合わせた全結合の 1 層
     width = len(load_dataset(dataset).features)
@@ -66,7 +66,7 @@ def test_table_prediction_matches_model(
     ----------
     None
     """
-    # 一式で予測
+    # 推論パッケージで予測
     path = table_bundle(tmp_path, table_dataset)
     result = predict(path, table_csv)
     assert list(result.columns[:5]) == ["id", "a", "b", "color", "label"]
@@ -92,7 +92,7 @@ def test_dataframe_source_and_describe(
     tmp_path: Path, table_dataset: Path, table_csv: Path
 ) -> None:
     """
-    表を直接渡せることと, 一式の説明を確かめる関数
+    表を直接渡せることと, 推論パッケージの説明を確かめる関数
 
     Parameters
     ----------
@@ -127,7 +127,7 @@ def test_missing_column_is_explained(
     tmp_path: Path, table_dataset: Path, table_csv: Path
 ) -> None:
     """
-    前処理に要る列が無い場合に, 列の名前を挙げた誤りになることを確かめる
+    前処理に要る列が無い場合に, 列の名前を挙げたエラーになることを確かめる
     関数
 
     Parameters
@@ -168,7 +168,7 @@ def test_regression_restores_units(
     ----------
     None
     """
-    # 前処理の外の変換も書いた一式
+    # 前処理の外の変換も書いた推論パッケージ
     spec = linear_spec(1, 1)
     weights = save_weights(spec, tmp_path / "w.pt")
     path = tmp_path / "bundle"
@@ -222,7 +222,7 @@ def test_rows_with_missing_features_are_skipped(
 
 def test_text_with_prepended_token(tmp_path: Path) -> None:
     """
-    文の番号の並びの先頭に印を足して推論できることを確かめる関数
+    文の番号の並びの先頭に目印を足して推論できることを確かめる関数
 
     Parameters
     ----------
@@ -295,7 +295,7 @@ def test_make_bundle_rejects_mismatch(
     tmp_path: Path, table_dataset: Path
 ) -> None:
     """
-    出力の幅がクラスの数と合わない一式は作らないことを確かめる関数
+    出力の幅がクラスの数と合わない推論パッケージは作らないことを確かめる関数
 
     Parameters
     ----------
@@ -359,7 +359,7 @@ def test_bundle_from_run_dir_and_overwrite(
     assert Path(info["model"]["weights"]).is_absolute()
     assert not (path / "final_model.pt").exists()
 
-    # 置き換えは overwrite で, 一式でない場所は置き換えない
+    # 置き換えは overwrite で, 推論パッケージでない場所は置き換えない
     with pytest.raises(FileExistsError):
         make_bundle(path, spec, table_dataset, run)
     make_bundle(path, spec, table_dataset, run, overwrite=True)
@@ -374,8 +374,8 @@ def test_relative_external_weights(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    外部の重みを相対パスで持つ定義から, 定義と別の今のディレクトリで一式を
-    作り, 一式を別の場所へ移しても推論できることを確かめる関数
+    外部の重みを相対パスで持つ定義から, 定義と別の今のディレクトリで推論パッケージを
+    作り, 推論パッケージを別の場所へ移しても推論できることを確かめる関数
 
     Parameters
     ----------
@@ -413,7 +413,7 @@ def test_relative_external_weights(
     model.load_state_dict(state)
     model.eval()
 
-    # 定義と別の今のディレクトリで, ファイルと辞書の定義から一式づくり
+    # 定義と別の今のディレクトリで, ファイルと辞書の定義から推論パッケージづくり
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)
@@ -426,7 +426,7 @@ def test_relative_external_weights(
     )
     assert copied["nodes"]["head"]["weights"] == {"path": "head.pt"}
 
-    # 一式を移し, 外部の重みのファイルを消しても同じ予測
+    # 推論パッケージを移し, 外部の重みのファイルを消しても同じ予測
     moved = tmp_path / "moved"
     moved.mkdir()
     for name in ("from_file", "from_dict"):
@@ -446,7 +446,7 @@ def test_relative_external_weights(
 
 def test_load_bundle_checks(tmp_path: Path, table_dataset: Path) -> None:
     """
-    一式の外を指すパス, 新しい版, 知らない入力を誤りにすることを確かめる
+    推論パッケージの外を指すパス, 新しいバージョン, 知らない入力をエラーにすることを確かめる
     関数
 
     Parameters
@@ -460,14 +460,14 @@ def test_load_bundle_checks(tmp_path: Path, table_dataset: Path) -> None:
     ----------
     None
     """
-    # 正しい一式を書き換えて確かめる
+    # 正しい推論パッケージを書き換えて確かめる
     path = table_bundle(tmp_path, table_dataset)
     file = path / "inference.yaml"
     original = yaml.safe_load(file.read_text(encoding="utf-8"))
 
     def write(**changes: object) -> None:
         """
-        正しい一式の inference.yaml の一部を変えて書く関数
+        正しい推論パッケージの inference.yaml の一部を変えて書く関数
 
         Parameters
         ----------
@@ -547,7 +547,7 @@ def test_conclusion_rules(
 
 def test_bands_and_rule_errors() -> None:
     """
-    値の帯と, 結論の決め方の誤りを確かめる関数
+    値の区分と, 結論の決め方のエラーを確かめる関数
 
     Parameters
     ----------
@@ -557,7 +557,7 @@ def test_bands_and_rule_errors() -> None:
     ----------
     None
     """
-    # 上限より小さい値はその帯
+    # 上限より小さい値はその区分
     prediction = pd.DataFrame({
         "status": ["ok", "ok", "ok", "skipped"],
         "prediction": [50.0, 100.0, 500.0, None],
@@ -568,7 +568,7 @@ def test_bands_and_rule_errors() -> None:
     assert list(result["frame"]["decision"]) == ["少", "中", "多", "予測なし"]
     assert result["summary"]["values"]["sum"] == 650.0
 
-    # 誤りの一覧
+    # エラーの一覧
     assert check_rules({"min_confidence": 2}, "classification", ["a", "b"])
     assert check_rules({"positive": "c", "threshold": 0.5},
                        "classification", ["a", "b"])
@@ -605,7 +605,7 @@ def test_write_result(
     ----------
     None
     """
-    # 既定の決め方を持つ一式で推論し, 書き出す
+    # 既定の決め方を持つ推論パッケージで推論し, 書き出す
     path = table_bundle(
         tmp_path, table_dataset, conclusion={"min_confidence": 0.4}
     )
@@ -747,7 +747,7 @@ def test_rule_combinations(
     )
     assert any("一緒に使えません" in e for e in errors)
 
-    # 一式の既定の positive を消すと threshold も消える
+    # 推論パッケージの既定の positive を消すと threshold も消える
     path = table_bundle(tmp_path, table_dataset)
     file = path / "inference.yaml"
     info = yaml.safe_load(file.read_text(encoding="utf-8"))
@@ -856,7 +856,7 @@ def test_holistic_fixes(
     tmp_path: Path, table_dataset: Path, table_csv: Path
 ) -> None:
     """
-    既定値と渡した決め方の重ね方, numpy の数, 重みの無い一式を確かめる
+    既定値と渡した決め方の重ね方, numpy の数, 重みの無い推論パッケージを確かめる
     関数
 
     Parameters
@@ -884,7 +884,7 @@ def test_holistic_fixes(
     with pytest.raises(ValueError, match="batch_size"):
         predict(path, table_csv, batch_size=0)
 
-    # 重みが無い一式は, 読むときに分かる
+    # 重みが無い推論パッケージは, 読むときに分かる
     (path / "final_model.pt").unlink()
     with pytest.raises(FileNotFoundError, match="重み"):
         load_bundle(path)
@@ -919,7 +919,7 @@ def test_train_scale_and_reading(
     assert np.isclose(info["model"]["target_scale"]["scale"],
                       y.float().std().item())
 
-    # csv で学習した一式に parquet, ディレクトリは分かる誤り
+    # csv で学習した推論パッケージに parquet, ディレクトリは分かるエラー
     frame = pd.DataFrame({"shop": ["東"], "x": [0.2]})
     frame.to_parquet(tmp_path / "new.parquet")
     assert predict(tmp_path / "bundle", tmp_path / "new.parquet")[

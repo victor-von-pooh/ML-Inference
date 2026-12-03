@@ -63,7 +63,7 @@ BOOTSTRAP_SEED = 0
 # まとまりごとに選び直すのに要るまとまりの数の下限 (少ないと幅が狭く出る)
 MIN_GROUPS = 20
 
-# 外れ方を粗いと添える, 測った行の数の境
+# 予測誤差を粗いと添える, 測った行の数の境
 COARSE_ROWS = 100
 
 # たどり直しで数えられる守る指標の量 (型ごと. 名前から説明と向き. lower
@@ -116,7 +116,7 @@ def check_amount(
     columns: Optional[list[str]]
         予測の表の列 (None なら列の有無は確かめない)
     errors: list[str]
-        誤りの一覧 (書き足す)
+        エラーの一覧 (書き足す)
     required: bool = True
         省けないか
     upper: Optional[float] = None
@@ -198,7 +198,7 @@ def check_uplift(
     columns: Optional[list[str]]
         予測の表の列 (None なら列の有無は確かめない)
     errors: list[str]
-        誤りの一覧 (書き足す)
+        エラーの一覧 (書き足す)
 
     Returns
     ----------
@@ -231,14 +231,14 @@ def check_decision(
     with_current: bool = True
 ) -> list[str]:
     """
-    意思決定の決め方の誤りを一覧で返す関数
+    意思決定の決め方のエラーを一覧で返す関数
 
     Parameters
     ----------
     decision: Any
         意思決定の決め方
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     columns: Optional[list[str]] = None
         予測の表の列 (渡すと, 列の名前で書いた値があるかも確かめる)
     with_current: bool = True
@@ -248,11 +248,11 @@ def check_decision(
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
-    # 型と知らない項目 (異常の度合いの一式は度合いの上位から回す振り分け,
-    # 効果の一式は効果の上位から配る判断, 値段の一式は値段の判断, 需要の
-    # 一式は発注の判断の確かめ)
+    # 型と知らない項目 (異常の度合いの推論パッケージは度合いの上位から回す振り分け,
+    # 効果の推論パッケージは効果の上位から配る判断, 値段の推論パッケージは値段の判断, 需要の
+    # 推論パッケージは発注の判断の確認)
     if not isinstance(decision, dict):
         return ["意思決定の決め方は辞書にしてください"]
     if bundle.from_anomaly:
@@ -278,7 +278,7 @@ def check_decision(
         for key in decision if key not in DECISION_KEYS[kind]
     ]
 
-    # 型と一式の組み合わせ
+    # 型と推論パッケージの組み合わせ
     if kind == "quantity":
         if bundle.task == "classification":
             errors.append("quantity は回帰と予測の推論パッケージにだけ使えます")
@@ -332,7 +332,7 @@ def check_current(
     current: Any, kind: str, columns: Optional[list[str]]
 ) -> list[str]:
     """
-    今のやり方 (current) の誤りを一覧で返す関数
+    今のやり方 (current) のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -346,7 +346,7 @@ def check_current(
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 列の名前か決まり. k 期前と平均は量を決める型だけ (行動したかは
     # 前の期の値から作れない)
@@ -403,7 +403,7 @@ def amounts_of(
     frame: pd.DataFrame, decision: dict
 ) -> tuple[dict[str, np.ndarray], np.ndarray]:
     """
-    型ごとの損得の値を行ごとに取り出し, 欠けた行の印を返す関数
+    型ごとの損得の値を行ごとに取り出し, 欠けた行の目印を返す関数
 
     Parameters
     ----------
@@ -415,7 +415,7 @@ def amounts_of(
     Returns
     ----------
     result: tuple[dict[str, np.ndarray], np.ndarray]
-        項目ごとの行ごとの値と, 値の欠けた行の印
+        項目ごとの行ごとの値と, 値の欠けた行の目印
     """
     # 欠けた値と範囲の外の値 (負, 1 を超える効果. uplift の効果は絶対値が
     # 1 を超えるもの) の行は決めない (0 とみなすと, ただの行動や 1 % の点に
@@ -440,12 +440,12 @@ def amounts_of(
 
 def residual_samples(bundle: Bundle) -> tuple[str, np.ndarray]:
     """
-    一式の外れ方 (誤りの分位点) を返す関数
+    推論パッケージの予測誤差の分位点を返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
@@ -455,9 +455,9 @@ def residual_samples(bundle: Bundle) -> tuple[str, np.ndarray]:
     Raises
     ----------
     ValueError
-        外れ方を残していない一式 (版 1) の場合
+        予測誤差を残していない推論パッケージ (バージョン 1) の場合
     """
-    # 版 2 の一式が作るときに残す
+    # バージョン 2 の推論パッケージが作るときに残す
     uncertainty = bundle.info.get("uncertainty") or {}
     kind = uncertainty.get("kind")
     if not kind or not uncertainty.get(kind):
@@ -472,7 +472,7 @@ def residual_samples(bundle: Bundle) -> tuple[str, np.ndarray]:
 
 def group_key(value: Any) -> Optional[str]:
     """
-    行の種類の値を, 外れ方の記録の名前にそろえる関数
+    行の種類の値を, 予測誤差の記録の名前にそろえる関数
 
     Parameters
     ----------
@@ -498,12 +498,12 @@ def group_quantiles(
     bundle: Bundle, frame: pd.DataFrame, rows: np.ndarray
 ) -> dict:
     """
-    行の種類ごとに測った外れ方を, その種類の行に当てる関数
+    行の種類ごとに測った予測誤差を, その種類の行に当てる関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     frame: pd.DataFrame
         予測の表
     rows: np.ndarray
@@ -513,12 +513,12 @@ def group_quantiles(
     ----------
     used: dict
         column (分ける列. 種類ごとに測っていなければ None), grouped
-        (種類ごとの外れ方を当てた行の数), fallback (記録に無い種類と
+        (種類ごとの予測誤差を当てた行の数), fallback (記録に無い種類と
         欠けた値の行の数), absent (予測の表に分ける列が無いか), broken
         (分位点が 99 個の数でない種類の名前), few (当てた種類のうち
         100 行より少ない行で測った種類の名前から行の数)
     """
-    # 記録に無い種類, 欠けた値, 記録の壊れた種類の行は全ての行の外れ方の
+    # 記録に無い種類, 欠けた値, 記録の壊れた種類の行は全ての行の予測誤差の
     # まま
     groups = (bundle.info.get("uncertainty") or {}).get("groups") or {}
     column = groups.get("column")
@@ -560,25 +560,25 @@ def row_quantiles(
     bundle: Bundle, frame: pd.DataFrame, quantiles: np.ndarray
 ) -> tuple[np.ndarray, bool, dict]:
     """
-    行ごとの誤りの分位点を返す関数 (行の種類ごとに測ってあればその種類の
-    外れ方. 何段も先の予測の行は, 測ってあればその段の外れ方)
+    行ごとの予測誤差の分位点を返す関数 (行の種類ごとに測ってあればその種類の
+    予測誤差. 何段も先の予測の行は, 測ってあればその段の予測誤差)
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     frame: pd.DataFrame
         予測の表 (何段も先の予測は step の列を持つ)
     quantiles: np.ndarray
-        1 段目 (全ての行) の誤りの 1 % から 99 % の分位点
+        1 段目 (全ての行) の予測誤差の 1 % から 99 % の分位点
 
     Returns
     ----------
     result: tuple[np.ndarray, bool, dict]
-        (行の数, 99) の分位点と, 段ごとの外れ方を使った行があるかと,
-        種類ごとの外れ方の当て方 (group_quantiles の結果)
+        (行の数, 99) の分位点と, 段ごとの予測誤差を使った行があるかと,
+        種類ごとの予測誤差の当て方 (group_quantiles の結果)
     """
-    # 種類ごとの外れ方の後に, 2 段目より先の行は段ごとの外れ方 (段ごとの
+    # 種類ごとの予測誤差の後に, 2 段目より先の行は段ごとの予測誤差 (段ごとの
     # 記録は種類で分けない). 1 段目は全ての行で測った記録のまま (段ごとの
     # 1 段目は予測を始めた時刻の行だけで少ない). 測った段より先は, 測った
     # 中で最も先の段
@@ -605,7 +605,7 @@ def row_quantiles(
 
 def group_notes(grouped: dict) -> list[str]:
     """
-    行の種類ごとの外れ方の当て方を, 前提の文にする関数
+    行の種類ごとの予測誤差の当て方を, 前提の文にする関数
 
     Parameters
     ----------
@@ -617,7 +617,7 @@ def group_notes(grouped: dict) -> list[str]:
     notes: list[str]
         前提の文 (種類ごとに測っていなければ空)
     """
-    # 当てた種類の行と, 全ての行の外れ方に戻した行
+    # 当てた種類の行と, 全ての行の予測誤差に戻した行
     column = grouped.get("column")
     notes: list[str] = []
     if not column:
@@ -658,12 +658,12 @@ def group_notes(grouped: dict) -> list[str]:
 
 def max_step(uncertainty: dict) -> int:
     """
-    段ごとの外れ方を測れた最も先の段を返す関数
+    段ごとの予測誤差を測れた最も先の段を返す関数
 
     Parameters
     ----------
     uncertainty: dict
-        一式の外れ方の記録
+        推論パッケージの予測誤差の記録
 
     Returns
     ----------
@@ -681,7 +681,7 @@ def outcomes(
     prediction: np.ndarray, kind: str, quantiles: np.ndarray
 ) -> np.ndarray:
     """
-    予測と誤りの分位点から, ありうる実際の値の並びを作る関数
+    予測と予測誤差の分位点から, ありうる実際の値の並びを作る関数
 
     Parameters
     ----------
@@ -690,7 +690,7 @@ def outcomes(
     kind: str
         relative か absolute
     quantiles: np.ndarray
-        誤りの 1 % から 99 % の分位点 (全ての行で 1 つか, (行の数, 99)
+        予測誤差の 1 % から 99 % の分位点 (全ての行で 1 つか, (行の数, 99)
         の行ごと)
 
     Returns
@@ -792,13 +792,13 @@ def decide_quantity(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     frame: pd.DataFrame
         予測の表
     decision: dict
         意思決定の決め方
     ok: np.ndarray
-        決める行 (予測し, 損得の値が揃った行) の印
+        決める行 (予測し, 損得の値が揃った行) の目印
 
     Returns
     ----------
@@ -826,7 +826,7 @@ def decide_quantity(
     action = np.where(tau <= 0, 0.0, action)
     level = stock + action
 
-    # 外れ方の記録が正しいとしたときの見込みの損 (分位点をありうる値に)
+    # 予測誤差の記録が正しいとしたときの見込みの損 (分位点をありうる値に)
     expected = quantity_cost(level, possible, under, over).mean(axis=1)
     point = stock + np.maximum(
         np.round((prediction - stock) / step) * step, 0
@@ -867,7 +867,7 @@ def greedy(
     order: np.ndarray
         選ぶ順の行の位置
     usable: np.ndarray
-        選んでよい行の印
+        選んでよい行の目印
     cost: np.ndarray
         行ごとの費用
     budget: Optional[float]
@@ -880,7 +880,7 @@ def greedy(
     Returns
     ----------
     chosen: np.ndarray
-        選んだ行の印
+        選んだ行の目印
     """
     # 上限に届くまで, 選べる行を順に
     chosen = np.zeros(len(usable), dtype=bool)
@@ -915,7 +915,7 @@ def choose_rows(
     cost: np.ndarray
         行ごとの費用
     ok: np.ndarray
-        選んでよい行の印
+        選んでよい行の目印
     budget: Optional[float]
         件数の上限
     budget_cost: Optional[float]
@@ -924,7 +924,7 @@ def choose_rows(
     Returns
     ----------
     chosen: np.ndarray
-        選んだ行の印
+        選んだ行の目印
     """
     # 得の順と, (費用の上限があれば) 費用あたりの得の順の良い方 (詰め込み
     # の問題の近い答え)
@@ -956,13 +956,13 @@ def decide_select(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     frame: pd.DataFrame
         予測の表
     decision: dict
         意思決定の決め方
     ok: np.ndarray
-        決める行の印
+        決める行の目印
 
     Returns
     ----------
@@ -1013,12 +1013,12 @@ def triage_loss(
     alarm: np.ndarray
 ) -> np.ndarray:
     """
-    回すかの印から, 行ごとの見込みの損を求める関数
+    回すかの目印から, 行ごとの見込みの損を求める関数
 
     Parameters
     ----------
     flag: np.ndarray
-        回すかの印
+        回すかの目印
     probability: np.ndarray
         当たりの確率
     miss: np.ndarray
@@ -1046,13 +1046,13 @@ def decide_triage(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     frame: pd.DataFrame
         予測の表
     decision: dict
         意思決定の決め方
     ok: np.ndarray
-        決める行の印
+        決める行の目印
 
     Returns
     ----------
@@ -1160,13 +1160,13 @@ def caveats(
     summary: dict
 ) -> list[str]:
     """
-    意思決定の前提 (外れ方の記録, 確率のずれ, 仮定, 抜けた行) を述べる文
+    意思決定の前提 (予測誤差の記録, 確率のずれ, 仮定, 抜けた行) を述べる文
     を返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     prediction: pd.DataFrame
         予測の表
     decision: dict
@@ -1179,7 +1179,7 @@ def caveats(
     notes: list[str]
         前提の文
     """
-    # 値の欠けた行と, 外れ方を測った行の少なさ
+    # 値の欠けた行と, 予測誤差を測った行の少なさ
     kind = decision["type"]
     uncertainty = bundle.info.get("uncertainty") or {}
     notes = []
@@ -1194,7 +1194,7 @@ def caveats(
             f"予測誤差と確率の当たり具合は {rows} 行だけで測ったので粗い"
         )
 
-    # 量: 1 期間, 外れ方の記録, 打ち切られた需要, 何段も先の予測
+    # 量: 1 期間, 予測誤差の記録, 打ち切られた需要, 何段も先の予測
     if kind == "quantity":
         notes.append(
             "量は次の 1 期間の需要に対するもの (届くまでの日数, 発注の周期,"
@@ -1309,7 +1309,7 @@ def sentences_of(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     kind: str
         意思決定の型
     summary: dict
@@ -1398,7 +1398,7 @@ def decide(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の一式かそのディレクトリ
+        推論の推論パッケージかそのディレクトリ
     prediction: pd.DataFrame
         predict (か forecast) の表
     decision: dict
@@ -1413,11 +1413,11 @@ def decide(
     Raises
     ----------
     ValueError
-        決め方に誤りがある場合と, 外れ方を残していない一式の場合
+        決め方にエラーがある場合と, 予測誤差を残していない推論パッケージの場合
     """
-    # 決め方の確認 (異常の度合いの一式は度合いの上位から件数の上限までの
-    # 振り分け, 効果の一式は効果の上位から上限までの配る判断, 値段の一式は
-    # 上限の中で見込みの利益が最も大きい値段の判断, 需要の一式は水準 τ の
+    # 決め方の確認 (異常の度合いの推論パッケージは度合いの上位から件数の上限までの
+    # 振り分け, 効果の推論パッケージは効果の上位から上限までの配る判断, 値段の推論パッケージは
+    # 上限の中で見込みの利益が最も大きい値段の判断, 需要の推論パッケージは水準 τ の
     # 分位点から在庫を引いた発注の判断)
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
@@ -1486,13 +1486,13 @@ def realized(
     kind: str
         意思決定の型
     flag: np.ndarray
-        量の型は置いた量, 他は行動したかの印
+        量の型は置いた量, 他は行動したかの目印
     part: pd.DataFrame
         数える行の予測の表
     decision: dict
         意思決定の決め方
     actual: np.ndarray
-        量の型は実際の値, 他は実際に当たりだったかの印
+        量の型は実際の値, 他は実際に当たりだったかの目印
 
     Returns
     ----------
@@ -1521,7 +1521,7 @@ def realized(
     return values
 
 
-# 行動した印と, 行動しなかった印として読む言葉 (小文字にして比べる)
+# 行動した目印と, 行動しなかった目印として読む言葉 (小文字にして比べる)
 YES_WORDS = ("yes", "y", "true", "1", "はい", "済")
 NO_WORDS = ("no", "n", "false", "0", "いいえ", "未")
 
@@ -1600,7 +1600,7 @@ def policies_of(
     Returns
     ----------
     flags: dict[str, np.ndarray]
-        方針の名前から, 量の型は置いた量, 他は行動したかの印
+        方針の名前から, 量の型は置いた量, 他は行動したかの目印
     """
     # 量: この方針, 予測の値どおり, (書けば) 今のやり方で足す量
     amounts, _ = amounts_of(part, decision)
@@ -1697,7 +1697,7 @@ def bootstrap_gap(
 
 def label_text(values: pd.Series) -> pd.Series:
     """
-    目的の列の値を, 一式のクラスの名前と比べられる文字にする関数
+    目的の列の値を, 推論パッケージのクラスの名前と比べられる文字にする関数
 
     Parameters
     ----------
@@ -1757,7 +1757,7 @@ def group_labels(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     part: pd.DataFrame
         数えて決めた行の表
     rows: np.ndarray
@@ -1765,7 +1765,7 @@ def group_labels(
     size: int
         渡したデータの行の数
     group: Any
-        "auto" (時刻でずらす一式は時刻の列, 他は行ごと), None (行ごと),
+        "auto" (時刻でずらす推論パッケージは時刻の列, 他は行ごと), None (行ごと),
         列の名前, 行ごとの値の並び (渡したデータの行の数)
 
     Returns
@@ -1829,13 +1829,13 @@ def current_column(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     table: pd.DataFrame
         全ての行の予測の表
     current: Any
         今のやり方の列の名前か決まり (無ければ None)
     keep: np.ndarray
-        数える行の印
+        数える行の目印
     decision_type: str
         意思決定の型 (量の決まりの列は置いた後の量. 選ぶと振り分けの
         決まりの列は列の名前と同じ)
@@ -1845,7 +1845,7 @@ def current_column(
     result: tuple[pd.DataFrame, Optional[tuple[str, bool]], np.ndarray]
         (決まりから作った列を足した) 予測の表, 今のやり方の列の名前と
         置いた後の量の列か (無ければ None), 今のやり方の値が無いので
-        数えない行の印
+        数えない行の目印
 
     Raises
     ----------
@@ -1868,7 +1868,7 @@ def current_column(
         result = (table, (str(current), False), dropped)
         return result
 
-    # 量の決まり: 時刻と系列を分ける列を省いた決まりは一式の過去の値の
+    # 量の決まり: 時刻と系列を分ける列を省いた決まりは推論パッケージの過去の値の
     # 手順から補い, 全ての行で求め (前の期の値のため), 値の無い数える
     # 行の除外 (問題の設定と同じ. 数にできない値も欠損)
     rule = dict(current)
@@ -1905,7 +1905,7 @@ def check_guard(guard: Optional[dict], kind: str) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 名前は要る. 数える量は型の一覧の名前, 向きと線は省ける
     if guard is None:
@@ -1948,13 +1948,13 @@ def guard_value(
     counted: str
         数える量の名前 (GUARD_COUNTS の名前)
     flag: np.ndarray
-        量の型は置いた量, 他は行動したかの印
+        量の型は置いた量, 他は行動したかの目印
     part: pd.DataFrame
         数える行の予測の表
     decision: dict
         意思決定の決め方
     actual: np.ndarray
-        量の型は実際の値, 他は実際に当たりだったかの印
+        量の型は実際の値, 他は実際に当たりだったかの目印
 
     Returns
     ----------
@@ -1996,13 +1996,13 @@ def guard_result(
     kind: str
         意思決定の型
     flag: np.ndarray
-        この方針の, 量の型は置いた量, 他は行動したかの印
+        この方針の, 量の型は置いた量, 他は行動したかの目印
     part: pd.DataFrame
         数える行の予測の表
     decision: dict
         意思決定の決め方
     actual: np.ndarray
-        量の型は実際の値, 他は実際に当たりだったかの印
+        量の型は実際の値, 他は実際に当たりだったかの目印
 
     Returns
     ----------
@@ -2067,7 +2067,7 @@ def backtest(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の一式かそのディレクトリ
+        推論の推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict]
         目的の列を持つ過去のデータ (書き出したデータセットの分割の辞書も)
     decision: dict
@@ -2076,10 +2076,10 @@ def backtest(
     options: Optional[dict] = None
         読み込みの設定
     count: Optional[Any] = None
-        数える行の印 (行ごとの真偽値. 過去の値の列を作るために前の行も
+        数える行の目印 (行ごとの真偽値. 過去の値の列を作るために前の行も
         渡し, 比べる期間だけを数える場合など. 省略は全ての行)
     group: Any = "auto"
-        差の幅を選び直すまとまり. "auto" は時刻でずらす一式なら時刻の
+        差の幅を選び直すまとまり. "auto" は時刻でずらす推論パッケージなら時刻の
         列 (同じ時刻の系列どうしは似ているので, 行ごとでは幅が狭く出る),
         他は行ごと. None は行ごと. 列の名前か, 行ごとの値の並びも書ける
     guard: Optional[dict] = None

@@ -10,13 +10,13 @@ MODEL = "resnet18"
 WEIGHTS = "IMAGENET1K_V1"
 SHA256 = "8ec1484cdbb88ded96d21c3a5936faf3cdcc665aef92f331f675d0c63038f0ba"
 
-# 重みを取りに行くので, 印を選んだ実行だけで動かす
+# 重みを取りに行くので, 目印を選んだ実行だけで動かす
 pytestmark = pytest.mark.network
 
 
 def test_real_resnet18_embedding(tmp_path: Path) -> None:
     """
-    本物の torchvision の resnet18 の重みで埋め込みの一式を作り, 幅, hash,
+    本物の torchvision の resnet18 の重みで埋め込みの推論パッケージを作り, 幅, hash,
     最後の層の手前の出力が torchvision のモデルと合うことを確かめる関数
 
     Parameters
@@ -28,7 +28,7 @@ def test_real_resnet18_embedding(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 重みを取りに行き (2 回目からは置き場から), 記録した hash で固定
+    # 重みを取りに行き (2 回目からは保存場所から), 記録した hash で固定
     torch = pytest.importorskip("torch")
     models = pytest.importorskip("torchvision.models")
     image = pytest.importorskip("PIL.Image")

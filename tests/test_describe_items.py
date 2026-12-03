@@ -14,7 +14,7 @@ pytest.importorskip("PIL.Image")
 
 def test_mask_description(tmp_path: Path) -> None:
     """
-    大きさをそろえた画像と領域の版 3 のデータセットの説明と items の
+    大きさをそろえた画像と領域のバージョン 3 のデータセットの説明と items の
     既定を確かめる関数
 
     Parameters
@@ -56,7 +56,7 @@ def test_mask_description(tmp_path: Path) -> None:
 
 def test_cloud_description(tmp_path: Path) -> None:
     """
-    撮影と点群の版 2 のデータセットで, 点を選ぶ項目と点の数を空にした
+    撮影と点群のバージョン 2 のデータセットで, 点を選ぶ項目と点の数を空にした
     items の既定を確かめる関数
 
     Parameters
@@ -96,8 +96,8 @@ def test_cloud_description(tmp_path: Path) -> None:
 
 def test_description_problems(tmp_path: Path) -> None:
     """
-    一式を作れないデータセットは理由を problem に返し, 読めないデータ
-    セットは誤りにすることを確かめる関数
+    推論パッケージを作れないデータセットは理由を problem に返し, 読めないデータ
+    セットはエラーにすることを確かめる関数
 
     Parameters
     ----------

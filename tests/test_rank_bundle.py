@@ -49,7 +49,7 @@ def two_tower_spec(users: int, items: int) -> dict:
 
 def write_run(root: Path, spec: dict, seed: int = 0) -> Path:
     """
-    並べるの骨組みと同じ 3 つのファイルを持つ実験のディレクトリを作る関数
+    ランキングの骨組みと同じ 3 つのファイルを持つ実験のディレクトリを作る関数
 
     Parameters
     ----------
@@ -112,7 +112,7 @@ def expected_scores(run: Path) -> np.ndarray:
 @pytest.fixture
 def rank_run(tmp_path: Path) -> Path:
     """
-    並べるの実験のディレクトリを作る関数
+    ランキングの実験のディレクトリを作る関数
 
     Parameters
     ----------
@@ -132,7 +132,7 @@ def rank_run(tmp_path: Path) -> Path:
 
 def test_make_rank_bundle(tmp_path: Path, rank_run: Path) -> None:
     """
-    実験から並べるの一式を作り, 索引と倍率と説明を確かめる関数
+    実験からランキングの推論パッケージを作り, 索引と倍率と説明を確かめる関数
 
     Parameters
     ----------
@@ -145,7 +145,7 @@ def test_make_rank_bundle(tmp_path: Path, rank_run: Path) -> None:
     ----------
     None
     """
-    # 版 8 で, 番号の表と品物の埋め込みを一式に持つ
+    # バージョン 8 で, 番号の表と品物の埋め込みを推論パッケージに持つ
     info = make_rank_bundle(tmp_path / "bundle", rank_run, k=3)
     root = tmp_path / "bundle"
     assert info["format_version"] == 8
@@ -208,7 +208,7 @@ def test_predict_rank(tmp_path: Path, rank_run: Path) -> None:
     assert list(frame.columns) == ["user", "status", "reason", "rank",
                                    "item", "score"]
 
-    # 引数の k は一式の既定に勝ち, 品物の数より大きければ全ての品物
+    # 引数の k は推論パッケージの既定に勝ち, 品物の数より大きければ全ての品物
     assert len(predict(tmp_path / "bundle", ["u0"], k=10)) == 7
     with pytest.raises(ValueError, match="k は 1 以上"):
         predict(tmp_path / "bundle", ["u0"], k=0)
@@ -245,7 +245,7 @@ def test_exclude_seen(tmp_path: Path, rank_run: Path) -> None:
     dropped = predict(tmp_path / "bundle", users, seen=seen)
     assert list(dropped["item"]) == order[1:]
 
-    # ファイルでも渡せ, 列が無ければ誤り
+    # ファイルでも渡せ, 列が無ければエラー
     seen.to_csv(tmp_path / "seen.csv", index=False)
     assert list(predict(tmp_path / "bundle", users,
                         seen=tmp_path / "seen.csv")["item"]) == order[1:]
@@ -261,7 +261,7 @@ def test_exclude_seen(tmp_path: Path, rank_run: Path) -> None:
 
 def test_infer_and_result(tmp_path: Path, rank_run: Path) -> None:
     """
-    並べるの結論が利用者の人数を数え, 結果の版 1 で書いて読めることを
+    ランキングの結論が利用者の人数を数え, 結果のバージョン 1 で書いて読めることを
     確かめる関数
 
     Parameters
@@ -287,7 +287,7 @@ def test_infer_and_result(tmp_path: Path, rank_run: Path) -> None:
     assert list(result["frame"]["decision"]) == ["", "", "", "",
                                                  "予測なし"]
 
-    # 書き出しは表だけで, 並べられない利用者の順位の欠けの型を残す版 3.
+    # 書き出しは表だけで, 並べられない利用者の順位の欠けの型を残すバージョン 3.
     # 読み直した順位は欠損を持てる整数
     root = write_result(result, tmp_path / "result")
     meta = yaml.safe_load((root / "result.yaml").read_text())
@@ -301,7 +301,7 @@ def test_infer_and_result(tmp_path: Path, rank_run: Path) -> None:
     assert str(back["frame"]["rank"].dtype) == "Int64"
     assert back["frame"]["rank"].tolist() == result["frame"]["rank"].tolist()
 
-    # 他の一式の引数は使えない
+    # 他の推論パッケージの引数は使えない
     with pytest.raises(ValueError, match="結論の決め方"):
         infer(tmp_path / "bundle", ["u0"], rules={"min_confidence": 0.5})
 
@@ -394,7 +394,7 @@ def test_contract_errors(tmp_path: Path, rank_run: Path) -> None:
 
 def test_index_errors(tmp_path: Path, rank_run: Path) -> None:
     """
-    番号の表の形の誤りを断ることを確かめる関数
+    番号の表の形のエラーを断ることを確かめる関数
 
     Parameters
     ----------
@@ -424,7 +424,7 @@ def test_rank_bundle_format(
     tmp_path: Path, rank_run: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    版 8 の決まり (rank と出力の形 ranking の組, 版 7 までの読む側) を
+    バージョン 8 の決まり (rank と出力の形 ranking の組, バージョン 7 までの読む側) を
     確かめる関数
 
     Parameters
@@ -434,13 +434,13 @@ def test_rank_bundle_format(
     rank_run: Path
         実験のディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        版を差し替える
+        バージョンを差し替える
 
     Returns
     ----------
     None
     """
-    # 版 7 までしか知らない読む側は止まる
+    # バージョン 7 までしか知らない読む側は止まる
     root = tmp_path / "bundle"
     make_rank_bundle(root, rank_run)
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 7)
@@ -448,7 +448,7 @@ def test_rank_bundle_format(
         load_bundle(root)
     monkeypatch.undo()
 
-    # rank と版と出力の形の食い違い, 索引の大きさの違い
+    # rank とバージョンと出力の形の食い違い, 索引の大きさの違い
     info = yaml.safe_load((root / "inference.yaml").read_text())
     for change, message in (
         ({"format_version": 7}, "rank がある推論パッケージはバージョン 8"),
@@ -468,7 +468,7 @@ def test_rank_bundle_format(
     with pytest.raises(ValueError, match="索引の形"):
         load_bundle(root)
 
-    # 並べるの出力の形は make_bundle では作らず, 他の一式に k は渡せない
+    # ランキングの出力の形は make_bundle では作らず, 他の推論パッケージに k は渡せない
     with pytest.raises(ValueError, match="make_rank_bundle"):
         make_bundle(tmp_path / "x", two_tower_spec(5, 7), None,
                     rank_run / "final_model.pt", form="ranking",
@@ -477,7 +477,7 @@ def test_rank_bundle_format(
 
 def skeleton_metrics(top: list[list[int]], target: dict, k: int) -> dict:
     """
-    ML-Quest の並べるの骨組みの rank_metrics の写し (比べる相手) の関数
+    ML-Quest のランキングの骨組みの rank_metrics のコピー (比べる相手) の関数
 
     Parameters
     ----------
@@ -600,7 +600,7 @@ def test_top_of_ties() -> None:
 
 def test_scale_check_spread(tmp_path: Path) -> None:
     """
-    品物が多いとき, 倍率の確かめが先頭の外の品物の誤りにも気付くことを
+    品物が多いとき, 倍率の確認が先頭の外の品物のエラーにも気付くことを
     確かめる関数
 
     Parameters

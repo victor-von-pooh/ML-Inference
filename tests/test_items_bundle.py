@@ -131,7 +131,7 @@ def skeleton_iou(spec: dict, dataset: Path) -> float:
     spec: dict
         モデルの定義 (乱数の初期値の重み)
     dataset: Path
-        版 2 の画像と領域のデータセット
+        バージョン 2 の画像と領域のデータセット
 
     Returns
     ----------
@@ -171,7 +171,7 @@ def skeleton_chamfer(
     spec: dict
         モデルの定義 (乱数の初期値の重み)
     dataset: Path
-        版 2 の撮影と点群のデータセット
+        バージョン 2 の撮影と点群のデータセット
     counts: tuple
         入力と正解から選ぶ点の数
     seed: int
@@ -220,7 +220,7 @@ def skeleton_chamfer(
 @pytest.fixture
 def masks(tmp_path: Path) -> dict:
     """
-    合成の画像と領域から版 2 のデータセットを書き出す関数
+    合成の画像と領域からバージョン 2 のデータセットを書き出す関数
 
     Parameters
     ----------
@@ -245,7 +245,7 @@ def masks(tmp_path: Path) -> dict:
 @pytest.fixture
 def clouds(tmp_path: Path) -> dict:
     """
-    合成の撮影と点群から版 2 のデータセットを書き出す関数
+    合成の撮影と点群からバージョン 2 のデータセットを書き出す関数
 
     Parameters
     ----------
@@ -271,7 +271,7 @@ def clouds(tmp_path: Path) -> dict:
 
 def test_mask_bundle(tmp_path: Path, masks: dict) -> None:
     """
-    画像と領域の版 2 のデータセットから一式を作り, 記録と比べ, 新しい画像
+    画像と領域のバージョン 2 のデータセットから推論パッケージを作り, 記録と比べ, 新しい画像
     を領域の値で推論して書き出せることを確かめる関数
 
     Parameters
@@ -334,7 +334,7 @@ def test_mask_bundle(tmp_path: Path, masks: dict) -> None:
 
 def test_mask_bundle_skips_and_errors(tmp_path: Path, masks: dict) -> None:
     """
-    チャンネルの数の違う画像を飛ばし, 作れない組と食い違う一式で止まる
+    チャンネルの数の違う画像を飛ばし, 作れない組と食い違う推論パッケージで止まる
     ことを確かめる関数
 
     Parameters
@@ -390,7 +390,7 @@ def test_mask_bundle_skips_and_errors(tmp_path: Path, masks: dict) -> None:
     # は, そのまま返す
     assert match_channels(rgb, 4) is rgb
 
-    # 版 2 に使えない引数と, 正解の種類と違う形
+    # バージョン 2 に使えない引数と, 正解の種類と違う形
     cases = [
         ({"target_scale": "train"}, "target_scale"),
         ({"form": "point_cloud"}, "正解の種類"),
@@ -403,7 +403,7 @@ def test_mask_bundle_skips_and_errors(tmp_path: Path, masks: dict) -> None:
             make_bundle(tmp_path / "again", spec, masks["dataset"], run,
                         **change)
 
-    # 一式の版と items の食い違い
+    # 推論パッケージのバージョンと items の食い違い
     file = tmp_path / "bundle" / "inference.yaml"
     original = yaml.safe_load(file.read_text(encoding="utf-8"))
     for change, message in (
@@ -421,7 +421,7 @@ def test_mask_bundle_skips_and_errors(tmp_path: Path, masks: dict) -> None:
 
 def test_cloud_bundle(tmp_path: Path, clouds: dict) -> None:
     """
-    撮影と点群の版 2 のデータセットから一式を作り, 記録と比べ, 元の撮影を
+    撮影と点群のバージョン 2 のデータセットから推論パッケージを作り, 記録と比べ, 元の撮影を
     元の座標の点群で推論できることを確かめる関数
 
     Parameters
@@ -464,7 +464,7 @@ def test_cloud_bundle(tmp_path: Path, clouds: dict) -> None:
         assert np.allclose(other["output"], row["output"], atol=1e-5)
         assert row["output"].shape == (32, 3)
 
-    # 戻さない一式は正規化した座標のまま
+    # 戻さない推論パッケージは正規化した座標のまま
     make_bundle(tmp_path / "plain", spec, clouds["dataset"], run,
                 items={"options": options, "restore": None})
     plain = predict(tmp_path / "plain", clouds["dataset"])
@@ -483,7 +483,7 @@ def test_cloud_bundle(tmp_path: Path, clouds: dict) -> None:
 
 def test_cloud_points_checked(tmp_path: Path, clouds: dict) -> None:
     """
-    点の数が定義の入力の形と違う一式は, 作る時点で止まることを確かめる
+    点の数が定義の入力の形と違う推論パッケージは, 作る時点で止まることを確かめる
     関数
 
     Parameters
@@ -497,7 +497,7 @@ def test_cloud_points_checked(tmp_path: Path, clouds: dict) -> None:
     ----------
     None
     """
-    # 定義は 64 個の点, 一式は 32 個の点
+    # 定義は 64 個の点, 推論パッケージは 32 個の点
     spec = cloud_spec(32)
     run = fake_run(tmp_path / "run", spec, "valid/chamfer", 0.0)
     options = {"points": 32, "target_points": 128, "seed": 1}
@@ -539,7 +539,7 @@ def test_defined_points(shape: list, points: int) -> None:
 
 def test_resized_mask_bundle(tmp_path: Path) -> None:
     """
-    大きさをそろえた画像と領域の版 3 のデータセットから一式を作り, 大きさ
+    大きさをそろえた画像と領域のバージョン 3 のデータセットから推論パッケージを作り, 大きさ
     の違う元の画像を, 書き出しと同じ手順をかけて推論できることを確かめる
     関数
 
@@ -562,7 +562,7 @@ def test_resized_mask_bundle(tmp_path: Path) -> None:
                        item_steps={"image": steps})
     assert load_items(dataset).info["format_version"] == 3
 
-    # 一式の写しに手順が残り, 記録と合う
+    # 推論パッケージのコピーに手順が残り, 記録と合う
     spec = mask_spec()
     best = skeleton_iou(spec, dataset)
     run = fake_run(tmp_path / "run", spec, "valid/iou", best)
@@ -586,7 +586,7 @@ def test_resized_mask_bundle(tmp_path: Path) -> None:
         assert a.shape == (12, 16) and b.shape == size
         assert np.array_equal(restore_size(a, size), b)
 
-    # 手順の違うデータセット (版 2) は, 黙って読まずに止める
+    # 手順の違うデータセット (バージョン 2) は, 黙って読まずに止める
     export_image_masks(raw["images"], raw["masks"], tmp_path / "full",
                        classes=raw["classes"], origin={"type": "synthetic"})
     with pytest.raises(ValueError, match="1 件ごとの前処理が推論パッケージと違います"):
@@ -596,7 +596,7 @@ def test_resized_mask_bundle(tmp_path: Path) -> None:
 def test_mask_restored_to_original_sizes(tmp_path: Path) -> None:
     """
     大きさの混ざった元の画像 (幅 48 高さ 40 と幅 24 高さ 32) を 32 x 32
-    にそろえた一式で, 元の画像の領域が元の大きさで返り, データセットの件
+    にそろえた推論パッケージで, 元の画像の領域が元の大きさで返り, データセットの件
     は 32 x 32 のまま返ることを確かめる関数
 
     Parameters
@@ -608,7 +608,7 @@ def test_mask_restored_to_original_sizes(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 2 つの大きさの画像を 32 x 32 にそろえて書き出し, 一式を作る
+    # 2 つの大きさの画像を 32 x 32 にそろえて書き出し, 推論パッケージを作る
     raw = write_image_masks(tmp_path / "raw", count=8, seed=1,
                             sizes=[(40, 48), (32, 24)])
     steps = [{"op": "resize", "width": 32, "height": 32}]
@@ -649,7 +649,7 @@ def test_mask_restored_to_original_sizes(tmp_path: Path) -> None:
 
 def test_resized_cloud_bundle(tmp_path: Path) -> None:
     """
-    画像を縮めた撮影と点群の版 3 のデータセットから一式を作り, 元の撮影
+    画像を縮めた撮影と点群のバージョン 3 のデータセットから推論パッケージを作り, 元の撮影
     を, 書き出しと同じ手順をかけて推論できることを確かめる関数
 
     Parameters

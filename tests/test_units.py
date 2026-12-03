@@ -64,7 +64,7 @@ UNITS = [
 ]
 """
 
-# 読み込まれたら印のファイルを作るモジュールの中身
+# 読み込まれたら目印のファイルを作るモジュールの中身
 MARK_MODULE = '''
 from pathlib import Path
 
@@ -161,7 +161,7 @@ def custom_bundle(
     tmp_path: Path, dataset: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[Path, str]:
     """
-    自作の部品を登録し, その部品を使う一式を作る関数
+    自作の部品を登録し, その部品を使う推論パッケージを作る関数
 
     Parameters
     ----------
@@ -175,14 +175,14 @@ def custom_bundle(
     Returns
     ----------
     made: tuple[Path, str]
-        一式のディレクトリと部品の名前
+        推論パッケージのディレクトリと部品の名前
     """
     # 起動の設定のモジュールからの登録
     module, unit = unit_module(tmp_path, monkeypatch)
     loaded = register_units([module])
     assert loaded == {module: [unit]}
 
-    # 自作の部品の一式
+    # 自作の部品の推論パッケージ
     width = len(load_dataset(dataset).features)
     spec = unit_spec(width, unit)
     weights = save_weights(spec, tmp_path / "custom.pt")
@@ -195,12 +195,12 @@ def custom_bundle(
 
 def rename_unit(path: Path, old: str, new: str) -> None:
     """
-    一式のモデルの定義の部品の名前を書き換える関数
+    推論パッケージのモデルの定義の部品の名前を書き換える関数
 
     Parameters
     ----------
     path: Path
-        一式のディレクトリ
+        推論パッケージのディレクトリ
     old: str
         元の部品の名前
     new: str
@@ -223,7 +223,7 @@ def test_registered_unit_bundle_predicts(
     tmp_path: Path, table_dataset: Path, table_csv: Path,
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # 登録した自作の部品の一式は読めて推論できる
+    # 登録した自作の部品の推論パッケージは読めて推論できる
     path, unit = custom_bundle(tmp_path, table_dataset, monkeypatch)
     bundle = load_bundle(path)
     assert bundle.spec["nodes"]["lab"]["unit"] == unit
@@ -274,7 +274,7 @@ def test_bundle_names_are_never_imported(
 def test_make_bundle_stops_before_writing(
     tmp_path: Path, table_dataset: Path
 ) -> None:
-    # 登録されていない部品の定義からは一式を作らない
+    # 登録されていない部品の定義からは推論パッケージを作らない
     width = len(load_dataset(table_dataset).features)
     missing = unique("absent") + ".Block"
     spec = unit_spec(width, missing)
@@ -342,7 +342,7 @@ def test_register_units_errors() -> None:
 
 def wrap_spec(width: int, unit: str, inner: str) -> dict:
     """
-    引数に自作の部品を書いたモデルの定義 (版 3) を返す関数
+    引数に自作の部品を書いたモデルの定義 (バージョン 3) を返す関数
 
     Parameters
     ----------
@@ -381,7 +381,7 @@ def test_param_unit_bundle_predicts(
     tmp_path: Path, table_dataset: Path, table_csv: Path,
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # 引数に書いた自作の部品も前もって集め, 登録した一式は読めて推論できる
+    # 引数に書いた自作の部品も前もって集め, 登録した推論パッケージは読めて推論できる
     module = unique("lab_wrap")
     unit, inner = f"{module}.Wrap", f"{module}.Scale"
     place = tmp_path / "modules"

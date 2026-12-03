@@ -72,7 +72,7 @@ def write_artifacts(
     found: dict
         photos (索引の写真), artifacts (成果物), sha256 (重みの hash)
     """
-    # 索引の写真と, 埋め込みの一式での埋め込み
+    # 索引の写真と, 埋め込みの推論パッケージでの埋め込み
     monkeypatch.setitem(READY_LIBRARIES, "test", tiny_weights)
     photos = root / "photos"
     for label, name, color in PHOTOS:
@@ -111,7 +111,7 @@ def write_artifacts(
 @pytest.fixture
 def search(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     """
-    成果物から検索の一式を作り, 問いの写真を書く関数
+    成果物から検索の推論パッケージを作り, 問いの写真を書く関数
 
     Parameters
     ----------
@@ -140,19 +140,19 @@ def search(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
 
 def test_make_search_bundle(search: dict) -> None:
     """
-    版 15 の一式が, 既製のモデルの出どころと索引と骨組みの評価を持つことを
+    バージョン 15 の推論パッケージが, 既製のモデルの出どころと索引と骨組みの評価を持つことを
     確かめる関数
 
     Parameters
     ----------
     search: dict
-        検索の一式
+        検索の推論パッケージ
 
     Returns
     ----------
     None
     """
-    # 版 15. 重みは出どころから読み, 索引と評価は成果物の写し
+    # バージョン 15. 重みは出どころから読み, 索引と評価は成果物のコピー
     info = search["info"]
     assert info["format_version"] == 15 and info["role"] == "rank"
     assert info["output"] == {"form": "ranking"}
@@ -167,7 +167,7 @@ def test_make_search_bundle(search: dict) -> None:
     assert section["evaluation"]["baseline"] == BASELINE
     assert (search["bundle"] / "search_embeddings.npy").is_file()
 
-    # 説明 (ファイルの名前を除いた写し)
+    # 説明 (ファイルの名前を除いたコピー)
     description = describe_bundle(search["bundle"])
     assert description["kind"] == "search" and description["task"] == ""
     assert description["search"]["items"] == 6
@@ -183,7 +183,7 @@ def test_predict_search(search: dict) -> None:
     Parameters
     ----------
     search: dict
-        検索の一式
+        検索の推論パッケージ
 
     Returns
     ----------
@@ -206,7 +206,7 @@ def test_predict_search(search: dict) -> None:
     assert "画像を読めません" in broken["reason"].iloc[0]
     assert pd.isna(broken["rank"].iloc[0])
 
-    # 件数を変える, 索引より多い件数, 誤り
+    # 件数を変える, 索引より多い件数, エラー
     more = predict(search["bundle"], search["queries"], k=4)
     assert len(more[more["path"] == "q_red.png"]) == 4
     every = predict(search["bundle"], search["queries"], k=50)
@@ -227,7 +227,7 @@ def test_infer_and_decide_search(search: dict, tmp_path: Path) -> None:
     Parameters
     ----------
     search: dict
-        検索の一式
+        検索の推論パッケージ
 
     Returns
     ----------
@@ -252,7 +252,7 @@ def test_infer_and_decide_search(search: dict, tmp_path: Path) -> None:
     assert any("見た目が近い" in s for s in decided["notes"])
     assert result["frame"]["action"].dropna().all()
 
-    # 判断の k で並べ直す, 渡した k と違えば誤り, 空の辞書で決めない
+    # 判断の k で並べ直す, 渡した k と違えばエラー, 空の辞書で決めない
     wide = infer(search["bundle"], search["queries"],
                  decision={"type": "search", "k": 3})
     assert wide["summary"]["k"] == 3 and wide["decision"]["summary"][
@@ -266,7 +266,7 @@ def test_infer_and_decide_search(search: dict, tmp_path: Path) -> None:
     plain = infer(search["bundle"], search["queries"], decision={})
     assert "decision" not in plain and "action" not in plain["frame"]
 
-    # 表から少ない件数を決める, 多い件数と知らない型は誤り
+    # 表から少ない件数を決める, 多い件数と知らない型はエラー
     frame = predict(search["bundle"], search["queries"], k=3)
     fewer = decide(search["bundle"], frame, {"type": "search", "k": 1})
     red = fewer["frame"][fewer["frame"]["path"] == "q_red.png"]
@@ -297,13 +297,13 @@ def test_search_over_latency(search: dict) -> None:
     Parameters
     ----------
     search: dict
-        検索の一式
+        検索の推論パッケージ
 
     Returns
     ----------
     None
     """
-    # 上限をとても小さくした一式
+    # 上限をとても小さくした推論パッケージ
     bundle = search["bundle"]
     file = bundle / "inference.yaml"
     info = yaml.safe_load(file.read_text("utf-8"))
@@ -359,12 +359,12 @@ def test_search_errors(
     search: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    成果物と一式の食い違いと, 重みの入れ替わりで止まることを確かめる関数
+    成果物と推論パッケージの食い違いと, 重みの入れ替わりで止まることを確かめる関数
 
     Parameters
     ----------
     search: dict
-        検索の一式
+        検索の推論パッケージ
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
@@ -374,7 +374,7 @@ def test_search_errors(
     ----------
     None
     """
-    # 成果物の誤り (索引の形, 埋め込みの形, 評価の k)
+    # 成果物のエラー (索引の形, 埋め込みの形, 評価の k)
     artifacts = search["artifacts"]
     index_file = artifacts / "search_index.json"
     index = json.loads(index_file.read_text("utf-8"))
@@ -410,7 +410,7 @@ def test_search_errors(
         {"rows": [EVALUATION], "baseline": BASELINE}), encoding="utf-8")
     assert not (tmp_path / "x").exists()
 
-    # 一式の形の誤り
+    # 推論パッケージの形のエラー
     bundle = search["bundle"]
     file = bundle / "inference.yaml"
     info = yaml.safe_load(file.read_text("utf-8"))
@@ -432,7 +432,7 @@ def test_search_errors(
     file.write_text(yaml.safe_dump(info, allow_unicode=True),
                     encoding="utf-8")
 
-    # 一式の索引が別のモデルのもの
+    # 推論パッケージの索引が別のモデルのもの
     inner = bundle / "search_index.json"
     inner.write_text(json.dumps({**index, "ready": {
         **index["ready"], "model": "other"}}), encoding="utf-8")
@@ -440,7 +440,7 @@ def test_search_errors(
         load_bundle(bundle)
     inner.write_text(json.dumps(index), encoding="utf-8")
 
-    # 出どころの重みの入れ替わりで止まる推論と一式づくり
+    # 出どころの重みの入れ替わりで止まる推論と推論パッケージづくり
     monkeypatch.setitem(SOURCE, "scale", 2.0)
     with pytest.raises(ValueError, match="hash が推論パッケージと違います"):
         predict(bundle, search["queries"])

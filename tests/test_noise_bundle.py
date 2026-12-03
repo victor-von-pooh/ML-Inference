@@ -17,7 +17,7 @@ from ml_inference import (
 )
 from ml_inference.procedures import PROCEDURES
 
-# 拡散のモデルの一式のつなぎ方 (雑音の中身 x と時刻 t)
+# 拡散のモデルの推論パッケージのつなぎ方 (雑音の中身 x と時刻 t)
 DIFFUSION = {
     "inputs": {"x": {"source": "state"}, "t": {"source": "time"}},
     "form": "vector",
@@ -27,12 +27,12 @@ DIFFUSION = {
 
 def read_info(path: Path) -> dict:
     """
-    一式の inference.yaml を読む関数
+    推論パッケージの inference.yaml を読む関数
 
     Parameters
     ----------
     path: Path
-        一式のディレクトリ
+        推論パッケージのディレクトリ
 
     Returns
     ----------
@@ -49,12 +49,12 @@ def read_info(path: Path) -> dict:
 
 def rewrite(path: Path, info: dict) -> None:
     """
-    一式の inference.yaml を書き換える関数
+    推論パッケージの inference.yaml を書き換える関数
 
     Parameters
     ----------
     path: Path
-        一式のディレクトリ
+        推論パッケージのディレクトリ
     info: dict
         書く中身
 
@@ -71,21 +71,21 @@ def rewrite(path: Path, info: dict) -> None:
 
 def diffusion_bundle(tmp_path: Path, name: str, **options: Any) -> Path:
     """
-    拡散のモデルの雑音だけの一式を作る関数
+    拡散のモデルの雑音だけの推論パッケージを作る関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
     name: str
-        一式の名前
+        推論パッケージの名前
     **options: Any
         make_bundle に渡す引数 (つなぎ方と手順に重ねる)
 
     Returns
     ----------
     path: Path
-        一式のディレクトリ
+        推論パッケージのディレクトリ
     """
     # 雑音の予測器 (x と時刻 t から 16 の値) を DDIM で
     spec = load_example("diffusion_denoiser")
@@ -154,7 +154,7 @@ def test_noise_bundle_generates_from_count_and_seed(
     tmp_path: Path
 ) -> None:
     """
-    データセット無しで雑音だけの一式を作り, 件数と種で推論でき, 同じ件数
+    データセット無しで雑音だけの推論パッケージを作り, 件数と種で推論でき, 同じ件数
     と種なら同じ出力になることを確かめる関数
 
     Parameters
@@ -166,7 +166,7 @@ def test_noise_bundle_generates_from_count_and_seed(
     ----------
     None
     """
-    # 版 5 で, データセットを持たない
+    # バージョン 5 で, データセットを持たない
     path = diffusion_bundle(tmp_path, "ddim")
     info = read_info(path)
     assert info["format_version"] == 5
@@ -206,7 +206,7 @@ def test_noise_bundle_generates_from_count_and_seed(
 
 def test_noise_bundle_result_and_description(tmp_path: Path) -> None:
     """
-    雑音だけの一式の結論, 書き出し, 説明を確かめる関数
+    雑音だけの推論パッケージの結論, 書き出し, 説明を確かめる関数
 
     Parameters
     ----------
@@ -246,20 +246,20 @@ def test_noise_bundle_result_and_description(tmp_path: Path) -> None:
 
 def test_noise_bundle_requests(tmp_path: Path, table_dataset: Path) -> None:
     """
-    件数と種の誤りと, データと件数の取り違えで止まることを確かめる関数
+    件数と種のエラーと, データと件数の取り違えで止まることを確かめる関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
     table_dataset: Path
-        データセット (列の予測の一式を作る)
+        データセット (列の予測の推論パッケージを作る)
 
     Returns
     ----------
     None
     """
-    # 件数は 1 以上の整数, 種は整数, 知らない項目は誤り
+    # 件数は 1 以上の整数, 種は整数, 知らない項目はエラー
     path = diffusion_bundle(tmp_path, "ddim")
     cases = [
         ({"count": 0}, "count"),
@@ -275,7 +275,7 @@ def test_noise_bundle_requests(tmp_path: Path, table_dataset: Path) -> None:
             predict(path, request)
     assert len(predict(path, {"count": np.int64(2)})) == 2
 
-    # 雑音だけの一式にデータ, 他の一式に件数と種は誤り
+    # 雑音だけの推論パッケージにデータ, 他の推論パッケージに件数と種はエラー
     with pytest.raises(ValueError, match="件数と種"):
         predict(path, pd.DataFrame({"a": [1]}))
     width = len(load_dataset(table_dataset).features)
@@ -288,7 +288,7 @@ def test_noise_bundle_requests(tmp_path: Path, table_dataset: Path) -> None:
 
 def test_make_noise_bundle_errors(tmp_path: Path) -> None:
     """
-    雑音だけの一式に使えない設定で, 作る前に止まることを確かめる関数
+    雑音だけの推論パッケージに使えない設定で, 作る前に止まることを確かめる関数
 
     Parameters
     ----------
@@ -330,7 +330,7 @@ def test_noise_bundle_versions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    版 5 の決まりと, 版 4 までの読む側が版 5 の一式で止まることを確かめる
+    バージョン 5 の決まりと, バージョン 4 までの読む側がバージョン 5 の推論パッケージで止まることを確かめる
     関数
 
     Parameters
@@ -338,13 +338,13 @@ def test_noise_bundle_versions(
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        読める版を戻す
+        読めるバージョンを戻す
 
     Returns
     ----------
     None
     """
-    # dataset が null の一式は版 5 だけ, 版 5 は items を持てない
+    # dataset が null の推論パッケージはバージョン 5 だけ, バージョン 5 は items を持てない
     path = diffusion_bundle(tmp_path, "ddim")
     original = read_info(path)
     rewrite(path, {**original, "format_version": 4})
@@ -360,7 +360,7 @@ def test_noise_bundle_versions(
     rewrite(path, original)
     load_bundle(path)
 
-    # 版 4 までしか知らない読む側は, 版 5 の一式を読めないと止まる
+    # バージョン 4 までしか知らない読む側は, バージョン 5 の推論パッケージを読めないと止まる
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 4)
     with pytest.raises(ValueError, match="format_version 5 .*読めません"):
         load_bundle(path)
@@ -390,7 +390,7 @@ def test_single_input_noise_bundle(
     tmp_path: Path, once_procedure: str
 ) -> None:
     """
-    入力が 1 つのモデルで inputs を省いた雑音だけの一式が, 1 件の要素の
+    入力が 1 つのモデルで inputs を省いた雑音だけの推論パッケージが, 1 件の要素の
     少ない形でも 1 回に渡す件数に依らず同じ出力になることを確かめる関数
 
     Parameters
@@ -419,7 +419,7 @@ def test_single_input_noise_bundle(
     assert whole.shape == (7, 3)
     assert np.allclose(whole, parts, atol=1e-6)
 
-    # 読み込みの設定と, 正解, 確かめ, 外れ方を持つ版 5 は誤り
+    # 読み込みの設定と, 正解, 確かめ, 予測誤差を持つバージョン 5 はエラー
     with pytest.raises(ValueError, match="options"):
         predict(path, {"count": 2}, options={"sep": ","})
     original = read_info(path)
@@ -439,7 +439,7 @@ def test_dataset_noise_procedure_ignores_batch_size(
     tmp_path: Path, table_dataset: Path, once_procedure: str
 ) -> None:
     """
-    データセットの一式の雑音から始まる手順も, 1 件の要素が 16 の倍数で
+    データセットの推論パッケージの雑音から始まる手順も, 1 件の要素が 16 の倍数で
     ない形で 1 回に渡す件数に依らず同じ出力になることを確かめる関数
 
     Parameters

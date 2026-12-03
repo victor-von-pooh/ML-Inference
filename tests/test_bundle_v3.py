@@ -34,7 +34,7 @@ from ml_inference.weights import node_items, state_hash
 # 出どころの重みを作る乱数の種 (入れ替わった出どころを試すため変える)
 SOURCE = {"seed": 1}
 
-# 版 3 だけが持つ項目
+# バージョン 3 だけが持つ項目
 ADDED = ("role", "output", "target", "procedure")
 
 
@@ -83,7 +83,7 @@ def table_bundle(
     **options: Any
 ) -> Path:
     """
-    表の一式を全結合の 1 層で作る関数
+    表の推論パッケージを全結合の 1 層で作る関数
 
     Parameters
     ----------
@@ -94,14 +94,14 @@ def table_bundle(
     outputs: int = 3
         出力の幅
     name: str = "bundle"
-        一式のディレクトリの名前
+        推論パッケージのディレクトリの名前
     **options: Any
         make_bundle に渡す引数
 
     Returns
     ----------
     path: Path
-        一式のディレクトリ
+        推論パッケージのディレクトリ
     """
     # 学習に使う列の数に合わせる
     width = len(load_dataset(dataset).features)
@@ -115,12 +115,12 @@ def table_bundle(
 
 def rewrite(path: Path, info: dict) -> None:
     """
-    一式の inference.yaml を書き換える関数
+    推論パッケージの inference.yaml を書き換える関数
 
     Parameters
     ----------
     path: Path
-        一式のディレクトリ
+        推論パッケージのディレクトリ
     info: dict
         書く中身
 
@@ -137,12 +137,12 @@ def rewrite(path: Path, info: dict) -> None:
 
 def read_info(path: Path) -> dict:
     """
-    一式の inference.yaml を読む関数
+    推論パッケージの inference.yaml を読む関数
 
     Parameters
     ----------
     path: Path
-        一式のディレクトリ
+        推論パッケージのディレクトリ
 
     Returns
     ----------
@@ -159,23 +159,23 @@ def read_info(path: Path) -> dict:
 
 def old_copy(path: Path, target: Path, version: int) -> Path:
     """
-    版 3 の列の予測の一式から, 足した項目を除いた古い版の一式を作る関数
+    バージョン 3 の列の予測の推論パッケージから, 足した項目を除いた古いバージョンの推論パッケージを作る関数
 
     Parameters
     ----------
     path: Path
-        版 3 の一式
+        バージョン 3 の推論パッケージ
     target: Path
         作る場所
     version: int
-        版 (1 か 2. 1 は uncertainty と decision も除く)
+        バージョン (1 か 2. 1 は uncertainty と decision も除く)
 
     Returns
     ----------
     target: Path
-        古い版の一式
+        古いバージョンの推論パッケージ
     """
-    # 足した項目を除いて版を戻す
+    # 足した項目を除いてバージョンを戻す
     shutil.copytree(path, target)
     info = read_info(path)
     old = {k: v for k, v in info.items() if k not in ADDED}
@@ -195,7 +195,7 @@ def test_column_bundle_differs_only_by_added_fields(
     tmp_path: Path, table_dataset: Path, table_csv: Path
 ) -> None:
     """
-    列の予測の版 3 の一式が版 2 と足した項目だけ違い, 版 1 と 2 の一式も
+    列の予測のバージョン 3 の推論パッケージがバージョン 2 と足した項目だけ違い, バージョン 1 と 2 の推論パッケージも
     同じに動くことを確かめる関数
 
     Parameters
@@ -211,7 +211,7 @@ def test_column_bundle_differs_only_by_added_fields(
     ----------
     None
     """
-    # 版 3 の足した項目 (受け持ち, 出力の形, 正解, 手順, 重みの置き方)
+    # バージョン 3 の足した項目 (役割, 出力の形, 正解, 手順, 重みの置き方)
     path = table_bundle(
         tmp_path, table_dataset, conclusion={"min_confidence": 0.4}
     )
@@ -229,7 +229,7 @@ def test_column_bundle_differs_only_by_added_fields(
     )
     assert tuple(info) == expected
 
-    # 版 2 と版 1 の一式も読め, 予測と結論が同じ
+    # バージョン 2 とバージョン 1 の推論パッケージも読め, 予測と結論が同じ
     new = infer(path, table_csv)
     for version in (2, 1):
         old = old_copy(path, tmp_path / f"v{version}", version)
@@ -247,7 +247,7 @@ def test_column_bundle_differs_only_by_added_fields(
 
 def test_newer_bundle_stops(tmp_path: Path, table_dataset: Path) -> None:
     """
-    知らない新しい版と, 版 3 の項目の誤りで止まることを確かめる関数
+    知らない新しいバージョンと, バージョン 3 の項目のエラーで止まることを確かめる関数
 
     Parameters
     ----------
@@ -260,10 +260,10 @@ def test_newer_bundle_stops(tmp_path: Path, table_dataset: Path) -> None:
     ----------
     None
     """
-    # 版ごとの要る項目 (版 19 は読めない. 版 18 は効果の出力の形だけ, 版 17
-    # と 16 は group, 版 15 は search, 版 14 は demand. 版 13 と 12 は効果の
-    # 出力の形だけ, 版 11 は anomaly, 版 10 と 9 は group, 版 8 は rank. 版 7
-    # は表の出力だけ. 版 6 は ready. 版 5 は dataset 無し. 版 4 は items)
+    # バージョンごとの要る項目 (バージョン 19 は読めない. バージョン 18 は効果の出力の形だけ, バージョン 17
+    # と 16 は group, バージョン 15 は search, バージョン 14 は demand. バージョン 13 と 12 は効果の
+    # 出力の形だけ, バージョン 11 は anomaly, バージョン 10 と 9 は group, バージョン 8 は rank. バージョン 7
+    # は表の出力だけ. バージョン 6 は ready. バージョン 5 は dataset 無し. バージョン 4 は items)
     path = table_bundle(tmp_path, table_dataset)
     original = read_info(path)
     rewrite(path, {**original, "format_version": 19})
@@ -339,7 +339,7 @@ def test_vector_bundle_and_artifacts(
     tmp_path: Path, table_csv: Path
 ) -> None:
     """
-    正解の無いデータセットでベクトルの出力の一式を作り, 結果の配列を
+    正解の無いデータセットでベクトルの出力の推論パッケージを作り, 結果の配列を
     artifacts/ に書けることを確かめる関数
 
     Parameters
@@ -397,7 +397,7 @@ def test_vector_bundle_and_artifacts(
     with pytest.raises(ValueError, match="vector"):
         decide(bundle, result, {"type": "triage"})
 
-    # 書き出しは artifacts/ に 1 行 1 つ, 表は相対パス, 結果の版 2
+    # 書き出しは artifacts/ に 1 行 1 つ, 表は相対パス, 結果のバージョン 2
     root = write_result(out, tmp_path / "result")
     meta = yaml.safe_load((root / "result.yaml").read_text(encoding="utf-8"))
     assert meta["format_version"] == 2
@@ -415,7 +415,7 @@ def test_vector_bundle_and_artifacts(
     with pytest.raises(ValueError, match="外"):
         artifact_path(root, "../result.yaml")
 
-    # 書き直すと前の配列は残らない. 列の予測の結果は版 1 のまま
+    # 書き直すと前の配列は残らない. 列の予測の結果はバージョン 1 のまま
     (root / "artifacts" / "999999.npy").write_bytes(b"")
     write_result(out, root)
     assert not (root / "artifacts" / "999999.npy").exists()
@@ -429,7 +429,7 @@ def test_column_result_stays_version_one(
     tmp_path: Path, table_dataset: Path, table_csv: Path
 ) -> None:
     """
-    表に収まる結果は版 1 で書き, 正解の出どころが今の処理なら文を添える
+    表に収まる結果はバージョン 1 で書き, 正解の出どころが今の処理なら文を添える
     ことを確かめる関数
 
     Parameters
@@ -445,7 +445,7 @@ def test_column_result_stays_version_one(
     ----------
     None
     """
-    # 今の処理の出力を正解にした一式
+    # 今の処理の出力を正解にした推論パッケージ
     origin = {"type": "process", "name": "手作業の判定", "settings": "v1"}
     path = table_bundle(
         tmp_path, table_dataset,
@@ -476,7 +476,7 @@ def test_distribution_bundle(
     ----------
     None
     """
-    # 3 つの分位点を出す一式
+    # 3 つの分位点を出す推論パッケージ
     levels = [0.1, 0.5, 0.9]
     path = table_bundle(
         tmp_path, regression_dataset, 3, form="distribution",
@@ -554,7 +554,7 @@ def test_generation_bundle_with_procedure(
     tmp_path: Path, table_dataset: Path
 ) -> None:
     """
-    拡散のモデルの一式を繰り返しの手順で推論し, 同じ種なら同じ出力に
+    拡散のモデルの推論パッケージを繰り返しの手順で推論し, 同じ種なら同じ出力に
     なることを確かめる関数
 
     Parameters
@@ -603,7 +603,7 @@ def test_generation_bundle_with_procedure(
     assert not np.allclose(outputs[("ddim", 0)], outputs[("ddim", 1)])
     assert not np.allclose(outputs[("ddim", 0)], outputs[("euler", 0)])
 
-    # 時刻を渡さない手順に時刻の入力, 知らない設定は誤り
+    # 時刻を渡さない手順に時刻の入力, 知らない設定はエラー
     path = tmp_path / "ddim0"
     original = read_info(path)
     rewrite(path, {**original, "procedure": {
@@ -618,7 +618,7 @@ def test_generation_bundle_with_procedure(
 
 def test_text_generation_bundle(tmp_path: Path) -> None:
     """
-    文の番号を 1 つずつ足す一式を, 渡した文から始めて推論できることを
+    文の番号を 1 つずつ足す推論パッケージを, 渡した文から始めて推論できることを
     確かめる関数
 
     Parameters
@@ -739,7 +739,7 @@ def license_info(redistributable: bool) -> dict:
     info: dict
         情報
     """
-    # 版の識別子とライセンス
+    # バージョンの識別子とライセンス
     info = {
         "unit": "test.SourceLinear", "model": "demo", "hub_id": "org/demo",
         "revision": "main", "pinned_revision": "abc123",
@@ -755,7 +755,7 @@ def test_pretrained_weights_placement(
     tmp_path: Path, table_dataset: Path, table_csv: Path
 ) -> None:
     """
-    再配布できない学習済みの重みを一式に写さずに出どころから読み,
+    再配布できない学習済みの重みを推論パッケージに写さずに出どころから読み,
     hash を確かめることを確かめる関数
 
     Parameters
@@ -778,7 +778,7 @@ def test_pretrained_weights_placement(
     weights = tmp_path / "w.pt"
     torch.save(build_model(spec, seed=0).state_dict(), weights)
 
-    # 写せない重みは除き, 版を固定し, hash を残す
+    # 写せない重みは除き, バージョンを固定し, hash を残す
     path = tmp_path / "sourced"
     make_bundle(path, spec, table_dataset, weights,
                 pretrained={"base": license_info(False)})
@@ -812,7 +812,7 @@ def test_pretrained_weights_placement(
     finally:
         SOURCE["seed"] = 1
 
-    # 学習で変えた写せない重みは一式に残し, 注意を書く
+    # 学習で変えた写せない重みは推論パッケージに残し, 注意を書く
     state = torch.load(weights, weights_only=True)
     state["nodes.base.fc.bias"] = state["nodes.base.fc.bias"] + 1.0
     trained = tmp_path / "trained.pt"
@@ -824,7 +824,7 @@ def test_pretrained_weights_placement(
     assert any("ライセンスを確認して" in n for n in info["notes"])
     assert len(torch.load(path / "final_model.pt", weights_only=True)) == 2
 
-    # 出どころを読めないとノードと版を添えた誤り
+    # 出どころを読めないとノードとバージョンを添えたエラー
     broken = load_bundle(tmp_path / "sourced")
     original = bundle_module.build_model
     bundle_module.build_model = FailingBuild()
@@ -834,7 +834,7 @@ def test_pretrained_weights_placement(
     finally:
         bundle_module.build_model = original
 
-    # ライセンスか版を読めなかった重みは除かずに残し, 理由を書く
+    # ライセンスかバージョンを読めなかった重みは除かずに残し, 理由を書く
     unread = {**license_info(False), "license": None,
               "pinned_revision": None, "status": "unknown"}
     info = make_bundle(tmp_path / "unread", spec, table_dataset, weights,
@@ -842,7 +842,7 @@ def test_pretrained_weights_placement(
     assert info["model"]["pretrained"][0]["place"] == "bundle"
     assert any("ライセンスかバージョンを読めなかった" in n for n in info["notes"])
 
-    # 定義に無いノードの情報は誤り
+    # 定義に無いノードの情報はエラー
     with pytest.raises(ValueError, match="ノードにありません"):
         make_bundle(tmp_path / "bad", spec, table_dataset, weights,
                     pretrained={"other": license_info(False)})
@@ -852,8 +852,8 @@ def test_layered_pretrained_node(
     tmp_path: Path, table_dataset: Path, table_csv: Path
 ) -> None:
     """
-    外部の重みを重ねた学習済みのノードを一式の重みに含め, そのノードを
-    出どころから読む以前の一式を誤りにすることを確かめる関数
+    外部の重みを重ねた学習済みのノードを推論パッケージの重みに含め, そのノードを
+    出どころから読む以前の推論パッケージをエラーにすることを確かめる関数
 
     Parameters
     ----------
@@ -884,7 +884,7 @@ def test_layered_pretrained_node(
     weights = tmp_path / "w.pt"
     torch.save(build_model(spec_file, seed=0).state_dict(), weights)
 
-    # 写せない重みでも, 重ねたので出どころと違い一式の重みに含める
+    # 写せない重みでも, 重ねたので出どころと違い推論パッケージの重みに含める
     path = tmp_path / "layered"
     info = make_bundle(path, spec_file, table_dataset, weights,
                        pretrained={"base": license_info(False)})
@@ -902,7 +902,7 @@ def test_layered_pretrained_node(
     got = result[[f"p:{c}" for c in load_bundle(path).classes]].to_numpy()
     assert np.allclose(got, expected, atol=1e-6)
 
-    # 重ねたノードを出どころから読む以前の一式 (記録の hash は重ねた重み)
+    # 重ねたノードを出どころから読む以前の推論パッケージ (記録の hash は重ねた重み)
     plain_spec = pretrained_spec(width)
     plain = tmp_path / "plain.pt"
     torch.save(build_model(plain_spec, seed=0).state_dict(), plain)
@@ -1020,7 +1020,7 @@ def test_subgraph_pretrained_placement(
 ) -> None:
     """
     部分モデルの中の再配布できない学習済みの重みを, 一番上のノードと同じく
-    一式に写さずに出どころから読むことを確かめる関数
+    推論パッケージに写さずに出どころから読むことを確かめる関数
 
     Parameters
     ----------
@@ -1044,7 +1044,7 @@ def test_subgraph_pretrained_placement(
     inner_keys = {"nodes.block.nodes.inner.nodes.fc.fc.weight",
                   "nodes.block.nodes.inner.nodes.fc.fc.bias"}
 
-    # 写せない重みは除き, 部分モデルの定義の版を固定し, hash を残す
+    # 写せない重みは除き, 部分モデルの定義のバージョンを固定し, hash を残す
     path = tmp_path / "sourced"
     info = make_bundle(path, spec, table_dataset, weights,
                        pretrained={"block.inner.fc": license_info(False)})
@@ -1078,7 +1078,7 @@ def test_subgraph_pretrained_placement(
     finally:
         SOURCE["seed"] = 1
 
-    # 外のノードが外部の重みを重ねると, 中のノードも一式の重みに含める
+    # 外のノードが外部の重みを重ねると, 中のノードも推論パッケージの重みに含める
     layered = nested_spec(width, "test.SourceLinear")
     layered["format_version"] = 2
     layered["nodes"]["block"]["weights"] = {"hub": "org/demo",
@@ -1092,14 +1092,14 @@ def test_subgraph_pretrained_placement(
         tmp_path / "layered" / "final_model.pt", weights_only=True
     ))
 
-    # 記録のノードが定義に無い一式は誤り
+    # 記録のノードが定義に無い推論パッケージはエラー
     info = read_info(path)
     info["model"]["pretrained"][0]["node"] = "block.fc"
     rewrite(path, info)
     with pytest.raises(ValueError, match="block.fc はモデルの定義"):
         load_bundle(path)
 
-    # 定義に無い部分モデルの中のノードの情報は誤り
+    # 定義に無い部分モデルの中のノードの情報はエラー
     with pytest.raises(ValueError, match="ノードにありません"):
         make_bundle(tmp_path / "bad", spec, table_dataset, weights,
                     pretrained={"block.fc": license_info(False)})
@@ -1166,7 +1166,7 @@ def test_subgraph_pretrained_info(
     inner = [n for n in info["notes"] if "情報を渡されなかった" in n]
     assert len(inner) == 1 and "block.inner.fc2 " in inner[0]
 
-    # 重みを写さない一式には注意を出さない
+    # 重みを写さない推論パッケージには注意を出さない
     info = make_bundle(tmp_path / "unwritten", spec, table_dataset, weights,
                        copy_weights=False, pretrained={})
     assert not any("ライセンス" in n for n in info["notes"])
@@ -1202,8 +1202,8 @@ def test_shared_subgraph_pretrained(
     tmp_path: Path, table_dataset: Path, table_csv: Path
 ) -> None:
     """
-    同じ部分モデルを使うノードごとに記録し, 違う情報を渡すと誤りにする
-    ことと, 部分モデルの中を記録しない前の一式を読めることを確かめる関数
+    同じ部分モデルを使うノードごとに記録し, 違う情報を渡すとエラーにする
+    ことと, 部分モデルの中を記録しない前の推論パッケージを読めることを確かめる関数
 
     Parameters
     ----------
@@ -1254,7 +1254,7 @@ def test_shared_subgraph_pretrained(
         predict(path, table_csv), predict(full, table_csv)
     )
 
-    # 同じ部分モデルの同じノードに違う情報は誤り
+    # 同じ部分モデルの同じノードに違う情報はエラー
     with pytest.raises(ValueError, match="block1.inner.fc と block2.inner.fc"):
         make_bundle(tmp_path / "differ", spec, table_dataset, weights,
                     pretrained={**given,
@@ -1265,7 +1265,7 @@ def test_shared_subgraph_pretrained(
                         **license_info(False), "pinned_revision": "def456"
                     }})
 
-    # 部分モデルの中を記録しない前の一式 (一番上のノードだけの記録と,
+    # 部分モデルの中を記録しない前の推論パッケージ (一番上のノードだけの記録と,
     # 全ての重み) もそのまま読む
     old = tmp_path / "old"
     make_bundle(old, spec, table_dataset, weights,
@@ -1376,7 +1376,7 @@ def test_input_columns_named_like_outputs(
     tmp_path: Path, table_dataset: Path, table_csv: Path
 ) -> None:
     """
-    入力の output と artifact の列が結果の版と配列の書き出しを変えない
+    入力の output と artifact の列が結果のバージョンと配列の書き出しを変えない
     ことを確かめる関数
 
     Parameters
@@ -1392,7 +1392,7 @@ def test_input_columns_named_like_outputs(
     ----------
     None
     """
-    # 列の出力の一式は版 1 のまま, 入力の列は (入力) 付きの名前
+    # 列の出力の推論パッケージはバージョン 1 のまま, 入力の列は (入力) 付きの名前
     frame = pd.read_csv(table_csv)
     frame["output"] = 1.0
     frame["artifact"] = "x"
@@ -1403,7 +1403,7 @@ def test_input_columns_named_like_outputs(
     assert "output (入力)" in back["frame"].columns
     assert not (root / "artifacts").exists()
 
-    # 配列の出力の一式でも, 入力の artifact の列と並べて書ける
+    # 配列の出力の推論パッケージでも, 入力の artifact の列と並べて書ける
     vector = table_bundle(tmp_path, table_dataset, 4, name="vec",
                           form="vector")
     root = write_result(infer(vector, frame), tmp_path / "vector")
@@ -1634,7 +1634,7 @@ def test_result_round_trip_and_safety(
     write_result(infer(column, table_csv), user)
     assert (user / "artifacts" / "mine.txt").exists()
 
-    # 配列の表に結論の決め方は使えない (はっきりした誤り)
+    # 配列の表に結論の決め方は使えない (はっきりしたエラー)
     with pytest.raises(ValueError, match="prediction の列がありません"):
         conclude(result["frame"], "classification", ["犬", "猫", "鳥"])
 
@@ -1643,7 +1643,7 @@ def test_median_and_option_checks(
     tmp_path: Path, regression_dataset: Path, table_dataset: Path
 ) -> None:
     """
-    0.5 の無い分位点の真ん中の補いと, 手順の設定の確かめを確かめる関数
+    0.5 の無い分位点の真ん中の補いと, 手順の設定の確認を確かめる関数
 
     Parameters
     ----------
@@ -1768,9 +1768,9 @@ class FailingBuild:
         Returns
         ----------
         model: Any
-            返さない (常に誤り)
+            返さない (常にエラー)
         """
-        # 出どころを読めない誤り
+        # 出どころを読めないエラー
         raise OSError("出どころにつながりません")
 
 
@@ -1854,7 +1854,7 @@ def test_procedure_options() -> None:
     assert found["defaults"] == {"label": "a", "flag": True, "count": 3,
                                  "need": 0.0}
 
-    # 引数を読めない関数は何でも受け取る. 無い名前は登録簿の誤り
+    # 引数を読めない関数は何でも受け取る. 無い名前は登録簿のエラー
     register_procedure("opaque", max, "noise", True, overwrite=True)
     assert procedure_options("opaque") == {"names": None, "defaults": {}}
     assert option_names("opaque") is None

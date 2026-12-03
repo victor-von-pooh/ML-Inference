@@ -72,7 +72,7 @@ def test_ids_to_text_by_unit() -> None:
     chars = {"vocabulary": ["<pad>", "<unk>", "良", "い"], "unit": "char"}
     assert ids_to_text([2, 3, 0], chars, [], None) == "良い"
 
-    # 部分語は空白の印を空白に
+    # 部分語は空白の目印を空白に
     pieces = {
         "vocabulary": ["<pad>", "<unk>", "\u2581go", "od", "\u2581item",
                        "!"],
@@ -130,7 +130,7 @@ def test_text_vocabulary_from_recipe() -> None:
 @pytest.mark.parametrize("unit", ["word", "subword"])
 def test_text_bundle_prediction_is_text(tmp_path: Path, unit: str) -> None:
     """
-    文のデータセットの一式の予測が, レシピの語彙で戻した文になることを
+    文のデータセットの推論パッケージの予測が, レシピの語彙で戻した文になることを
     確かめる関数
 
     Parameters

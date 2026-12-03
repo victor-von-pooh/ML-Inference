@@ -13,12 +13,12 @@ from ml_inference import explain, explain_rows, make_bundle
 
 def linear_bundle(tmp_path: Path) -> pd.DataFrame:
     """
-    y = 3 a (b は効かず, id は前処理で落とす) の回帰の一式を作る関数
+    y = 3 a (b は効かず, id は前処理で落とす) の回帰の推論パッケージを作る関数
 
     Parameters
     ----------
     tmp_path: Path
-        一時ディレクトリ (bundle に一式を作る)
+        一時ディレクトリ (bundle に推論パッケージを作る)
 
     Returns
     ----------
@@ -66,7 +66,7 @@ def test_effects_of_columns(tmp_path: Path) -> None:
     ----------
     None
     """
-    # y = 3 a の一式
+    # y = 3 a の推論パッケージ
     frame = linear_bundle(tmp_path)
 
     # a が最も効き, b と id は 0
@@ -108,7 +108,7 @@ def test_row_effects(tmp_path: Path) -> None:
     assert (np.sign(table["effect:a"][far]) == np.sign(expected[far])).all()
     assert (table["effect:b"] == 0).all() and (table["effect:id"] == 0).all()
 
-    # 理由の文は効く列だけで, 向きの印が付く
+    # 理由の文は効く列だけで, 向きの目印が付く
     top = int(np.argmax(frame["a"].to_numpy()))
     assert table["reason"][top].startswith("a (+")
     assert table["reason"][int(np.argmin(frame["a"]))].startswith("a (-")
@@ -124,7 +124,7 @@ def test_row_effects(tmp_path: Path) -> None:
 
 def test_row_effects_with_lagged_target(tmp_path: Path) -> None:
     """
-    過去の値の列を作る一式で, 目的の列を過去の値として行ごとに求め,
+    過去の値の列を作る推論パッケージで, 目的の列を過去の値として行ごとに求め,
     予測できない行は空にすることを確かめる関数
 
     Parameters
@@ -166,7 +166,7 @@ def test_row_effects_with_lagged_target(tmp_path: Path) -> None:
 
 def test_effects_with_lagged_target(tmp_path: Path) -> None:
     """
-    過去の値の列を作る一式で, 目的の列を過去の値として求めることを
+    過去の値の列を作る推論パッケージで, 目的の列を過去の値として求めることを
     確かめる関数
 
     Parameters
@@ -206,7 +206,7 @@ def test_effects_with_lagged_target(tmp_path: Path) -> None:
 
 def test_text_bundle_is_rejected(tmp_path: Path) -> None:
     """
-    文の一式では列の効きを求めないことを確かめる関数
+    文の推論パッケージでは列の重要度を求めないことを確かめる関数
 
     Parameters
     ----------
@@ -217,7 +217,7 @@ def test_text_bundle_is_rejected(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 文字の語彙の文の一式
+    # 文字の語彙の文の推論パッケージ
     source = tmp_path / "t.csv"
     pd.DataFrame({"text": ["良い", "悪い"] * 6,
                   "label": ["良", "悪"] * 6}).to_csv(source, index=False)

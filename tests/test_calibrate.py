@@ -95,7 +95,7 @@ def test_binary_calibration(tmp_path: Path, method: str) -> None:
     ----------
     None
     """
-    # 補正の前と後の一式
+    # 補正の前と後の推論パッケージ
     dataset, spec, weights = write_classes(tmp_path, 2, 3.0, SPLIT)
     plain = make_bundle(tmp_path / "plain", spec, dataset, weights)
     info = make_bundle(tmp_path / "fixed", spec, dataset, weights,
@@ -114,7 +114,7 @@ def test_binary_calibration(tmp_path: Path, method: str) -> None:
         info["uncertainty"]["test_ece"]
     )
 
-    # 読み直した一式の予測も補正した確率 (端の確率が真ん中に寄る)
+    # 読み直した推論パッケージの予測も補正した確率 (端の確率が真ん中に寄る)
     frame = pd.DataFrame({"x": [-2.0, 0.0, 2.0]})
     before = predict(tmp_path / "plain", frame)["p:yes"].to_numpy()
     after = predict(tmp_path / "fixed", frame)["p:yes"].to_numpy()
@@ -172,7 +172,7 @@ def test_multiclass_calibration(tmp_path: Path) -> None:
 
 def test_calibration_errors(tmp_path: Path) -> None:
     """
-    知らない選び方, 検証用の分割の無いデータセット, 分類でない一式, 崩れた
+    知らない選び方, 検証用の分割の無いデータセット, 分類でない推論パッケージ, 崩れた
     calibrate で止まることを確かめる関数
 
     Parameters
@@ -200,7 +200,7 @@ def test_calibration_errors(tmp_path: Path) -> None:
                     calibrate="platt")
     assert not (tmp_path / "x").exists()
 
-    # 回帰の一式
+    # 回帰の推論パッケージ
     rng = np.random.default_rng(0)
     frame = pd.DataFrame({"x": rng.normal(size=200)})
     frame["y"] = 2 * frame["x"]
@@ -214,7 +214,7 @@ def test_calibration_errors(tmp_path: Path) -> None:
         make_bundle(tmp_path / "x", one, tmp_path / "rd",
                     tmp_path / "r.pt", calibrate="platt")
 
-    # 崩れた calibrate の一式は読まない
+    # 崩れた calibrate の推論パッケージは読まない
     make_bundle(tmp_path / "fixed", spec, dataset, weights,
                 calibrate="isotonic")
     file = tmp_path / "fixed" / "inference.yaml"

@@ -25,12 +25,12 @@ from ml_inference.ready import (
 )
 from ml_inference.units import check_units
 
-# モデルの入力と出力の名前 (ML-Quest のまとめるの骨組みと, ML-ModelControl
+# モデルの入力と出力の名前 (ML-Quest のクラスタリングの骨組みと, ML-ModelControl
 # の同梱の例 contrastive_encoder と同じ)
 FEATURE_INPUT = "x"
 EMBEDDING_OUTPUT = "embedding"
 
-# 実験の中の成果物 (ML-Quest のまとめるの骨組みが書く名前)
+# 実験の中の成果物 (ML-Quest のクラスタリングの骨組みが書く名前)
 CENTERS_FILE = "group_centers.json"
 ASSIGNMENT_FILE = "group_assignments.csv"
 STABILITY_FILE = "evaluations/group_stability.json"
@@ -65,14 +65,14 @@ FAR_KEYS = ("quantile", "rows", "thresholds")
 # 群ごとの距離の上限にする, 学習の行の距離の分位点
 FAR_QUANTILE = 0.99
 
-# 群の中心から遠い行の印の列
+# 群の中心から遠い行の目印の列
 FAR_COLUMN = "far"
 
 # 上限と比べるときの幅 (割合と絶対の値. 一度に渡す件数やデバイスで変わる
-# 埋め込みの丸めの差で, 上限ちょうどの学習の行に印を付けないため)
+# 埋め込みの丸めの差で, 上限ちょうどの学習の行に目印を付けないため)
 FAR_TOLERANCE = (1e-6, 1e-9)
 
-# 学習の表を渡さずに作った一式の注意
+# 学習の表を渡さずに作った推論パッケージの注意
 NO_FAR = "学習の表を渡さなかったので, グループの中心から遠い行に目印を付けません"
 
 # 作るときに確かめる 0 の行の数
@@ -162,7 +162,7 @@ def check_encoding(encoding: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 数の列は有限の平均と正の標準偏差, 種類の列は文字の並び
     if not isinstance(encoding, dict) or not isinstance(
@@ -282,7 +282,7 @@ def check_centers_ready(ready: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 出どころ, モデル, 重みの名前と, 重みの hash
     if not isinstance(ready, dict):
@@ -317,9 +317,9 @@ def ready_centers(path: Path) -> bool:
     Returns
     ----------
     ready: bool
-        読める辞書で ready を持てば True (形の誤りは read_centers で)
+        読める辞書で ready を持てば True (形のエラーは read_centers で)
     """
-    # 読めないファイルは学習した符号化器のものとしての確かめ
+    # 読めないファイルは学習した符号化器のものとしての確認
     try:
         loaded = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -414,7 +414,7 @@ def read_evaluation(path: Path) -> dict:
 
 def stability_of(evaluation: dict, k: int) -> dict:
     """
-    群の安定性の評価の表から, 一式に写す群の安定性を作る関数
+    群の安定性の評価の表から, 推論パッケージに写す群の安定性を作る関数
 
     Parameters
     ----------
@@ -426,7 +426,7 @@ def stability_of(evaluation: dict, k: int) -> dict:
     Returns
     ----------
     stability: dict
-        表の 1 行の写しと, 比べる相手の名前 (baseline) とエポック (epoch)
+        表の 1 行のコピーと, 比べる相手の名前 (baseline) とエポック (epoch)
 
     Raises
     ----------
@@ -455,7 +455,7 @@ def stability_of(evaluation: dict, k: int) -> dict:
 
 def summary_of(evaluation: dict, k: int, names: list) -> tuple[list, list]:
     """
-    群の要約の評価の表を確かめ, 行の写しと群を作る列の順を返す関数
+    群の要約の評価の表を確かめ, 行のコピーと群を作る列の順を返す関数
 
     Parameters
     ----------
@@ -469,7 +469,7 @@ def summary_of(evaluation: dict, k: int, names: list) -> tuple[list, list]:
     Returns
     ----------
     found: tuple[list, list]
-        行の写し (群の番号の順と, 最後に全体) と, 群を作る列の名前
+        行のコピー (群の番号の順と, 最後に全体) と, 群を作る列の名前
         (群の要約の列の順)
 
     Raises
@@ -498,7 +498,7 @@ def summary_of(evaluation: dict, k: int, names: list) -> tuple[list, list]:
 
 def check_group_info(info: dict) -> list[str]:
     """
-    群分けの一式 (版 9, 10, 16, 17) の形を確かめる関数
+    群分けの推論パッケージ (バージョン 9, 10, 16, 17) の形を確かめる関数
 
     Parameters
     ----------
@@ -508,7 +508,7 @@ def check_group_info(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # group が要り, データセット, items, 手順, 正解, 意思決定を持たない
     version = info.get("format_version")
@@ -584,7 +584,7 @@ def check_group_info(info: dict) -> list[str]:
 
 def check_ready_group(info: dict) -> list[str]:
     """
-    既製の埋め込みの群分けの一式 (版 10 と 17) の ready と group を確かめる
+    既製の埋め込みの群分けの推論パッケージ (バージョン 10 と 17) の ready と group を確かめる
     関数
 
     Parameters
@@ -595,7 +595,7 @@ def check_ready_group(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # ready が要り, 重みは出どころから. 符号化した行の幅を持たず, 行を
     # 見分ける列と群の要約の列は画像の読み込みの表の列
@@ -633,7 +633,7 @@ def check_far(far: Any, k: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 分位点, 行の数, 群の数の長さの上限の並び (行の無い群は null)
     if not isinstance(far, dict):
@@ -871,7 +871,7 @@ def read_table(
     options: Optional[dict]
         ファイルの読み込みの設定 (load_data に渡す. loader も書ける)
     what: str
-        誤りの文に使う表の呼び名
+        エラーメッセージに使う表の呼び名
 
     Returns
     ----------
@@ -919,7 +919,7 @@ def assign_frame(
     Parameters
     ----------
     bundle: Bundle
-        群分けの一式
+        群分けの推論パッケージ
     frame: pd.DataFrame
         群を作る列を持つ表
     batch_size: int
@@ -965,7 +965,7 @@ def assign_kept(
     Parameters
     ----------
     bundle: Bundle
-        群分けの一式
+        群分けの推論パッケージ
     features: np.ndarray
         モデルの入力 (符号化した行か前処理した画像)
     reasons: list[str]
@@ -1012,7 +1012,7 @@ def assign_images(
     Parameters
     ----------
     bundle: Bundle
-        既製の埋め込みの群分けの一式
+        既製の埋め込みの群分けの推論パッケージ
     source: Any
         画像のファイルかディレクトリ
     batch_size: int
@@ -1051,7 +1051,7 @@ def predict_group(
     Parameters
     ----------
     bundle: Bundle
-        群分けの一式
+        群分けの推論パッケージ
     source: Any
         表のファイル, 表, 表の ML-EDA の Data (既製の埋め込みは画像の
         ファイルかディレクトリ)
@@ -1068,7 +1068,7 @@ def predict_group(
     result: pd.DataFrame
         元の列 (既製の埋め込みは画像の読み込みの表. 予測の列と同じ名前は
         「(入力)」付き) と, status, reason, group (Int64), distance と,
-        遠さの上限を持つ一式は far (真偽値)
+        遠さの上限を持つ推論パッケージは far (真偽値)
 
     Raises
     ----------
@@ -1113,7 +1113,7 @@ def far_marks(
     labels: np.ndarray, distance: np.ndarray, thresholds: list
 ) -> np.ndarray:
     """
-    群の距離の上限より遠い行に印を付ける関数
+    群の距離の上限より遠い行に目印を付ける関数
 
     Parameters
     ----------
@@ -1144,19 +1144,19 @@ def far_marks(
 
 def frame_columns(bundle: Bundle) -> list[str]:
     """
-    群分けの一式の予測の表に足す列の名前を返す関数
+    群分けの推論パッケージの予測の表に足す列の名前を返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        群分けの一式
+        群分けの推論パッケージ
 
     Returns
     ----------
     added: list[str]
-        status, reason, group, distance と, 遠さの上限を持つ一式は far
+        status, reason, group, distance と, 遠さの上限を持つ推論パッケージは far
     """
-    # 遠さの上限を持つ一式だけ印の列
+    # 遠さの上限を持つ推論パッケージだけ目印の列
     added = list(GROUP_FRAME_COLUMNS)
     if bundle.info["group"].get("far") is not None:
         added.append(FAR_COLUMN)
@@ -1167,7 +1167,7 @@ def frame_columns(bundle: Bundle) -> list[str]:
 def run_sources(run: Union[str, Path]) -> dict:
     """
     群分けの実験のディレクトリ (既製の埋め込みは成果物のディレクトリ) から,
-    一式に要るものを読む関数
+    推論パッケージに要るものを読む関数
 
     Parameters
     ----------
@@ -1239,12 +1239,12 @@ def assign_data(
     bundle: Bundle, data: Any, options: Optional[dict], batch_size: int
 ) -> tuple[str, pd.DataFrame, np.ndarray, np.ndarray]:
     """
-    学習の表 (既製の埋め込みは群に分けた写真) を一式で割り当て直す関数
+    学習の表 (既製の埋め込みは群に分けた写真) を推論パッケージで割り当て直す関数
 
     Parameters
     ----------
     bundle: Bundle
-        作っている一式
+        作っている推論パッケージ
     data: Any
         学習に使った表 (ファイル, 表, 表の Data. 既製の埋め込みは群に分けた
         写真のディレクトリ)
@@ -1256,7 +1256,7 @@ def assign_data(
     Returns
     ----------
     assigned: tuple[str, pd.DataFrame, np.ndarray, np.ndarray]
-        誤りの文に使う呼び名, 表 (既製の埋め込みは読めた写真の読み込みの
+        エラーメッセージに使う呼び名, 表 (既製の埋め込みは読めた写真の読み込みの
         表), 群の番号 (割り当てない行は -1), 距離 (割り当てない行は NaN)
     """
     # 既製の埋め込みは読めた写真だけ (骨組みの割り当ての表も読めた写真
@@ -1287,7 +1287,7 @@ def data_check(
     Parameters
     ----------
     what: str
-        誤りの文に使う表の呼び名
+        エラーメッセージに使う表の呼び名
     frame: pd.DataFrame
         割り当て直した表
     labels: np.ndarray
@@ -1366,12 +1366,12 @@ def far_of(
 
 def place_far(info: dict, far: Optional[dict], data: Any) -> None:
     """
-    群ごとの距離の上限を一式の説明に置き, 版を決める関数
+    群ごとの距離の上限を推論パッケージの説明に置き, バージョンを決める関数
 
     Parameters
     ----------
     info: dict
-        作っている一式の説明 (版 9 か 10. 上限があれば版 16 か 17 にする)
+        作っている推論パッケージの説明 (バージョン 9 か 10. 上限があればバージョン 16 か 17 にする)
     far: Optional[dict]
         far_of の結果
     data: Any
@@ -1381,7 +1381,7 @@ def place_far(info: dict, far: Optional[dict], data: Any) -> None:
     ----------
     None
     """
-    # 上限が無ければ版 9 か 10 のままで, 理由は注意に
+    # 上限が無ければバージョン 9 か 10 のままで, 理由は注意に
     if far is None:
         info["notes"].append(
             NO_FAR if data is None else
@@ -1405,7 +1405,7 @@ def make_group_bundle(
     batch_size: int = 256, license: Optional[dict] = None
 ) -> dict:
     """
-    新しい行 (既製の埋め込みは写真) を群に割り当てる一式を, 群分けの実験
+    新しい行 (既製の埋め込みは写真) を群に割り当てる推論パッケージを, 群分けの実験
     (既製の埋め込みは骨組みの成果物) から作る関数
 
     Parameters
@@ -1419,19 +1419,19 @@ def make_group_bundle(
         記録する). 既製の埋め込みは, ready を持つ group_centers.json と
         他の 3 つの成果物のディレクトリ
     name: Optional[str] = None
-        一式の名前 (省略するとディレクトリの名前)
+        推論パッケージの名前 (省略するとディレクトリの名前)
     data: Any = None
         学習に使った表 (既製の埋め込みは群に分けた写真のディレクトリ.
         渡すと割り当て直して実験の割り当てと比べ, 群ごとの距離の上限を
-        持つ版 16 (既製の埋め込みは版 17) の一式を作る)
+        持つバージョン 16 (既製の埋め込みはバージョン 17) の推論パッケージを作る)
     options: Optional[dict] = None
         data のファイルの読み込みの設定 (load_data に渡す. 既製の埋め込み
         は使えない)
     copy_weights: bool = True
-        重みを一式に写すか (写さない場合は絶対パスで指す. 既製の埋め込みは
+        重みを推論パッケージに写すか (写さない場合は絶対パスで指す. 既製の埋め込みは
         いつも写さない)
     overwrite: bool = False
-        既にある一式を上書きするか
+        既にある推論パッケージを上書きするか
     pretrained: Optional[dict] = None
         ノードの名前ごとの重みのライセンスの情報 (make_bundle と同じ. 既製
         の埋め込みは license)
@@ -1449,14 +1449,14 @@ def make_group_bundle(
     Raises
     ----------
     FileExistsError
-        ディレクトリが既にあり, overwrite が False の場合と, 一式ではない
+        ディレクトリが既にあり, overwrite が False の場合と, 推論パッケージではない
         ディレクトリを上書きしようとした場合
     FileNotFoundError
         成果物が無い場合
     ValueError
         定義, 重み, 成果物が約束に合わない場合
     """
-    # 置き換えられるのは, 前に作った一式だけ
+    # 置き換えられるのは, 前に作った推論パッケージだけ
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
@@ -1594,7 +1594,7 @@ def make_ready_group(
     license: Optional[dict], batch_size: int
 ) -> dict:
     """
-    既製の埋め込みの群分けの一式 (版 10. 写真を渡せば版 17) を, 骨組みの
+    既製の埋め込みの群分けの推論パッケージ (バージョン 10. 写真を渡せばバージョン 17) を, 骨組みの
     成果物から作る関数
 
     Parameters
@@ -1604,7 +1604,7 @@ def make_ready_group(
     sources: dict
         run_sources の結果 (ready を持つもの)
     name: Optional[str]
-        一式の名前 (省略するとディレクトリの名前)
+        推論パッケージの名前 (省略するとディレクトリの名前)
     data: Any
         群に分けた写真のディレクトリ (渡すと割り当て直して比べ, 群ごとの
         距離の上限を求める)
@@ -1736,12 +1736,12 @@ def make_ready_group(
 
 def check_group_bundle(bundle: Bundle) -> None:
     """
-    読んだ群分けの一式の定義と群の中心が group の欄と合うかを確かめる関数
+    読んだ群分けの推論パッケージの定義と群の中心が group の欄と合うかを確かめる関数
 
     Parameters
     ----------
     bundle: Bundle
-        読んだ一式
+        読んだ推論パッケージ
 
     Returns
     ----------
@@ -1784,12 +1784,12 @@ def check_group_bundle(bundle: Bundle) -> None:
 
 def check_ready_centers(bundle: Bundle, found: dict) -> None:
     """
-    既製の埋め込みの群の中心が一式と合うかを確かめる関数
+    既製の埋め込みの群の中心が推論パッケージと合うかを確かめる関数
 
     Parameters
     ----------
     bundle: Bundle
-        読んだ一式
+        読んだ推論パッケージ
     found: dict
         read_centers の結果
 
@@ -1801,7 +1801,7 @@ def check_ready_centers(bundle: Bundle, found: dict) -> None:
     ----------
     ValueError
         群の中心が既製の埋め込みのものでない場合, 群の数と幅が group と
-        違う場合, 埋め込みを作った既製のモデルと重みが一式と違う場合
+        違う場合, 埋め込みを作った既製のモデルと重みが推論パッケージと違う場合
     """
     # 群の数と幅, 出どころとモデルの名前, 重みの hash
     group = bundle.info["group"]
@@ -1871,7 +1871,7 @@ def group_summary(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        群分けの一式かそのディレクトリ
+        群分けの推論パッケージかそのディレクトリ
     prediction: pd.DataFrame
         predict の表 (read_result で読んだ表も)
 
@@ -1884,7 +1884,7 @@ def group_summary(
     Raises
     ----------
     ValueError
-        群分けの一式でない場合と, 表に列が無い場合
+        群分けの推論パッケージでない場合と, 表に列が無い場合
     """
     # 割り当てた行だけ
     if not isinstance(bundle, Bundle):
@@ -1974,7 +1974,7 @@ def group_representatives(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        群分けの一式かそのディレクトリ
+        群分けの推論パッケージかそのディレクトリ
     prediction: pd.DataFrame
         predict の表 (read_result で読んだ表も)
     count: int = REPRESENTATIVES
@@ -1990,7 +1990,7 @@ def group_representatives(
     Raises
     ----------
     ValueError
-        群分けの一式でない場合, 件数が 1 以上の整数でない場合, 表に列が
+        群分けの推論パッケージでない場合, 件数が 1 以上の整数でない場合, 表に列が
         無い場合
     """
     # 割り当てた行だけ
@@ -2051,23 +2051,23 @@ def group_far(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        群分けの一式かそのディレクトリ
+        群分けの推論パッケージかそのディレクトリ
     prediction: pd.DataFrame
         predict の表 (read_result で読んだ表も)
 
     Returns
     ----------
     far: Optional[dict]
-        quantile, rows (印の付いた行の数), groups (群の番号の順の group,
-        rows (群の印の付いた行の数), threshold (群の距離の上限)) の辞書.
-        遠さの上限を持たない一式は None
+        quantile, rows (目印の付いた行の数), groups (群の番号の順の group,
+        rows (群の目印の付いた行の数), threshold (群の距離の上限)) の辞書.
+        遠さの上限を持たない推論パッケージは None
 
     Raises
     ----------
     ValueError
-        群分けの一式でない場合と, 表に列が無い場合
+        群分けの推論パッケージでない場合と, 表に列が無い場合
     """
-    # 上限を持たない一式は None
+    # 上限を持たない推論パッケージは None
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
     if not bundle.from_group:
@@ -2082,7 +2082,7 @@ def group_far(
             f"予測の表に {', '.join(missing)} の列がありません"
         )
 
-    # 割り当てた行の印の, 群ごとの件数
+    # 割り当てた行の目印の, 群ごとの件数
     done = prediction[prediction["status"] == OK]
     labels = np.array([int(v) for v in done["group"]], dtype=np.int64)
     marks = done[FAR_COLUMN].fillna(False).astype(bool).to_numpy()
@@ -2108,7 +2108,7 @@ def far_sentence(far: dict) -> str:
     Returns
     ----------
     sentence: str
-        遠い行の件数と, 印の付いた群ごとの件数 (無ければ無いこと)
+        遠い行の件数と, 目印の付いた群ごとの件数 (無ければ無いこと)
     """
     # 分位点は百分率
     point = f"{far['quantile'] * 100:g} % 点"
@@ -2126,7 +2126,7 @@ def far_sentence(far: dict) -> str:
 
 def stability_sentence(stability: dict) -> str:
     """
-    一式の群の安定性を述べる文を返す関数
+    推論パッケージの群の安定性を述べる文を返す関数
 
     Parameters
     ----------
@@ -2162,7 +2162,7 @@ def conclude_groups(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        群分けの一式
+        群分けの推論パッケージ
     prediction: pd.DataFrame
         predict_group の表
 
@@ -2208,19 +2208,19 @@ def conclude_groups(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
 def group_of_bundle(bundle: Bundle) -> Optional[dict]:
     """
-    群分けの一式の group の欄を, 説明の形で返す関数
+    群分けの推論パッケージの group の欄を, 説明の形で返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
     group: Optional[dict]
-        group の欄の写し (群分けの一式でなければ None)
+        group の欄のコピー (群分けの推論パッケージでなければ None)
     """
-    # 画面が群の安定性と学習のときの群の要約を出すための写し
+    # 画面が群の安定性と学習のときの群の要約を出すためのコピー
     if not bundle.from_group:
         return None
     group = copy.deepcopy(bundle.info["group"])

@@ -1,7 +1,7 @@
 """
 繰り返しの手順 (拡散のサンプリング, 文の生成) の登録簿
 
-PyTorch だけを使う純粋な関数で, 推論の一式, ML-EDA, ML-Provide に
+PyTorch だけを使う純粋な関数で, 推論の推論パッケージ, ML-EDA, ML-Provide に
 依らない. 学習の途中の見本 (ML-Found) からも同じ名前で使える
 """
 from dataclasses import dataclass
@@ -470,7 +470,7 @@ def get_procedure(name: str) -> Procedure:
     KeyError
         登録簿に無い名前の場合
     """
-    # 無い名前は登録簿の名前を添えた誤り
+    # 無い名前は登録簿の名前を添えたエラー
     if name not in PROCEDURES:
         raise KeyError(
             f"手順 {name} は登録簿にありません (今の手順: "

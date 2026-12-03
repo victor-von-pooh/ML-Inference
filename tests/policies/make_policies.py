@@ -1,5 +1,5 @@
 """
-テストの方策の一式と, ML-Found で求めた期待の結果を作るスクリプト
+テストの方策の推論パッケージと, ML-Found で求めた期待の結果を作るスクリプト
 
 ML-Found (と ML-ModelControl) の入った環境で, このディレクトリを今の
 ディレクトリにせずに `python tests/policies/make_policies.py` で動かす.
@@ -126,12 +126,12 @@ def write_policy(
     guards: dict, env_id: str, extra: bool, seed: int
 ) -> tuple[Path, nn.Module]:
     """
-    定義から組み立てたモデルを方策の一式に書き出す関数
+    定義から組み立てたモデルを方策の推論パッケージに書き出す関数
 
     Parameters
     ----------
     name: str
-        一式のディレクトリの名前
+        推論パッケージのディレクトリの名前
     spec: dict
         モデルの定義
     observation_space: dict
@@ -150,7 +150,7 @@ def write_policy(
     Returns
     ----------
     directory: Path
-        書き出した一式
+        書き出した推論パッケージ
     model: nn.Module
         書き出したモデル
     """
@@ -161,7 +161,7 @@ def write_policy(
         model.log_std = nn.Parameter(torch.full((1,), -0.5))
         model.value = nn.Linear(spec["inputs"]["obs"]["shape"][1], 1)
 
-    # 定義を一式に写し, その場所を metadata に
+    # 定義を推論パッケージに写し, その場所を metadata に
     directory = HERE / name
     directory.mkdir(parents=True, exist_ok=True)
     dump_spec(spec, directory / "model_spec.yaml")
@@ -178,7 +178,7 @@ def write_policy(
 
 def cartpole() -> list[dict]:
     """
-    CartPole の方策の一式を書き出し, 観測ごとの期待の結果を返す関数
+    CartPole の方策の推論パッケージを書き出し, 観測ごとの期待の結果を返す関数
 
     Parameters
     ----------
@@ -232,7 +232,7 @@ def cartpole() -> list[dict]:
 
 def box() -> list[dict]:
     """
-    連続の行動の方策の一式を書き出し, 観測ごとの期待の結果を返す関数
+    連続の行動の方策の推論パッケージを書き出し, 観測ごとの期待の結果を返す関数
 
     Parameters
     ----------
@@ -293,7 +293,7 @@ def guard_cases() -> list[dict]:
         policy.json の中身, 観測, 出力, 結果
     """
     # 選んでよい行動と決めた行動の discrete, 狭い範囲と止める box
-    # (数にできない出力は誤りの文が NumPy の版で変わるので除く)
+    # (数にできない出力はエラーメッセージが NumPy のバージョンで変わるので除く)
     discrete = {"type": "discrete", "n": 3, "start": 1}
     obs2 = {
         "type": "box", "shape": [2], "low": [-5.0, -5.0], "high": [5.0, 5.0]
@@ -350,7 +350,7 @@ def guard_cases() -> list[dict]:
 
 def main() -> None:
     """
-    一式と期待の結果を書き出す関数
+    推論パッケージと期待の結果を書き出す関数
 
     Parameters
     ----------
@@ -360,7 +360,7 @@ def main() -> None:
     ----------
     None
     """
-    # 一式ごとの観測の結果と, 守りだけの結果
+    # 推論パッケージごとの観測の結果と, 守りだけの結果
     expected = {
         "cartpole": cartpole(), "box": box(), "guards": guard_cases()
     }

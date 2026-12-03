@@ -26,21 +26,21 @@ from ml_inference.ranking import conclude_ranking, request_users
 from ml_inference.search import conclude_search
 from ml_inference.uplift import conclude_uplift
 
-# 結果のファイル (result.yaml) の形の版 (入力が書き出したデータセットの
+# 結果のファイル (result.yaml) の形のバージョン (入力が書き出したデータセットの
 # 分割なら 5, 混ざる列を残せば 4, 列の型を残せば 3, 表に収まらない中身が
 # あれば 2, どれも無ければ 1)
 RESULT_FORMAT_VERSION = 5
 
-# 混ざる列を残す結果の版 (入力が分割でない結果)
+# 混ざる列を残す結果のバージョン (入力が分割でない結果)
 MIXED_FORMAT_VERSION = 4
 
 # 入力の分割の記録の項目 (dataset と name)
 SPLIT_KEY = "split"
 
-# 列の型を残す結果の版 (混ざる列の無い結果)
+# 列の型を残す結果のバージョン (混ざる列の無い結果)
 COLUMN_TYPES_FORMAT_VERSION = 3
 
-# 表に収まらない中身を持つ結果の版
+# 表に収まらない中身を持つ結果のバージョン
 ARTIFACTS_FORMAT_VERSION = 2
 
 # 列の型の記録の項目と, 型の名前ごとの読み込みの型
@@ -60,7 +60,7 @@ FLOAT_TEXT = re.compile(
 # 欠損を持てる整数 (Int64) の範囲
 INT64 = np.iinfo(np.int64)
 
-# 表に収まらない中身の置き場と, 表の列
+# 表に収まらない中身の保存場所と, 表の列
 ARTIFACTS_DIR = "artifacts"
 ARTIFACT_COLUMN = "artifact"
 
@@ -68,7 +68,7 @@ ARTIFACT_COLUMN = "artifact"
 TOKENS_COLUMN = "tokens"
 
 # 書き出すときに result.yaml へ写さない結果の項目 (表, 形, 読んだ場所,
-# 読んだ版と中身と列の型と数に見える文字の行の記録)
+# 読んだバージョンと中身と列の型と数に見える文字の行の記録)
 RESULT_OWN_KEYS = ("frame", "form", "directory", "format_version",
                    "artifacts", COLUMN_TYPES_KEY, TEXT_ROWS_KEY)
 
@@ -80,7 +80,7 @@ def source_fields(bundle: Bundle, source: Any) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     source: Any
         推論したデータ
 
@@ -90,7 +90,7 @@ def source_fields(bundle: Bundle, source: Any) -> dict:
         source (入力の説明). 書き出したデータセットの分割は source を空に
         し, split (dataset と name) も
     """
-    # 分割 (辞書か印付きの Data) は読み直せるように場所と名前を別に
+    # 分割 (辞書か目印付きの Data) は読み直せるように場所と名前を別に
     if is_preprocessed(source):
         fields: dict = {"source": None, SPLIT_KEY: split_record(source)}
         return fields
@@ -106,17 +106,17 @@ def source_text(bundle: Bundle, source: Any) -> Optional[str]:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     source: Any
         推論したデータ
 
     Returns
     ----------
     text: Optional[str]
-        パスはそのまま, 雑音だけの一式は「件数 n, 種 s」, 並べるの一式は
+        パスはそのまま, 雑音だけの推論パッケージは「件数 n, 種 s」, ランキングの推論パッケージは
         「利用者 n 人」, 他は None
     """
-    # 雑音だけの一式は件数と種, 並べるの一式は利用者の人数
+    # 雑音だけの推論パッケージは件数と種, ランキングの推論パッケージは利用者の人数
     if bundle.from_noise:
         count, seed = noise_request(bundle, source)
         text: Optional[str] = f"件数 {count}, 種 {seed}"
@@ -143,13 +143,13 @@ def infer(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の一式かそのディレクトリ
+        推論の推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict, list]
-        推論するデータ (雑音だけの一式は件数と種の辞書. 並べるの一式は
+        推論するデータ (雑音だけの推論パッケージは件数と種の辞書. ランキングの推論パッケージは
         利用者の値の並びか利用者の列を持つ表. 書き出したデータセットの
         分割は {"dataset": 場所, "split": 名前})
     rules: Optional[dict] = None
-        結論の決め方 (一式の既定値に上書きする. 値を None にすると消す)
+        結論の決め方 (推論パッケージの既定値に上書きする. 値を None にすると消す)
     options: Optional[dict] = None
         読み込みの設定 (学習のときの設定に上書きする)
     batch_size: int = 256
@@ -161,24 +161,24 @@ def infer(
         (何段も先の予測)
     decision: Optional[dict] = None
         意思決定の決め方 (渡すと, 行ごとの行動と見込みも出す. 省略すると
-        一式の既定値. 空の辞書で意思決定しない)
+        推論パッケージの既定値. 空の辞書で意思決定しない)
     k: Optional[int] = None
-        並べるの一式の, 利用者ごとに並べる件数 (省くと一式の rank.k). 検索
-        の一式の, 問いごとに返す件数 (省くと検索の判断の k か一式の
-        search.k. 渡すと一式の既定の判断の k も同じ値)
+        ランキングの推論パッケージの, 利用者ごとに並べる件数 (省くと推論パッケージの rank.k). 検索
+        の推論パッケージの, 問いごとに返す件数 (省くと検索の判断の k か推論パッケージの
+        search.k. 渡すと推論パッケージの既定の判断の k も同じ値)
     seen: Union[str, Path, pd.DataFrame, None] = None
-        並べるの一式の, 前に反応した品物の表 (渡すと除いて並べる)
+        ランキングの推論パッケージの, 前に反応した品物の表 (渡すと除いて並べる)
 
     Returns
     ----------
     result: dict
-        bundle (一式の名前と場所), source (入力. 分割は空で split に
+        bundle (推論パッケージの名前と場所), source (入力. 分割は空で split に
         dataset と name), created_at, frame
         (予測と判断の表. 何段も先の予測は先の行だけで step 付き),
         summary, sentences, rules, (decision を渡すと) decision
         (summary, sentences, notes, decision. 表には action などの列)
     """
-    # 一式の既定の決め方に, 渡した決め方を重ねる
+    # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
     # (陽性のクラスを消した場合は, しきい値も消す. 一緒に使えない陽性の
@@ -195,15 +195,15 @@ def infer(
         merged.pop("threshold", None)
     merged = {k: v for k, v in merged.items() if v is not None}
 
-    # 検索の一式は件数と待ち時間の要約と検索の判断
+    # 検索の推論パッケージは件数と待ち時間の要約と検索の判断
     if bundle.from_search:
         result = infer_search(bundle, source, given, options, device,
                               forecast, decision, k, seen)
         return result
 
-    # 異常の度合いの一式は度合いの要約と度合いの上位から回す振り分け,
-    # 効果の一式は効果の要約と効果の上位から配る判断, 値段の一式は売れた数
-    # と弾力性の要約と値段の判断, 需要の一式は分位点の要約と発注の判断
+    # 異常の度合いの推論パッケージは度合いの要約と度合いの上位から回す振り分け,
+    # 効果の推論パッケージは効果の要約と効果の上位から配る判断, 値段の推論パッケージは売れた数
+    # と弾力性の要約と値段の判断, 需要の推論パッケージは分位点の要約と発注の判断
     if bundle.from_anomaly or bundle.from_uplift or bundle.from_price or (
         bundle.from_demand
     ):
@@ -211,8 +211,8 @@ def infer(
                               device, forecast, decision)
         return result
 
-    # 列の出力でない一式は, 推論と件数だけ (並べるの一式は利用者の人数,
-    # 群分けの一式は群の要約も)
+    # 列の出力でない推論パッケージは, 推論と件数だけ (ランキングの推論パッケージは利用者の人数,
+    # 群分けの推論パッケージは群の要約も)
     if not bundle.column_output:
         if given or decision or forecast:
             bundle.require_column("結論の決め方, 意思決定, 何段も先の予測")
@@ -274,29 +274,29 @@ def infer_search(
     k: Optional[int], seen: Any
 ) -> dict:
     """
-    検索の一式で問いの写真ごとに上位 K 件を並べ, 結論と検索の判断を出す
+    検索の推論パッケージで問いの写真ごとに上位 K 件を並べ, 結論と検索の判断を出す
     関数
 
     Parameters
     ----------
     bundle: Bundle
-        検索の一式
+        検索の推論パッケージ
     source: Any
         問いの画像のファイルかディレクトリ
     given: dict
-        渡した結論の決め方 (検索の一式では空でなければ誤り)
+        渡した結論の決め方 (検索の推論パッケージでは空でなければエラー)
     options: Optional[dict]
-        読み込みの設定 (検索の一式では誤り)
+        読み込みの設定 (検索の推論パッケージではエラー)
     device: str
         使うデバイス
     forecast: bool
-        何段も先の予測 (検索の一式では誤り)
+        何段も先の予測 (検索の推論パッケージではエラー)
     decision: Optional[dict]
-        検索の判断 (省略すると一式の既定, 空の辞書で決めない)
+        検索の判断 (省略すると推論パッケージの既定, 空の辞書で決めない)
     k: Optional[int]
-        返す件数 (判断の k と違えば誤り)
+        返す件数 (判断の k と違えばエラー)
     seen: Any
-        前に反応した品物の表 (検索の一式では誤り)
+        前に反応した品物の表 (検索の推論パッケージではエラー)
 
     Returns
     ----------
@@ -308,9 +308,9 @@ def infer_search(
     ----------
     ValueError
         結論の決め方か何段も先の予測を渡した場合, 判断の k と渡した k が
-        違う場合, 判断の決め方に誤りがある場合
+        違う場合, 判断の決め方にエラーがある場合
     """
-    # 結論の決め方と何段も先の予測の誤り. 渡した判断の k で並べ, 一式の
+    # 結論の決め方と何段も先の予測のエラー. 渡した判断の k で並べ, 推論パッケージの
     # 既定の判断は渡した k に合わせる
     if given or forecast:
         bundle.require_column("結論の決め方と何段も先の予測")
@@ -355,7 +355,7 @@ def infer_ranked(
     Parameters
     ----------
     bundle: Bundle
-        異常の度合いの一式か効果の一式か値段の一式か需要の一式
+        異常の度合いの推論パッケージか効果の推論パッケージか値段の推論パッケージか需要の推論パッケージ
     source: Any
         表のファイル, 表, 表の Data
     given: dict
@@ -370,7 +370,7 @@ def infer_ranked(
         何段も先の予測 (使えないので False だけ)
     decision: Optional[dict]
         振り分けか配る判断か値段の判断か発注の判断の決め方 (省略すると
-        一式の既定. 空の辞書で決めない)
+        推論パッケージの既定. 空の辞書で決めない)
 
     Returns
     ----------
@@ -381,10 +381,10 @@ def infer_ranked(
     Raises
     ----------
     ValueError
-        結論の決め方か何段も先の予測を渡した場合と, 判断の決め方に誤りが
+        結論の決め方か何段も先の予測を渡した場合と, 判断の決め方にエラーが
         ある場合
     """
-    # 結論の決め方と何段も先の予測は誤り
+    # 結論の決め方と何段も先の予測はエラー
     if given or forecast:
         bundle.require_column("結論の決め方と何段も先の予測")
     prediction = predict(bundle, source, options, batch_size, device)
@@ -448,8 +448,8 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
     frame.to_csv(root / "predictions.csv", index=False, encoding="utf-8-sig")
     types, rows = column_types(frame, root / "predictions.csv")
 
-    # 表以外の説明 (形の版を先頭に. 入力が分割なら版 5, 混ざる列があれば
-    # 版 4, 型も中身も無ければ版 1 のまま. 読んだ結果の版と中身と型の記録
+    # 表以外の説明 (形のバージョンを先頭に. 入力が分割ならバージョン 5, 混ざる列があれば
+    # バージョン 4, 型も中身も無ければバージョン 1 のまま. 読んだ結果のバージョンと中身と型の記録
     # は書き直し)
     if result.get(SPLIT_KEY):
         version = RESULT_FORMAT_VERSION
@@ -641,7 +641,7 @@ def artifact_path(root: Union[str, Path], relative: str) -> Path:
     ValueError
         結果のディレクトリの外を指す場合
     """
-    # 一式と同じく外を指すパスの禁止
+    # 推論パッケージと同じく外を指すパスの禁止
     path = inside(Path(root).expanduser(), str(relative))
 
     return path
@@ -981,7 +981,7 @@ def given_types(types: Optional[dict], name: str) -> dict[str, Any]:
     types: Optional[dict]
         列の名前から型 (text か integer) への対応
     name: str
-        誤りの文に出す引数の名前
+        エラーメッセージに出す引数の名前
 
     Returns
     ----------
@@ -993,7 +993,7 @@ def given_types(types: Optional[dict], name: str) -> dict[str, Any]:
     ValueError
         辞書でない場合, 知らない型の名前がある場合
     """
-    # 渡した型の名前の確かめ (column_types と同じ名前だけ)
+    # 渡した型の名前の確認 (column_types と同じ名前だけ)
     if types is None:
         return {}
     if not isinstance(types, dict):
@@ -1109,7 +1109,7 @@ def read_result(
     fallback_types: Optional[dict] = None
         呼び手の補いの列の型 (列の名前から text か integer.
         column_types に無い列だけに, 文の出力の文と番号より弱く当てる.
-        column_types の無い版 1 と 2 の結果に呼び手が残した型など)
+        column_types の無いバージョン 1 と 2 の結果に呼び手が残した型など)
 
     Returns
     ----------
@@ -1125,10 +1125,10 @@ def read_result(
     FileNotFoundError
         result.yaml が無い場合
     ValueError
-        新しい版の場合, 呼び手の列の型が辞書でない場合, 知らない型の
+        新しいバージョンの場合, 呼び手の列の型が辞書でない場合, 知らない型の
         名前がある場合
     """
-    # 知らない新しい版の読み込みの停止
+    # 知らない新しいバージョンの読み込みの停止
     root = Path(path).expanduser()
     file = root / "result.yaml"
     if not file.is_file():

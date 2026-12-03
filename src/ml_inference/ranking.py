@@ -19,7 +19,7 @@ from ml_inference.bundle import (
 )
 from ml_inference.units import check_units
 
-# モデルの入力と出力の名前 (ML-Quest の並べるの骨組みと, ML-ModelControl
+# モデルの入力と出力の名前 (ML-Quest のランキングの骨組みと, ML-ModelControl
 # の同梱の例 two_tower_retrieval と同じ)
 USER_INPUT = "user"
 ITEM_INPUT = "item"
@@ -28,7 +28,7 @@ USER_EMBEDDING = "user_embedding"
 ITEM_EMBEDDING = "item_embedding"
 RANK_OUTPUTS = (SCORE_OUTPUT, USER_EMBEDDING, ITEM_EMBEDDING)
 
-# 実験と一式の中の, 利用者と品物の番号の表と品物の埋め込みの索引
+# 実験と推論パッケージの中の, 利用者と品物の番号の表と品物の埋め込みの索引
 INDEX_FILE = "rank_index.json"
 EMBEDDINGS_FILE = "item_embeddings.npy"
 
@@ -97,7 +97,7 @@ def check_columns(columns: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 利用者と品物は要る. 反応の強さは任意. 同じ列は使えない
     if not isinstance(columns, dict):
@@ -123,7 +123,7 @@ def check_columns(columns: Any) -> list[str]:
 
 def check_rank_info(info: dict) -> list[str]:
     """
-    並べるの一式 (版 8) の形を確かめる関数
+    ランキングの推論パッケージ (バージョン 8) の形を確かめる関数
 
     Parameters
     ----------
@@ -133,7 +133,7 @@ def check_rank_info(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # rank が要り, データセット, items, 手順, 正解, 意思決定を持たない
     rank = info.get("rank")
@@ -401,7 +401,7 @@ def item_index(
 
 def sample_numbers(size: int, count: int) -> np.ndarray:
     """
-    確かめの見本の番号 (先頭の count 個と, 全体から等間隔の count 個) を
+    確認の見本の番号 (先頭の count 個と, 全体から等間隔の count 個) を
     返す関数
 
     Parameters
@@ -416,7 +416,7 @@ def sample_numbers(size: int, count: int) -> np.ndarray:
     numbers: np.ndarray
         重ならない番号の小さい順 (size が count 以下なら全ての番号)
     """
-    # 先頭だけでは後ろの番号の重みの誤りに気付けないため, 等間隔も混ぜる
+    # 先頭だけでは後ろの番号の重みのエラーに気付けないため, 等間隔も混ぜる
     head = np.arange(min(count, size))
     spread = np.linspace(0, size - 1, min(count, size)).round()
     numbers = np.unique(np.concatenate([head, spread.astype(np.int64)]))
@@ -553,7 +553,7 @@ def make_rank_bundle(
     pretrained: Optional[dict] = None, batch_size: int = 256
 ) -> dict:
     """
-    利用者ごとに上位 K 件の品物を並べる一式を, 品物の埋め込みの索引ととも
+    利用者ごとに上位 K 件の品物を並べる推論パッケージを, 品物の埋め込みの索引ととも
     に作る関数
 
     Parameters
@@ -573,11 +573,11 @@ def make_rank_bundle(
         前に反応した品物の表の列の名前 (user, item, reaction. 問題の設定の
         rank の列. 省くと user と item)
     name: Optional[str] = None
-        一式の名前 (省略するとディレクトリの名前)
+        推論パッケージの名前 (省略するとディレクトリの名前)
     copy_weights: bool = True
-        重みを一式に写すか (写さない場合は絶対パスで指す)
+        重みを推論パッケージに写すか (写さない場合は絶対パスで指す)
     overwrite: bool = False
-        既にある一式を上書きするか
+        既にある推論パッケージを上書きするか
     pretrained: Optional[dict] = None
         ノードの名前ごとの重みのライセンスの情報 (make_bundle と同じ)
     batch_size: int = 256
@@ -591,7 +591,7 @@ def make_rank_bundle(
     Raises
     ----------
     FileExistsError
-        ディレクトリが既にあり, overwrite が False の場合と, 一式ではない
+        ディレクトリが既にあり, overwrite が False の場合と, 推論パッケージではない
         ディレクトリを上書きしようとした場合
     FileNotFoundError
         番号の表が無い場合
@@ -599,7 +599,7 @@ def make_rank_bundle(
         定義, 重み, 番号の表がワンホットの入力の約束に合わない場合と,
         点数が埋め込みの内積の定数倍でない場合
     """
-    # 置き換えられるのは, 前に作った一式だけ
+    # 置き換えられるのは, 前に作った推論パッケージだけ
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
@@ -705,13 +705,13 @@ def make_rank_bundle(
 
 def check_rank_bundle(bundle: Bundle) -> None:
     """
-    読んだ並べるの一式の定義, 番号の表, 索引が rank の欄と合うかを確かめる
+    読んだランキングの推論パッケージの定義, 番号の表, 索引が rank の欄と合うかを確かめる
     関数
 
     Parameters
     ----------
     bundle: Bundle
-        読んだ一式
+        読んだ推論パッケージ
 
     Returns
     ----------
@@ -760,7 +760,7 @@ def request_users(bundle: Bundle, source: Any) -> list:
     Parameters
     ----------
     bundle: Bundle
-        並べるの一式
+        ランキングの推論パッケージ
     source: Any
         利用者の値の並び (list, tuple, numpy の配列, pandas の Series) か,
         利用者の列を持つ表
@@ -830,11 +830,11 @@ def reaction_pairs(
     Parameters
     ----------
     bundle: Bundle
-        並べるの一式
+        ランキングの推論パッケージ
     table: Union[str, Path, pd.DataFrame]
         反応の表かそのファイル (ML-EDA の load_data で読む)
     what: str
-        誤りの文に使う表の呼び名
+        エラーメッセージに使う表の呼び名
 
     Returns
     ----------
@@ -889,7 +889,7 @@ def user_vectors(
     Parameters
     ----------
     bundle: Bundle
-        並べるの一式
+        ランキングの推論パッケージ
     numbers: np.ndarray
         利用者の番号
     batch_size: int
@@ -967,11 +967,11 @@ def predict_rank(
     Parameters
     ----------
     bundle: Bundle
-        並べるの一式
+        ランキングの推論パッケージ
     source: Any
         利用者の値の並びか, 利用者の列を持つ表
     k: Optional[int] = None
-        並べる件数 (省くと一式の rank.k)
+        並べる件数 (省くと推論パッケージの rank.k)
     seen: Union[str, Path, pd.DataFrame, None] = None
         前に反応した品物の表 (渡すと, 利用者ごとに表の品物を除いて並べる.
         省くと除かない)
@@ -1050,7 +1050,7 @@ def predict_rank(
 
 def conclude_ranking(prediction: pd.DataFrame) -> dict:
     """
-    並べるの予測から, 利用者の人数だけの結論を出す関数
+    ランキングの予測から, 利用者の人数だけの結論を出す関数
 
     Parameters
     ----------
@@ -1100,7 +1100,7 @@ def rank_metrics(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        並べるの一式かそのディレクトリ
+        ランキングの推論パッケージかそのディレクトリ
     prediction: pd.DataFrame
         predict の表 (read_result で読んだ表も)
     truth: Union[str, Path, pd.DataFrame]
@@ -1109,7 +1109,7 @@ def rank_metrics(
         前に反応した品物の表 (渡すと, 正解から除く)
     k: Optional[int] = None
         K (省くと予測の表の attrs の k, 無ければ表の最大の順位, 並べた
-        行が無ければ一式の rank.k)
+        行が無ければ推論パッケージの rank.k)
 
     Returns
     ----------
@@ -1184,17 +1184,17 @@ def rank_metrics(
 
 def rank_of_bundle(bundle: Bundle) -> Optional[dict]:
     """
-    並べるの一式の rank の欄を, 説明の形で返す関数
+    ランキングの推論パッケージの rank の欄を, 説明の形で返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
     rank: Optional[dict]
-        rank の欄の写し (並べるの一式でなければ None)
+        rank の欄のコピー (ランキングの推論パッケージでなければ None)
     """
     # 画面が件数の既定と前に反応した品物の表の列を出すため
     if not bundle.from_rank:

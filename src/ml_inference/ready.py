@@ -7,7 +7,7 @@ import torch
 from ml_eda import load_data
 from torch import nn
 
-# 既製のモデルの一式の入力の項目の種類と, 出力の形 (class は種類の予測,
+# 既製のモデルの推論パッケージの入力の項目の種類と, 出力の形 (class は種類の予測,
 # vector は分類の最後の層の手前の出力の埋め込み)
 READY_INPUTS = ("image",)
 READY_FORMS = ("class", "vector")
@@ -47,7 +47,7 @@ STATUS_TEXT = {
 
 def ready_license(info: dict) -> dict:
     """
-    既製のモデルの一式の ready.license を作る関数
+    既製のモデルの推論パッケージの ready.license を作る関数
 
     読めなかった情報 (alert と message が無いもの) にも警告を付け, 画面が
     補わずに出せるようにする
@@ -71,7 +71,7 @@ def ready_license(info: dict) -> dict:
     if not isinstance(license["alert"], bool):
         license["alert"] = license["status"] != "commercial"
 
-    # 警告の説明が無ければ, ライセンスと分類と次の一手
+    # 警告の説明が無ければ, ライセンスと分類と次にすること
     if license["alert"] and not license["message"]:
         license["message"] = (
             f"ライセンス: {license['license'] or '不明'} "
@@ -107,7 +107,7 @@ def torchvision_weights(model: str, weights: str) -> dict:
     ValueError
         モデルか重みの名前が無い場合と, 画像の分類の重みでない場合
     """
-    # 重みの名前の一覧 (DEFAULT は版の決まった名前に)
+    # 重みの名前の一覧 (DEFAULT はバージョンの決まった名前に)
     try:
         from torchvision import models
     except ImportError as error:
@@ -172,7 +172,7 @@ READY_LIBRARIES: dict[str, Callable[[str, str], dict]] = {
 
 def check_ready(ready: Any) -> list[str]:
     """
-    既製のモデルの一式の ready の形を確かめる関数
+    既製のモデルの推論パッケージの ready の形を確かめる関数
 
     Parameters
     ----------
@@ -182,7 +182,7 @@ def check_ready(ready: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 出どころの名前, 入力の項目の種類, 前処理
     if not isinstance(ready, dict):
@@ -227,9 +227,9 @@ def check_file(ready: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
-    # ファイルの名前は区切りと .. を含まない名前だけ (置き場の外を指さない)
+    # ファイルの名前は区切りと .. を含まない名前だけ (保存場所の外を指さない)
     errors = []
     url = ready.get("url")
     if url is not None and not isinstance(url, str):
@@ -258,7 +258,7 @@ def check_preprocess(preprocess: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 大きさは正の整数, 補い方は決まった名前, 正規化は 3 つの数
     if not isinstance(preprocess, dict):
@@ -448,7 +448,7 @@ def weights_file(ready: dict) -> Path:
     Returns
     ----------
     path: Path
-        PyTorch の置き場 (torch.hub.get_dir() の checkpoints) の, 出どころ
+        PyTorch の保存場所 (torch.hub.get_dir() の checkpoints) の, 出どころ
         のファイルの名前の場所
     """
     # torchvision は初回に取りに行き, ここに置いて次から読む
@@ -496,7 +496,7 @@ class ReadyEmbedding(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(ReadyEmbedding, self).__init__()
 
-        # 組み立てて重みを読んだモデルと, その最後の全結合の層を保存 (一式
+        # 組み立てて重みを読んだモデルと, その最後の全結合の層を保存 (推論パッケージ
         # の幅を渡すと最後の層の入力の幅と比べる)
         self.model = model
         self.head = last_linear(model)

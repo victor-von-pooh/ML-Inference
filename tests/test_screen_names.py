@@ -71,7 +71,7 @@ def test_origin_sentence() -> None:
 
 def test_read_source_and_target(tmp_path: Path) -> None:
     """
-    見本の一式で, 学習のときと同じ読み込みと正解の種類を確かめる関数
+    見本の推論パッケージで, 学習のときと同じ読み込みと正解の種類を確かめる関数
 
     Parameters
     ----------
@@ -82,7 +82,7 @@ def test_read_source_and_target(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 表の分類の見本の一式
+    # 表の分類の見本の推論パッケージ
     rng = np.random.default_rng(0)
     x = rng.normal(size=100)
     source = tmp_path / "class.csv"
@@ -102,7 +102,7 @@ def test_read_source_and_target(tmp_path: Path) -> None:
     )
     assert target_of(bundle) == {"kind": "column"}
 
-    # 版 3 の正解は写しで, 書き換えても一式は変わらない
+    # バージョン 3 の正解はコピーで, 書き換えても推論パッケージは変わらない
     bundle.info["target"] = {"kind": "mask",
                              "origin": {"type": "process", "name": "SAM"}}
     target = target_of(bundle)

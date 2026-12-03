@@ -33,14 +33,14 @@ EFFECTS_FILE = "uplift_effects.csv"
 EVALUATION_FILE = "evaluations/uplift_{split}.json"
 CURVE_FILE = "evaluations/qini_curve_{split}.json"
 
-# 読める効果の決め方の成果物の版と, 効果の決め方 (t_learner は処置の群と
+# 読める効果の決め方の成果物のバージョンと, 効果の決め方 (t_learner は処置の群と
 # 対照の群の 2 つの予測, s_learner は処置の列を入力の最後に足した 1 つの
 # 予測)
 ESTIMATOR_VERSION = 1
 LEARNERS = ("t_learner", "s_learner")
 SINGLE = "s_learner"
 
-# 効果の決め方ごとの一式の版
+# 効果の決め方ごとの推論パッケージのバージョン
 LEARNER_VERSIONS = {"t_learner": UPLIFT_BUNDLE_VERSION,
                     SINGLE: SINGLE_UPLIFT_BUNDLE_VERSION}
 
@@ -81,7 +81,7 @@ UPLIFT_OUTPUTS = {"t_learner": ("treated", "control"), SINGLE: ("output",)}
 UPLIFT_TAIL = ("budget", "k", "rows", "train", "evaluations", "curves",
                "check")
 
-# 一式を作るときに 2 つの予測を確かめる 0 の行の数
+# 推論パッケージを作るときに 2 つの予測を確かめる 0 の行の数
 PROBE_ROWS = 2
 
 # 予測の表に足す列
@@ -133,7 +133,7 @@ def check_scale(outcome: Any, scale: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 0 と 1 は null, 量は有限の mean と正の std
     if outcome == "binary":
@@ -154,7 +154,7 @@ def check_scale(outcome: Any, scale: Any) -> list[str]:
 
 def check_estimator(estimator: Any) -> list[str]:
     """
-    効果の決め方の成果物 (uplift_estimator.json) の誤りを一覧で返す関数
+    効果の決め方の成果物 (uplift_estimator.json) のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -164,9 +164,9 @@ def check_estimator(estimator: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
-    # 版, 鍵, 決め方, 結果の種類
+    # バージョン, 鍵, 決め方, 結果の種類
     if not isinstance(estimator, dict):
         return ["効果の決め方が辞書ではありません"]
     version = estimator.get("format_version")
@@ -253,7 +253,7 @@ def read_estimator(path: Path) -> dict:
     ValueError
         JSON でない場合と, 形が違う場合
     """
-    # JSON の外の NaN と Infinity も誤り
+    # JSON の外の NaN と Infinity もエラー
     if not path.is_file():
         raise FileNotFoundError(f"効果の決め方 {path} がありません")
     try:
@@ -270,7 +270,7 @@ def read_estimator(path: Path) -> dict:
 
 def read_recipe(path: Path) -> dict:
     """
-    前処理のレシピの写しを読み, 介入の記録の表のレシピかを確かめる関数
+    前処理のレシピのコピーを読み, 介入の記録の表のレシピかを確かめる関数
 
     Parameters
     ----------
@@ -366,7 +366,7 @@ def read_json(path: Path) -> Any:
     ValueError
         JSON でない場合と, JSON の外の NaN と Infinity がある場合
     """
-    # JSON の外の NaN と Infinity も誤り (他の成果物の読み込みと同じ)
+    # JSON の外の NaN と Infinity もエラー (他の成果物の読み込みと同じ)
     try:
         table = json.loads(path.read_text(encoding="utf-8"),
                            parse_constant=refuse_constant)
@@ -452,7 +452,7 @@ def read_curves(root: Path) -> dict:
 
 def run_sources(run: Union[str, Path]) -> dict:
     """
-    効果の見積もりの実験のディレクトリから, 一式に要るものを読む関数
+    効果の見積もりの実験のディレクトリから, 推論パッケージに要るものを読む関数
 
     Parameters
     ----------
@@ -527,7 +527,7 @@ def uplift_keys(learner: str) -> tuple:
 
 def check_uplift_info(info: dict) -> list[str]:
     """
-    版 12 と 18 の一式の uplift の欄と, 受け持ちと出力の形を確かめる関数
+    バージョン 12 と 18 の推論パッケージの uplift の欄と, 役割と出力の形を確かめる関数
 
     Parameters
     ----------
@@ -537,9 +537,9 @@ def check_uplift_info(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
-    # 版ごとの効果の決め方と欄, 受け持ち, 出力の形
+    # バージョンごとの効果の決め方と欄, 役割, 出力の形
     version = info.get("format_version")
     learner = next(key for key, value in LEARNER_VERSIONS.items()
                    if value == version)
@@ -664,7 +664,7 @@ def uplift_dataset(
     Parameters
     ----------
     root: Path
-        一式 (か実験) のディレクトリ
+        推論パッケージ (か実験) のディレクトリ
     recipe: dict
         当てはめた値を含むレシピ
     estimator: dict
@@ -704,7 +704,7 @@ def chunk_outputs(model: Any, chunk: torch.Tensor, estimator: dict) -> dict:
     Returns
     ----------
     found: dict
-        treated, control から (誤りの文の予測の呼び名, 予測のテンソル) の
+        treated, control から (エラーメッセージの予測の呼び名, 予測のテンソル) の
         組 (呼び名は t_learner は出力の名前, s_learner は出力の名前と処置
         の列の値)
 
@@ -806,12 +806,12 @@ def estimate(
     bundle: Bundle, x: np.ndarray, batch_size: int, device: str
 ) -> dict:
     """
-    一式の効果の決め方で, 行ごとの 2 つの群の予測と効果を求める関数
+    推論パッケージの効果の決め方で, 行ごとの 2 つの群の予測と効果を求める関数
 
     Parameters
     ----------
     bundle: Bundle
-        効果の一式
+        効果の推論パッケージ
     x: np.ndarray
         (件数, 列の数) の float32 の行の特徴
     batch_size: int
@@ -872,7 +872,7 @@ def predict_uplift(
     Parameters
     ----------
     bundle: Bundle
-        効果の一式
+        効果の推論パッケージ
     source: Any
         表のファイル, 表, 表の ML-EDA の Data
     options: Optional[dict] = None
@@ -935,7 +935,7 @@ def id_column(bundle: Bundle, prediction: pd.DataFrame) -> Optional[str]:
     Parameters
     ----------
     bundle: Bundle
-        効果の一式
+        効果の推論パッケージ
     prediction: pd.DataFrame
         predict_uplift の表
 
@@ -957,12 +957,12 @@ def effect_check(
     batch_size: int
 ) -> tuple[Optional[dict], list[str]]:
     """
-    元の表の効果を一式で出し, 実験の行ごとの効果と比べる関数
+    元の表の効果を推論パッケージで出し, 実験の行ごとの効果と比べる関数
 
     Parameters
     ----------
     bundle: Bundle
-        作っている一式
+        作っている推論パッケージ
     data: Any
         学習に使った元の表 (ファイル, 表, 表の Data)
     options: Optional[dict]
@@ -1031,7 +1031,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
     Parameters
     ----------
     bundle: Bundle
-        効果の一式 (cache に uplift_estimator)
+        効果の推論パッケージ (cache に uplift_estimator)
     width: int
         見積もりに使う列の数
     batch_size: int
@@ -1046,7 +1046,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
     ValueError
         2 つの予測が件数の数でない場合
     """
-    # 予測の形の確かめ (raw_outputs の中) と, 値が数かの確かめ
+    # 予測の形の確認 (raw_outputs の中) と, 値が数かの確認
     treated, control = raw_outputs(
         bundle.model(), np.zeros((PROBE_ROWS, width), dtype=np.float32),
         bundle.cache["uplift_estimator"], batch_size, "cpu"
@@ -1057,7 +1057,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
 
 def section_names(estimator: dict) -> dict:
     """
-    成果物のモデルの名前を, 一式の uplift の欄の鍵で返す関数
+    成果物のモデルの名前を, 推論パッケージの uplift の欄の鍵で返す関数
 
     Parameters
     ----------
@@ -1083,7 +1083,7 @@ def section_names(estimator: dict) -> dict:
 
 def uplift_section(sources: dict) -> dict:
     """
-    成果物から一式の uplift の欄を作る関数
+    成果物から推論パッケージの uplift の欄を作る関数
 
     Parameters
     ----------
@@ -1095,7 +1095,7 @@ def uplift_section(sources: dict) -> dict:
     uplift: dict
         uplift の欄 (check は None)
     """
-    # 成果物の写し (標準化の値と結果の予測にする決まりは
+    # 成果物のコピー (標準化の値と結果の予測にする決まりは
     # uplift_estimator.json の中だけ)
     estimator = sources["estimator"]
     budget = estimator["budget"]
@@ -1128,7 +1128,7 @@ def make_uplift_bundle(
     batch_size: int = 256
 ) -> dict:
     """
-    新しい行の効果を見積もる一式を, 効果の見積もりの実験から作る関数
+    新しい行の効果を見積もる推論パッケージを, 効果の見積もりの実験から作る関数
 
     Parameters
     ----------
@@ -1140,15 +1140,15 @@ def make_uplift_bundle(
         uplift_<分割>.json, final_model.pt, model_spec.yaml を使い, 実験
         の状態を記録する)
     name: Optional[str] = None
-        一式の名前 (省略するとディレクトリの名前)
+        推論パッケージの名前 (省略するとディレクトリの名前)
     data: Any = None
         学習に使った元の表 (渡すと効果を出して実験の効果と比べる)
     options: Optional[dict] = None
         data のファイルの読み込みの設定 (load_data に渡す)
     copy_weights: bool = True
-        重みを一式に写すか (写さない場合は絶対パスで指す)
+        重みを推論パッケージに写すか (写さない場合は絶対パスで指す)
     overwrite: bool = False
-        既にある一式を上書きするか
+        既にある推論パッケージを上書きするか
     pretrained: Optional[dict] = None
         ノードの名前ごとの重みのライセンスの情報 (make_bundle と同じ)
     batch_size: int = 256
@@ -1162,14 +1162,14 @@ def make_uplift_bundle(
     Raises
     ----------
     FileExistsError
-        ディレクトリが既にあり, overwrite が False の場合と, 一式ではない
+        ディレクトリが既にあり, overwrite が False の場合と, 推論パッケージではない
         ディレクトリを上書きしようとした場合
     FileNotFoundError
         成果物が無い場合
     ValueError
         定義, 重み, 成果物が約束に合わない場合
     """
-    # 前に作った一式だけの置き換え
+    # 前に作った推論パッケージだけの置き換え
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
@@ -1265,12 +1265,12 @@ def make_uplift_bundle(
 
 def check_uplift_bundle(bundle: Bundle) -> None:
     """
-    効果の一式の成果物を確かめて cache に置く関数
+    効果の推論パッケージの成果物を確かめて cache に置く関数
 
     Parameters
     ----------
     bundle: Bundle
-        効果の一式
+        効果の推論パッケージ
 
     Returns
     ----------
@@ -1279,11 +1279,11 @@ def check_uplift_bundle(bundle: Bundle) -> None:
     Raises
     ----------
     FileNotFoundError
-        成果物の写しが無い場合
+        成果物のコピーが無い場合
     ValueError
-        成果物の形が違う場合と, 成果物と一式の欄が食い違う場合
+        成果物の形が違う場合と, 成果物と推論パッケージの欄が食い違う場合
     """
-    # 効果の決め方とレシピの写し (一式の外は誤り)
+    # 効果の決め方とレシピのコピー (推論パッケージの外はエラー)
     uplift = bundle.info["uplift"]
     estimator = read_estimator(inside(bundle.path, uplift["estimator"]))
     recipe = read_recipe(inside(bundle.path, uplift["recipe"]))
@@ -1543,7 +1543,7 @@ def top_share(bundle: Bundle, ranked: pd.DataFrame) -> Optional[dict]:
     Parameters
     ----------
     bundle: Bundle
-        効果の一式 (uplift.k)
+        効果の推論パッケージ (uplift.k)
     ranked: pd.DataFrame
         ranked_rows の表
 
@@ -1629,7 +1629,7 @@ def measure(
     Parameters
     ----------
     bundle: Bundle
-        効果の一式
+        効果の推論パッケージ
     prediction: pd.DataFrame
         predict_uplift の表
 
@@ -1738,7 +1738,7 @@ def conclude_uplift(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        効果の一式
+        効果の推論パッケージ
     prediction: pd.DataFrame
         predict_uplift の表
 
@@ -1810,7 +1810,7 @@ def conclude_uplift(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
 def check_uplift_decision(decision: dict) -> list[str]:
     """
-    効果の一式の配る判断の決め方の誤りを一覧で返す関数
+    効果の推論パッケージの配る判断の決め方のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -1820,7 +1820,7 @@ def check_uplift_decision(decision: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 配る判断の型と書ける項目 (type, budget)
     if decision.get("type") != "treat":
@@ -1845,7 +1845,7 @@ def decide_uplift(
     Parameters
     ----------
     bundle: Bundle
-        効果の一式
+        効果の推論パッケージ
     prediction: pd.DataFrame
         predict_uplift の表 (か conclude_uplift の表)
     decision: dict
@@ -1861,7 +1861,7 @@ def decide_uplift(
     Raises
     ----------
     ValueError
-        決め方に誤りがある場合と, 表に効果の列が無い場合
+        決め方にエラーがある場合と, 表に効果の列が無い場合
     """
     # 決め方と表の確認
     decision = plain(dict(decision))
@@ -1929,19 +1929,19 @@ def decide_uplift(
 
 def uplift_of_bundle(bundle: Bundle) -> Optional[dict]:
     """
-    効果の一式の uplift の欄を, 説明の形で返す関数
+    効果の推論パッケージの uplift の欄を, 説明の形で返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
     uplift: Optional[dict]
-        uplift の欄の写し (効果の一式でなければ None)
+        uplift の欄のコピー (効果の推論パッケージでなければ None)
     """
-    # 画面が効果の読み方と実験の評価を出すための写し
+    # 画面が効果の読み方と実験の評価を出すためのコピー
     if not bundle.from_uplift:
         return None
     uplift = copy.deepcopy(bundle.info["uplift"])

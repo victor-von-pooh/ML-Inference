@@ -11,8 +11,8 @@ from ml_inference import backtest, decide, load_bundle, predict, remeasure
 from ml_inference.decision import bootstrap_gap, choose_rows
 
 # 答えの分かっているデータでの, 意思決定の計算と理論の最適な答えの比べ.
-# y = 10 x に比で一様に ±10 % の誤りが乗る一式 (regression_bundle) と,
-# 当たりの確率がちょうど sigmoid (2 x) の一式 (classifier_bundle) は,
+# y = 10 x に比で一様に ±10 % のエラーが乗る推論パッケージ (regression_bundle) と,
+# 当たりの確率がちょうど sigmoid (2 x) の推論パッケージ (classifier_bundle) は,
 # 最適な量としきい値を式で書けるデータ
 
 
@@ -20,7 +20,7 @@ def uniform_sales(
     rows: int, seed: int, low: float = 0.9, high: float = 1.1
 ) -> pd.DataFrame:
     """
-    y = 10 x に比で一様な誤りが乗った新しい実績を作る関数
+    y = 10 x に比で一様なエラーが乗った新しい実績を作る関数
 
     Parameters
     ----------
@@ -38,7 +38,7 @@ def uniform_sales(
     frame: pd.DataFrame
         x と y の表
     """
-    # 一式の作り方と同じ x の範囲
+    # 推論パッケージの作り方と同じ x の範囲
     rng = np.random.default_rng(seed)
     x = rng.uniform(1, 10, rows)
     frame = pd.DataFrame({"x": x, "y": 10 * x * rng.uniform(low, high, rows)})
@@ -92,7 +92,7 @@ def test_quantity_level_is_true_quantile(tmp_path: Path, tau: float) -> None:
     ----------
     None
     """
-    # 予測 500 で刻み 1 (刻みの誤りは 0.2 % 以下). 外れ方は 100 行で
+    # 予測 500 で刻み 1 (刻みのエラーは 0.2 % 以下). 予測誤差は 100 行で
     # 測るので, 分位点の推定の揺れ (比で 0.006 ほど) の 2.5 倍の許容
     path = regression_bundle(tmp_path)
     table = predict(path, pd.DataFrame({"x": [50.0]}))
@@ -116,7 +116,7 @@ def test_quantity_loss_near_oracle(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 一式を作ったデータと別の 5,000 行
+    # 推論パッケージを作ったデータと別の 5,000 行
     path = regression_bundle(tmp_path)
     fresh = uniform_sales(5000, seed=11)
     decision = {"type": "quantity", "under_cost": 9, "over_cost": 1}
@@ -172,7 +172,7 @@ def test_triage_threshold_minimizes_realized_loss(tmp_path: Path) -> None:
               for t in grid]
     assert policy_loss <= 1.01 * min(losses)
 
-    # データの確かめ (実際の損の最も小さいしきい値が理論の 0.2 の近く)
+    # データの確認 (実際の損の最も小さいしきい値が理論の 0.2 の近く)
     assert abs(grid[int(np.argmin(losses))] - 0.2) <= 0.1
 
 
@@ -237,7 +237,7 @@ def test_select_cost_limit_near_optimum() -> None:
 
 def test_remeasure_recovers_known_spread(tmp_path: Path) -> None:
     """
-    比で一様に ±40 % の誤りの実績で測り直すと, 10 % と 90 % の点が本当の
+    比で一様に ±40 % のエラーの実績で測り直すと, 10 % と 90 % の点が本当の
     値 (0.68 倍と 1.32 倍) に合うことを確かめる関数
 
     Parameters
@@ -261,8 +261,8 @@ def test_remeasure_recovers_known_spread(tmp_path: Path) -> None:
 
 def test_steps_widen_with_random_walk(tmp_path: Path) -> None:
     """
-    ランダムウォークでは k 段先の誤りの広がりが 1 段先の √k 倍になるので,
-    段ごとの外れ方の 80 % の幅がその比に (誤りの数の少なさの揺れの範囲
+    ランダムウォークでは k 段先のエラーの広がりが 1 段先の √k 倍になるので,
+    段ごとの予測誤差の 80 % の幅がその比に (エラーの数の少なさの揺れの範囲
     で) 合うことを確かめる関数
 
     Parameters
@@ -274,7 +274,7 @@ def test_steps_widen_with_random_walk(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 後ろ 100 日で 5 段先まで (始める時刻 20 個 × 2 店 = 1 段 40 個の誤り)
+    # 後ろ 100 日で 5 段先まで (始める時刻 20 個 × 2 店 = 1 段 40 個のエラー)
     path, frame = walk_bundle(tmp_path)
     count = (pd.to_datetime(frame["date"]) >= "2025-04-11").to_numpy()
     steps = remeasure(path, frame, count=count, horizon=5,

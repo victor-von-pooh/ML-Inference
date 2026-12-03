@@ -15,7 +15,7 @@ Image = pytest.importorskip("PIL.Image")
 
 def test_images(tmp_path: Path) -> None:
     """
-    画像の一式で, クラスのフォルダの無い新しい画像のディレクトリを推論
+    画像の推論パッケージで, クラスのフォルダの無い新しい画像のディレクトリを推論
     できることを確かめる関数
 
     Parameters
@@ -77,7 +77,7 @@ def test_images(tmp_path: Path) -> None:
 
 def test_pointclouds(tmp_path: Path) -> None:
     """
-    点群の一式で, 点の数の違う新しい点群を推論できることを確かめる関数
+    点群の推論パッケージで, 点の数の違う新しい点群を推論できることを確かめる関数
 
     Parameters
     ----------

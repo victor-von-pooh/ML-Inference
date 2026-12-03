@@ -268,7 +268,7 @@ def apply_calibration(
     calibrate: dict, classes: list, probability: np.ndarray
 ) -> np.ndarray:
     """
-    一式の calibrate で, (行, クラス) の確率を補正する関数
+    推論パッケージの calibrate で, (行, クラス) の確率を補正する関数
 
     3 クラス以上は, クラスごとに補正した確率を行の和で割って足して 1 に
     する (和が 0 の行は補正の前のまま)
@@ -276,7 +276,7 @@ def apply_calibration(
     Parameters
     ----------
     calibrate: dict
-        一式の calibrate
+        推論パッケージの calibrate
     classes: list
         クラスの名前
     probability: np.ndarray
@@ -317,12 +317,12 @@ def check_calibrate(calibrate: Any, classes: Optional[list]) -> list[str]:
     calibrate: Any
         calibrate の欄
     classes: Optional[list]
-        一式のクラスの名前 (分類でなければ None)
+        推論パッケージのクラスの名前 (分類でなければ None)
 
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 欄の名前, 選び方, 補正するクラス
     if not isinstance(calibrate, dict):

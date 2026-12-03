@@ -31,7 +31,7 @@ COLUMNS = [
     {"name": "grade", "type": "category", "categories": list(range(1, 10))},
 ]
 
-# 拡散のモデルの一式のつなぎ方と手順
+# 拡散のモデルの推論パッケージのつなぎ方と手順
 SETTINGS = {
     "inputs": {"x": {"source": "state"}, "t": {"source": "time"}},
     "procedure": {"name": "ddim", "steps": 5, "seed": 3},
@@ -40,12 +40,12 @@ SETTINGS = {
 
 def read_info(path: Path) -> dict:
     """
-    一式の inference.yaml を読む関数
+    推論パッケージの inference.yaml を読む関数
 
     Parameters
     ----------
     path: Path
-        一式のディレクトリ
+        推論パッケージのディレクトリ
 
     Returns
     ----------
@@ -62,12 +62,12 @@ def read_info(path: Path) -> dict:
 
 def rewrite(path: Path, info: dict) -> None:
     """
-    一式の inference.yaml を書き換える関数
+    推論パッケージの inference.yaml を書き換える関数
 
     Parameters
     ----------
     path: Path
-        一式のディレクトリ
+        推論パッケージのディレクトリ
     info: dict
         書く中身
 
@@ -84,21 +84,21 @@ def rewrite(path: Path, info: dict) -> None:
 
 def table_bundle(tmp_path: Path, name: str, **options: Any) -> Path:
     """
-    拡散のモデルの表の出力の雑音だけの一式を作る関数
+    拡散のモデルの表の出力の雑音だけの推論パッケージを作る関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
     name: str
-        一式の名前
+        推論パッケージの名前
     **options: Any
         make_bundle に渡す引数 (つなぎ方, 手順, 出力の形に重ねる)
 
     Returns
     ----------
     path: Path
-        一式のディレクトリ
+        推論パッケージのディレクトリ
     """
     # 雑音の予測器の重みは名前に依らず同じ種で
     spec = load_example("diffusion_denoiser")
@@ -115,8 +115,8 @@ def table_bundle(tmp_path: Path, name: str, **options: Any) -> Path:
 
 def test_table_bundle_returns_typed_rows(tmp_path: Path) -> None:
     """
-    表の出力の雑音だけの一式が版 7 で列の符号化を写し, 件数と種から列の
-    名前と型のある表を返し, ベクトルの一式の行を戻した値と同じになること
+    表の出力の雑音だけの推論パッケージがバージョン 7 で列の符号化を写し, 件数と種から列の
+    名前と型のある表を返し, ベクトルの推論パッケージの行を戻した値と同じになること
     を確かめる関数
 
     Parameters
@@ -128,7 +128,7 @@ def test_table_bundle_returns_typed_rows(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 7 で, 列の符号化と 1 件の形 (符号化した行の幅) を持つ
+    # バージョン 7 で, 列の符号化と 1 件の形 (符号化した行の幅) を持つ
     path = table_bundle(tmp_path, "table")
     info = read_info(path)
     assert info["format_version"] == 7
@@ -151,7 +151,7 @@ def test_table_bundle_returns_typed_rows(tmp_path: Path) -> None:
     assert all(isinstance(v, bool) for v in frame["flag"])
     assert all(isinstance(v, int) and 1 <= v <= 9 for v in frame["grade"])
 
-    # 同じ重みと種のベクトルの一式の行を, 列の符号化で戻した値と同じ
+    # 同じ重みと種のベクトルの推論パッケージの行を, 列の符号化で戻した値と同じ
     vector = table_bundle(
         tmp_path, "vector", form="vector",
         output_options={"shape": [16]}
@@ -170,7 +170,7 @@ def test_table_bundle_returns_typed_rows(tmp_path: Path) -> None:
 
 def test_table_bundle_result_and_description(tmp_path: Path) -> None:
     """
-    表の出力の一式を列の符号化のファイルから作り, 結論, 書き出し, 説明を
+    表の出力の推論パッケージを列の符号化のファイルから作り, 結論, 書き出し, 説明を
     確かめる関数
 
     Parameters
@@ -189,7 +189,7 @@ def test_table_bundle_result_and_description(tmp_path: Path) -> None:
                         output_options={"columns": file})
     assert read_info(path)["output"]["columns"] == COLUMNS
 
-    # 結論は件数だけ. 書き出しは版 1 の表で, 配列を書かない
+    # 結論は件数だけ. 書き出しはバージョン 1 の表で, 配列を書かない
     result = infer(path, {"count": 4, "seed": 0})
     assert result["form"] == "table"
     assert result["summary"]["rows"] == 4
@@ -215,7 +215,7 @@ def test_make_table_bundle_errors(
     tmp_path: Path, table_dataset: Path
 ) -> None:
     """
-    表の出力の一式に使えない設定で, 作る前に止まることを確かめる関数
+    表の出力の推論パッケージに使えない設定で, 作る前に止まることを確かめる関数
 
     Parameters
     ----------
@@ -228,7 +228,7 @@ def test_make_table_bundle_errors(
     ----------
     None
     """
-    # 列の符号化の無い場合, 形の誤り, 予測の表の列と重なる名前, 幅の違い
+    # 列の符号化の無い場合, 形のエラー, 予測の表の列と重なる名前, 幅の違い
     number = {"type": "number", "mean": 0.0, "std": 1.0, "integer": False}
     cases = [
         ({}, "columns"),
@@ -250,7 +250,7 @@ def test_make_table_bundle_errors(
             table_bundle(tmp_path, f"b{index}", output_options=options)
         assert not (tmp_path / f"b{index}").exists()
 
-    # 列の符号化は表の出力だけ, 表の出力は雑音だけの一式だけ
+    # 列の符号化は表の出力だけ, 表の出力は雑音だけの推論パッケージだけ
     with pytest.raises(ValueError, match="table だけ"):
         table_bundle(tmp_path, "vector", form="vector",
                      output_options={"shape": [16], "columns": COLUMNS})
@@ -267,7 +267,7 @@ def test_table_bundle_versions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    版 7 の決まりと, 版 6 までの読む側が版 7 の一式で止まることを確かめる
+    バージョン 7 の決まりと, バージョン 6 までの読む側がバージョン 7 の推論パッケージで止まることを確かめる
     関数
 
     Parameters
@@ -275,13 +275,13 @@ def test_table_bundle_versions(
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        読める版を戻す
+        読めるバージョンを戻す
 
     Returns
     ----------
     None
     """
-    # 表の出力は版 7 だけ, 版 7 は表の出力だけ, 列の符号化の誤り
+    # 表の出力はバージョン 7 だけ, バージョン 7 は表の出力だけ, 列の符号化のエラー
     path = table_bundle(tmp_path, "table")
     original = read_info(path)
     rewrite(path, {**original, "format_version": 5})
@@ -302,7 +302,7 @@ def test_table_bundle_versions(
     rewrite(path, original)
     load_bundle(path)
 
-    # 版 6 までしか知らない読む側は, 版 7 の一式を読めないと止まる
+    # バージョン 6 までしか知らない読む側は, バージョン 7 の推論パッケージを読めないと止まる
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 6)
     with pytest.raises(ValueError, match="format_version 7 .*読めません"):
         load_bundle(path)

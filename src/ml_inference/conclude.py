@@ -64,7 +64,7 @@ def check_rules(
     columns: Optional[list[str]] = None
 ) -> list[str]:
     """
-    結論の決め方の誤りを一覧で返す関数
+    結論の決め方のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -80,7 +80,7 @@ def check_rules(
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 形と知らない項目
     if not rules:
@@ -117,7 +117,7 @@ def check_rules(
             "陽性を, 信頼度の下限で保留にしてしまうため)"
         )
 
-    # 回帰と予測だけの値の帯 (上限の小さい順, 最後は上限無し)
+    # 回帰と予測だけの値の区分 (上限の小さい順, 最後は上限無し)
     bands = rules.get("bands")
     if bands is not None:
         if classify:
@@ -137,17 +137,17 @@ def check_rules(
 
 def check_bands(bands: Any) -> list[str]:
     """
-    値の帯の並びの誤りを一覧で返す関数
+    値の区分の並びのエラーを一覧で返す関数
 
     Parameters
     ----------
     bands: Any
-        帯の並び ({label, upper} の辞書の並び)
+        区分の並び ({label, upper} の辞書の並び)
 
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 名前と上限, 上限の順
     if not isinstance(bands, list) or not bands:
@@ -223,7 +223,7 @@ def decide(
         decision[ok] = chosen[ok]
         return decision
 
-    # 回帰と予測は値の帯 (帯が無ければ空)
+    # 回帰と予測は値の区分 (区分が無ければ空)
     bands = rules.get("bands")
     decision[ok] = ""
     if bands:
@@ -410,7 +410,7 @@ def conclude(
     Raises
     ----------
     ValueError
-        決め方に誤りがある場合
+        決め方にエラーがある場合
     """
     # 列の出力でない予測 (prediction の無い表) は結論の決め方を使えない
     if "prediction" not in prediction.columns:
@@ -442,9 +442,9 @@ def conclude(
 
 def conclude_outputs(prediction: pd.DataFrame) -> dict:
     """
-    列の出力でない一式の予測から件数だけの結論を出す関数
+    列の出力でない推論パッケージの予測から件数だけの結論を出す関数
 
-    領域, 点群, ベクトルなどの出力の一式で使う
+    領域, 点群, ベクトルなどの出力の推論パッケージで使う
 
     Parameters
     ----------
@@ -487,7 +487,7 @@ def origin_sentence(target: Optional[dict]) -> Optional[str]:
     Parameters
     ----------
     target: Optional[dict]
-        一式の正解の種類と出どころ
+        推論パッケージの正解の種類と出どころ
 
     Returns
     ----------

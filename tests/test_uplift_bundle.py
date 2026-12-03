@@ -337,7 +337,7 @@ def raw_table(tmp_path: Path, outcome: str) -> Path:
 
 def test_uplift_bundle(tmp_path: Path, outcome: str) -> None:
     """
-    効果の一式の効果と, 効果の上位から配る判断を確かめる関数
+    効果の推論パッケージの効果と, 効果の上位から配る判断を確かめる関数
 
     Parameters
     ----------
@@ -350,7 +350,7 @@ def test_uplift_bundle(tmp_path: Path, outcome: str) -> None:
     ----------
     None
     """
-    # 一式を作り, 元の表の効果を実験の効果と比べる
+    # 推論パッケージを作り, 元の表の効果を実験の効果と比べる
     raw = raw_table(tmp_path, outcome)
     run = write_uplift_run(tmp_path / "work", raw, outcome)
     info = make_uplift_bundle(tmp_path / "bundle", run, data=raw)
@@ -444,7 +444,7 @@ def test_uplift_bundle(tmp_path: Path, outcome: str) -> None:
     plain = infer(bundle, rows, decision={})
     assert "decision" not in plain and "action" not in plain["frame"]
 
-    # 書き出しと読み直し (人の確かめの記録は異常の度合いの結果だけ)
+    # 書き出しと読み直し (人の確認の記録は異常の度合いの結果だけ)
     write_result(result, tmp_path / "result")
     back = read_result(tmp_path / "result")
     assert back["summary"]["id"] == "customer_id"
@@ -468,7 +468,7 @@ def test_treat_decision(tmp_path: Path) -> None:
     ----------
     None
     """
-    # ML-Quest の action.decision の配る判断と同じ名前と形だけを受ける
+    # ML-Quest の action.decision の配る判断と同じ名前と形だけを受け付ける
     raw = raw_table(tmp_path, "binary")
     run = write_uplift_run(tmp_path / "work", raw, "binary")
     make_uplift_bundle(tmp_path / "bundle", run)
@@ -506,7 +506,7 @@ def test_treat_decision(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="書けない項目"):
         decide(bundle, frame, {"type": "treat", "budget": 2, "value": 1})
 
-    # 結論の決め方, たどり直し, 列の予測の形の一式づくりは誤り
+    # 結論の決め方, たどり直し, 列の予測の形の推論パッケージづくりはエラー
     with pytest.raises(ValueError, match="効果の推論パッケージには"):
         infer(bundle, raw, rules={"min_confidence": 0.5})
     with pytest.raises(ValueError, match="効果の推論パッケージには"):
@@ -611,14 +611,14 @@ def test_uplift_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    一式にできない実験と成果物, 古い読む側, 食い違う一式を確かめる関数
+    推論パッケージにできない実験と成果物, 古い読む側, 食い違う推論パッケージを確かめる関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        読める版を古くする
+        読めるバージョンを古くする
 
     Returns
     ----------
@@ -631,7 +631,7 @@ def test_uplift_sources(
     with pytest.raises(ValueError, match="PlaceholderModel"):
         make_uplift_bundle(tmp_path / "x", placeholder)
 
-    # 成果物の版と形の誤り (結果の種類が文字でない成果物も)
+    # 成果物のバージョンと形のエラー (結果の種類が文字でない成果物も)
     run = write_uplift_run(tmp_path / "b", raw, "amount")
     path = run / "uplift_estimator.json"
     estimator = json.loads(path.read_text("utf-8"))
@@ -693,7 +693,7 @@ def test_uplift_sources(
     assert info["uplift"]["check"] is None
     assert any("比べません" in note for note in info["notes"])
 
-    # 版 11 までしか知らない読む側と, 食い違う一式
+    # バージョン 11 までしか知らない読む側と, 食い違う推論パッケージ
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 11)
     with pytest.raises(ValueError, match="format_version 12 の推論パッケージ"):
         load_bundle(tmp_path / "bundle")
@@ -718,7 +718,7 @@ def test_s_learner_bundle(
     tmp_path: Path, outcome: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    処置の列を入力に入れる 1 つの予測 (s_learner) の効果の一式を確かめる
+    処置の列を入力に入れる 1 つの予測 (s_learner) の効果の推論パッケージを確かめる
     関数
 
     Parameters
@@ -728,13 +728,13 @@ def test_s_learner_bundle(
     outcome: str
         結果の種類
     monkeypatch: pytest.MonkeyPatch
-        読める版を古くする
+        読めるバージョンを古くする
 
     Returns
     ----------
     None
     """
-    # 版 18 の一式 (出力の名前は output) と, 実験の効果との一致
+    # バージョン 18 の推論パッケージ (出力の名前は output) と, 実験の効果との一致
     raw = raw_table(tmp_path, outcome)
     run = write_uplift_run(tmp_path / "work", raw, outcome,
                            learner="s_learner")
@@ -772,7 +772,7 @@ def test_s_learner_bundle(
     acted = result["frame"]["action"]
     assert int(acted.sum()) == min(BUDGET, int((frame["effect"] > 0).sum()))
 
-    # 版 17 までしか知らない読む側と, 版と食い違う一式
+    # バージョン 17 までしか知らない読む側と, バージョンと食い違う推論パッケージ
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 17)
     with pytest.raises(ValueError, match="format_version 18 の推論パッケージ"):
         load_bundle(tmp_path / "bundle")
@@ -796,8 +796,8 @@ def test_s_learner_bundle(
 
 def test_s_learner_refusals(tmp_path: Path) -> None:
     """
-    s_learner の成果物のモデルの名前の欠けと, 入力の幅の食い違いが, 一式を
-    作る前に誤りになることを確かめる関数
+    s_learner の成果物のモデルの名前の欠けと, 入力の幅の食い違いが, 推論パッケージを
+    作る前にエラーになることを確かめる関数
 
     Parameters
     ----------
