@@ -45,7 +45,7 @@ def test_remeasure_regression(tmp_path: Path) -> None:
     checked = remeasure(path, recent, write=False)
     assert checked["rows"] == 300 and checked["written"] is False
     assert checked["before"]["coverage"]["80"] < 0.75
-    assert "外れ方を小さく見積もっていた" in checked["sentences"][0]
+    assert "予測誤差を小さく見積もっていた" in checked["sentences"][0]
     assert load_bundle(path).info["uncertainty"]["split"] == "valid"
 
     # 書き戻した後の実績の分割の記録と, 9 : 1 の量の増え
@@ -177,7 +177,7 @@ def test_remeasure_groups(tmp_path: Path) -> None:
     assert set(groups["values"]) == {"A", "B", "D"}
     assert groups["rows"] == {"A": 200, "B": 200, "D": 40}
     assert len(groups["values"]["A"]) == 99
-    assert any("store ごとの外れ方を 3 種類" in s for s in result["sentences"])
+    assert any("store ごとの予測誤差を 3 種類" in s for s in result["sentences"])
     assert describe_bundle(path)["uncertainty"]["groups"] == {
         "column": "store", "count": 3
     }
@@ -200,7 +200,7 @@ def test_remeasure_groups(tmp_path: Path) -> None:
     # 100 行より少なく測った種類を当てると, 粗いと添える
     coarse = decide(bundle, predict(bundle, fresh.assign(store="D")),
                     decision)
-    assert any("store の D (40 行) の外れ方は 100 行より少ない" in note
+    assert any("store の D (40 行) の予測誤差は 100 行より少ない" in note
                for note in coarse["notes"])
 
     # 分位点が 99 個の数でない種類は, 全ての行の外れ方に戻して添える
@@ -209,7 +209,7 @@ def test_remeasure_groups(tmp_path: Path) -> None:
     repaired = decide(broken, predict(broken, fresh), decision)
     level_b = repaired["frame"]["level"].to_numpy()
     assert level_b[1] == level[2] and level_b[0] == level[0]
-    assert any("store の B の外れ方の記録は 99 個" in note
+    assert any("store の B の予測誤差の記録は 99 個" in note
                for note in repaired["notes"])
 
     # 予測の表に分ける列が無ければ, 全ての行の外れ方と添える
@@ -327,7 +327,7 @@ def test_remeasure_steps(tmp_path: Path) -> None:
     assert set(steps) == {"rows", "1", "2", "3", "4", "5"}
     width = {k: steps[k][89] - steps[k][9] for k in ("1", "5")}
     assert width["5"] > 1.5 * width["1"]
-    assert any("何段も先の外れ方" in s for s in result["sentences"])
+    assert any("何段も先の予測誤差" in s for s in result["sentences"])
 
     # 先の 5 日を予測して 9 : 1 で置くと, 5 段目は段ごとの外れ方で多め
     future = pd.DataFrame({
@@ -344,7 +344,7 @@ def test_remeasure_steps(tmp_path: Path) -> None:
     assert decided["summary"]["by_step"] is True
     gap = decided["frame"]["level"] - rows["prediction"]
     assert gap[rows["step"] == 5].mean() > gap[rows["step"] == 1].mean()
-    assert any("段ごとに測った外れ方" in n for n in decided["notes"])
+    assert any("段ごとに測った予測誤差" in n for n in decided["notes"])
     empty = decide(bundle, rows.head(0), decision)
     assert "決められる行がありません" in empty["sentences"][0]
     skipped = rows.head(3).assign(status="skipped")
@@ -368,7 +368,7 @@ def test_remeasure_steps(tmp_path: Path) -> None:
             rows["step"][row] == 1
         ) else record["steps"][str(int(rows["step"][row]))]
         assert np.allclose(grid[row], want)
-    assert any("段ごとの外れ方は種類で分けない" in n for n in mixed["notes"])
+    assert any("段ごとの予測誤差は種類で分けない" in n for n in mixed["notes"])
 
     # 使えない場合
     with pytest.raises(ValueError, match="2 以上"):

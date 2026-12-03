@@ -637,7 +637,7 @@ def test_price_sources(
     estimator = json.loads(path.read_text("utf-8"))
     model = estimator["model"]
     for change, words in (
-        ({"format_version": 2}, "版 2"),
+        ({"format_version": 2}, "バージョン 2"),
         ({"current": "median"}, "current"),
         ({"features": ["price", "category", "weekday"]}, "最後は値段"),
         ({"features": ["category", "unit_cost", "price"]}, "unit_cost"),
@@ -693,7 +693,7 @@ def test_price_sources(
     monkeypatch.undo()
     path = tmp_path / "bundle" / "inference.yaml"
     info = yaml.safe_load(path.read_text("utf-8"))
-    for change, words in (({"format_version": 12}, "price を持つ推論パッケージ"),
+    for change, words in (({"format_version": 12}, "price がある推論パッケージ"),
                           ({"output": {"form": "value"}}, "effect"),
                           ({"role": "predict"}, "役割"),
                           ({"price": {**info["price"],

@@ -348,7 +348,7 @@ def test_ready_bundle_checks(
         ({**info, "ready": None}, "ready"),
         ({**info, "ready": {**info["ready"], "preprocess": {
             **PREPROCESS, "crop": 12}}}, "crop は resize 以下"),
-        ({**info, "format_version": 5}, "版 6 にしてください"),
+        ({**info, "format_version": 5}, "バージョン 6 にしてください"),
         ({**info, "output": {"form": "class", "classes": ["a", "a"]}},
          "重ならない"),
         ({**info, "ready": {**info["ready"], "file": "../evil.pth"}},

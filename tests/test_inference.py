@@ -582,7 +582,7 @@ def test_bands_and_rule_errors() -> None:
     assert check_rules({"group_by": "shop"}, "regression", [], ["x"])
     assert check_rules({"bands": bands, "group_by": "x"}, "regression", [],
                        ["x"]) == []
-    with pytest.raises(ValueError, match="決め方の誤り"):
+    with pytest.raises(ValueError, match="決め方のエラー"):
         conclude(prediction, "regression", [], {"min_confidence": 0.5})
 
 

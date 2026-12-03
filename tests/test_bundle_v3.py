@@ -273,16 +273,16 @@ def test_newer_bundle_stops(tmp_path: Path, table_dataset: Path) -> None:
     with pytest.raises(ValueError, match="effect だけ"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 17})
-    with pytest.raises(ValueError, match="版 17 の推論パッケージには group"):
+    with pytest.raises(ValueError, match="バージョン 17 の推論パッケージには group"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 16})
-    with pytest.raises(ValueError, match="版 16 の推論パッケージには group"):
+    with pytest.raises(ValueError, match="バージョン 16 の推論パッケージには group"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 15})
-    with pytest.raises(ValueError, match="版 15 の推論パッケージには search"):
+    with pytest.raises(ValueError, match="バージョン 15 の推論パッケージには search"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 14})
-    with pytest.raises(ValueError, match="版 14 の推論パッケージには demand"):
+    with pytest.raises(ValueError, match="バージョン 14 の推論パッケージには demand"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 13})
     with pytest.raises(ValueError, match="effect だけ"):
@@ -291,10 +291,10 @@ def test_newer_bundle_stops(tmp_path: Path, table_dataset: Path) -> None:
     with pytest.raises(ValueError, match="effect だけ"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 11})
-    with pytest.raises(ValueError, match="版 11 の推論パッケージには anomaly"):
+    with pytest.raises(ValueError, match="バージョン 11 の推論パッケージには anomaly"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 10})
-    with pytest.raises(ValueError, match="版 10 の推論パッケージには group"):
+    with pytest.raises(ValueError, match="バージョン 10 の推論パッケージには group"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 9})
     with pytest.raises(ValueError, match="group"):
@@ -840,7 +840,7 @@ def test_pretrained_weights_placement(
     info = make_bundle(tmp_path / "unread", spec, table_dataset, weights,
                        pretrained={"base": unread})
     assert info["model"]["pretrained"][0]["place"] == "bundle"
-    assert any("ライセンスか版を読めなかった" in n for n in info["notes"])
+    assert any("ライセンスかバージョンを読めなかった" in n for n in info["notes"])
 
     # 定義に無いノードの情報は誤り
     with pytest.raises(ValueError, match="ノードにありません"):
@@ -961,7 +961,7 @@ def test_pretrained_info_is_read_lazily(
     assert calls == ["test.SourceLinear"]
     record = info["model"]["pretrained"][0]
     assert record["status"] == "unknown" and record["place"] == "bundle"
-    assert any("ライセンスか版を読めなかった" in n for n in info["notes"])
+    assert any("ライセンスかバージョンを読めなかった" in n for n in info["notes"])
 
 
 def nested_spec(width: int, inner: str = "nn.Linear") -> dict:

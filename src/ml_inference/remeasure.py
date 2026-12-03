@@ -220,7 +220,7 @@ def measure_groups(
     if not values:
         raise ValueError(
             f"{column} の種類に {REMEASURE_MIN_ROWS} 行以上のものが無いので,"
-            " 種類ごとの外れ方を測れません"
+            " 種類ごとの予測誤差を測れません"
         )
     groups = {"column": column, "values": values, "rows": rows, "few": few}
 
@@ -279,12 +279,12 @@ def group_sentence(groups: dict, kind: str) -> str:
     narrow = min(widths, key=widths.get)
     wide = max(widths, key=widths.get)
     sentence = (
-        f"{groups['column']} ごとの外れ方を {len(widths)} 種類で測った ("
+        f"{groups['column']} ごとの予測誤差を {len(widths)} 種類で測った ("
         f"80 % の幅の最も狭い {narrow} は "
         f"{width_text(groups['values'][narrow], kind)}, 最も広い {wide} は "
         f"{width_text(groups['values'][wide], kind)}"
         + (f". {REMEASURE_MIN_ROWS} 行より少ない {groups['few']} 種類は全ての"
-           "行の外れ方" if groups["few"] else "")
+           "行の予測誤差" if groups["few"] else "")
         + ")"
     )
 
@@ -422,7 +422,7 @@ def step_time(
     settings = lag_settings(bundle)
     target = bundle.dataset.info.get("target")
     if bundle.task == "classification" or target not in settings["columns"]:
-        raise ValueError("何段も先の外れ方は, 目的変数の列の過去の値を使う回帰"
+        raise ValueError("何段も先の予測誤差は, 目的変数の列の過去の値を使う回帰"
                          "と予測の推論パッケージだけで測れます")
     if not isinstance(horizon, (int, np.integer)) or horizon < 2:
         raise ValueError("horizon は 2 以上の整数にしてください")
@@ -509,9 +509,9 @@ def step_sentence(uncertainty: dict) -> str:
             else f"{step} 段目 {lower:+.4g} から {upper:+.4g}"
         )
     sentence = (
-        f"何段も先の外れ方 (予測を始める時刻 {uncertainty['origins']} 個): "
+        f"何段も先の予測誤差 (予測を始める時刻 {uncertainty['origins']} 個): "
         "80 % の幅は " + ", ".join(parts)
-        if parts else "何段も先の外れ方は, 誤りが少なく測れませんでした"
+        if parts else "何段も先の予測誤差は, エラーが少なく測れませんでした"
     )
 
     return sentence
@@ -550,7 +550,7 @@ def remeasure_sentences(
                 f"今の記録の 80 % の幅は, 渡した実績の {rows - excluded:,} "
                 f"行の {coverage['80'] * 100:.0f} % を覆った (90 % の幅は "
                 f"{coverage['90'] * 100:.0f} %)"
-                + (". 外れ方を小さく見積もっていた" if low else "")
+                + (". 予測誤差を小さく見積もっていた" if low else "")
             )
         if excluded:
             sentences.append(
@@ -567,7 +567,7 @@ def remeasure_sentences(
             f"{'+' if upper >= 0 else '-'}{amount_text(abs(upper))}"
         )
         sentences.append(
-            f"測り直した外れ方の 80 % の幅は, {width} ({rows:,} 行で測った)"
+            f"測り直した予測誤差の 80 % の幅は, {width} ({rows:,} 行で測った)"
         )
         if uncertainty.get("groups"):
             sentences.append(group_sentence(uncertainty["groups"], kind))
@@ -673,9 +673,9 @@ def remeasure(
     # 予測と, 測る行
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
-    bundle.require_column("外れ方の測り直し")
+    bundle.require_column("予測誤差の測り直し")
     if horizon is not None:
-        refuse_preprocessed(source, "何段も先の外れ方")
+        refuse_preprocessed(source, "何段も先の予測誤差")
     data = read_source(bundle, source, options)
     table = predict(bundle, data)
     keep = counted_rows(bundle, table, count)
@@ -684,7 +684,7 @@ def remeasure(
     part = table[keep]
     if groups is not None:
         if bundle.task == "classification":
-            raise ValueError("種類ごとの外れ方 (groups) は回帰と予測の推論パッケージ"
+            raise ValueError("種類ごとの予測誤差 (groups) は回帰と予測の推論パッケージ"
                              "だけです")
         if groups == target or groups not in table.columns:
             raise ValueError(

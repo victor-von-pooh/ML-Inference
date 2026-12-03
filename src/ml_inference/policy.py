@@ -457,7 +457,7 @@ def check_policy_spec(spec: Any) -> None:
         )
     if version > POLICY_FORMAT_VERSION:
         raise ValueError(
-            f"policy.json の版 {version} はこの ML-Inference が読める版 "
+            f"policy.json のバージョン {version} はこの ML-Inference が読めるバージョン "
             f"{POLICY_FORMAT_VERSION} より新しいです. ML-Inference を新しく"
             "してください (安全上の制約を読み違えないように止めます)"
         )

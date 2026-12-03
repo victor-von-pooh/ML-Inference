@@ -308,13 +308,13 @@ def explain(
     # 表と時系列の元の列だけ
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
-    bundle.require_column("列の効き")
+    bundle.require_column("列の重要度")
     if bundle.kind not in TABLE_KINDS:
         raise ValueError(
-            f"{bundle.kind} の推論パッケージは, 1 件の中身が列ではないので列の効きを"
+            f"{bundle.kind} の推論パッケージは, 1 件の中身が列ではないので列の重要度を"
             "求めません"
         )
-    refuse_preprocessed(source, "列の効き")
+    refuse_preprocessed(source, "列の重要度")
     rng = np.random.default_rng(seed)
     settings = lag_settings(bundle)
     data = read_source(bundle, source, options)
@@ -325,7 +325,7 @@ def explain(
     # 並べ替える前の予測
     base = predict(bundle, frame, None, batch_size, device)
     if not (base["status"] == "ok").any():
-        raise ValueError("予測できる行が無いので, 列の効きを求められません")
+        raise ValueError("予測できる行が無いので, 列の重要度を求められません")
     chosen = base["prediction"].to_numpy()
     reference = measure_of(bundle, base, chosen)
 

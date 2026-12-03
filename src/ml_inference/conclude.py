@@ -424,7 +424,7 @@ def conclude(
     rules = plain(dict(rules or {}))
     errors = check_rules(rules, task, classes, list(prediction.columns))
     if errors:
-        raise ValueError("結論の決め方の誤り: " + " / ".join(errors))
+        raise ValueError("結論の決め方のエラー: " + " / ".join(errors))
 
     # 判断, まとめ, 文
     frame = prediction.copy()

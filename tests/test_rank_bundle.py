@@ -451,7 +451,7 @@ def test_rank_bundle_format(
     # rank と版と出力の形の食い違い, 索引の大きさの違い
     info = yaml.safe_load((root / "inference.yaml").read_text())
     for change, message in (
-        ({"format_version": 7}, "rank を持つ推論パッケージは版 8"),
+        ({"format_version": 7}, "rank がある推論パッケージはバージョン 8"),
         ({"output": {"form": "vector"}}, "出力の形 ranking"),
         ({"decision": {"type": "triage"}}, "null にしてください"),
         ({"rank": {**info["rank"], "k": 0}}, "rank.k"),

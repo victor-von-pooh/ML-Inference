@@ -197,7 +197,7 @@ def item_form(dataset: ItemDataset) -> str:
     form = (dataset.info.get("target") or {}).get("kind")
     if dataset.info.get("role") != "predict" or form not in ITEM_FORMS:
         raise ValueError(
-            f"版 2 のデータセットから推論パッケージを作れるのは, 予測する (role: "
+            f"バージョン 2 のデータセットから推論パッケージを作れるのは, 予測する (role: "
             f"predict) で正解の種類が {', '.join(ITEM_FORMS)} のものだけ"
             f"です (今は role: {dataset.info.get('role')}, 正解の種類: "
             f"{form})"
@@ -323,7 +323,7 @@ def resolve_items(
         if unknown else []
     )
     if errors:
-        raise ValueError("items の誤り: " + " / ".join(errors))
+        raise ValueError("items のエラー: " + " / ".join(errors))
     resolved = (items, names)
 
     return resolved

@@ -1137,7 +1137,7 @@ def read_result(
     version = meta.get("format_version")
     if not isinstance(version, int) or version > RESULT_FORMAT_VERSION:
         raise ValueError(
-            f"format_version {version} の結果は, このライブラリ (版 "
+            f"format_version {version} の結果は, このライブラリ (バージョン "
             f"{RESULT_FORMAT_VERSION} まで) では読めません"
         )
     types = meta.get(COLUMN_TYPES_KEY)

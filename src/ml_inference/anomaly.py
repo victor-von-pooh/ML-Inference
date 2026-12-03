@@ -155,7 +155,7 @@ def check_scorer(scorer: Any) -> list[str]:
         return ["異常スコアの決め方が辞書ではありません"]
     version = scorer.get("format_version")
     if version != SCORER_VERSION:
-        return [f"異常スコアの決め方の版 {version} は読めません (版 "
+        return [f"異常スコアの決め方のバージョン {version} は読めません (バージョン "
                 f"{SCORER_VERSION} だけ)"]
     errors = [f"異常スコアの決め方に {key} がありません"
               for key in SCORER_KEYS if key not in scorer]
@@ -269,7 +269,7 @@ def read_scorer(path: Path) -> dict:
         raise ValueError(f"{path} を読めません ({error})") from error
     errors = check_scorer(scorer)
     if errors:
-        raise ValueError(f"{path} の誤り: " + " / ".join(errors))
+        raise ValueError(f"{path} のエラー: " + " / ".join(errors))
 
     return scorer
 
@@ -457,7 +457,7 @@ def check_anomaly_info(info: dict) -> list[str]:
     # 欄と出力の形
     anomaly = info.get("anomaly")
     if not isinstance(anomaly, dict):
-        return [f"版 {ANOMALY_BUNDLE_VERSION} の推論パッケージには anomaly が必要です"]
+        return [f"バージョン {ANOMALY_BUNDLE_VERSION} の推論パッケージには anomaly が必要です"]
     errors = [f"anomaly に {key} がありません"
               for key in ANOMALY_KEYS if key not in anomaly]
     unknown = [str(key) for key in anomaly if key not in ANOMALY_KEYS]
@@ -467,7 +467,7 @@ def check_anomaly_info(info: dict) -> list[str]:
     output = info.get("output") if isinstance(info.get("output"),
                                               dict) else {}
     if output.get("form") != "value":
-        errors.append(f"版 {ANOMALY_BUNDLE_VERSION} の推論パッケージの出力の形は "
+        errors.append(f"バージョン {ANOMALY_BUNDLE_VERSION} の推論パッケージの出力の形は "
                       "value (行ごとの異常スコア) にしてください")
     if errors:
         return errors
@@ -1075,7 +1075,7 @@ def make_anomaly_bundle(
     autoencoder = scorer["score"] == "autoencoder"
     if not autoencoder and pretrained is not None:
         raise ValueError("距離に基づく異常スコアの推論パッケージには pretrained を渡せ"
-                         "ません (モデルを持たない)")
+                         "ません (モデルが無い)")
     spec_dict: dict = {}
     records: list = []
     kept = None
@@ -1450,7 +1450,7 @@ def decide_anomaly(
     if missing:
         errors.append(f"予測の表に {', '.join(missing)} の列がありません")
     if errors:
-        raise ValueError("意思決定の決め方の誤り: " + " / ".join(errors))
+        raise ValueError("意思決定の決め方のエラー: " + " / ".join(errors))
 
     # 予測した行の度合いの高い順 (同じ度合いは前の行が先) の上限までの選び方
     capacity = int(decision["capacity"])

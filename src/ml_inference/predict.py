@@ -345,7 +345,7 @@ def require_split_bundle(bundle: Bundle) -> None:
     )
     if special or bundle.kind not in TABLE_KINDS:
         raise ValueError(
-            "書き出したデータセットの分割は, 表と時系列の版 1 のデータ"
+            "書き出したデータセットの分割は, 表と時系列のバージョン 1 のデータ"
             "セットの推論パッケージだけに渡せます"
         )
 
@@ -1744,7 +1744,7 @@ def predict(
         return result
     if isinstance(source, dict) and not is_split(source):
         raise ValueError(
-            "件数と種 (count, seed) はノイズだけの推論パッケージ (データセットを持たない"
+            "件数と種 (count, seed) はノイズだけの推論パッケージ (データセットが無い"
             "推論パッケージ) だけに渡せます. この推論パッケージにはデータを渡してください"
         )
     data = read_source(bundle, source, options)
@@ -2491,7 +2491,7 @@ def item_rows(
     # 場所だけ (表と ML-EDA の Data は 1 件の扱いを決められない)
     if not isinstance(source, (str, Path)):
         raise ValueError(
-            "版 2 のデータセットの推論パッケージには, 版 2 のデータセットか元の"
+            "バージョン 2 のデータセットの推論パッケージには, バージョン 2 のデータセットか元の"
             "ファイルの場所を渡してください"
         )
     path = Path(source).expanduser()

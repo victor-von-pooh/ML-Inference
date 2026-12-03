@@ -320,7 +320,7 @@ def check_estimator(estimator: Any) -> list[str]:
         return ["需要の決め方が辞書ではありません"]
     version = estimator.get("format_version")
     if version != ESTIMATOR_VERSION:
-        return [f"需要の決め方の版 {version} は読めません (版 "
+        return [f"需要の決め方のバージョン {version} は読めません (バージョン "
                 f"{ESTIMATOR_VERSION} だけ)"]
     errors = [f"需要の決め方に {key} がありません"
               for key in ESTIMATOR_KEYS if key not in estimator]
@@ -383,7 +383,7 @@ def read_estimator(path: Path) -> dict:
     estimator = read_json(path)
     errors = check_estimator(estimator)
     if errors:
-        raise ValueError(f"{path} の誤り: " + " / ".join(errors))
+        raise ValueError(f"{path} のエラー: " + " / ".join(errors))
 
     return estimator
 
@@ -600,18 +600,18 @@ def check_demand_info(info: dict) -> list[str]:
     # 欄, 受け持ち, 出力の形
     demand = info.get("demand")
     if not isinstance(demand, dict):
-        return [f"版 {DEMAND_BUNDLE_VERSION} の推論パッケージには demand が必要です"]
+        return [f"バージョン {DEMAND_BUNDLE_VERSION} の推論パッケージには demand が必要です"]
     errors = [f"demand に {key} がありません"
               for key in DEMAND_KEYS if key not in demand]
     unknown = [str(key) for key in demand if key not in DEMAND_KEYS]
     if unknown:
         errors.append(f"demand に知らない項目があります: {', '.join(unknown)}")
     if info.get("role") != "predict":
-        errors.append(f"版 {DEMAND_BUNDLE_VERSION} の推論パッケージの役割は "
+        errors.append(f"バージョン {DEMAND_BUNDLE_VERSION} の推論パッケージの役割は "
                       "predict (予測する) にしてください")
     output = info.get("output") if isinstance(info.get("output"), dict) else {}
     if output.get("form") != "distribution":
-        errors.append(f"版 {DEMAND_BUNDLE_VERSION} の推論パッケージの出力の形は "
+        errors.append(f"バージョン {DEMAND_BUNDLE_VERSION} の推論パッケージの出力の形は "
                       "distribution (分位点) にしてください")
     if errors:
         return errors
@@ -1301,7 +1301,7 @@ def order_cost(
                                  "holding_cost": holding_cost,
                                  "max_order": 0}, "")
     if errors:
-        raise ValueError("見込みの損の誤り: " + " / ".join(errors))
+        raise ValueError("見込みの損のエラー: " + " / ".join(errors))
     shortage = float(decimal_of(shortage_cost))
     holding = float(decimal_of(holding_cost))
     demand = np.asarray(demand, dtype=np.float64).reshape(-1)
@@ -2092,7 +2092,7 @@ def decide_order(
     if missing:
         errors.append(f"予測の表に {', '.join(missing)} の列がありません")
     if errors:
-        raise ValueError("意思決定の決め方の誤り: " + " / ".join(errors))
+        raise ValueError("意思決定の決め方のエラー: " + " / ".join(errors))
 
     # 予測した行の τ の分位点と発注の数
     shortage = float(decision["shortage_cost"])

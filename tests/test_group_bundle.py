@@ -744,7 +744,7 @@ def test_group_bundle_errors(
     # group と版と出力の形の食い違い
     info = yaml.safe_load((root / "inference.yaml").read_text())
     for change, message in (
-        ({"format_version": 8}, "group を持つ推論パッケージは版 9"),
+        ({"format_version": 8}, "group がある推論パッケージはバージョン 9"),
         ({"output": {"form": "vector"}}, "出力の形 cluster"),
         ({"decision": {"type": "triage"}}, "null にしてください"),
         ({"group": {**info["group"], "k": 1}}, "group.k"),
@@ -1100,7 +1100,7 @@ def test_far_errors(
     plain = {key: value for key, value in group.items() if key != "far"}
     cases: list[tuple[dict, str]] = [
         ({"group": plain}, "group.far は quantile"),
-        ({"format_version": 9}, "版 9 の推論パッケージは group.far を持てません"),
+        ({"format_version": 9}, "バージョン 9 の推論パッケージは group.far を持てません"),
         ({"group": {**group, "far": {**far, "quantile": 1.5}}},
          "group.far.quantile"),
         ({"group": {**group, "far": {**far, "rows": 0}}}, "group.far.rows"),

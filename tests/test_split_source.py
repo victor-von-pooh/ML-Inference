@@ -226,7 +226,7 @@ def test_split_errors(
 
     # 前処理の前の行が要る処理
     source = {"dataset": dataset, "split": "test"}
-    with pytest.raises(ValueError, match="列の効きは前処理の前の行"):
+    with pytest.raises(ValueError, match="列の重要度は前処理の前の行"):
         explain(path, source)
     with pytest.raises(ValueError, match="行ごとの予測の理由は"):
         explain_rows(path, source)
@@ -251,7 +251,7 @@ def test_split_refused_for_steps_and_other_bundles(tmp_path: Path) -> None:
     source = {"dataset": str(tmp_path / "ds"), "split": "test"}
     with pytest.raises(ValueError, match="何段も先の予測は前処理の前の行"):
         forecast(path, source)
-    with pytest.raises(ValueError, match="何段も先の外れ方は"):
+    with pytest.raises(ValueError, match="何段も先の予測誤差は"):
         remeasure(path, source, write=False, horizon=2)
     with pytest.raises(ValueError, match="options"):
         predict(path, read_source(load_bundle(path), source),
@@ -260,7 +260,7 @@ def test_split_refused_for_steps_and_other_bundles(tmp_path: Path) -> None:
     # 雑音だけの一式
     (tmp_path / "noise").mkdir()
     noise = diffusion_bundle(tmp_path / "noise", "ddim")
-    with pytest.raises(ValueError, match="表と時系列の版 1"):
+    with pytest.raises(ValueError, match="表と時系列のバージョン 1"):
         predict(noise, source)
 
 
