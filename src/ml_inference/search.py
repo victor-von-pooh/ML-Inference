@@ -241,7 +241,7 @@ def read_index(path: Path) -> dict:
         raise ValueError(f"{path.name} を読めません ({error})") from error
     errors = check_index(index)
     if errors:
-        raise ValueError(f"{path.name} の誤り: " + " / ".join(errors))
+        raise ValueError(f"{path.name} のエラー: " + " / ".join(errors))
 
     return index
 
@@ -521,7 +521,7 @@ def make_search_bundle(
     if ready["weights"] != wanted["weights"]:
         raise ValueError(
             f"重みの名前 {ready['weights']} が, 索引を作った重みの名前 "
-            f"{wanted['weights']} と違います (版の決まった名前を書いて"
+            f"{wanted['weights']} と違います (バージョンの決まった名前を書いて"
             "ください)"
         )
 
@@ -606,7 +606,7 @@ def check_search_info(info: dict) -> list[str]:
     # ready と出どころから読む重みが要る
     errors = []
     if info.get("ready") is None:
-        errors.append(f"版 {SEARCH_BUNDLE_VERSION} の推論パッケージには ready (既製の"
+        errors.append(f"バージョン {SEARCH_BUNDLE_VERSION} の推論パッケージには ready (既製の"
                       "モデルの出どころと前処理) が必要です")
     else:
         errors.extend(check_ready(info["ready"]))
@@ -620,7 +620,7 @@ def check_search_info(info: dict) -> list[str]:
     # search の項目と値
     search = info.get("search")
     if not isinstance(search, dict):
-        errors.append(f"版 {SEARCH_BUNDLE_VERSION} の推論パッケージには search が"
+        errors.append(f"バージョン {SEARCH_BUNDLE_VERSION} の推論パッケージには search が"
                       "必要です")
         return errors
     errors.extend(f"search に知らない項目です: {key}"
@@ -1151,7 +1151,7 @@ def decide_search(
             "ください)"
         )
     if errors:
-        raise ValueError("意思決定の決め方の誤り: " + " / ".join(errors))
+        raise ValueError("意思決定の決め方のエラー: " + " / ".join(errors))
 
     # 上位 K 件の行を返す (並べられない問いの行は空)
     k = int(decision["k"])

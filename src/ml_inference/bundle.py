@@ -778,7 +778,7 @@ class Bundle:
             )
         if self.from_ready:
             raise ValueError(
-                f"既製のモデルの推論パッケージはデータセットと外れ方の記録を持たない"
+                f"既製のモデルの推論パッケージはデータセットと予測誤差の記録が無い"
                 f"ので, {what} を使えません"
             )
         if not self.column_output:
@@ -823,7 +823,7 @@ class Bundle:
             raise ValueError(
                 f"出どころから読むノード {names} を含むモデルを組み立てられ"
                 f"ません ({type(error).__name__}: {error}). ネットワーク, "
-                "トークン (HF_TOKEN), 出どころの版が残っているかを確認して"
+                "トークン (HF_TOKEN), 出どころのバージョンが残っているかを確認して"
                 "ください"
             ) from error
         state = torch.load(
@@ -911,7 +911,7 @@ def load_sourced(
         if found != record.get("sha256") and pinned:
             raise ValueError(
                 f"既製のモデルの推論パッケージのノード {node} の出どころから読んだ重み "
-                f"({record.get('model') or ''} 版 "
+                f"({record.get('model') or ''} バージョン "
                 f"{record.get('pinned_revision')}) の hash が推論パッケージと違います "
                 f"(推論パッケージ {str(record.get('sha256'))[:12]}…, 読んだもの "
                 f"{found[:12]}…). 置いた重みのファイルが違うか, 出どころの"
@@ -922,7 +922,7 @@ def load_sourced(
                 f"ノード {node} の出どころから読んだ重み "
                 f"({record.get('hub_id') or record.get('model') or ''} "
                 f"リビジョン {record.get('pinned_revision')}) が, 推論パッケージを作ったとき"
-                "と違います. 出どころの重みが入れ替わったか, 版を固定できない"
+                "と違います. 出どころの重みが入れ替わったか, バージョンを固定できない"
                 "部品です. 予測が推論パッケージを作ったときと変わることがあります"
             )
             warnings.warn(message)
@@ -1064,35 +1064,35 @@ def check_info(info: Any) -> list[str]:
     errors.extend(check_procedure(info.get("procedure"), info))
     if info.get("items") is not None:
         if isinstance(version, int) and version < 4:
-            errors.append(f"版 {version} の推論パッケージは items を持てません")
+            errors.append(f"バージョン {version} の推論パッケージは items を持てません")
         errors.extend(check_items(info["items"]))
     if version in (NOISE_BUNDLE_VERSION, TABLE_BUNDLE_VERSION):
         errors.extend(check_noise(info))
     output = info.get("output") if isinstance(info.get("output"), dict) else {}
     if (output.get("form") == "table") != (version == TABLE_BUNDLE_VERSION):
         errors.append(
-            f"出力の形 table は版 {TABLE_BUNDLE_VERSION} のノイズだけの推論パッケージ"
-            f"だけで, 版 {TABLE_BUNDLE_VERSION} の推論パッケージの出力の形は table "
+            f"出力の形 table はバージョン {TABLE_BUNDLE_VERSION} のノイズだけの推論パッケージ"
+            f"だけで, バージョン {TABLE_BUNDLE_VERSION} の推論パッケージの出力の形は table "
             "だけです"
         )
     if info.get("ready") is not None and version not in READY_VERSIONS:
         errors.append(
-            f"ready を持つ推論パッケージは版 {READY_BUNDLE_VERSION} にしてください "
-            f"(既製の埋め込みのグループ分けは版 {READY_GROUP_BUNDLE_VERSION} か "
-            f"{READY_FAR_GROUP_BUNDLE_VERSION}, 検索は版 "
+            f"ready がある推論パッケージはバージョン {READY_BUNDLE_VERSION} にしてください "
+            f"(既製の埋め込みのグループ分けはバージョン {READY_GROUP_BUNDLE_VERSION} か "
+            f"{READY_FAR_GROUP_BUNDLE_VERSION}, 検索はバージョン "
             f"{SEARCH_BUNDLE_VERSION})"
         )
     if version == READY_BUNDLE_VERSION:
         errors.extend(check_ready_info(info))
     if (output.get("form") == "ranking") != (version in RANKING_VERSIONS):
         errors.append(
-            f"出力の形 ranking は版 {RANK_BUNDLE_VERSION} のランキングの推論パッケージと版 "
-            f"{SEARCH_BUNDLE_VERSION} の検索の推論パッケージだけで, この版の推論パッケージの出力"
+            f"出力の形 ranking はバージョン {RANK_BUNDLE_VERSION} のランキングの推論パッケージとバージョン "
+            f"{SEARCH_BUNDLE_VERSION} の検索の推論パッケージだけで, このバージョンの推論パッケージの出力"
             "の形は ranking だけです"
         )
     if info.get("rank") is not None and version != RANK_BUNDLE_VERSION:
         errors.append(
-            f"rank を持つ推論パッケージは版 {RANK_BUNDLE_VERSION} にしてください"
+            f"rank がある推論パッケージはバージョン {RANK_BUNDLE_VERSION} にしてください"
         )
     if version == RANK_BUNDLE_VERSION:
         # 並べるの一式の決まりは並べるのモジュールが持つ
@@ -1101,14 +1101,14 @@ def check_info(info: Any) -> list[str]:
         errors.extend(check_rank_info(info))
     if (output.get("form") == "cluster") != (version in GROUP_VERSIONS):
         errors.append(
-            "出力の形 cluster は版 "
+            "出力の形 cluster はバージョン "
             f"{', '.join(map(str, GROUP_VERSIONS))} のグループ分けの推論パッケージだけで, "
-            "この版の推論パッケージの出力の形は cluster だけです"
+            "このバージョンの推論パッケージの出力の形は cluster だけです"
         )
     if info.get("group") is not None and version not in GROUP_VERSIONS:
         errors.append(
-            f"group を持つ推論パッケージは版 {GROUP_BUNDLE_VERSION} (既製の埋め込みは"
-            f"版 {READY_GROUP_BUNDLE_VERSION}. 遠さの上限を持てば版 "
+            f"group がある推論パッケージはバージョン {GROUP_BUNDLE_VERSION} (既製の埋め込みは"
+            f"バージョン {READY_GROUP_BUNDLE_VERSION}. 遠さの上限を持てばバージョン "
             f"{FAR_GROUP_BUNDLE_VERSION} と {READY_FAR_GROUP_BUNDLE_VERSION})"
             " にしてください"
         )
@@ -1119,7 +1119,7 @@ def check_info(info: Any) -> list[str]:
         errors.extend(check_group_info(info))
     if info.get("anomaly") is not None and version != ANOMALY_BUNDLE_VERSION:
         errors.append(
-            f"anomaly を持つ推論パッケージは版 {ANOMALY_BUNDLE_VERSION} にしてください"
+            f"anomaly がある推論パッケージはバージョン {ANOMALY_BUNDLE_VERSION} にしてください"
         )
     if version == ANOMALY_BUNDLE_VERSION:
         # 異常の度合いの一式の決まりは異常のモジュールの受け持ち
@@ -1128,14 +1128,14 @@ def check_info(info: Any) -> list[str]:
         errors.extend(check_anomaly_info(info))
     if (output.get("form") == "effect") != (version in EFFECT_VERSIONS):
         errors.append(
-            f"出力の形 effect は版 {UPLIFT_BUNDLE_VERSION} と "
-            f"{SINGLE_UPLIFT_BUNDLE_VERSION} の効果の推論パッケージと版 "
-            f"{PRICE_BUNDLE_VERSION} の値段の推論パッケージだけで, この版の推論パッケージの出力の"
+            f"出力の形 effect はバージョン {UPLIFT_BUNDLE_VERSION} と "
+            f"{SINGLE_UPLIFT_BUNDLE_VERSION} の効果の推論パッケージとバージョン "
+            f"{PRICE_BUNDLE_VERSION} の値段の推論パッケージだけで, このバージョンの推論パッケージの出力の"
             "形は effect だけです"
         )
     if info.get("uplift") is not None and version not in UPLIFT_VERSIONS:
         errors.append(
-            f"uplift を持つ推論パッケージは版 {UPLIFT_BUNDLE_VERSION} か "
+            f"uplift がある推論パッケージはバージョン {UPLIFT_BUNDLE_VERSION} か "
             f"{SINGLE_UPLIFT_BUNDLE_VERSION} にしてください"
         )
     if version in UPLIFT_VERSIONS:
@@ -1145,7 +1145,7 @@ def check_info(info: Any) -> list[str]:
         errors.extend(check_uplift_info(info))
     if info.get("price") is not None and version != PRICE_BUNDLE_VERSION:
         errors.append(
-            f"price を持つ推論パッケージは版 {PRICE_BUNDLE_VERSION} にしてください"
+            f"price がある推論パッケージはバージョン {PRICE_BUNDLE_VERSION} にしてください"
         )
     if version == PRICE_BUNDLE_VERSION:
         # 値段の一式の決まりは値段のモジュールの受け持ち
@@ -1154,7 +1154,7 @@ def check_info(info: Any) -> list[str]:
         errors.extend(check_price_info(info))
     if info.get("demand") is not None and version != DEMAND_BUNDLE_VERSION:
         errors.append(
-            f"demand を持つ推論パッケージは版 {DEMAND_BUNDLE_VERSION} にしてください"
+            f"demand がある推論パッケージはバージョン {DEMAND_BUNDLE_VERSION} にしてください"
         )
     if version == DEMAND_BUNDLE_VERSION:
         # 需要の一式の決まりは需要のモジュールの受け持ち
@@ -1163,7 +1163,7 @@ def check_info(info: Any) -> list[str]:
         errors.extend(check_demand_info(info))
     if info.get("search") is not None and version != SEARCH_BUNDLE_VERSION:
         errors.append(
-            f"search を持つ推論パッケージは版 {SEARCH_BUNDLE_VERSION} にしてください"
+            f"search がある推論パッケージはバージョン {SEARCH_BUNDLE_VERSION} にしてください"
         )
     if version == SEARCH_BUNDLE_VERSION:
         # 検索の一式の決まりは検索のモジュールの受け持ち
@@ -1190,7 +1190,7 @@ def check_ready_info(info: dict) -> list[str]:
     """
     # ready が要り, データセット, items, 手順を持たない
     if info.get("ready") is None:
-        return [f"版 {READY_BUNDLE_VERSION} の推論パッケージには ready (既製のモデル"
+        return [f"バージョン {READY_BUNDLE_VERSION} の推論パッケージには ready (既製のモデル"
                 "の出どころと前処理) が必要です"]
     errors = check_ready(info["ready"])
     held = [k for k in ("dataset", "items", "procedure", "decision",
@@ -1199,7 +1199,7 @@ def check_ready_info(info: dict) -> list[str]:
     if held:
         errors.append(
             f"既製のモデルの推論パッケージの {', '.join(held)} は null にしてください "
-            "(データセットと正解を持たず, 学習しないため)"
+            "(データセットと正解が無く, 学習しないため)"
         )
 
     # 出力は種類の名前の表を持つ分類か幅の決まった埋め込み, 入力は画像,
@@ -1295,11 +1295,11 @@ def check_noise(info: dict) -> list[str]:
     version = info.get("format_version")
     if info.get("dataset") is not None:
         errors.append(
-            f"版 {version} の推論パッケージは dataset を持てません "
-            "(ノイズだけの推論パッケージだけを書く版)"
+            f"バージョン {version} の推論パッケージは dataset を持てません "
+            "(ノイズだけの推論パッケージだけを書くバージョン)"
         )
     if info.get("items") is not None:
-        errors.append(f"版 {version} の推論パッケージは items を持てません")
+        errors.append(f"バージョン {version} の推論パッケージは items を持てません")
     procedure = info.get("procedure")
     name = procedure.get("name") if isinstance(procedure, dict) else None
     if name is None:
@@ -1407,7 +1407,7 @@ def check_kinds(info: dict) -> list[str]:
         if not isinstance(target, dict) or not isinstance(
             target.get("kind"), str
         ):
-            errors.append("target は kind (文字) を持つ辞書にしてください")
+            errors.append("target は kind (文字) がある辞書にしてください")
         elif target.get("origin") is not None:
             origin = target["origin"]
             if not isinstance(origin, dict) or origin.get("type") not in (
@@ -1640,7 +1640,7 @@ def check_pretrained(records: Any) -> list[str]:
         ):
             errors.append(
                 "model.pretrained の記録は node と place "
-                f"({', '.join(PLACES)}) を持つ辞書にしてください"
+                f"({', '.join(PLACES)}) がある辞書にしてください"
             )
         elif record["place"] == "source" and not record.get("sha256"):
             errors.append(
@@ -1681,12 +1681,12 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
     version = info.get("format_version") if isinstance(info, dict) else None
     if isinstance(version, int) and version > BUNDLE_FORMAT_VERSION:
         raise ValueError(
-            f"format_version {version} の推論パッケージは, このライブラリ (版 "
+            f"format_version {version} の推論パッケージは, このライブラリ (バージョン "
             f"{BUNDLE_FORMAT_VERSION} まで) では読めません"
         )
     errors = check_info(info)
     if errors:
-        raise ValueError("inference.yaml の誤り: " + " / ".join(errors))
+        raise ValueError("inference.yaml のエラー: " + " / ".join(errors))
 
     # モデルの定義 (部品は登録簿から引くだけ. 名前から何も読み込まない)
     # と前処理 (データセットの説明とレシピ)
@@ -1780,7 +1780,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
         ) else None
         errors = check_calibrate(info["calibrate"], classes)
         if errors:
-            raise ValueError("inference.yaml の誤り: " + " / ".join(errors))
+            raise ValueError("inference.yaml のエラー: " + " / ".join(errors))
     names = set(node_items(spec))
     for record in (info.get("model") or {}).get("pretrained") or []:
         if record["node"] not in names:
@@ -1854,23 +1854,23 @@ def check_items_bundle(bundle: Bundle) -> None:
     data_version = bundle.dataset.info.get("format_version")
     if (data_version in ITEMS_FORMAT_VERSIONS) != (items is not None):
         raise ValueError(
-            "版 2 と 3 のデータセットの推論パッケージには items が必要です. "
-            "版 1 のデータセットの推論パッケージは items を持てません"
+            "バージョン 2 と 3 のデータセットの推論パッケージには items が必要です. "
+            "バージョン 1 のデータセットの推論パッケージは items を持てません"
         )
     if items is None and info.get("format_version") == ITEMS_BUNDLE_VERSION:
         raise ValueError(
-            f"版 {ITEMS_BUNDLE_VERSION} の推論パッケージには items (版 2 のデータ"
+            f"バージョン {ITEMS_BUNDLE_VERSION} の推論パッケージには items (バージョン 2 のデータ"
             "セットの 1 件の扱い) が必要です"
         )
     if items is None:
         return
     if info.get("format_version") != ITEMS_BUNDLE_VERSION:
         raise ValueError(
-            f"items を持つ推論パッケージは版 {ITEMS_BUNDLE_VERSION} にしてください"
+            f"items がある推論パッケージはバージョン {ITEMS_BUNDLE_VERSION} にしてください"
         )
     if bundle.form not in ITEM_FORMS:
         raise ValueError(
-            f"版 2 のデータセットの推論パッケージの出力の形は {', '.join(ITEM_FORMS)}"
+            f"バージョン 2 のデータセットの推論パッケージの出力の形は {', '.join(ITEM_FORMS)}"
             f" だけです (今は {bundle.form})"
         )
 
@@ -1972,7 +1972,7 @@ def read_dataset(
     if not isinstance(version, int) or version > DATASET_FORMAT_VERSION:
         raise ValueError(
             f"format_version {version} のデータセットは, 入っている ML-EDA "
-            f"(版 {DATASET_FORMAT_VERSION} と "
+            f"(バージョン {DATASET_FORMAT_VERSION} と "
             f"{' と '.join(str(v) for v in ITEMS_FORMAT_VERSIONS)}) では"
             "読めません"
         )
@@ -2033,7 +2033,7 @@ def bundle_notes(
         version = run.get("format_version")
         if isinstance(version, int) and version > RUN_FORMAT_VERSION:
             notes.append(
-                f"実験の run.json は新しい版 ({version}) です. 読める項目だけを"
+                f"実験の run.json は新しいバージョン ({version}) です. 読める項目だけを"
                 "記録しました"
             )
         if run.get("status") not in (None, "completed"):
@@ -2197,7 +2197,7 @@ def make_bundle(
         full = read_dataset(data_dir, frames=True)
     if isinstance(full, ItemDataset):
         if target_scale is not None:
-            raise ValueError("版 2 のデータセットの推論パッケージに target_scale は"
+            raise ValueError("バージョン 2 のデータセットの推論パッケージに target_scale は"
                              "使えません")
         kinds, item_info = item_fields(
             full, role, form, output_options, target, items
@@ -2205,7 +2205,7 @@ def make_bundle(
         check_point_count(spec_dict, inputs, item_info)
     elif data_dir is not None:
         if items is not None:
-            raise ValueError("items は版 2 のデータセットの推論パッケージだけに使え"
+            raise ValueError("items はバージョン 2 のデータセットの推論パッケージだけに使え"
                              "ます")
         if isinstance(target_scale, str):
             target_scale = train_scale(full, target_scale)
@@ -2274,7 +2274,7 @@ def make_bundle(
             bundle.column_output and bundle.form == "class"
         ):
             raise ValueError(
-                "確率の補正 (calibrate) は, 版 1 のデータセットの分類の推論パッケージ"
+                "確率の補正 (calibrate) は, バージョン 1 のデータセットの分類の推論パッケージ"
                 f"だけに使えます (今は出力の形 {bundle.form})"
             )
         # 結論と意思決定の決め方は重い推論の前に確かめる (列の出力だけ)
@@ -2283,7 +2283,7 @@ def make_bundle(
         if conclusion:
             errors = check_rules(conclusion, bundle.task, bundle.classes)
             if errors:
-                raise ValueError("結論の決め方の誤り: " + " / ".join(errors))
+                raise ValueError("結論の決め方のエラー: " + " / ".join(errors))
         if decision:
             from ml_inference.decision import check_decision
 
@@ -2297,7 +2297,7 @@ def make_bundle(
                 )
             if errors:
                 raise ValueError(
-                    "意思決定の決め方の誤り: " + " / ".join(errors)
+                    "意思決定の決め方のエラー: " + " / ".join(errors)
                 )
         if bundle.from_items:
             check_item_sample(bundle, full)
@@ -2511,7 +2511,7 @@ def make_ready_bundle(
         if conclusion:
             errors = check_rules(conclusion, bundle.task, bundle.classes)
             if errors:
-                raise ValueError("結論の決め方の誤り: " + " / ".join(errors))
+                raise ValueError("結論の決め方のエラー: " + " / ".join(errors))
         check_ready_sample(bundle)
     except Exception:
         shutil.rmtree(writing, ignore_errors=True)
@@ -2842,7 +2842,7 @@ def noise_fields(
         output["columns"] = plain(read_table_columns(output["columns"]))
         errors = check_table_columns(output["columns"])
         if errors:
-            raise ValueError("列のエンコードの誤り: " + " / ".join(errors))
+            raise ValueError("列のエンコードのエラー: " + " / ".join(errors))
         output.setdefault("shape", [table_width(output["columns"])])
     fields = {
         "role": role or "generate",
@@ -2851,7 +2851,7 @@ def noise_fields(
     }
     errors = check_kinds(fields)
     if errors:
-        raise ValueError("出力の形の誤り: " + " / ".join(errors))
+        raise ValueError("出力の形のエラー: " + " / ".join(errors))
 
     # 入力が 1 つで省いたら手順の中身
     plan = dict(inputs or {})
@@ -2991,7 +2991,7 @@ def measure_column(
         info["uncertainty"] = measure_uncertainty(bundle, dataset)
     except Exception as error:
         info["uncertainty"] = None
-        info["notes"].append(f"予測の外れ方を測れませんでした ({error})")
+        info["notes"].append(f"予測誤差を測れませんでした ({error})")
 
 
 def output_fields(
@@ -3057,7 +3057,7 @@ def output_fields(
     }
     errors = check_kinds(fields)
     if errors:
-        raise ValueError("出力の形の誤り: " + " / ".join(errors))
+        raise ValueError("出力の形のエラー: " + " / ".join(errors))
 
     return fields
 

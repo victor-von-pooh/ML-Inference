@@ -716,7 +716,7 @@ def test_demand_sources(
     path = run / "demand_estimator.json"
     estimator = json.loads(path.read_text("utf-8"))
     for change, words in (
-        ({"format_version": 2}, "版 2"),
+        ({"format_version": 2}, "バージョン 2"),
         ({"features": ["category", "stock"]}, "予測に使う列に stock"),
         ({"levels": [0.5, 0.1]}, "小さい順"),
         ({"levels": [0, 0.5]}, "levels"),
@@ -783,7 +783,7 @@ def test_demand_sources(
     monkeypatch.undo()
     path = tmp_path / "bundle" / "inference.yaml"
     info = yaml.safe_load(path.read_text("utf-8"))
-    for change, words in (({"format_version": 13}, "demand を持つ推論パッケージ"),
+    for change, words in (({"format_version": 13}, "demand がある推論パッケージ"),
                           ({"output": {"form": "value"}}, "distribution"),
                           ({"role": "effect"}, "役割"),
                           ({"output": {"form": "distribution",

@@ -285,11 +285,11 @@ def test_table_bundle_versions(
     path = table_bundle(tmp_path, "table")
     original = read_info(path)
     rewrite(path, {**original, "format_version": 5})
-    with pytest.raises(ValueError, match="版 7"):
+    with pytest.raises(ValueError, match="バージョン 7"):
         load_bundle(path)
     rewrite(path, {**original, "output": {"form": "vector",
                                           "shape": [16]}})
-    with pytest.raises(ValueError, match="版 7"):
+    with pytest.raises(ValueError, match="バージョン 7"):
         load_bundle(path)
     rewrite(path, {**original, "output": {**original["output"],
                                           "shape": [15]}})

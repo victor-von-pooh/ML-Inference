@@ -499,7 +499,7 @@ def test_anomaly_sources(
     # 成果物の版と形の誤り
     run = write_anomaly_run(tmp_path / "b", raw, "distance")
     scorer = json.loads((run / "anomaly_scorer.json").read_text("utf-8"))
-    for change, words in (({"format_version": 2}, "版 2"),
+    for change, words in (({"format_version": 2}, "バージョン 2"),
                           ({"capacity": 0}, "capacity"),
                           ({"model": {"input": "x", "output": "recon"}},
                            "model"),
@@ -534,7 +534,7 @@ def test_anomaly_sources(
     monkeypatch.undo()
     path = tmp_path / "bundle" / "inference.yaml"
     info = yaml.safe_load(path.read_text("utf-8"))
-    for change, words in (({"format_version": 10}, "anomaly を持つ推論パッケージ"),
+    for change, words in (({"format_version": 10}, "anomaly がある推論パッケージ"),
                           ({"output": {"form": "class"}}, "value")):
         path.write_text(yaml.safe_dump({**info, **change},
                                        allow_unicode=True), encoding="utf-8")

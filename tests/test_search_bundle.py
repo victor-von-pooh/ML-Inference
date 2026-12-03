@@ -416,7 +416,7 @@ def test_search_errors(
     info = yaml.safe_load(file.read_text("utf-8"))
     cases = [
         ({**info, "ready": None}, "ready"),
-        ({**info, "format_version": 8}, "search を持つ推論パッケージは版 15"),
+        ({**info, "format_version": 8}, "search がある推論パッケージはバージョン 15"),
         ({**info, "search": {**info["search"], "k": 0}}, "search.k"),
         ({**info, "search": {**info["search"], "evaluation": None}},
          "search.evaluation"),

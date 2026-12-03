@@ -138,7 +138,7 @@ def check_rank_info(info: dict) -> list[str]:
     # rank が要り, データセット, items, 手順, 正解, 意思決定を持たない
     rank = info.get("rank")
     if not isinstance(rank, dict):
-        return [f"版 {RANK_BUNDLE_VERSION} の推論パッケージには rank (番号の表とアイテム"
+        return [f"バージョン {RANK_BUNDLE_VERSION} の推論パッケージには rank (番号の表とアイテム"
                 "の埋め込みの索引) が必要です"]
     errors = []
     unknown = [str(k) for k in rank if k not in RANK_KEYS]
@@ -165,7 +165,7 @@ def check_rank_info(info: dict) -> list[str]:
     if held:
         errors.append(
             f"ランキングの推論パッケージの {', '.join(held)} は null にしてください "
-            "(データセットと正解を持たないため)"
+            "(データセットと正解が無いため)"
         )
     if info.get("conclusion"):
         errors.append("ランキングの推論パッケージは結論の決め方の既定値を持てません")
@@ -613,7 +613,7 @@ def make_rank_bundle(
     named = {**RANK_COLUMNS, **dict(columns or {})}
     errors = check_columns(named)
     if errors:
-        raise ValueError("反応の表の列の誤り: " + " / ".join(errors))
+        raise ValueError("反応の表の列のエラー: " + " / ".join(errors))
 
     # 重み, 定義, 番号の表と, 入力と出力の約束
     source, spec_source, index_file, run = rank_sources(weights, spec, index)
@@ -790,7 +790,7 @@ def request_users(bundle: Bundle, source: Any) -> list:
     ):
         raise ValueError(
             "ランキングの推論パッケージには, 利用者の値の並びか, 利用者の列 "
-            f"({column}) を持つ表を渡してください"
+            f"({column}) がある表を渡してください"
         )
     users = list(source.tolist() if hasattr(source, "tolist") else source)
 

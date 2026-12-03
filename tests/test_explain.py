@@ -249,7 +249,7 @@ def test_text_bundle_is_rejected(tmp_path: Path) -> None:
     }
     weights = save_weights(spec, tmp_path / "w.pt")
     make_bundle(tmp_path / "bundle", spec, tmp_path / "ds", weights)
-    with pytest.raises(ValueError, match="列の効き"):
+    with pytest.raises(ValueError, match="列の重要度"):
         explain(tmp_path / "bundle", source)
     with pytest.raises(ValueError, match="行ごとの理由"):
         explain_rows(tmp_path / "bundle", source)

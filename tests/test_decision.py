@@ -604,7 +604,7 @@ def test_default_decision(tmp_path: Path) -> None:
     frame = pd.DataFrame({"x": [1.0, -1.0]})
     assert "decision" in infer(tmp_path / "with", frame)
     assert "decision" not in infer(tmp_path / "with", frame, decision={})
-    with pytest.raises(ValueError, match="意思決定の決め方の誤り"):
+    with pytest.raises(ValueError, match="意思決定の決め方のエラー"):
         make_bundle(tmp_path / "bad", tmp_path / "bundle" / "model_spec.yaml",
                     tmp_path / "ds", tmp_path / "w.pt",
                     decision={"type": "quantity", "under_cost": 1,

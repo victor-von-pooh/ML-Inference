@@ -636,7 +636,7 @@ def test_uplift_sources(
     path = run / "uplift_estimator.json"
     estimator = json.loads(path.read_text("utf-8"))
     model = estimator["model"]
-    for change, words in (({"format_version": 2}, "版 2"),
+    for change, words in (({"format_version": 2}, "バージョン 2"),
                           ({"outcome": ["binary"]}, "outcome"),
                           ({"learner": "x_learner"}, "learner"),
                           ({"learner": "s_learner"}, "input, outcome の"),
@@ -700,7 +700,7 @@ def test_uplift_sources(
     monkeypatch.undo()
     path = tmp_path / "bundle" / "inference.yaml"
     info = yaml.safe_load(path.read_text("utf-8"))
-    for change, words in (({"format_version": 11}, "uplift を持つ推論パッケージ"),
+    for change, words in (({"format_version": 11}, "uplift がある推論パッケージ"),
                           ({"output": {"form": "value"}}, "effect"),
                           ({"role": "predict"}, "役割"),
                           ({"uplift": {**info["uplift"],

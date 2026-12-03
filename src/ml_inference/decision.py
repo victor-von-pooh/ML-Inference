@@ -462,8 +462,8 @@ def residual_samples(bundle: Bundle) -> tuple[str, np.ndarray]:
     kind = uncertainty.get("kind")
     if not kind or not uncertainty.get(kind):
         raise ValueError(
-            "この推論パッケージは予測の外れ方を残していません. 量を決めるには推論パッケージを"
-            "作り直してください (版 2 から外れ方を測る)"
+            "この推論パッケージは予測誤差を残していません. 量を決めるには推論パッケージを"
+            "作り直してください (バージョン 2 から予測誤差を測る)"
         )
     samples = (kind, np.asarray(uncertainty[kind], dtype=float))
 
@@ -624,22 +624,22 @@ def group_notes(grouped: dict) -> list[str]:
         return notes
     if grouped.get("absent"):
         notes.append(
-            f"外れ方は {column} ごとに測ってあるが, 予測の表に {column} の"
-            "列が無いので, 全ての行で 1 つの外れ方を当てた"
+            f"予測誤差は {column} ごとに測ってあるが, 予測の表に {column} の"
+            "列が無いので, 全ての行で 1 つの予測誤差を当てた"
         )
         return notes
     notes.append(
-        f"外れ方は {column} ごとに測ったものを当てた "
+        f"予測誤差は {column} ごとに測ったものを当てた "
         f"({grouped.get('grouped', 0):,} 行"
         + (f". 記録に無い {column} と欠損値の "
-           f"{grouped['fallback']:,} 行は全ての行の外れ方"
+           f"{grouped['fallback']:,} 行は全ての行の予測誤差"
            if grouped.get("fallback") else "")
         + ")"
     )
     if grouped.get("broken"):
         notes.append(
-            f"{column} の {', '.join(sorted(grouped['broken']))} の外れ方の"
-            "記録は 99 個の分位点の数でないので使わず, 全ての行の外れ方を"
+            f"{column} の {', '.join(sorted(grouped['broken']))} の予測誤差の"
+            "記録は 99 個の分位点の数でないので使わず, 全ての行の予測誤差を"
             "当てた"
         )
     if grouped.get("few"):
@@ -649,7 +649,7 @@ def group_notes(grouped: dict) -> list[str]:
             )
         )
         notes.append(
-            f"{column} の {few} の外れ方は {COARSE_ROWS} 行より少ない行で"
+            f"{column} の {few} の予測誤差は {COARSE_ROWS} 行より少ない行で"
             "測ったので粗い"
         )
 
@@ -1191,7 +1191,7 @@ def caveats(
     rows = uncertainty.get("rows")
     if rows is not None and rows < 100:
         notes.append(
-            f"外れ方と確率の当たり具合は {rows} 行だけで測ったので粗い"
+            f"予測誤差と確率の当たり具合は {rows} 行だけで測ったので粗い"
         )
 
     # 量: 1 期間, 外れ方の記録, 打ち切られた需要, 何段も先の予測
@@ -1205,26 +1205,26 @@ def caveats(
         if below and summary["tau_min"] is not None:
             level = int(np.clip(round(summary["tau_min"] * 100), 1, 99))
             notes.append(
-                f"外れ方は"
+                f"予測誤差は"
                 f"{SPLIT_NAMES.get(uncertainty.get('split'), '検証用')}"
                 f"の分割で測った. {level}"
                 f" % の点を, テスト用の分割の実際の値が下回ったのは "
                 f"{below[level - 1] * 100:.0f} %"
-                + (" (外れ方を小さく見積もっている. 量は少なめ)"
+                + (" (予測誤差を小さく見積もっている. 量は少なめ)"
                    if below[level - 1] < level / 100 - 0.05 else "")
             )
         elif uncertainty.get("split") == "recent":
             notes.append(
-                f"外れ方は渡した実績の {uncertainty.get('rows', 0):,} 行で"
+                f"予測誤差は渡した実績の {uncertainty.get('rows', 0):,} 行で"
                 "測り直した (その後に傾向が変われば, また測り直す)"
             )
         if uncertainty.get("kind") == "absolute":
             notes.append(
-                "外れ方は水準に依らない差で持っている (大きな行では外れ方"
+                "予測誤差は水準に依らない差で持っている (大きな行では予測誤差"
                 "を小さく, 小さな行では大きく見積もりうる)"
             )
         notes.append(
-            "過去の値が欠品などで抑えられていたなら, 学習した需要と外れ方"
+            "過去の値が欠品などで抑えられていたなら, 学習した需要と予測誤差"
             "は小さめで, 量も少なめ"
         )
         notes.extend(group_notes(summary.get("by_group") or {}))
@@ -1232,15 +1232,15 @@ def caveats(
             pd.to_numeric(prediction["step"], errors="coerce") > 1
         ).any():
             notes.append(
-                "2 段目より先の予測には, 段ごとに測った外れ方を当てた ("
+                "2 段目より先の予測には, 段ごとに測った予測誤差を当てた ("
                 f"{max_step(uncertainty)} 段まで. それより先は最も先の段の"
-                "外れ方"
-                + (". 段ごとの外れ方は種類で分けない"
+                "予測誤差"
+                + (". 段ごとの予測誤差は種類で分けない"
                    if (summary.get("by_group") or {}).get("grouped") else "")
                 + ")"
                 if summary.get("by_step") else
-                "2 段目より先の予測にも 1 つ先の外れ方を当てている (先の段"
-                "ほど外れ方は大きく, 量は少なめ. 実績で段ごとの外れ方を"
+                "2 段目より先の予測にも 1 つ先の予測誤差を当てている (先の段"
+                "ほど予測誤差は大きく, 量は少なめ. 実績で段ごとの予測誤差を"
                 "測り直せる)"
             )
         return notes
@@ -1342,8 +1342,8 @@ def sentences_of(
         tau = range_text(summary["tau_min"], summary["tau_max"], True)
         sentences = [
             f"足りない損 {decision['under_cost']} と余る損 "
-            f"{decision['over_cost']}, 予測の外れ方の記録が正しいとすれば, "
-            f"損が最も小さいのは {target} の外れ方の {tau} の点まで置くこと",
+            f"{decision['over_cost']}, 予測誤差の記録が正しいとすれば, "
+            f"損が最も小さいのは {target} の予測誤差の {tau} の点まで置くこと",
             f"{rows:,} 行のうち {summary['acting']:,} 行に, 合計 "
             f"{amount_text(summary['amount'])} を足す",
             f"その前提での見込みの損は {amount_text(summary['expected_cost'])}"
@@ -1442,7 +1442,7 @@ def decide(
         decision, bundle, list(prediction.columns), with_current=False
     )
     if errors:
-        raise ValueError("意思決定の決め方の誤り: " + " / ".join(errors))
+        raise ValueError("意思決定の決め方のエラー: " + " / ".join(errors))
 
     # 予測し, 損得の値が揃った行だけを決める
     kind = decision["type"]
@@ -2119,10 +2119,10 @@ def backtest(
     bundle.require_column("バックテスト")
     errors = check_decision(decision, bundle, with_current=False)
     if errors:
-        raise ValueError("意思決定の決め方の誤り: " + " / ".join(errors))
+        raise ValueError("意思決定の決め方のエラー: " + " / ".join(errors))
     errors = check_guard(guard, str(decision["type"]))
     if errors:
-        raise ValueError("ガードレール指標の誤り: " + " / ".join(errors))
+        raise ValueError("ガードレール指標のエラー: " + " / ".join(errors))
     table = predict(bundle, source, options)
     target = bundle.dataset.info.get("target")
     if target not in table.columns:

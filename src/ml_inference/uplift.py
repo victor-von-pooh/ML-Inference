@@ -171,7 +171,7 @@ def check_estimator(estimator: Any) -> list[str]:
         return ["効果の決め方が辞書ではありません"]
     version = estimator.get("format_version")
     if version != ESTIMATOR_VERSION:
-        return [f"効果の決め方の版 {version} は読めません (版 "
+        return [f"効果の決め方のバージョン {version} は読めません (バージョン "
                 f"{ESTIMATOR_VERSION} だけ)"]
     errors = [f"効果の決め方に {key} がありません"
               for key in ESTIMATOR_KEYS if key not in estimator]
@@ -263,7 +263,7 @@ def read_estimator(path: Path) -> dict:
         raise ValueError(f"{path} を読めません ({error})") from error
     errors = check_estimator(estimator)
     if errors:
-        raise ValueError(f"{path} の誤り: " + " / ".join(errors))
+        raise ValueError(f"{path} のエラー: " + " / ".join(errors))
 
     return estimator
 
@@ -545,7 +545,7 @@ def check_uplift_info(info: dict) -> list[str]:
                    if value == version)
     uplift = info.get("uplift")
     if not isinstance(uplift, dict):
-        return [f"版 {version} の推論パッケージには uplift が必要です"]
+        return [f"バージョン {version} の推論パッケージには uplift が必要です"]
     keys = uplift_keys(learner)
     errors = [f"uplift に {key} がありません"
               for key in keys if key not in uplift]
@@ -554,12 +554,12 @@ def check_uplift_info(info: dict) -> list[str]:
         errors.append(f"uplift に知らない項目があります: "
                       f"{', '.join(unknown)}")
     if info.get("role") != "effect":
-        errors.append(f"版 {version} の推論パッケージの役割は effect (効果を"
+        errors.append(f"バージョン {version} の推論パッケージの役割は effect (効果を"
                       "見積もる) にしてください")
     if errors:
         return errors
     if uplift["learner"] != learner:
-        errors.append(f"版 {version} の推論パッケージの uplift.learner は {learner} "
+        errors.append(f"バージョン {version} の推論パッケージの uplift.learner は {learner} "
                       "にしてください")
 
     # 結果の種類, ファイルの名前, 配る数の上限と K
@@ -1871,7 +1871,7 @@ def decide_uplift(
     if missing:
         errors.append(f"予測の表に {', '.join(missing)} の列がありません")
     if errors:
-        raise ValueError("意思決定の決め方の誤り: " + " / ".join(errors))
+        raise ValueError("意思決定の決め方のエラー: " + " / ".join(errors))
 
     # 予測した行の効果の高い順 (同じ効果は前の行が先) の, 上限までの効果
     # が正の行

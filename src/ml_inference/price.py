@@ -238,7 +238,7 @@ def check_estimator(estimator: Any) -> list[str]:
         return ["値段の決め方が辞書ではありません"]
     version = estimator.get("format_version")
     if version != ESTIMATOR_VERSION:
-        return [f"値段の決め方の版 {version} は読めません (版 "
+        return [f"値段の決め方のバージョン {version} は読めません (バージョン "
                 f"{ESTIMATOR_VERSION} だけ)"]
     errors = [f"値段の決め方に {key} がありません"
               for key in ESTIMATOR_KEYS if key not in estimator]
@@ -315,7 +315,7 @@ def read_estimator(path: Path) -> dict:
     estimator = read_json(path)
     errors = check_estimator(estimator)
     if errors:
-        raise ValueError(f"{path} の誤り: " + " / ".join(errors))
+        raise ValueError(f"{path} のエラー: " + " / ".join(errors))
 
     return estimator
 
@@ -530,14 +530,14 @@ def check_price_info(info: dict) -> list[str]:
     # 欄, 受け持ち
     price = info.get("price")
     if not isinstance(price, dict):
-        return [f"版 {PRICE_BUNDLE_VERSION} の推論パッケージには price が必要です"]
+        return [f"バージョン {PRICE_BUNDLE_VERSION} の推論パッケージには price が必要です"]
     errors = [f"price に {key} がありません"
               for key in PRICE_KEYS if key not in price]
     unknown = [str(key) for key in price if key not in PRICE_KEYS]
     if unknown:
         errors.append(f"price に知らない項目があります: {', '.join(unknown)}")
     if info.get("role") != "effect":
-        errors.append(f"版 {PRICE_BUNDLE_VERSION} の推論パッケージの役割は "
+        errors.append(f"バージョン {PRICE_BUNDLE_VERSION} の推論パッケージの役割は "
                       "effect (効果を見積もる) にしてください")
     if errors:
         return errors
@@ -1019,7 +1019,7 @@ def profit_lift(
     elif not (np.isfinite(cost).all() and (cost >= 0).all()):
         errors.append("原価は 0 以上の有限の数にしてください")
     if errors:
-        raise ValueError("見込みの利益の比べの誤り: " + " / ".join(errors))
+        raise ValueError("見込みの利益の比べのエラー: " + " / ".join(errors))
 
     # 候補ごとの見込みの利益と, 選んだ候補
     changes = [float(c) for c in candidates]
@@ -1860,7 +1860,7 @@ def decide_price(
     if missing:
         errors.append(f"予測の表に {', '.join(missing)} の列がありません")
     if errors:
-        raise ValueError("意思決定の決め方の誤り: " + " / ".join(errors))
+        raise ValueError("意思決定の決め方のエラー: " + " / ".join(errors))
 
     # 予測した行の候補ごとの予測した数 (元の列から求め直す)
     changes = list(decision["candidates"])

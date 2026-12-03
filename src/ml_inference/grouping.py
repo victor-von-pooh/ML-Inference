@@ -263,7 +263,7 @@ def read_centers(path: Path) -> dict:
         errors.append("centers は (グループの数, 埋め込みの幅) の数の並びにして"
                       "ください")
     if errors:
-        raise ValueError(f"{path.name} の誤り: " + " / ".join(errors))
+        raise ValueError(f"{path.name} のエラー: " + " / ".join(errors))
     found = {"k": int(k), "encoding": loaded.get("encoding"),
              "ready": loaded.get("ready"), "centers": centers}
 
@@ -515,7 +515,7 @@ def check_group_info(info: dict) -> list[str]:
     ready = version in READY_GROUP_VERSIONS
     group = info.get("group")
     if not isinstance(group, dict):
-        return [f"版 {version} の推論パッケージには group (グループの中心) が必要です"]
+        return [f"バージョン {version} の推論パッケージには group (グループの中心) が必要です"]
     errors = []
     unknown = [str(k) for k in group if k not in GROUP_KEYS]
     if unknown:
@@ -552,8 +552,8 @@ def check_group_info(info: dict) -> list[str]:
         errors.extend(check_far(group.get("far"), group.get("k")))
     elif group.get("far") is not None:
         errors.append(
-            f"版 {version} の推論パッケージは group.far を持てません (遠さの上限を持つ"
-            f"推論パッケージは版 {FAR_GROUP_BUNDLE_VERSION} か "
+            f"バージョン {version} の推論パッケージは group.far を持てません (遠さの上限がある"
+            f"推論パッケージはバージョン {FAR_GROUP_BUNDLE_VERSION} か "
             f"{READY_FAR_GROUP_BUNDLE_VERSION})"
         )
     if ready:
@@ -565,7 +565,7 @@ def check_group_info(info: dict) -> list[str]:
     if held:
         errors.append(
             f"グループ分けの推論パッケージの {', '.join(held)} は null にしてください "
-            "(データセットと正解を持たないため)"
+            "(データセットと正解が無いため)"
         )
     if info.get("conclusion"):
         errors.append("グループ分けの推論パッケージは結論の決め方の既定値を持てません")
@@ -600,7 +600,7 @@ def check_ready_group(info: dict) -> list[str]:
     # ready が要り, 重みは出どころから. 符号化した行の幅を持たず, 行を
     # 見分ける列と群の要約の列は画像の読み込みの表の列
     if info.get("ready") is None:
-        return [f"版 {info.get('format_version')} の推論パッケージには ready (既製の"
+        return [f"バージョン {info.get('format_version')} の推論パッケージには ready (既製の"
                 "モデルの出どころと前処理) が必要です"]
     errors = check_ready(info["ready"])
     model = info.get("model") if isinstance(info.get("model"), dict) else {}
