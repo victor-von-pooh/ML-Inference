@@ -72,7 +72,7 @@ def write_artifacts(
     found: dict
         photos (索引の写真), artifacts (成果物), sha256 (重みの hash)
     """
-    # 索引の写真と, 埋め込みの一式での埋め込み
+    # 索引の写真と, 埋め込みの推論パッケージでの埋め込み
     monkeypatch.setitem(READY_LIBRARIES, "test", tiny_weights)
     photos = root / "photos"
     for label, name, color in PHOTOS:
@@ -111,7 +111,7 @@ def write_artifacts(
 @pytest.fixture
 def search(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     """
-    成果物から検索の一式を作り, 問いの写真を書く関数
+    成果物から検索の推論パッケージを作り, 問いの写真を書く関数
 
     Parameters
     ----------
@@ -140,13 +140,13 @@ def search(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
 
 def test_make_search_bundle(search: dict) -> None:
     """
-    バージョン 15 の一式が, 既製のモデルの出どころと索引と骨組みの評価を持つことを
+    バージョン 15 の推論パッケージが, 既製のモデルの出どころと索引と骨組みの評価を持つことを
     確かめる関数
 
     Parameters
     ----------
     search: dict
-        検索の一式
+        検索の推論パッケージ
 
     Returns
     ----------
@@ -183,7 +183,7 @@ def test_predict_search(search: dict) -> None:
     Parameters
     ----------
     search: dict
-        検索の一式
+        検索の推論パッケージ
 
     Returns
     ----------
@@ -227,7 +227,7 @@ def test_infer_and_decide_search(search: dict, tmp_path: Path) -> None:
     Parameters
     ----------
     search: dict
-        検索の一式
+        検索の推論パッケージ
 
     Returns
     ----------
@@ -297,13 +297,13 @@ def test_search_over_latency(search: dict) -> None:
     Parameters
     ----------
     search: dict
-        検索の一式
+        検索の推論パッケージ
 
     Returns
     ----------
     None
     """
-    # 上限をとても小さくした一式
+    # 上限をとても小さくした推論パッケージ
     bundle = search["bundle"]
     file = bundle / "inference.yaml"
     info = yaml.safe_load(file.read_text("utf-8"))
@@ -359,12 +359,12 @@ def test_search_errors(
     search: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    成果物と一式の食い違いと, 重みの入れ替わりで止まることを確かめる関数
+    成果物と推論パッケージの食い違いと, 重みの入れ替わりで止まることを確かめる関数
 
     Parameters
     ----------
     search: dict
-        検索の一式
+        検索の推論パッケージ
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
@@ -410,7 +410,7 @@ def test_search_errors(
         {"rows": [EVALUATION], "baseline": BASELINE}), encoding="utf-8")
     assert not (tmp_path / "x").exists()
 
-    # 一式の形のエラー
+    # 推論パッケージの形のエラー
     bundle = search["bundle"]
     file = bundle / "inference.yaml"
     info = yaml.safe_load(file.read_text("utf-8"))
@@ -432,7 +432,7 @@ def test_search_errors(
     file.write_text(yaml.safe_dump(info, allow_unicode=True),
                     encoding="utf-8")
 
-    # 一式の索引が別のモデルのもの
+    # 推論パッケージの索引が別のモデルのもの
     inner = bundle / "search_index.json"
     inner.write_text(json.dumps({**index, "ready": {
         **index["ready"], "model": "other"}}), encoding="utf-8")
@@ -440,7 +440,7 @@ def test_search_errors(
         load_bundle(bundle)
     inner.write_text(json.dumps(index), encoding="utf-8")
 
-    # 出どころの重みの入れ替わりで止まる推論と一式づくり
+    # 出どころの重みの入れ替わりで止まる推論と推論パッケージづくり
     monkeypatch.setitem(SOURCE, "scale", 2.0)
     with pytest.raises(ValueError, match="hash が推論パッケージと違います"):
         predict(bundle, search["queries"])

@@ -132,7 +132,7 @@ def rank_run(tmp_path: Path) -> Path:
 
 def test_make_rank_bundle(tmp_path: Path, rank_run: Path) -> None:
     """
-    実験からランキングの一式を作り, 索引と倍率と説明を確かめる関数
+    実験からランキングの推論パッケージを作り, 索引と倍率と説明を確かめる関数
 
     Parameters
     ----------
@@ -145,7 +145,7 @@ def test_make_rank_bundle(tmp_path: Path, rank_run: Path) -> None:
     ----------
     None
     """
-    # バージョン 8 で, 番号の表と品物の埋め込みを一式に持つ
+    # バージョン 8 で, 番号の表と品物の埋め込みを推論パッケージに持つ
     info = make_rank_bundle(tmp_path / "bundle", rank_run, k=3)
     root = tmp_path / "bundle"
     assert info["format_version"] == 8
@@ -208,7 +208,7 @@ def test_predict_rank(tmp_path: Path, rank_run: Path) -> None:
     assert list(frame.columns) == ["user", "status", "reason", "rank",
                                    "item", "score"]
 
-    # 引数の k は一式の既定に勝ち, 品物の数より大きければ全ての品物
+    # 引数の k は推論パッケージの既定に勝ち, 品物の数より大きければ全ての品物
     assert len(predict(tmp_path / "bundle", ["u0"], k=10)) == 7
     with pytest.raises(ValueError, match="k は 1 以上"):
         predict(tmp_path / "bundle", ["u0"], k=0)
@@ -301,7 +301,7 @@ def test_infer_and_result(tmp_path: Path, rank_run: Path) -> None:
     assert str(back["frame"]["rank"].dtype) == "Int64"
     assert back["frame"]["rank"].tolist() == result["frame"]["rank"].tolist()
 
-    # 他の一式の引数は使えない
+    # 他の推論パッケージの引数は使えない
     with pytest.raises(ValueError, match="結論の決め方"):
         infer(tmp_path / "bundle", ["u0"], rules={"min_confidence": 0.5})
 
@@ -468,7 +468,7 @@ def test_rank_bundle_format(
     with pytest.raises(ValueError, match="索引の形"):
         load_bundle(root)
 
-    # ランキングの出力の形は make_bundle では作らず, 他の一式に k は渡せない
+    # ランキングの出力の形は make_bundle では作らず, 他の推論パッケージに k は渡せない
     with pytest.raises(ValueError, match="make_rank_bundle"):
         make_bundle(tmp_path / "x", two_tower_spec(5, 7), None,
                     rank_run / "final_model.pt", form="ranking",

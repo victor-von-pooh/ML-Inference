@@ -108,15 +108,15 @@ def train_sample(
     Returns
     ----------
     result: tuple[nn.Module, Optional[dict[str, float]]]
-        学習したモデルと, 回帰と予測で目的の値を標準化した中心と幅
-        (一式の target_scale. 分類は None)
+        学習したモデルと, 回帰と予測で目的の値を標準化した平均と標準偏差
+        (推論パッケージの target_scale. 分類は None)
 
     Raises
     ----------
     ValueError
         目的の値が一定の場合 (標準化の幅が 0)
     """
-    # 回帰と予測の目的の値の標準化 (一式の target_scale で戻す. 幅が 0 なら
+    # 回帰と予測の目的の値の標準化 (推論パッケージの target_scale で戻す. 幅が 0 なら
     # 学習できないのでエラー)
     model = build_model(spec, seed=seed)
     x, y = dataset.tensors("train")
@@ -154,17 +154,17 @@ def make_sample_bundle(
     steps: int = SAMPLE_STEPS, seed: int = 0, overwrite: bool = False
 ) -> dict:
     """
-    表か文のデータから, 小さなモデルをその場で学習して見本の推論の一式を
+    表か文のデータから, 小さなモデルをその場で学習して見本の推論の推論パッケージを
     作る関数
 
-    画面で操作を試すための一式で, 課題のモデルではない. データセットの
+    画面で操作を試すための推論パッケージで, 課題のモデルではない. データセットの
     書き出し (ML-EDA), モデルの定義と組み立て (ML-ModelControl), 学習,
-    一式づくり (make_bundle) までを行う
+    推論パッケージづくり (make_bundle) までを行う
 
     Parameters
     ----------
     path: Union[str, Path]
-        作る一式のディレクトリ
+        作る推論パッケージのディレクトリ
     source: Union[str, Path]
         学習に使うデータのファイル (表か, 文の列を持つ表)
     recipe: dict
@@ -176,13 +176,13 @@ def make_sample_bundle(
     decision: Optional[dict] = None
         意思決定の決め方の既定値
     name: Optional[str] = None
-        一式の名前 (省略するとディレクトリの名前)
+        推論パッケージの名前 (省略するとディレクトリの名前)
     steps: int = SAMPLE_STEPS
         学習の回数
     seed: int = 0
         重みの初期値の乱数の種
     overwrite: bool = False
-        既にある一式を上書きするか
+        既にある推論パッケージを上書きするか
 
     Returns
     ----------
@@ -192,7 +192,7 @@ def make_sample_bundle(
     Raises
     ----------
     FileExistsError
-        一式が既にあり, overwrite が False の場合
+        推論パッケージが既にあり, overwrite が False の場合
     ValueError
         表, 時系列, 文でないデータの場合, 目的の値が一定の場合と,
         make_bundle のエラー
@@ -202,7 +202,7 @@ def make_sample_bundle(
     if final.exists() and not overwrite:
         raise FileExistsError(f"{final} は既にあります")
 
-    # データセットと重みの一時の保存場所 (一式は写したデータセットの説明と
+    # データセットと重みの一時の保存場所 (推論パッケージは写したデータセットの説明と
     # レシピと重みだけで読める)
     with tempfile.TemporaryDirectory() as work:
         place = Path(work)

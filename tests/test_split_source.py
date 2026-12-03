@@ -19,7 +19,7 @@ from ml_inference import (
 
 def bundle_of(tmp_path: Path, dataset: Path, outputs: int) -> Path:
     """
-    データセットの学習に使う列の数に合わせた全結合の 1 層の一式を作る関数
+    データセットの学習に使う列の数に合わせた全結合の 1 層の推論パッケージを作る関数
 
     Parameters
     ----------
@@ -33,7 +33,7 @@ def bundle_of(tmp_path: Path, dataset: Path, outputs: int) -> Path:
     Returns
     ----------
     path: Path
-        一式のディレクトリ
+        推論パッケージのディレクトリ
     """
     # 乱数の初期値のままの重み
     width = len(load_dataset(dataset).features)
@@ -234,8 +234,8 @@ def test_split_errors(
 
 def test_split_refused_for_steps_and_other_bundles(tmp_path: Path) -> None:
     """
-    何段も先の予測と何段も先の予測誤差と, 表と時系列のデータセットの一式で
-    ない一式に分割を渡すと断ることを確かめる関数
+    何段も先の予測と何段も先の予測誤差と, 表と時系列のデータセットの推論パッケージで
+    ない推論パッケージに分割を渡すと断ることを確かめる関数
 
     Parameters
     ----------
@@ -246,7 +246,7 @@ def test_split_refused_for_steps_and_other_bundles(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 回帰の一式でも前処理の前の行が要る
+    # 回帰の推論パッケージでも前処理の前の行が要る
     path = regression_bundle(tmp_path)
     source = {"dataset": str(tmp_path / "ds"), "split": "test"}
     with pytest.raises(ValueError, match="何段も先の予測は前処理の前の行"):
@@ -257,7 +257,7 @@ def test_split_refused_for_steps_and_other_bundles(tmp_path: Path) -> None:
         predict(path, read_source(load_bundle(path), source),
                 options={"sep": ","})
 
-    # 雑音だけの一式
+    # 雑音だけの推論パッケージ
     (tmp_path / "noise").mkdir()
     noise = diffusion_bundle(tmp_path / "noise", "ddim")
     with pytest.raises(ValueError, match="表と時系列のバージョン 1"):
@@ -268,7 +268,7 @@ def test_split_data_from_other_bundle(
     tmp_path: Path, table_dataset: Path, table_csv: Path
 ) -> None:
     """
-    別の一式で読んだ目印付きの Data と, 指紋の無い目印付きの Data を断る
+    別の推論パッケージで読んだ目印付きの Data と, 指紋の無い目印付きの Data を断る
     ことを確かめる関数
 
     Parameters
@@ -284,7 +284,7 @@ def test_split_data_from_other_bundle(
     ----------
     None
     """
-    # 学習に使う列の名前は同じで, 当てはめた値の違うデータセットの一式
+    # 学習に使う列の名前は同じで, 当てはめた値の違うデータセットの推論パッケージ
     first = bundle_of(mkdir(tmp_path / "a"), table_dataset, 3)
     recipe = yaml.safe_load(
         (table_dataset / "recipe.yaml").read_text(encoding="utf-8")
@@ -299,7 +299,7 @@ def test_split_data_from_other_bundle(
         table_dataset
     ).features
 
-    # 一式 A で読んだ Data は一式 B では断り, A では推論できる
+    # 推論パッケージ A で読んだ Data は推論パッケージ B では断り, A では推論できる
     data = read_source(load_bundle(first),
                        {"dataset": table_dataset, "split": "test"})
     with pytest.raises(ValueError, match="この推論パッケージで分割を読み込み直して"):
@@ -326,7 +326,7 @@ def mkdir(place: Path) -> Path:
     place: Path
         作ったディレクトリ
     """
-    # 一式の重みを書く親の用意
+    # 推論パッケージの重みを書く親の用意
     place.mkdir(parents=True, exist_ok=True)
 
     return place
@@ -350,7 +350,7 @@ def test_split_broken_dataset(
     ----------
     None
     """
-    # 一式を作った後に, 同じ場所の説明を壊す
+    # 推論パッケージを作った後に, 同じ場所の説明を壊す
     path = bundle_of(tmp_path, table_dataset, 3)
     file = table_dataset / "dataset.yaml"
     info = yaml.safe_load(file.read_text(encoding="utf-8"))
@@ -422,7 +422,7 @@ def test_split_lag_and_transformed_target(
     with pytest.raises(ValueError, match="何段も先の予測は前処理の前の行"):
         infer(series / "bundle", source, forecast=True)
 
-    # 目的の列を変換したレシピの回帰の一式で測り直しとたどり直し
+    # 目的の列を変換したレシピの回帰の推論パッケージで測り直しとたどり直し
     path = bundle_of(mkdir(tmp_path / "reg"), regression_dataset, 1)
     split = {"dataset": str(regression_dataset), "split": "train"}
     measured = remeasure(path, split, write=False)

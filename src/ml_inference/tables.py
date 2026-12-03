@@ -159,7 +159,7 @@ def table_width(columns: list[dict]) -> int:
 
 def read_table_columns(value: Union[str, Path, list, dict]) -> list:
     """
-    一式に写す列の符号化を, 並びかファイルから読む関数
+    推論パッケージに写す列の符号化を, 並びかファイルから読む関数
 
     Parameters
     ----------

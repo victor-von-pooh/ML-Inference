@@ -11,8 +11,8 @@ from ml_inference import backtest, decide, load_bundle, predict, remeasure
 from ml_inference.decision import bootstrap_gap, choose_rows
 
 # 答えの分かっているデータでの, 意思決定の計算と理論の最適な答えの比べ.
-# y = 10 x に比で一様に ±10 % のエラーが乗る一式 (regression_bundle) と,
-# 当たりの確率がちょうど sigmoid (2 x) の一式 (classifier_bundle) は,
+# y = 10 x に比で一様に ±10 % のエラーが乗る推論パッケージ (regression_bundle) と,
+# 当たりの確率がちょうど sigmoid (2 x) の推論パッケージ (classifier_bundle) は,
 # 最適な量としきい値を式で書けるデータ
 
 
@@ -38,7 +38,7 @@ def uniform_sales(
     frame: pd.DataFrame
         x と y の表
     """
-    # 一式の作り方と同じ x の範囲
+    # 推論パッケージの作り方と同じ x の範囲
     rng = np.random.default_rng(seed)
     x = rng.uniform(1, 10, rows)
     frame = pd.DataFrame({"x": x, "y": 10 * x * rng.uniform(low, high, rows)})
@@ -116,7 +116,7 @@ def test_quantity_loss_near_oracle(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 一式を作ったデータと別の 5,000 行
+    # 推論パッケージを作ったデータと別の 5,000 行
     path = regression_bundle(tmp_path)
     fresh = uniform_sales(5000, seed=11)
     decision = {"type": "quantity", "under_cost": 9, "over_cost": 1}

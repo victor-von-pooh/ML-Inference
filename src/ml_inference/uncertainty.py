@@ -29,7 +29,7 @@ def split_outputs(
     Parameters
     ----------
     bundle: Bundle
-        一式
+        推論パッケージ
     dataset: Dataset
         分割の表を持つデータセット
     split: str
@@ -71,7 +71,7 @@ def adjusted_levels(count: int) -> np.ndarray:
     Parameters
     ----------
     count: int
-        エラーを測った行の数
+        予測誤差を測った行の数
 
     Returns
     ----------
@@ -133,7 +133,7 @@ def residual_values(
     prediction: np.ndarray, answers: np.ndarray, kind: str
 ) -> list[float]:
     """
-    決めた形で, エラーの 1 % から 99 % の分位点を求める関数
+    決めた形で, 予測誤差の 1 % から 99 % の分位点を求める関数
 
     Parameters
     ----------
@@ -164,7 +164,7 @@ def residual_quantiles(
     prediction: np.ndarray, answers: np.ndarray
 ) -> dict:
     """
-    エラーの分位点を, 差と比の 2 つの形で求め, 使う形を選ぶ関数
+    予測誤差の分位点を, 差と比の 2 つの形で求め, 使う形を選ぶ関数
 
     Parameters
     ----------
@@ -207,7 +207,7 @@ def interval(
     prediction: np.ndarray, quantiles: dict, low: int, high: int
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    予測とエラーの分位点から, 予測の幅を求める関数
+    予測と予測誤差の分位点から, 予測の幅を求める関数
 
     Parameters
     ----------
@@ -281,7 +281,7 @@ def class_calibration(
     Parameters
     ----------
     bundle: Bundle
-        一式
+        推論パッケージ
     columns: dict
         decode の列
     answers: np.ndarray
@@ -311,12 +311,12 @@ def fit_column_calibration(
     bundle: Bundle, dataset: Dataset, method: str
 ) -> dict[str, Any]:
     """
-    分類の一式の確率の補正を, 検証用の分割で当てはめる関数
+    分類の推論パッケージの確率の補正を, 検証用の分割で当てはめる関数
 
     Parameters
     ----------
     bundle: Bundle
-        作っている一式 (まだ補正を持たないもの)
+        作っている推論パッケージ (まだ補正を持たないもの)
     dataset: Dataset
         分割の表を持つデータセット
     method: str
@@ -325,7 +325,7 @@ def fit_column_calibration(
     Returns
     ----------
     calibrate: dict[str, Any]
-        一式の calibrate (method, split, rows, classes (クラスごとの当て
+        推論パッケージの calibrate (method, split, rows, classes (クラスごとの当て
         はめた値), before と after (補正の前と後の検証用のずれ ece と
         テスト用のずれ test_ece. テスト用の分割が無ければ test_ece は
         None)). 補正は bundle.info にもかける
@@ -368,12 +368,12 @@ def split_eces(
     bundle: Bundle, dataset: Dataset, rows: int
 ) -> dict[str, Any]:
     """
-    検証用とテスト用の分割で, 今の一式の確率のずれ (ECE) を求める関数
+    検証用とテスト用の分割で, 今の推論パッケージの確率のずれ (ECE) を求める関数
 
     Parameters
     ----------
     bundle: Bundle
-        一式
+        推論パッケージ
     dataset: Dataset
         分割の表を持つデータセット
     rows: int
@@ -403,20 +403,20 @@ def measure_uncertainty(
     bundle: Bundle, dataset: Dataset
 ) -> Optional[dict[str, Any]]:
     """
-    一式の予測の予測誤差を, 検証用の分割で測ってテスト用の分割で確かめる
+    推論パッケージの予測誤差を, 検証用の分割で測ってテスト用の分割で確かめる
     関数
 
     Parameters
     ----------
     bundle: Bundle
-        作っている一式
+        作っている推論パッケージ
     dataset: Dataset
         分割の表を持つデータセット
 
     Returns
     ----------
     uncertainty: Optional[dict[str, Any]]
-        split, rows と, 回帰はエラーの分位点とテスト用で幅が覆った割合
+        split, rows と, 回帰は予測誤差の分位点とテスト用で幅が覆った割合
         (coverage), 分類は確率の当たり具合 (calibration) とテスト用の
         ずれ (test_ece). 目的の値の無いデータセットは None
     """
@@ -438,7 +438,7 @@ def measure_uncertainty(
     ) > 0
     uncertainty: dict[str, Any] = {"split": split, "rows": int(rows)}
 
-    # 回帰と予測はエラーの分位点と, テスト用で覆った割合
+    # 回帰と予測は予測誤差の分位点と, テスト用で覆った割合
     if bundle.task != "classification":
         prediction = columns["prediction"].astype(float)
         quantiles = residual_quantiles(prediction, answers)

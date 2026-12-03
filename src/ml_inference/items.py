@@ -176,7 +176,7 @@ def mask_classes(entry: dict) -> tuple[list[int], list[str]]:
 
 def item_form(dataset: ItemDataset) -> str:
     """
-    バージョン 2 のデータセットから一式を作れるかを確かめ, 出力の形を返す関数
+    バージョン 2 のデータセットから推論パッケージを作れるかを確かめ, 出力の形を返す関数
 
     Parameters
     ----------
@@ -210,7 +210,7 @@ def item_defaults(
     dataset: ItemDataset, form: str, given: Optional[dict]
 ) -> tuple[dict, Optional[list[str]]]:
     """
-    バージョン 2 のデータセットと渡した欄から, 一式の items の省いた欄を埋める
+    バージョン 2 のデータセットと渡した欄から, 推論パッケージの items の省いた欄を埋める
     関数 (扱い方の設定は確かめない)
 
     Parameters
@@ -292,7 +292,7 @@ def resolve_items(
     dataset: ItemDataset, form: str, given: Optional[dict]
 ) -> tuple[dict, Optional[list[str]]]:
     """
-    バージョン 2 のデータセットと渡した欄から, 一式の items を決める関数
+    バージョン 2 のデータセットと渡した欄から, 推論パッケージの items を決める関数
 
     Parameters
     ----------
@@ -394,7 +394,7 @@ def target_classes(info: dict) -> list[dict]:
 
 def describe_items(path: Union[str, Path]) -> dict:
     """
-    バージョン 2 と 3 のデータセット (ファイルの組) を読み, 一式を作る前の説明と
+    バージョン 2 と 3 のデータセット (ファイルの組) を読み, 推論パッケージを作る前の説明と
     items の既定を返す関数
 
     Parameters
@@ -485,7 +485,7 @@ def defined_points(shape: Any) -> Optional[int]:
 
 def check_point_count(spec: dict, inputs: Optional[dict], items: dict) -> None:
     """
-    点を選ぶ一式で, 定義の入力の点の数と items.options.points を比べる
+    点を選ぶ推論パッケージで, 定義の入力の点の数と items.options.points を比べる
     関数
 
     Parameters
@@ -495,7 +495,7 @@ def check_point_count(spec: dict, inputs: Optional[dict], items: dict) -> None:
     inputs: Optional[dict]
         モデルの入力ごとの source (書いていない入力は items)
     items: dict
-        一式の 1 件の扱い
+        推論パッケージの 1 件の扱い
 
     Returns
     ----------
@@ -671,7 +671,7 @@ def prepare_item(
     Parameters
     ----------
     items: dict
-        一式の items
+        推論パッケージの items
     content: Any
         入力の項目の中身 (画像の配列, 撮影の辞書, 点の配列)
     position: int
@@ -721,7 +721,7 @@ def target_points(
     Parameters
     ----------
     items: dict
-        一式の items
+        推論パッケージの items
     content: Any
         正解の点群 ((点の数, 3))
     rng: Optional[np.random.Generator]

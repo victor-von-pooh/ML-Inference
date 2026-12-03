@@ -107,7 +107,7 @@ def tiny_weights(model: str, weights: str) -> dict:
 @pytest.fixture
 def ready_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """
-    ダミーの出どころの既製のモデルの一式を作る関数
+    ダミーの出どころの既製のモデルの推論パッケージを作る関数
 
     Parameters
     ----------
@@ -119,7 +119,7 @@ def ready_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     Returns
     ----------
     path: Path
-        一式
+        推論パッケージ
     """
     # ダミーの出どころを足して作る
     monkeypatch.setitem(READY_LIBRARIES, "test", tiny_weights)
@@ -166,7 +166,7 @@ def test_ready_bundle_pins_weights(ready_bundle: Path) -> None:
     Parameters
     ----------
     ready_bundle: Path
-        既製のモデルの一式
+        既製のモデルの推論パッケージ
 
     Returns
     ----------
@@ -200,7 +200,7 @@ def test_unreadable_license_gets_alert(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    ライセンスを読めない既製のモデルの一式にも警告が付くことを確かめる
+    ライセンスを読めない既製のモデルの推論パッケージにも警告が付くことを確かめる
     関数
 
     Parameters
@@ -244,12 +244,12 @@ def test_ready_bundle_predicts_class_names(
     ready_bundle: Path, tmp_path: Path
 ) -> None:
     """
-    画像を一式の前処理で読み, 種類の名前を予測することを確かめる関数
+    画像を推論パッケージの前処理で読み, 種類の名前を予測することを確かめる関数
 
     Parameters
     ----------
     ready_bundle: Path
-        既製のモデルの一式
+        既製のモデルの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
 
@@ -282,13 +282,13 @@ def test_ready_bundle_stops_on_other_weights(
     ready_bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    出どころの重みの hash が違えば, 推論と一式づくりを止めることを
+    出どころの重みの hash が違えば, 推論と推論パッケージづくりを止めることを
     確かめる関数
 
     Parameters
     ----------
     ready_bundle: Path
-        既製のモデルの一式
+        既製のモデルの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
@@ -323,7 +323,7 @@ def test_ready_bundle_checks(
     Parameters
     ----------
     ready_bundle: Path
-        既製のモデルの一式
+        既製のモデルの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
@@ -515,7 +515,7 @@ def other_weights(unit: str) -> Any:
 @pytest.fixture
 def embedding_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """
-    ダミーの出どころの既製のモデルの埋め込みの一式を作る関数
+    ダミーの出どころの既製のモデルの埋め込みの推論パッケージを作る関数
 
     Parameters
     ----------
@@ -527,9 +527,9 @@ def embedding_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     Returns
     ----------
     path: Path
-        一式
+        推論パッケージ
     """
-    # 出力の形が vector の一式
+    # 出力の形が vector の推論パッケージ
     monkeypatch.setitem(READY_LIBRARIES, "test", tiny_weights)
     path = tmp_path / "tiny_embedding"
     make_ready_bundle(path, "tiny", "V1", library="test", license=LICENSE,
@@ -542,12 +542,12 @@ def test_embedding_bundle_returns_penultimate(
     embedding_bundle: Path, tmp_path: Path
 ) -> None:
     """
-    埋め込みの一式が, 分類の最後の層の手前の出力を返すことを確かめる関数
+    埋め込みの推論パッケージが, 分類の最後の層の手前の出力を返すことを確かめる関数
 
     Parameters
     ----------
     embedding_bundle: Path
-        既製のモデルの埋め込みの一式
+        既製のモデルの埋め込みの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
 
@@ -595,7 +595,7 @@ def test_embedding_bundle_checks(
     Parameters
     ----------
     embedding_bundle: Path
-        既製のモデルの埋め込みの一式
+        既製のモデルの埋め込みの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
@@ -625,7 +625,7 @@ def test_embedding_bundle_checks(
                           conclusion={"min_confidence": 0.5})
     assert not (tmp_path / "x").exists()
 
-    # 一式の形のエラー (幅, 種類の名前の表, 結論の決め方)
+    # 推論パッケージの形のエラー (幅, 種類の名前の表, 結論の決め方)
     file = embedding_bundle / "inference.yaml"
     info = yaml.safe_load(file.read_text("utf-8"))
     cases: list[tuple[dict, str]] = [

@@ -442,9 +442,9 @@ def conclude(
 
 def conclude_outputs(prediction: pd.DataFrame) -> dict:
     """
-    列の出力でない一式の予測から件数だけの結論を出す関数
+    列の出力でない推論パッケージの予測から件数だけの結論を出す関数
 
-    領域, 点群, ベクトルなどの出力の一式で使う
+    領域, 点群, ベクトルなどの出力の推論パッケージで使う
 
     Parameters
     ----------
@@ -487,7 +487,7 @@ def origin_sentence(target: Optional[dict]) -> Optional[str]:
     Parameters
     ----------
     target: Optional[dict]
-        一式の正解の種類と出どころ
+        推論パッケージの正解の種類と出どころ
 
     Returns
     ----------

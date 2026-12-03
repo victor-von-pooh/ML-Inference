@@ -79,7 +79,7 @@ def measure_of(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     table: pd.DataFrame
         predict の表
     chosen: np.ndarray
@@ -174,7 +174,7 @@ def column_kinds(
         値), series (系列を分ける列), time (時刻でずらす時刻の列). 目的の
         列は過去の値の列が読む場合だけ
     """
-    # 目的の列は過去の値として, 系列を分ける列と時刻の列は印を付ける
+    # 目的の列は過去の値として, 系列を分ける列と時刻の列は目印を付ける
     kinds = []
     for column in frame.columns:
         if column == target and target not in settings["columns"]:
@@ -201,7 +201,7 @@ def column_effect(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     frame: pd.DataFrame
         渡したデータ
     column: str
@@ -275,7 +275,7 @@ def explain(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の一式かそのディレクトリ
+        推論の推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data]
         推論するデータ (表か時系列)
     options: Optional[dict] = None
@@ -303,7 +303,7 @@ def explain(
     Raises
     ----------
     ValueError
-        表と時系列でない一式の場合と, 予測できる行が無い場合
+        表と時系列でない推論パッケージの場合と, 予測できる行が無い場合
     """
     # 表と時系列の元の列だけ
     if not isinstance(bundle, Bundle):
@@ -376,7 +376,7 @@ def row_effect(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     frame: pd.DataFrame
         渡したデータ
     column: str
@@ -474,7 +474,7 @@ def explain_rows(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の一式かそのディレクトリ
+        推論の推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data]
         推論するデータ (表か時系列. 全ての行で求める)
     options: Optional[dict] = None
@@ -500,7 +500,7 @@ def explain_rows(
     Raises
     ----------
     ValueError
-        表と時系列でない一式の場合, 予測できる行が無い場合, 回数が 1 より
+        表と時系列でない推論パッケージの場合, 予測できる行が無い場合, 回数が 1 より
         少ない場合
     """
     # 表と時系列の元の列だけ

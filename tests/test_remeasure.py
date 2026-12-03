@@ -20,7 +20,7 @@ from ml_inference.remeasure import history_length
 
 def test_remeasure_regression(tmp_path: Path) -> None:
     """
-    予測誤差の広がった実績で測り直すと, 前の記録の当たり具合を返し, 一式の
+    予測誤差の広がった実績で測り直すと, 前の記録の当たり具合を返し, 推論パッケージの
     予測誤差と量の判断が変わることを確かめる関数
 
     Parameters
@@ -41,7 +41,7 @@ def test_remeasure_regression(tmp_path: Path) -> None:
     decision = {"type": "quantity", "under_cost": 9, "over_cost": 1}
     before = decide(bundle, predict(bundle, recent), decision)
 
-    # 反映しない場合の一式 (変わらない)
+    # 反映しない場合の推論パッケージ (変わらない)
     checked = remeasure(path, recent, write=False)
     assert checked["rows"] == 300 and checked["written"] is False
     assert checked["before"]["coverage"]["80"] < 0.75
@@ -64,7 +64,7 @@ def test_remeasure_regression(tmp_path: Path) -> None:
     assert summary["measured_at"] and "absolute" not in summary
     assert summary["restorable"] is True
 
-    # 2 回測り直しても, 戻すのは一式を作ったときの記録
+    # 2 回測り直しても, 戻すのは推論パッケージを作ったときの記録
     first = load_bundle(path).info["uncertainty"]["original"]
     remeasure(path, recent.head(100))
     assert load_bundle(path).info["uncertainty"]["original"] == first
@@ -222,7 +222,7 @@ def test_remeasure_groups(tmp_path: Path) -> None:
     assert "groups" not in load_bundle(path).info["uncertainty"]
     assert describe_bundle(path)["uncertainty"]["groups"] is None
 
-    # 無い列, 目的の列, 20 行以上の種類の無い列, 分類の一式はエラー
+    # 無い列, 目的の列, 20 行以上の種類の無い列, 分類の推論パッケージはエラー
     with pytest.raises(ValueError, match="groups の列"):
         remeasure(path, recent, groups="shop", write=False)
     with pytest.raises(ValueError, match="groups の列"):
@@ -259,7 +259,7 @@ def test_group_key() -> None:
 def walk_bundle(tmp_path: Path) -> tuple[Path, pd.DataFrame]:
     """
     2 つの店の売上が日ごとにランダムウォークする時系列と, 前の日の値を
-    そのまま予測する一式を作る関数
+    そのまま予測する推論パッケージを作る関数
 
     Parameters
     ----------
@@ -269,7 +269,7 @@ def walk_bundle(tmp_path: Path) -> tuple[Path, pd.DataFrame]:
     Returns
     ----------
     result: tuple[Path, pd.DataFrame]
-        一式のディレクトリと, 元のデータ
+        推論パッケージのディレクトリと, 元のデータ
     """
     # k 段先のエラーの広がりは 1 段先の √k 倍
     rng = np.random.default_rng(0)
@@ -399,7 +399,7 @@ def test_history_length_with_gap() -> None:
     ----------
     None
     """
-    # 一式の代わりに, レシピだけを持つもの
+    # 推論パッケージの代わりに, レシピだけを持つもの
     recipe = {"steps": [{"op": "lag", "lags": [2, 7], "windows": [7]}]}
     bundle = SimpleNamespace(dataset=SimpleNamespace(recipe=recipe))
     assert history_length(bundle) == 2 * 14 + 2

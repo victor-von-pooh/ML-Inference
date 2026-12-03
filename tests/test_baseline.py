@@ -148,7 +148,7 @@ def test_backtest_with_baseline(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 時刻と系列を分ける列は一式の過去の値の手順から補う
+    # 時刻と系列を分ける列は推論パッケージの過去の値の手順から補う
     path, frame = walk_bundle(tmp_path)
     rule = {"type": "lag", "periods": 7}
     decision = {"type": "quantity", "under_cost": 3, "over_cost": 1,
@@ -202,7 +202,7 @@ def test_backtest_with_baseline(tmp_path: Path) -> None:
 
 def test_baseline_in_decision(tmp_path: Path) -> None:
     """
-    k 期前と平均は量を決める型だけで, 一式の既定値には書けないことを
+    k 期前と平均は量を決める型だけで, 推論パッケージの既定値には書けないことを
     確かめる関数
 
     Parameters

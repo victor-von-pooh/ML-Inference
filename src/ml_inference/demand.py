@@ -65,7 +65,7 @@ DEMAND_KEYS = ("estimator", "recipe", "features", "product", "date",
                "output", "shortage_cost", "holding_cost", "max_order",
                "rows", "train", "evaluations", "check")
 
-# 一式を作るときに予測を確かめる 0 の行の数
+# 推論パッケージを作るときに予測を確かめる 0 の行の数
 PROBE_ROWS = 2
 
 # 予測の表に足す列 (分位点の列 q:<水準> も), 発注の判断が足す列, 同じ名前
@@ -98,7 +98,7 @@ def quantile_name(level: float) -> str:
     Returns
     ----------
     name: str
-        q:<水準> (列の予測の分布の一式と同じ書き方)
+        q:<水準> (列の予測の分布の推論パッケージと同じ書き方)
     """
     # 短い表記の水準
     name = f"{QUANTILE_MARK}{float(level):g}"
@@ -532,7 +532,7 @@ def read_evaluations(root: Path) -> dict:
 
 def run_sources(run: Union[str, Path]) -> dict:
     """
-    需要の予測と発注の実験のディレクトリから, 一式に要るものを読む関数
+    需要の予測と発注の実験のディレクトリから, 推論パッケージに要るものを読む関数
 
     Parameters
     ----------
@@ -585,7 +585,7 @@ def run_sources(run: Union[str, Path]) -> dict:
 
 def check_demand_info(info: dict) -> list[str]:
     """
-    バージョン 14 の一式の demand の欄と, 役割と出力の形を確かめる関数
+    バージョン 14 の推論パッケージの demand の欄と, 役割と出力の形を確かめる関数
 
     Parameters
     ----------
@@ -671,7 +671,7 @@ def demand_dataset(root: Path, recipe: dict, estimator: dict) -> Dataset:
     Parameters
     ----------
     root: Path
-        一式 (か実験) のディレクトリ
+        推論パッケージ (か実験) のディレクトリ
     recipe: dict
         当てはめた値を含むレシピ
     estimator: dict
@@ -816,7 +816,7 @@ def table_keys(bundle: Bundle, frame: pd.DataFrame) -> tuple:
     Parameters
     ----------
     bundle: Bundle
-        需要の一式
+        需要の推論パッケージ
     frame: pd.DataFrame
         日ごとの記録の表
 
@@ -866,17 +866,17 @@ def stock_values(
     Parameters
     ----------
     bundle: Bundle
-        需要の一式
+        需要の推論パッケージ
     frame: pd.DataFrame
         元の列の表
 
     Returns
     ----------
     found: tuple[np.ndarray, np.ndarray, Optional[str]]
-        float64 の在庫の数 (在庫の数の列が無い一式と表は 0), 読めた行の
+        float64 の在庫の数 (在庫の数の列が無い推論パッケージと表は 0), 読めた行の
         目印, 使った在庫の数の列の名前 (無ければ None)
     """
-    # 在庫の数の列が無い一式か表は 0
+    # 在庫の数の列が無い推論パッケージか表は 0
     name = bundle.info["demand"]["stock"]
     if name is None or name not in frame.columns:
         found = (np.zeros(len(frame)), np.ones(len(frame), dtype=bool),
@@ -898,7 +898,7 @@ def previous_sums(
     Parameters
     ----------
     bundle: Bundle
-        需要の一式
+        需要の推論パッケージ
     frame: pd.DataFrame
         日ごとの記録の表
     keys: pd.Series
@@ -942,7 +942,7 @@ def position_quantiles(
     Parameters
     ----------
     bundle: Bundle
-        需要の一式
+        需要の推論パッケージ
     frame: pd.DataFrame
         日ごとの記録の表
     positions: np.ndarray
@@ -1352,7 +1352,7 @@ def predict_demand(
     Parameters
     ----------
     bundle: Bundle
-        需要の一式
+        需要の推論パッケージ
     source: Any
         日ごとの記録の表のファイル, 表, 表の ML-EDA の Data
     options: Optional[dict] = None
@@ -1417,7 +1417,7 @@ def order_check(
     Parameters
     ----------
     bundle: Bundle
-        作っている一式
+        作っている推論パッケージ
     data: Any
         学習に使った元の日ごとの記録の表 (ファイル, 表, 表の Data)
     options: Optional[dict]
@@ -1506,7 +1506,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
     Parameters
     ----------
     bundle: Bundle
-        需要の一式 (cache に demand_estimator)
+        需要の推論パッケージ (cache に demand_estimator)
     width: int
         予測に使う列の数
     batch_size: int
@@ -1534,7 +1534,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
 
 def demand_section(sources: dict) -> dict:
     """
-    成果物から一式の demand の欄を作る関数
+    成果物から推論パッケージの demand の欄を作る関数
 
     Parameters
     ----------
@@ -1582,7 +1582,7 @@ def make_demand_bundle(
     batch_size: int = 256
 ) -> dict:
     """
-    先の需要の分位点から発注の数を決める一式を, 実験から作る関数
+    先の需要の分位点から発注の数を決める推論パッケージを, 実験から作る関数
 
     Parameters
     ----------
@@ -1594,16 +1594,16 @@ def make_demand_bundle(
         demand_<分割>.json, final_model.pt, model_spec.yaml を使い, 実験
         の状態を記録する)
     name: Optional[str] = None
-        一式の名前 (省略するとディレクトリの名前)
+        推論パッケージの名前 (省略するとディレクトリの名前)
     data: Any = None
         学習に使った元の日ごとの記録の表 (渡すと発注の数を決めて実験の
         発注の数と比べる)
     options: Optional[dict] = None
         data のファイルの読み込みの設定 (load_data に渡す)
     copy_weights: bool = True
-        重みを一式に写すか (写さない場合は絶対パスで指す)
+        重みを推論パッケージに写すか (写さない場合は絶対パスで指す)
     overwrite: bool = False
-        既にある一式を上書きするか
+        既にある推論パッケージを上書きするか
     pretrained: Optional[dict] = None
         ノードの名前ごとの重みのライセンスの情報 (make_bundle と同じ)
     batch_size: int = 256
@@ -1617,14 +1617,14 @@ def make_demand_bundle(
     Raises
     ----------
     FileExistsError
-        ディレクトリが既にあり, overwrite が False の場合と, 一式ではない
+        ディレクトリが既にあり, overwrite が False の場合と, 推論パッケージではない
         ディレクトリを上書きしようとした場合
     FileNotFoundError
         成果物が無い場合
     ValueError
         定義, 重み, 成果物が約束に合わない場合
     """
-    # 前に作った一式だけの置き換え
+    # 前に作った推論パッケージだけの置き換え
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
@@ -1723,12 +1723,12 @@ def make_demand_bundle(
 
 def check_demand_bundle(bundle: Bundle) -> None:
     """
-    需要の一式の成果物を確かめて cache に置く関数
+    需要の推論パッケージの成果物を確かめて cache に置く関数
 
     Parameters
     ----------
     bundle: Bundle
-        需要の一式
+        需要の推論パッケージ
 
     Returns
     ----------
@@ -1739,9 +1739,9 @@ def check_demand_bundle(bundle: Bundle) -> None:
     FileNotFoundError
         成果物のコピーが無い場合
     ValueError
-        成果物の形が違う場合と, 成果物と一式の欄が食い違う場合
+        成果物の形が違う場合と, 成果物と推論パッケージの欄が食い違う場合
     """
-    # 需要の決め方とレシピのコピー (一式の外はエラー)
+    # 需要の決め方とレシピのコピー (推論パッケージの外はエラー)
     demand = bundle.info["demand"]
     estimator = read_estimator(inside(bundle.path, demand["estimator"]))
     recipe = read_recipe(inside(bundle.path, demand["recipe"]), estimator)
@@ -1817,16 +1817,16 @@ def stock_sentence(
     Parameters
     ----------
     bundle: Bundle
-        需要の一式
+        需要の推論パッケージ
     prediction: pd.DataFrame
         predict_demand の表
 
     Returns
     ----------
     sentence: Optional[str]
-        在庫の数の列が無い一式か表の文 (在庫の数の列を使えば None)
+        在庫の数の列が無い推論パッケージか表の文 (在庫の数の列を使えば None)
     """
-    # 一式に在庫の数の列が無いか, 表に在庫の数の列が無い
+    # 推論パッケージに在庫の数の列が無いか, 表に在庫の数の列が無い
     name = bundle.info["demand"]["stock"]
     if name is None:
         sentence = "在庫の数の列が無いので, 在庫は 0 として数える"
@@ -1845,7 +1845,7 @@ def conclude_demand(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        需要の一式
+        需要の推論パッケージ
     prediction: pd.DataFrame
         predict_demand の表
 
@@ -1923,7 +1923,7 @@ def conclude_demand(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
 def check_order_decision(decision: dict) -> list[str]:
     """
-    需要の一式の発注の判断の決め方のエラーを一覧で返す関数
+    需要の推論パッケージの発注の判断の決め方のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -1959,7 +1959,7 @@ def decision_notes(
     Parameters
     ----------
     bundle: Bundle
-        需要の一式
+        需要の推論パッケージ
     prediction: pd.DataFrame
         predict_demand の表
     decision: dict
@@ -2061,7 +2061,7 @@ def decide_order(
     Parameters
     ----------
     bundle: Bundle
-        需要の一式
+        需要の推論パッケージ
     prediction: pd.DataFrame
         predict_demand の表 (か conclude_demand の表)
     decision: dict
@@ -2169,17 +2169,17 @@ def decide_order(
 
 def demand_of_bundle(bundle: Bundle) -> Optional[dict]:
     """
-    需要の一式の demand の欄を, 説明の形で返す関数
+    需要の推論パッケージの demand の欄を, 説明の形で返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
     demand: Optional[dict]
-        demand の欄のコピーと水準 levels (需要の一式でなければ None)
+        demand の欄のコピーと水準 levels (需要の推論パッケージでなければ None)
     """
     # 画面が水準, 損, 上限と実験の評価を出すためのコピー
     if not bundle.from_demand:

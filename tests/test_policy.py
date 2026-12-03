@@ -13,7 +13,7 @@ from ml_inference import (
     POLICY_FORMAT_VERSION, apply_guards, load_policy, read_policy_spec
 )
 
-# ML-Found で書き出した一式と期待の結果 (policies/make_policies.py)
+# ML-Found で書き出した推論パッケージと期待の結果 (policies/make_policies.py)
 POLICIES = Path(__file__).resolve().parent / "policies"
 EXPECTED = json.loads(
     (POLICIES / "expected.json").read_text(encoding="utf-8")
@@ -84,21 +84,21 @@ def assert_same(
 
 def copy_policy(name: str, tmp_path: Path) -> Path:
     """
-    テストの一式を一時の場所に写す関数
+    テストの推論パッケージを一時の場所に写す関数
 
     Parameters
     ----------
     name: str
-        一式の名前
+        推論パッケージの名前
     tmp_path: Path
         一時の場所
 
     Returns
     ----------
     directory: Path
-        写した一式
+        写した推論パッケージ
     """
-    # 一式のディレクトリごと
+    # 推論パッケージのディレクトリごと
     directory = tmp_path / name
     shutil.copytree(POLICIES / name, directory)
 
@@ -107,12 +107,12 @@ def copy_policy(name: str, tmp_path: Path) -> Path:
 
 def rewrite_spec(directory: Path, change: dict) -> None:
     """
-    一式の policy.json の一番上の項目を書き換える関数
+    推論パッケージの policy.json の一番上の項目を書き換える関数
 
     Parameters
     ----------
     directory: Path
-        一式のディレクトリ
+        推論パッケージのディレクトリ
     change: dict
         書き換える項目と値
 
@@ -136,7 +136,7 @@ def test_act_matches_ml_found(name: str) -> None:
     Parameters
     ----------
     name: str
-        一式の名前
+        推論パッケージの名前
 
     Returns
     ----------
@@ -170,7 +170,7 @@ def test_cartpole_statuses() -> None:
 
 def test_box_ignores_unused_weights() -> None:
     """
-    行動に使わない重み (log_std, 価値の関数) を含む一式を読めることを
+    行動に使わない重み (log_std, 価値の関数) を含む推論パッケージを読めることを
     確かめる関数
 
     Parameters
@@ -181,7 +181,7 @@ def test_box_ignores_unused_weights() -> None:
     ----------
     None
     """
-    # 一式の重みには余る重みがあり, 結果には clip と決めた行動が入る
+    # 推論パッケージの重みには余る重みがあり, 結果には clip と決めた行動が入る
     state = torch.load(POLICIES / "box" / "policy.pt", weights_only=True)
     assert "log_std" in state and "value.weight" in state
     statuses = {case["result"]["status"] for case in EXPECTED["box"]}
@@ -227,7 +227,7 @@ def test_passed_model(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 定義の場所を消した一式に, 同じ組み立てのモデルを渡す
+    # 定義の場所を消した推論パッケージに, 同じ組み立てのモデルを渡す
     directory = copy_policy("cartpole", tmp_path)
     model = build_model(load_spec(directory / "model_spec.yaml"))
     rewrite_spec(directory, {"metadata": {"env_id": "CartPole-v1"}})
@@ -259,7 +259,7 @@ def test_model_error_falls_back(tmp_path: Path) -> None:
             # 親クラスのコンストラクタを呼び出す
             super(Broken, self).__init__()
 
-            # 一式の重みと同じ名前の層
+            # 推論パッケージの重みと同じ名前の層
             self.nodes = nn.ModuleDict({
                 "hidden": nn.Linear(4, 8), "head": nn.Linear(8, 2)
             })
@@ -292,7 +292,7 @@ def test_model_error_falls_back(tmp_path: Path) -> None:
 
 def test_rejects_changed_weights(tmp_path: Path) -> None:
     """
-    sha256 の違う重みと, モデルの重みが足りない一式を読まないことを
+    sha256 の違う重みと, モデルの重みが足りない推論パッケージを読まないことを
     確かめる関数
 
     Parameters
@@ -312,13 +312,13 @@ def test_rejects_changed_weights(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="sha256"):
         load_policy(directory)
 
-    # 一式の重みに無い層を持つモデル
+    # 推論パッケージの重みに無い層を持つモデル
     model = build_model(load_spec(POLICIES / "cartpole" / "model_spec.yaml"))
     model.extra = nn.Linear(2, 2)
     with pytest.raises(ValueError, match="extra.weight"):
         load_policy(POLICIES / "cartpole", model)
 
-    # 一式の重みと形の違う層を持つモデル
+    # 推論パッケージの重みと形の違う層を持つモデル
     model = build_model(load_spec(POLICIES / "box" / "model_spec.yaml"))
     with pytest.raises(ValueError, match="形がモデルと合いません"):
         load_policy(POLICIES / "cartpole", model)
@@ -327,7 +327,7 @@ def test_rejects_changed_weights(tmp_path: Path) -> None:
 @pytest.mark.parametrize("name", ["policy.json", "policy.pt"])
 def test_rejects_links_outside(tmp_path: Path, name: str) -> None:
     """
-    一式の外を指すリンクの policy.json と policy.pt を読まないことを
+    推論パッケージの外を指すリンクの policy.json と policy.pt を読まないことを
     確かめる関数
 
     Parameters
@@ -341,7 +341,7 @@ def test_rejects_links_outside(tmp_path: Path, name: str) -> None:
     ----------
     None
     """
-    # ファイルを一式の外に移し, 一式の中にリンクを置く
+    # ファイルを推論パッケージの外に移し, 推論パッケージの中にリンクを置く
     directory = copy_policy("cartpole", tmp_path)
     outside = tmp_path / name
     shutil.move(directory / name, outside)
@@ -380,7 +380,7 @@ def test_rejects_bad_spec(tmp_path: Path, change: dict, message: str) -> None:
     ----------
     None
     """
-    # box の一式を書き換えて読む
+    # box の推論パッケージを書き換えて読む
     directory = copy_policy("box", tmp_path)
     rewrite_spec(directory, change)
     with pytest.raises(ValueError, match=message):
@@ -414,7 +414,7 @@ def test_rejects_bad_guards(
     ----------
     None
     """
-    # box の一式の守りを書き換えて読む
+    # box の推論パッケージの守りを書き換えて読む
     directory = copy_policy("box", tmp_path)
     guards = read_policy_spec(directory)["guards"]
     guards.update(change)
@@ -436,7 +436,7 @@ def test_rejects_nan_in_json(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 止める条件に NaN を書いた一式
+    # 止める条件に NaN を書いた推論パッケージ
     directory = copy_policy("box", tmp_path)
     path = directory / "policy.json"
     text = path.read_text(encoding="utf-8").replace("-6.0", "NaN", 1)

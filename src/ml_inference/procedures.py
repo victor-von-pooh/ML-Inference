@@ -1,7 +1,7 @@
 """
 繰り返しの手順 (拡散のサンプリング, 文の生成) の登録簿
 
-PyTorch だけを使う純粋な関数で, 推論の一式, ML-EDA, ML-Provide に
+PyTorch だけを使う純粋な関数で, 推論の推論パッケージ, ML-EDA, ML-Provide に
 依らない. 学習の途中の見本 (ML-Found) からも同じ名前で使える
 """
 from dataclasses import dataclass

@@ -70,7 +70,7 @@ PREPROCESSED = "preprocessed"
 # の鍵. 説明の項目とレシピの sha256)
 FINGERPRINT = "fingerprint"
 
-# 分割を読むデータセットと一式のデータセットのコピーで同じであるべき説明の
+# 分割を読むデータセットと推論パッケージのデータセットのコピーで同じであるべき説明の
 # 項目 (前処理を済ませた値は, 同じレシピの当てはめでしか意味を持たない
 # ため. レシピも比べる)
 SPLIT_MATCH = ("kind", "task", "target", "features", "classes")
@@ -83,7 +83,7 @@ def lag_settings(bundle: Bundle) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
@@ -140,7 +140,7 @@ def read_source(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     source: Union[str, Path, pd.DataFrame, Data, dict]
         ファイルかディレクトリ, 表, ML-EDA で読んだデータ, 書き出した
         データセットの分割 ({"dataset": 場所, "split": 名前})
@@ -223,7 +223,7 @@ def is_split(source: Any) -> bool:
     Returns
     ----------
     result: bool
-        dataset か split の鍵を持つ辞書なら True (雑音だけの一式の件数と種
+        dataset か split の鍵を持つ辞書なら True (雑音だけの推論パッケージの件数と種
         の辞書は False)
     """
     # 鍵のどれかを持つ辞書
@@ -320,12 +320,12 @@ def split_record(source: Union[dict, Data]) -> dict:
 
 def require_split_bundle(bundle: Bundle) -> None:
     """
-    書き出したデータセットの分割を推論できる一式かを確かめる関数
+    書き出したデータセットの分割を推論できる推論パッケージかを確かめる関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
@@ -334,9 +334,9 @@ def require_split_bundle(bundle: Bundle) -> None:
     Raises
     ----------
     ValueError
-        表と時系列の, バージョン 1 のデータセットの列の推論の一式でない場合
+        表と時系列の, バージョン 1 のデータセットの列の推論の推論パッケージでない場合
     """
-    # 一式ごとに読み方の違う一式と, 1 件の中身が列でない一式の除外
+    # 推論パッケージごとに読み方の違う推論パッケージと, 1 件の中身が列でない推論パッケージの除外
     special = (
         bundle.from_rank or bundle.from_search or bundle.from_group
         or bundle.from_anomaly or bundle.from_uplift or bundle.from_price
@@ -359,7 +359,7 @@ def read_split(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     source: dict
         {"dataset": データセットのディレクトリ, "split": 分割の名前}
     options: Optional[dict] = None
@@ -374,10 +374,10 @@ def read_split(
     Raises
     ----------
     ValueError
-        渡せない一式の場合, 読み込みの設定を渡した場合, データセットを
-        読めない場合, 無い分割の場合, 一式のデータセットと違う場合
+        渡せない推論パッケージの場合, 読み込みの設定を渡した場合, データセットを
+        読めない場合, 無い分割の場合, 推論パッケージのデータセットと違う場合
     """
-    # 一式と辞書の確認 (読み込みの設定は場所を読むときだけ)
+    # 推論パッケージと辞書の確認 (読み込みの設定は場所を読むときだけ)
     require_split_bundle(bundle)
     if options:
         raise ValueError(
@@ -401,7 +401,7 @@ def read_split(
             f"{root} に {name} の分割はありません (分割: {names})"
         )
 
-    # 一式のデータセットのコピーと, 説明の項目とレシピが同じもの (欠損の値
+    # 推論パッケージのデータセットのコピーと, 説明の項目とレシピが同じもの (欠損の値
     # も等しく比べるため, 書き出した文字で)
     own, theirs = match_items(bundle.dataset), match_items(dataset)
     different = [key for key in own if own[key] != theirs[key]]
@@ -433,7 +433,7 @@ def original_target(bundle: Bundle, values: pd.Series) -> pd.Series:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     values: pd.Series
         分割の目的の列
 
@@ -465,7 +465,7 @@ def original_target(bundle: Bundle, values: pd.Series) -> pd.Series:
 
 def match_items(dataset: Any) -> dict:
     """
-    分割と一式で同じであるべき説明の項目とレシピを, 比べられる文字にする
+    分割と推論パッケージで同じであるべき説明の項目とレシピを, 比べられる文字にする
     関数
 
     Parameters
@@ -493,7 +493,7 @@ def match_items(dataset: Any) -> dict:
 
 def fingerprint(dataset: Any) -> str:
     """
-    分割と一式で同じであるべき説明の項目とレシピの指紋を返す関数
+    分割と推論パッケージで同じであるべき説明の項目とレシピの指紋を返す関数
 
     Parameters
     ----------
@@ -514,13 +514,13 @@ def fingerprint(dataset: Any) -> str:
 
 def check_preprocessed(bundle: Bundle, data: Data) -> None:
     """
-    目印付きの Data が, この一式と同じデータセットから読んだものかを
+    目印付きの Data が, この推論パッケージと同じデータセットから読んだものかを
     確かめる関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     data: Data
         read_source が分割から作った Data
 
@@ -531,7 +531,7 @@ def check_preprocessed(bundle: Bundle, data: Data) -> None:
     Raises
     ----------
     ValueError
-        読んだデータセットの指紋が一式のデータセットと違う場合 (別の一式で
+        読んだデータセットの指紋が推論パッケージのデータセットと違う場合 (別の推論パッケージで
         読んだ Data と, 指紋の無い Data)
     """
     # 前処理を飛ばすので, 同じ前処理のデータセットの値だけ
@@ -579,7 +579,7 @@ def features_of(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     data: Data
         読み込んだデータ
 
@@ -633,7 +633,7 @@ def transformed(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     data: Data
         読み込んだデータ
 
@@ -675,7 +675,7 @@ def transform_rows(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     frame: pd.DataFrame
         元の表
 
@@ -713,7 +713,7 @@ def trained_shape(bundle: Bundle) -> Optional[tuple]:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
@@ -741,7 +741,7 @@ def items_of(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     data: Data
         読み込んだデータ
 
@@ -799,7 +799,7 @@ def shape_inputs(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     sources: dict
         features と items の配列 (あるものだけ)
     count: Optional[int] = None
@@ -861,7 +861,7 @@ def step_placeholder(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     item: dict
         入力の出どころ (source と prepend)
     sources: dict
@@ -996,7 +996,7 @@ def run_steps(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     tensors: list
         モデルの入力の順のテンソル (shape_inputs の結果)
     batch_size: int
@@ -1004,7 +1004,7 @@ def run_steps(
     device: str
         使うデバイス
     seed: Optional[int] = None
-        乱数の種 (省略すると一式の手順の種)
+        乱数の種 (省略すると推論パッケージの手順の種)
 
     Returns
     ----------
@@ -1138,7 +1138,7 @@ def run_model(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     tensors: list
         モデルの入力の順のテンソル
     batch_size: int
@@ -1146,7 +1146,7 @@ def run_model(
     device: str
         使うデバイス
     seed: Optional[int] = None
-        繰り返しの手順の乱数の種 (省略すると一式の手順の種)
+        繰り返しの手順の乱数の種 (省略すると推論パッケージの手順の種)
 
     Returns
     ----------
@@ -1158,7 +1158,7 @@ def run_model(
     ValueError
         出力が辞書で, 使う出力が決まらない場合
     """
-    # 繰り返しの手順の一式は手順で
+    # 繰り返しの手順の推論パッケージは手順で
     if bundle.procedure:
         outputs = run_steps(bundle, tensors, batch_size, device, seed)
         return outputs
@@ -1185,7 +1185,7 @@ def inverse_target(bundle: Bundle, values: np.ndarray) -> np.ndarray:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     values: np.ndarray
         モデルの出力の値
 
@@ -1220,7 +1220,7 @@ def decode(bundle: Bundle, outputs: np.ndarray) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     outputs: np.ndarray
         モデルの出力
 
@@ -1249,7 +1249,7 @@ def scale_back(bundle: Bundle, outputs: np.ndarray) -> np.ndarray:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     outputs: np.ndarray
         モデルの出力の値 (どの形でも)
 
@@ -1274,7 +1274,7 @@ def decode_value(bundle: Bundle, outputs: np.ndarray) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     outputs: np.ndarray
         (件数,) か (件数, 1) の出力
 
@@ -1308,7 +1308,7 @@ def decode_distribution(bundle: Bundle, outputs: np.ndarray) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     outputs: np.ndarray
         (件数, 分位点の数) の出力
 
@@ -1372,7 +1372,7 @@ def decode_mask(bundle: Bundle, outputs: np.ndarray) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     outputs: np.ndarray
         (件数, クラスの数, 高さ, 幅) か (件数, [1,] 高さ, 幅) の出力
 
@@ -1398,7 +1398,7 @@ def decode_mask(bundle: Bundle, outputs: np.ndarray) -> dict:
             "領域の出力は (件数, クラスの数, 高さ, 幅) か (件数, 高さ, 幅) "
             f"にしてください (今は {tuple(outputs.shape)})"
         )
-    # バージョン 2 のデータセットの一式は, クラスの番号を領域の値に
+    # バージョン 2 のデータセットの推論パッケージは, クラスの番号を領域の値に
     values = getattr(bundle, "mask_values", None)
     if values:
         masks = np.asarray(values, dtype=np.int64)[masks.astype(np.int64)]
@@ -1414,7 +1414,7 @@ def decode_array(bundle: Bundle, outputs: np.ndarray) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     outputs: np.ndarray
         (件数, ...) の出力
 
@@ -1451,7 +1451,7 @@ def decode_table(bundle: Bundle, outputs: np.ndarray) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     outputs: np.ndarray
         (件数, 幅) の符号化した行
 
@@ -1466,7 +1466,7 @@ def decode_table(bundle: Bundle, outputs: np.ndarray) -> dict:
     ValueError
         出力が (件数, 幅) でない場合
     """
-    # 一式に写した列の符号化で戻す
+    # 推論パッケージに写した列の符号化で戻す
     columns = decode_table_rows(bundle.output_info["columns"], outputs)
 
     return columns
@@ -1479,14 +1479,14 @@ def text_settings(bundle: Bundle) -> tuple[Optional[dict], list[int], Any]:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
     decoding: Optional[dict]
         レシピの語彙と分け方 (当てはめた語彙が無ければ None)
     prepend: list[int]
-        繰り返しの手順の中身の入力の先頭に足した番号 (手順の無い一式は空)
+        繰り返しの手順の中身の入力の先頭に足した番号 (手順の無い推論パッケージは空)
     eos: Any
         繰り返しの手順の終わりの番号 (無ければ None)
     """
@@ -1510,7 +1510,7 @@ def decode_text(bundle: Bundle, outputs: np.ndarray) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     outputs: np.ndarray
         (件数, 長さ, 語彙) の logits か (件数, 長さ) の番号の並び
 
@@ -1553,7 +1553,7 @@ def decode_class(bundle: Bundle, outputs: np.ndarray) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     outputs: np.ndarray
         (件数, クラスの数) か 2 クラスで 1 列の出力
 
@@ -1589,7 +1589,7 @@ def decode_class(bundle: Bundle, outputs: np.ndarray) -> dict:
             f"分類の出力の形 {tuple(outputs.shape)} がクラスの数 "
             f"{len(classes)} と合いません"
         )
-    # 一式の確率の補正 (予測したクラスも補正した確率から)
+    # 推論パッケージの確率の補正 (予測したクラスも補正した確率から)
     if bundle.info.get("calibrate"):
         probability = apply_calibration(
             bundle.info["calibrate"], classes, probability
@@ -1632,10 +1632,10 @@ def predict(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の一式かそのディレクトリ
+        推論の推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict, list]
-        推論するデータ (雑音だけの一式は件数と種の辞書 {"count": n,
-        "seed": s}. ランキングの一式は利用者の値の並びか利用者の列を持つ表.
+        推論するデータ (雑音だけの推論パッケージは件数と種の辞書 {"count": n,
+        "seed": s}. ランキングの推論パッケージは利用者の値の並びか利用者の列を持つ表.
         書き出したデータセットの分割は {"dataset": 場所, "split": 名前}
         で, 前処理をかけずに推論する)
     options: Optional[dict] = None
@@ -1645,25 +1645,25 @@ def predict(
     device: str = "cpu"
         使うデバイス
     k: Optional[int] = None
-        ランキングの一式の, 利用者ごとに並べる件数 (省くと一式の rank.k). 検索
-        の一式の, 問いごとに返す件数 (省くと一式の search.k)
+        ランキングの推論パッケージの, 利用者ごとに並べる件数 (省くと推論パッケージの rank.k). 検索
+        の推論パッケージの, 問いごとに返す件数 (省くと推論パッケージの search.k)
     seen: Union[str, Path, pd.DataFrame, None] = None
-        ランキングの一式の, 前に反応した品物の表 (渡すと除いて並べる)
+        ランキングの推論パッケージの, 前に反応した品物の表 (渡すと除いて並べる)
 
     Returns
     ----------
     result: pd.DataFrame
-        元の列 (雑音だけの一式は sample と seed) と, status, reason,
+        元の列 (雑音だけの推論パッケージは sample と seed) と, status, reason,
         prediction (分類は confidence と p:<クラス> も) か output の列
-        (表の出力は列の符号化の列. ランキングの一式は利用者と順位ごとの user,
-        status, reason, rank, item, score. 群分けの一式は元の列と status,
-        reason, group, distance. 異常の度合いの一式は元の列と status,
-        reason, score, rank, column, column_share. 効果の一式は元の列と
-        status, reason, effect, treated, control, rank. 値段の一式は元の列
+        (表の出力は列の符号化の列. ランキングの推論パッケージは利用者と順位ごとの user,
+        status, reason, rank, item, score. 群分けの推論パッケージは元の列と status,
+        reason, group, distance. 異常の度合いの推論パッケージは元の列と status,
+        reason, score, rank, column, column_share. 効果の推論パッケージは元の列と
+        status, reason, effect, treated, control, rank. 値段の推論パッケージは元の列
         と status, reason, current_price, cost, units, current_profit,
-        elasticity. 需要の一式は商品ごとの発注を決める日の行の元の列と
+        elasticity. 需要の推論パッケージは商品ごとの発注を決める日の行の元の列と
         status, reason, order_date, on_hand, previous_demand, prediction,
-        q:<水準>. 検索の一式は問いと順位ごとの画像の読み込みの表の列と
+        q:<水準>. 検索の推論パッケージは問いと順位ごとの画像の読み込みの表の列と
         status, reason, rank, item, label, similarity, latency_ms)
 
     Raises
@@ -1671,7 +1671,7 @@ def predict(
     ValueError
         前処理できない場合と, 出力の形が合わない場合
     """
-    # データの読み込みと, 種類に合わせた中身 (バージョン 2 のデータセットの一式は
+    # データの読み込みと, 種類に合わせた中身 (バージョン 2 のデータセットの推論パッケージは
     # 1 件の扱いで)
     if batch_size < 1:
         raise ValueError("batch_size は 1 以上にしてください")
@@ -1785,7 +1785,7 @@ def infer_kept(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     sources: dict
         features と items の全ての行の配列 (あるものだけ)
     keep: np.ndarray
@@ -1797,7 +1797,7 @@ def infer_kept(
     device: str
         使うデバイス
     seed: Optional[int] = None
-        繰り返しの手順の乱数の種 (省略すると一式の手順の種)
+        繰り返しの手順の乱数の種 (省略すると推論パッケージの手順の種)
 
     Returns
     ----------
@@ -1842,7 +1842,7 @@ def attach_columns(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     frame: pd.DataFrame
         元の列の表
     columns: dict
@@ -1894,12 +1894,12 @@ def attach_columns(
 
 def noise_request(bundle: Bundle, source: Any) -> tuple[int, int]:
     """
-    雑音だけの一式に渡した件数と種を確かめる関数
+    雑音だけの推論パッケージに渡した件数と種を確かめる関数
 
     Parameters
     ----------
     bundle: Bundle
-        雑音だけの一式
+        雑音だけの推論パッケージ
     source: Any
         件数と種の辞書 ({"count": n, "seed": s}. seed は省略可)
 
@@ -1908,7 +1908,7 @@ def noise_request(bundle: Bundle, source: Any) -> tuple[int, int]:
     count: int
         作る件数
     seed: int
-        乱数の種 (省略すると一式の手順の種)
+        乱数の種 (省略すると推論パッケージの手順の種)
 
     Raises
     ----------
@@ -1928,7 +1928,7 @@ def noise_request(bundle: Bundle, source: Any) -> tuple[int, int]:
             f"{', '.join(unknown)} は知らない項目です (count と seed だけ)"
         )
 
-    # 件数は 1 以上の整数, 種は整数 (省くと一式の手順の種)
+    # 件数は 1 以上の整数, 種は整数 (省くと推論パッケージの手順の種)
     count = source.get("count")
     if not is_integer(count) or int(count) < 1:
         raise ValueError("count (作る件数) は 1 以上の整数にしてください")
@@ -1969,12 +1969,12 @@ def predict_noise(
     bundle: Bundle, source: Any, batch_size: int, device: str
 ) -> pd.DataFrame:
     """
-    雑音だけの一式で, 件数と種から件ごとの出力を作る関数
+    雑音だけの推論パッケージで, 件数と種から件ごとの出力を作る関数
 
     Parameters
     ----------
     bundle: Bundle
-        雑音だけの一式
+        雑音だけの推論パッケージ
     source: Any
         件数と種の辞書
     batch_size: int
@@ -2004,12 +2004,12 @@ def predict_ready(
     bundle: Bundle, source: Any, batch_size: int, device: str
 ) -> pd.DataFrame:
     """
-    既製のモデルの一式で, 画像ごとの種類の予測か埋め込みを返す関数
+    既製のモデルの推論パッケージで, 画像ごとの種類の予測か埋め込みを返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        既製のモデルの一式
+        既製のモデルの推論パッケージ
     source: Any
         画像のファイルかディレクトリ
     batch_size: int
@@ -2047,7 +2047,7 @@ def finite_rows(bundle: Bundle, columns: dict) -> np.ndarray:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     columns: dict
         decode の列
 
@@ -2085,7 +2085,7 @@ def empty_output(bundle: Bundle) -> np.ndarray:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
@@ -2119,7 +2119,7 @@ def options_of(bundle: Bundle) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
@@ -2143,7 +2143,7 @@ def uncertainty_summary(uncertainty: Optional[dict]) -> Optional[dict]:
     Parameters
     ----------
     uncertainty: Optional[dict]
-        一式の uncertainty
+        推論パッケージの uncertainty
 
     Returns
     ----------
@@ -2188,7 +2188,7 @@ def calibrate_summary(calibrate: Optional[dict]) -> Optional[dict]:
     Parameters
     ----------
     calibrate: Optional[dict]
-        一式の calibrate
+        推論パッケージの calibrate
 
     Returns
     ----------
@@ -2218,7 +2218,7 @@ def table_types(bundle: Bundle) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
@@ -2242,12 +2242,12 @@ def table_types(bundle: Bundle) -> dict:
 
 def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
     """
-    推論の一式の説明を JSON にできる辞書で返す関数
+    推論の推論パッケージの説明を JSON にできる辞書で返す関数
 
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の一式かそのディレクトリ
+        推論の推論パッケージかそのディレクトリ
 
     Returns
     ----------
@@ -2256,13 +2256,13 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         前処理の手順, モデルの入力, 実験, 結論の既定値, 何段も先まで
         予測できるか, 実験の記録との比べ, 予測誤差の記録の要約, 注意
     """
-    # 画面が一式を選ぶときに要ること (バージョン 2 のデータセットの target は
+    # 画面が推論パッケージを選ぶときに要ること (バージョン 2 のデータセットの target は
     # 正解の種類の辞書なので, 目的の列の名前は無し)
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
     info = bundle.info
     model = info.get("model") or {}
-    # (異常の度合いの一式と効果の一式と値段の一式と需要の一式は前処理だけ
+    # (異常の度合いの推論パッケージと効果の推論パッケージと値段の推論パッケージと需要の推論パッケージは前処理だけ
     # のデータセット. 目的の列は推論で使わない異常の正解か結果か売れた数か
     # 先の期間の合計なので除外)
     prepared = bundle.cache["anomaly_dataset"] if bundle.from_anomaly else (
@@ -2337,18 +2337,18 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
 
 def ready_of_bundle(bundle: Bundle) -> Optional[dict]:
     """
-    既製のモデルの一式の出どころと前処理を, 説明の形で返す関数
+    既製のモデルの推論パッケージの出どころと前処理を, 説明の形で返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
     ready: Optional[dict]
         ready の欄と, 重みのファイルを置く場所 (weights_file) と, そこに
-        あるか (weights_cached). 既製のモデルの一式でなければ None
+        あるか (weights_cached). 既製のモデルの推論パッケージでなければ None
     """
     # 画面がライセンスの警告と, 初回に取りに行くかを出すため
     if not bundle.from_ready:
@@ -2366,18 +2366,18 @@ def ready_of_bundle(bundle: Bundle) -> Optional[dict]:
 
 def items_of_bundle(bundle: Bundle) -> Optional[dict]:
     """
-    バージョン 2 のデータセットの一式の 1 件の扱いを, 説明の形で返す関数
+    バージョン 2 のデータセットの推論パッケージの 1 件の扱いを, 説明の形で返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
     items: Optional[dict]
         items の欄と入力の項目の種類 (input_kind). バージョン 1 のデータセットの
-        一式は None
+        推論パッケージは None
     """
     # 画面が入力の選び方 (画像か撮影か点群か) を決めるため
     if not bundle.from_items:
@@ -2392,18 +2392,18 @@ def items_of_bundle(bundle: Bundle) -> Optional[dict]:
 
 def target_of(bundle: Bundle) -> Optional[dict]:
     """
-    一式の正解の種類と出どころを返す関数
+    推論パッケージの正解の種類と出どころを返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
     target: Optional[dict]
-        kind と origin (バージョン 2 までの一式は kind: column. 分からなければ
-        None). 写しなので, 書き換えても一式は変わらない
+        kind と origin (バージョン 2 までの推論パッケージは kind: column. 分からなければ
+        None). 写しなので, 書き換えても推論パッケージは変わらない
     """
     # バージョン 3 は書いたままの写し, バージョン 2 までは列の予測
     if "target" in bundle.info:
@@ -2423,7 +2423,7 @@ def infer_arrays(
     Parameters
     ----------
     bundle: Bundle
-        バージョン 2 のデータセットの一式
+        バージョン 2 のデータセットの推論パッケージ
     arrays: list
         件ごとのモデルの入力の配列 (大きさの違う画像も混ざってよい)
     batch_size: int
@@ -2463,13 +2463,13 @@ def item_rows(
     bundle: Bundle, source: Union[str, Path]
 ) -> tuple[pd.DataFrame, list, Optional[np.ndarray], list, list]:
     """
-    バージョン 2 のデータセットの一式で推論するデータを読み, 件ごとの入力を返す
+    バージョン 2 のデータセットの推論パッケージで推論するデータを読み, 件ごとの入力を返す
     関数
 
     Parameters
     ----------
     bundle: Bundle
-        バージョン 2 のデータセットの一式
+        バージョン 2 のデータセットの推論パッケージ
     source: Union[str, Path]
         バージョン 2 のデータセットのディレクトリか, 入力の項目と同じ種類の元の
         ファイル (画像, 撮影, 点群) の場所
@@ -2478,7 +2478,7 @@ def item_rows(
     ----------
     rows: tuple[pd.DataFrame, list, Optional[np.ndarray], list, list]
         元の列の表, 件ごとのモデルの入力 (扱えなかった件は None), 件ごと
-        の正規化の平行移動 ((件数, 3). 戻さない一式は None), 件ごとの
+        の正規化の平行移動 ((件数, 3). 戻さない推論パッケージは None), 件ごとの
         予測できない理由, 件ごとの領域を戻す元の画像の (高さ, 幅) (戻さ
         ない件は None)
 
@@ -2514,7 +2514,7 @@ def dataset_rows(
     Parameters
     ----------
     bundle: Bundle
-        バージョン 2 のデータセットの一式
+        バージョン 2 のデータセットの推論パッケージ
     path: Path
         バージョン 2 のデータセットのディレクトリ
 
@@ -2529,7 +2529,7 @@ def dataset_rows(
     ValueError
         入力の項目が無いか種類が違う場合
     """
-    # 入力の項目は一式と同じ名前と種類
+    # 入力の項目は推論パッケージと同じ名前と種類
     items = bundle.info["items"]
     dataset = load_items(path)
     name = items["input"]
@@ -2540,7 +2540,7 @@ def dataset_rows(
             f"データセットに入力の項目 {name} (種類 {expected}) がありません"
         )
 
-    # 件は書き出しで手順をかけた後なので, 一式と同じ手順のものだけ
+    # 件は書き出しで手順をかけた後なので, 推論パッケージと同じ手順のものだけ
     steps = bundle.dataset.info["entries"][name].get("steps") or []
     if (dataset.entries[name].get("steps") or []) != steps:
         raise ValueError(
@@ -2580,7 +2580,7 @@ def prepared(
     Parameters
     ----------
     bundle: Bundle
-        バージョン 2 のデータセットの一式
+        バージョン 2 のデータセットの推論パッケージ
     part: Any
         番号で 1 件 (辞書) か中身を返す並び (ItemSplit か読み込みの関数)
     index: int
@@ -2625,7 +2625,7 @@ def raw_rows(
     Parameters
     ----------
     bundle: Bundle
-        バージョン 2 のデータセットの一式
+        バージョン 2 のデータセットの推論パッケージ
     path: Path
         元のファイルかディレクトリ
 
@@ -2741,12 +2741,12 @@ def predict_items(
     bundle: Bundle, source: Union[str, Path], batch_size: int, device: str
 ) -> pd.DataFrame:
     """
-    バージョン 2 のデータセットの一式で, 件ごとの予測を返す関数
+    バージョン 2 のデータセットの推論パッケージで, 件ごとの予測を返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        バージョン 2 のデータセットの一式
+        バージョン 2 のデータセットの推論パッケージ
     source: Union[str, Path]
         バージョン 2 のデータセットか元のファイルの場所
     batch_size: int

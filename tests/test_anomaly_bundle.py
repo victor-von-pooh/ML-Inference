@@ -252,7 +252,7 @@ def raw(tmp_path: Path) -> Path:
 @pytest.mark.parametrize("score", ["autoencoder", "distance"])
 def test_anomaly_bundle(tmp_path: Path, raw: Path, score: str) -> None:
     """
-    異常の度合いの一式の度合いと振り分けを確かめる関数
+    異常の度合いの推論パッケージの度合いと振り分けを確かめる関数
 
     Parameters
     ----------
@@ -267,7 +267,7 @@ def test_anomaly_bundle(tmp_path: Path, raw: Path, score: str) -> None:
     ----------
     None
     """
-    # 一式を作り, 元の表の度合いを実験の度合いと比べる
+    # 推論パッケージを作り, 元の表の度合いを実験の度合いと比べる
     run = write_anomaly_run(tmp_path / "work", raw, score)
     info = make_anomaly_bundle(tmp_path / "bundle", run, data=raw)
     assert info["format_version"] == 11
@@ -475,7 +475,7 @@ def test_anomaly_sources(
     tmp_path: Path, raw: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    一式にできない実験と成果物, 古い読む側を確かめる関数
+    推論パッケージにできない実験と成果物, 古い読む側を確かめる関数
 
     Parameters
     ----------
@@ -527,7 +527,7 @@ def test_anomaly_sources(
     assert info["anomaly"]["check"]["rows"] == 10
     assert any("比べたのは" in note for note in info["notes"])
 
-    # バージョン 10 までしか知らない読む側と, 食い違う一式
+    # バージョン 10 までしか知らない読む側と, 食い違う推論パッケージ
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 10)
     with pytest.raises(ValueError, match="format_version 11 の推論パッケージ"):
         load_bundle(tmp_path / "bundle")
@@ -549,7 +549,7 @@ def test_anomaly_sources(
 
 def test_skeleton_output(tmp_path: Path) -> None:
     """
-    骨組みが実際に書いた成果物から一式を作れることを確かめる関数
+    骨組みが実際に書いた成果物から推論パッケージを作れることを確かめる関数
 
     Parameters
     ----------

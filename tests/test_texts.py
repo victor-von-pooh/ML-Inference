@@ -130,7 +130,7 @@ def test_text_vocabulary_from_recipe() -> None:
 @pytest.mark.parametrize("unit", ["word", "subword"])
 def test_text_bundle_prediction_is_text(tmp_path: Path, unit: str) -> None:
     """
-    文のデータセットの一式の予測が, レシピの語彙で戻した文になることを
+    文のデータセットの推論パッケージの予測が, レシピの語彙で戻した文になることを
     確かめる関数
 
     Parameters

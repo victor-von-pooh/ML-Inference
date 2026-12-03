@@ -28,7 +28,7 @@ USER_EMBEDDING = "user_embedding"
 ITEM_EMBEDDING = "item_embedding"
 RANK_OUTPUTS = (SCORE_OUTPUT, USER_EMBEDDING, ITEM_EMBEDDING)
 
-# 実験と一式の中の, 利用者と品物の番号の表と品物の埋め込みの索引
+# 実験と推論パッケージの中の, 利用者と品物の番号の表と品物の埋め込みの索引
 INDEX_FILE = "rank_index.json"
 EMBEDDINGS_FILE = "item_embeddings.npy"
 
@@ -123,7 +123,7 @@ def check_columns(columns: Any) -> list[str]:
 
 def check_rank_info(info: dict) -> list[str]:
     """
-    ランキングの一式 (バージョン 8) の形を確かめる関数
+    ランキングの推論パッケージ (バージョン 8) の形を確かめる関数
 
     Parameters
     ----------
@@ -553,7 +553,7 @@ def make_rank_bundle(
     pretrained: Optional[dict] = None, batch_size: int = 256
 ) -> dict:
     """
-    利用者ごとに上位 K 件の品物を並べる一式を, 品物の埋め込みの索引ととも
+    利用者ごとに上位 K 件の品物を並べる推論パッケージを, 品物の埋め込みの索引ととも
     に作る関数
 
     Parameters
@@ -573,11 +573,11 @@ def make_rank_bundle(
         前に反応した品物の表の列の名前 (user, item, reaction. 問題の設定の
         rank の列. 省くと user と item)
     name: Optional[str] = None
-        一式の名前 (省略するとディレクトリの名前)
+        推論パッケージの名前 (省略するとディレクトリの名前)
     copy_weights: bool = True
-        重みを一式に写すか (写さない場合は絶対パスで指す)
+        重みを推論パッケージに写すか (写さない場合は絶対パスで指す)
     overwrite: bool = False
-        既にある一式を上書きするか
+        既にある推論パッケージを上書きするか
     pretrained: Optional[dict] = None
         ノードの名前ごとの重みのライセンスの情報 (make_bundle と同じ)
     batch_size: int = 256
@@ -591,7 +591,7 @@ def make_rank_bundle(
     Raises
     ----------
     FileExistsError
-        ディレクトリが既にあり, overwrite が False の場合と, 一式ではない
+        ディレクトリが既にあり, overwrite が False の場合と, 推論パッケージではない
         ディレクトリを上書きしようとした場合
     FileNotFoundError
         番号の表が無い場合
@@ -599,7 +599,7 @@ def make_rank_bundle(
         定義, 重み, 番号の表がワンホットの入力の約束に合わない場合と,
         点数が埋め込みの内積の定数倍でない場合
     """
-    # 置き換えられるのは, 前に作った一式だけ
+    # 置き換えられるのは, 前に作った推論パッケージだけ
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
@@ -705,13 +705,13 @@ def make_rank_bundle(
 
 def check_rank_bundle(bundle: Bundle) -> None:
     """
-    読んだランキングの一式の定義, 番号の表, 索引が rank の欄と合うかを確かめる
+    読んだランキングの推論パッケージの定義, 番号の表, 索引が rank の欄と合うかを確かめる
     関数
 
     Parameters
     ----------
     bundle: Bundle
-        読んだ一式
+        読んだ推論パッケージ
 
     Returns
     ----------
@@ -760,7 +760,7 @@ def request_users(bundle: Bundle, source: Any) -> list:
     Parameters
     ----------
     bundle: Bundle
-        ランキングの一式
+        ランキングの推論パッケージ
     source: Any
         利用者の値の並び (list, tuple, numpy の配列, pandas の Series) か,
         利用者の列を持つ表
@@ -830,7 +830,7 @@ def reaction_pairs(
     Parameters
     ----------
     bundle: Bundle
-        ランキングの一式
+        ランキングの推論パッケージ
     table: Union[str, Path, pd.DataFrame]
         反応の表かそのファイル (ML-EDA の load_data で読む)
     what: str
@@ -889,7 +889,7 @@ def user_vectors(
     Parameters
     ----------
     bundle: Bundle
-        ランキングの一式
+        ランキングの推論パッケージ
     numbers: np.ndarray
         利用者の番号
     batch_size: int
@@ -967,11 +967,11 @@ def predict_rank(
     Parameters
     ----------
     bundle: Bundle
-        ランキングの一式
+        ランキングの推論パッケージ
     source: Any
         利用者の値の並びか, 利用者の列を持つ表
     k: Optional[int] = None
-        並べる件数 (省くと一式の rank.k)
+        並べる件数 (省くと推論パッケージの rank.k)
     seen: Union[str, Path, pd.DataFrame, None] = None
         前に反応した品物の表 (渡すと, 利用者ごとに表の品物を除いて並べる.
         省くと除かない)
@@ -1100,7 +1100,7 @@ def rank_metrics(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        ランキングの一式かそのディレクトリ
+        ランキングの推論パッケージかそのディレクトリ
     prediction: pd.DataFrame
         predict の表 (read_result で読んだ表も)
     truth: Union[str, Path, pd.DataFrame]
@@ -1109,7 +1109,7 @@ def rank_metrics(
         前に反応した品物の表 (渡すと, 正解から除く)
     k: Optional[int] = None
         K (省くと予測の表の attrs の k, 無ければ表の最大の順位, 並べた
-        行が無ければ一式の rank.k)
+        行が無ければ推論パッケージの rank.k)
 
     Returns
     ----------
@@ -1184,17 +1184,17 @@ def rank_metrics(
 
 def rank_of_bundle(bundle: Bundle) -> Optional[dict]:
     """
-    ランキングの一式の rank の欄を, 説明の形で返す関数
+    ランキングの推論パッケージの rank の欄を, 説明の形で返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
     rank: Optional[dict]
-        rank の欄のコピー (ランキングの一式でなければ None)
+        rank の欄のコピー (ランキングの推論パッケージでなければ None)
     """
     # 画面が件数の既定と前に反応した品物の表の列を出すため
     if not bundle.from_rank:

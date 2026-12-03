@@ -52,7 +52,7 @@ def sample_frames(rng: np.random.Generator) -> dict[str, pd.DataFrame]:
 
 def test_make_sample_bundle(tmp_path: Path) -> None:
     """
-    表の分類, 表の回帰, 文, 時系列の見本の一式を作り, 推論できることを
+    表の分類, 表の回帰, 文, 時系列の見本の推論パッケージを作り, 推論できることを
     確かめる関数
 
     Parameters
@@ -116,14 +116,14 @@ def test_make_sample_bundle(tmp_path: Path) -> None:
                 recipe["target"]
             ].std()
 
-    # 一式を置き換えるのは overwrite のときだけ
+    # 推論パッケージを置き換えるのは overwrite のときだけ
     with pytest.raises(FileExistsError):
         make_sample_bundle(tmp_path / "class", tmp_path / "class.csv",
                            settings["class"][0])
     make_sample_bundle(tmp_path / "class", tmp_path / "class.csv",
                        settings["class"][0], overwrite=True, steps=5)
 
-    # 目的の値が一定なら学習できないのでエラー (NaN の一式を作らない)
+    # 目的の値が一定なら学習できないのでエラー (NaN の推論パッケージを作らない)
     flat = tmp_path / "flat.csv"
     frames["value"].assign(y=5.0).to_csv(flat, index=False)
     with pytest.raises(ValueError, match="一定"):

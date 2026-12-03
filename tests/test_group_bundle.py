@@ -368,7 +368,7 @@ def group_run(tmp_path: Path) -> Path:
 
 def test_make_group_bundle(tmp_path: Path, group_run: Path) -> None:
     """
-    実験から群分けの一式を作り, 写した成果物と説明と割り当て直しを確かめる
+    実験から群分けの推論パッケージを作り, 写した成果物と説明と割り当て直しを確かめる
     関数
 
     Parameters
@@ -650,7 +650,7 @@ def test_group_representatives(tmp_path: Path, group_run: Path) -> None:
         for entry in result["summary"]["representatives"]
     ]
 
-    # 割り当てた行が無ければ空. 件数, 列, 一式のエラー
+    # 割り当てた行が無ければ空. 件数, 列, 推論パッケージのエラー
     assert group_representatives(root, prediction.iloc[:1]) == []
     for count in (0, 1.5, True, "3"):
         with pytest.raises(ValueError, match="1 以上の整数"):
@@ -674,7 +674,7 @@ def test_group_representatives_input_names(
     tmp_path: Path, group_run: Path
 ) -> None:
     """
-    予測の列と同じ名前の列を群を作る列に持つ一式で, 代表の行の値が
+    予測の列と同じ名前の列を群を作る列に持つ推論パッケージで, 代表の行の値が
     「(入力)」付きの列の元の値になることを確かめる関数
 
     Parameters
@@ -932,7 +932,7 @@ def test_group_result_keeps_mixed(tmp_path: Path, group_run: Path) -> None:
 
 def test_far_rows(tmp_path: Path, group_run: Path) -> None:
     """
-    学習の表から求めた群ごとの距離の上限で, 学習の行には印が付かず, 学習の
+    学習の表から求めた群ごとの距離の上限で, 学習の行には目印が付かず, 学習の
     ときより遠い行に目印と件数が付くことを確かめる関数
 
     Parameters
@@ -1020,7 +1020,7 @@ def test_far_training_rows_rarely(tmp_path: Path) -> None:
     make_group_bundle(root, run, data=frame)
     prediction = predict(root, frame)
 
-    # 印の付く学習の行は群ごとに 1 % 以下 (99 % 点を超える行だけ)
+    # 目印の付く学習の行は群ごとに 1 % 以下 (99 % 点を超える行だけ)
     marks = prediction["far"]
     for key in range(GROUPS):
         inside = prediction["group"] == key
@@ -1030,7 +1030,7 @@ def test_far_training_rows_rarely(tmp_path: Path) -> None:
 
 def test_far_without_limits(tmp_path: Path, group_run: Path) -> None:
     """
-    上限を持たないバージョン 9 の一式は目印の列を持たず, 上限を持つ一式だけが元の
+    上限を持たないバージョン 9 の推論パッケージは目印の列を持たず, 上限を持つ推論パッケージだけが元の
     far の列に「(入力)」を付けることを確かめる関数
 
     Parameters
@@ -1044,7 +1044,7 @@ def test_far_without_limits(tmp_path: Path, group_run: Path) -> None:
     ----------
     None
     """
-    # 学習の表を渡さないバージョン 9 の一式の, そのままの元の far の列
+    # 学習の表を渡さないバージョン 9 の推論パッケージの, そのままの元の far の列
     frame = customer_rows().assign(far="x")
     root = tmp_path / "plain"
     make_group_bundle(root, group_run)
@@ -1055,7 +1055,7 @@ def test_far_without_limits(tmp_path: Path, group_run: Path) -> None:
     assert len(result["sentences"]) == 3
     assert group_far(root, result["frame"]) is None
 
-    # 上限を持つ一式の「(入力)」付きの元の列と群の要約
+    # 上限を持つ推論パッケージの「(入力)」付きの元の列と群の要約
     limited = tmp_path / "limited"
     make_group_bundle(limited, group_run, data=customer_rows())
     prediction = predict(limited, frame)

@@ -139,7 +139,7 @@ def test_forecast_edge_cases(tmp_path: Path) -> None:
 
 def test_backtest_groups_by_time(tmp_path: Path) -> None:
     """
-    時刻でずらす一式のたどり直しは, 差の幅を時刻ごとに選び直すことを
+    時刻でずらす推論パッケージのたどり直しは, 差の幅を時刻ごとに選び直すことを
     確かめる関数
 
     Parameters

@@ -16,7 +16,7 @@ pytestmark = pytest.mark.network
 
 def test_real_resnet18_embedding(tmp_path: Path) -> None:
     """
-    本物の torchvision の resnet18 の重みで埋め込みの一式を作り, 幅, hash,
+    本物の torchvision の resnet18 の重みで埋め込みの推論パッケージを作り, 幅, hash,
     最後の層の手前の出力が torchvision のモデルと合うことを確かめる関数
 
     Parameters

@@ -96,7 +96,7 @@ def test_cloud_description(tmp_path: Path) -> None:
 
 def test_description_problems(tmp_path: Path) -> None:
     """
-    一式を作れないデータセットは理由を problem に返し, 読めないデータ
+    推論パッケージを作れないデータセットは理由を problem に返し, 読めないデータ
     セットはエラーにすることを確かめる関数
 
     Parameters

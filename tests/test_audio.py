@@ -73,7 +73,7 @@ def tone(
 
 def test_audio(tmp_path: Path) -> None:
     """
-    音声の一式で, 周波数, チャンネル, 長さの違う新しい音声のディレクトリ
+    音声の推論パッケージで, 周波数, チャンネル, 長さの違う新しい音声のディレクトリ
     と 1 つのファイルを推論でき, 学習と同じ配列になることを確かめる関数
 
     Parameters
@@ -153,7 +153,7 @@ def test_audio(tmp_path: Path) -> None:
 
 def test_audio_shape(tmp_path: Path) -> None:
     """
-    中身の手順の無い音声の一式で, 学習と長さかチャンネルの違う件を理由を
+    中身の手順の無い音声の推論パッケージで, 学習と長さかチャンネルの違う件を理由を
     付けて飛ばすことを確かめる関数
 
     Parameters
@@ -165,7 +165,7 @@ def test_audio_shape(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 同じ周波数と長さの音声だけで, 手順の無い一式
+    # 同じ周波数と長さの音声だけで, 手順の無い推論パッケージ
     root = tmp_path / "sounds"
     for index in range(4):
         write_wave(root / "low" / f"l{index}.wav",

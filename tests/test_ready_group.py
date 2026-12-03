@@ -66,7 +66,7 @@ def write_artifacts(
     """
     骨組みと同じ手順で, 既製の埋め込みの群分けの成果物を書く関数
 
-    埋め込みの一式で写真を埋め込み, 赤と青の平均を群の中心にする
+    埋め込みの推論パッケージで写真を埋め込み, 赤と青の平均を群の中心にする
 
     Parameters
     ----------
@@ -82,7 +82,7 @@ def write_artifacts(
     folder: Path
         成果物のディレクトリ
     """
-    # 埋め込みの一式での, 読めた写真だけの埋め込み
+    # 埋め込みの推論パッケージでの, 読めた写真だけの埋め込み
     monkeypatch.setitem(READY_LIBRARIES, "test", tiny_weights)
     embedder = root / "embedder"
     info = make_ready_bundle(embedder, "tiny", "V1", library="test",
@@ -128,7 +128,7 @@ def write_artifacts(
 @pytest.fixture
 def ready_group(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     """
-    写真の成果物から既製の埋め込みの群分けの一式を作る関数
+    写真の成果物から既製の埋め込みの群分けの推論パッケージを作る関数
 
     Parameters
     ----------
@@ -140,7 +140,7 @@ def ready_group(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     Returns
     ----------
     found: dict
-        bundle (一式), artifacts (成果物), photos (写真), info
+        bundle (推論パッケージ), artifacts (成果物), photos (写真), info
     """
     # 群に分けた写真を渡した割り当て直し
     photos = write_photos(tmp_path / "photos")
@@ -155,13 +155,13 @@ def ready_group(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
 
 def test_make_ready_group_bundle(ready_group: dict) -> None:
     """
-    バージョン 17 の一式が, 既製のモデルの出どころと群の中心と骨組みの群の安定性
+    バージョン 17 の推論パッケージが, 既製のモデルの出どころと群の中心と骨組みの群の安定性
     を持つことを確かめる関数
 
     Parameters
     ----------
     ready_group: dict
-        既製の埋め込みの群分けの一式
+        既製の埋め込みの群分けの推論パッケージ
 
     Returns
     ----------
@@ -184,7 +184,7 @@ def test_make_ready_group_bundle(ready_group: dict) -> None:
     assert group["stability"]["baseline"] == BASELINE
     assert [row["group"] for row in group["summary"]] == [0, 1, "全体"]
 
-    # 群分けの一式の説明と, 出どころと保存場所
+    # 群分けの推論パッケージの説明と, 出どころと保存場所
     description = describe_bundle(ready_group["bundle"])
     assert description["kind"] == "group" and description["task"] == ""
     assert description["group"]["k"] == 2
@@ -199,7 +199,7 @@ def test_predict_ready_group(ready_group: dict, tmp_path: Path) -> None:
     Parameters
     ----------
     ready_group: dict
-        既製の埋め込みの群分けの一式
+        既製の埋め込みの群分けの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
 
@@ -255,12 +255,12 @@ def test_ready_group_errors(
     ready_group: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    重みと成果物と一式の食い違いで止まることを確かめる関数
+    重みと成果物と推論パッケージの食い違いで止まることを確かめる関数
 
     Parameters
     ----------
     ready_group: dict
-        既製の埋め込みの群分けの一式
+        既製の埋め込みの群分けの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
@@ -296,7 +296,7 @@ def test_ready_group_errors(
         make_group_bundle(tmp_path / "x", artifacts, license=LICENSE)
     centers_file.write_text(json.dumps(centers), encoding="utf-8")
 
-    # 一式の形のエラー (行を見分ける列, 群の要約の列, ready が無い)
+    # 推論パッケージの形のエラー (行を見分ける列, 群の要約の列, ready が無い)
     bundle = ready_group["bundle"]
     file = bundle / "inference.yaml"
     info = yaml.safe_load(file.read_text("utf-8"))
@@ -316,7 +316,7 @@ def test_ready_group_errors(
     file.write_text(yaml.safe_dump(info, allow_unicode=True),
                     encoding="utf-8")
 
-    # 一式の群の中心が別のモデルのもの
+    # 推論パッケージの群の中心が別のモデルのもの
     inner = bundle / "group_centers.json"
     inner.write_text(json.dumps({**centers, "ready": {
         **centers["ready"], "model": "other"}}), encoding="utf-8")
@@ -324,7 +324,7 @@ def test_ready_group_errors(
         load_bundle(bundle)
     inner.write_text(json.dumps(centers), encoding="utf-8")
 
-    # 出どころの重みの入れ替わりで止まる推論と一式づくり
+    # 出どころの重みの入れ替わりで止まる推論と推論パッケージづくり
     monkeypatch.setitem(SOURCE, "scale", 2.0)
     with pytest.raises(ValueError, match="hash が推論パッケージと違います"):
         predict(bundle, ready_group["photos"])
@@ -363,13 +363,13 @@ def test_ready_group_check_notes(
 
 def test_ready_group_far(ready_group: dict, tmp_path: Path) -> None:
     """
-    群に分けた写真には遠い印が付かず, 学習のときに無い色の写真に印が付く
+    群に分けた写真には遠い目印が付かず, 学習のときに無い色の写真に目印が付く
     ことを確かめる関数
 
     Parameters
     ----------
     ready_group: dict
-        既製の埋め込みの群分けの一式
+        既製の埋め込みの群分けの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
 

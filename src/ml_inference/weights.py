@@ -7,7 +7,7 @@ from ml_modelcontrol import get_unit
 
 from ml_inference.units import SUBGRAPH_PREFIX
 
-# 学習済みの重みの置き方 (一式の重み, 出どころ)
+# 学習済みの重みの置き方 (推論パッケージの重み, 出どころ)
 PLACES = ("bundle", "source")
 
 # 記録に写す pretrained_info の項目
@@ -268,10 +268,10 @@ def unchecked_notes(
     spec: dict, noted: set[str], looked: Optional[set[str]]
 ) -> list[str]:
     """
-    ライセンスを確かめずに一式に写す学習済みの重みの注意を返す関数
+    ライセンスを確かめずに推論パッケージに写す学習済みの重みの注意を返す関数
 
     ノードの weights の hub か unit から読んだ外部の重みは, 置き方を決めずに
-    学習した重みとして一式に写るため. 情報を渡したときに渡さなかった部分
+    学習した重みとして推論パッケージに写るため. 情報を渡したときに渡さなかった部分
     モデルの中の学習済みの部品も, 置き方を決めずに写るため
 
     Parameters
@@ -412,7 +412,7 @@ def placement_notes(
     place: str
         置き方 (bundle か source)
     copy_weights: bool
-        重みを一式に写すか
+        重みを推論パッケージに写すか
     unchanged: bool
         学習で変わっていないか
     readable: bool
@@ -423,7 +423,7 @@ def placement_notes(
     Returns
     ----------
     notes: list[str]
-        注意の文 (再配布できる重みと, 重みを写さない一式は空)
+        注意の文 (再配布できる重みと, 重みを写さない推論パッケージは空)
     """
     # 除いたノードは出どころ, 残したノードは残した理由
     notes: list[str] = []
@@ -479,7 +479,7 @@ def place_weights(
         外部の重みを読まずに定義から組み立てた直後の state_dict (出どころ
         の重み)
     copy_weights: bool
-        重みを一式に写すか (写さない場合は除かない)
+        重みを推論パッケージに写すか (写さない場合は除かない)
     spec: dict
         モデルの定義 (外部の重みを重ねるノードは出どころから読まない)
 
@@ -488,7 +488,7 @@ def place_weights(
     records: list[dict]
         ノードごとの記録 (inference.yaml の model.pretrained)
     kept: dict
-        一式に写す重み (出どころから読むノードを除いたもの)
+        推論パッケージに写す重み (出どころから読むノードを除いたもの)
     notes: list[str]
         注意の文
     """

@@ -114,7 +114,7 @@ def forecast(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の一式かそのディレクトリ (目的の列の過去の値の列を作る一式)
+        推論の推論パッケージかそのディレクトリ (目的の列の過去の値の列を作る推論パッケージ)
     source: Union[str, Path, pd.DataFrame, Data]
         過去の行 (目的の列が分かる) と先の行 (目的の列が空) を持つデータ
     options: Optional[dict] = None
@@ -134,7 +134,7 @@ def forecast(
     Raises
     ----------
     ValueError
-        目的の列が無い場合, 数にできない場合, 分類の一式の場合
+        目的の列が無い場合, 数にできない場合, 分類の推論パッケージの場合
     """
     # 読み込みと, 数の目的の列
     if not isinstance(bundle, Bundle):
@@ -170,7 +170,7 @@ def forecast(
     result.loc[left, "status"] = "skipped"
     result.loc[left, "prediction"] = np.nan
     # 系列で最初に止まった先の行は自分の理由, その後ろは止まったことが理由
-    # (過去の値を使わない一式は, どの行も自分の理由)
+    # (過去の値を使わない推論パッケージは, どの行も自分の理由)
     behind = pd.Series(left).groupby(keys).cumsum().to_numpy() > 1
     blocked = left & (
         (behind & recursive) | (result["reason"] == "").to_numpy()
@@ -196,7 +196,7 @@ def advance(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     frame: pd.DataFrame
         時刻の順の表 (目的の列を書き換える)
     target: str
@@ -206,7 +206,7 @@ def advance(
     future: np.ndarray
         先の行の目印
     recursive: bool
-        目的の列の過去の値を使う一式か (使わなければ 1 回で予測する)
+        目的の列の過去の値を使う推論パッケージか (使わなければ 1 回で予測する)
     batch_size: int
         1 回に渡す件数
     device: str
@@ -217,7 +217,7 @@ def advance(
     result: tuple[pd.DataFrame, np.ndarray]
         最後の予測の表と, 行ごとの何段目か
     """
-    # 過去の値を使わない一式は 1 回の予測
+    # 過去の値を使わない推論パッケージは 1 回の予測
     table = predict(bundle, frame, None, batch_size, device)
     step = np.full(len(frame), np.nan)
     if not recursive:

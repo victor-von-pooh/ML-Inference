@@ -1,8 +1,8 @@
 """
-強化学習の方策の一式 (ML-Found の policy/) の読み込みと守りの適用
+強化学習の方策の推論パッケージ (ML-Found の policy/) の読み込みと守りの適用
 
-一式の形と守りの決まりは ML-Found の方策の一式 (バージョン 1) と同じで, ML-Found の
-コードに頼らずに読む. モデルは, 渡されたものか, 一式に写したモデルの定義
+推論パッケージの形と守りの決まりは ML-Found の方策の推論パッケージ (バージョン 1) と同じで, ML-Found の
+コードに頼らずに読む. モデルは, 渡されたものか, 推論パッケージに写したモデルの定義
 (ML-ModelControl の形) から組み立てたものを使う
 """
 import hashlib
@@ -19,10 +19,10 @@ from torch import nn
 from ml_inference.bundle import inside
 from ml_inference.units import check_units
 
-# 読める方策の一式 (policy.json) の形のバージョン
+# 読める方策の推論パッケージ (policy.json) の形のバージョン
 POLICY_FORMAT_VERSION = 1
 
-# 一式のファイルの名前
+# 推論パッケージのファイルの名前
 SPEC_FILE = "policy.json"
 WEIGHTS_FILE = "policy.pt"
 
@@ -481,7 +481,7 @@ def check_policy_spec(spec: Any) -> None:
         )
     check_guards(spec.get("guards"), obs_space, act_space)
 
-    # 重みは一式の中の決まったファイルだけで, 中身の sha256 を持つこと
+    # 重みは推論パッケージの中の決まったファイルだけで, 中身の sha256 を持つこと
     if spec.get("weights") != WEIGHTS_FILE:
         raise ValueError(
             f"policy.json の weights は {WEIGHTS_FILE} にしてください: "
@@ -522,12 +522,12 @@ def reject_constant(name: str) -> Any:
 
 def read_policy_spec(path: Union[str, Path]) -> dict[str, Any]:
     """
-    方策の一式のディレクトリから policy.json を読んで確かめる関数
+    方策の推論パッケージのディレクトリから policy.json を読んで確かめる関数
 
     Parameters
     ----------
     path: Union[str, Path]
-        方策の一式のディレクトリ
+        方策の推論パッケージのディレクトリ
 
     Returns
     ----------
@@ -537,9 +537,9 @@ def read_policy_spec(path: Union[str, Path]) -> dict[str, Any]:
     Raises
     ----------
     ValueError
-        policy.json が一式の外を指す場合と, バージョンか形が違う場合
+        policy.json が推論パッケージの外を指す場合と, バージョンか形が違う場合
     """
-    # 一式の外を指すリンクは読まず, NaN と Infinity は JSON の外なので
+    # 推論パッケージの外を指すリンクは読まず, NaN と Infinity は JSON の外なので
     # 拒んで読み, バージョンと形を確認
     spec = json.loads(
         inside(Path(path), SPEC_FILE).read_text(encoding="utf-8"),
@@ -816,7 +816,7 @@ class GuardedPolicy:
         self, model: nn.Module, spec: dict,
         unused_keys: Optional[list[str]] = None
     ):
-        # cpu の推論のモードのモデル, policy.json の中身, 一式の重みのうち
+        # cpu の推論のモードのモデル, policy.json の中身, 推論パッケージの重みのうち
         # モデルに無く読まなかったキー (log_std, 価値の関数など) を保存
         self.model = model.cpu().eval()
         self.spec = spec
@@ -843,7 +843,7 @@ class GuardedPolicy:
             return result
 
         # 勾配を記録せずにモデルを動かし, forward の出力に守りを適用.
-        # モデルのエラーも外れたときの動き
+        # モデルの予測誤差も外れたときの動き
         shape = self.spec["observation_space"]["shape"]
         obs = torch.as_tensor(
             np.asarray(observation, dtype=np.float32).reshape(shape)
@@ -889,12 +889,12 @@ def file_sha256(path: Path) -> str:
 
 def policy_model(directory: Path, spec: dict) -> nn.Module:
     """
-    一式に写したモデルの定義 (metadata.model.spec) からモデルを組み立てる関数
+    推論パッケージに写したモデルの定義 (metadata.model.spec) からモデルを組み立てる関数
 
     Parameters
     ----------
     directory: Path
-        方策の一式のディレクトリ
+        方策の推論パッケージのディレクトリ
     spec: dict
         policy.json の中身
 
@@ -906,10 +906,10 @@ def policy_model(directory: Path, spec: dict) -> nn.Module:
     Raises
     ----------
     ValueError
-        定義の場所が無い, 一式の外を指す, ファイルでない, 入力か出力が
+        定義の場所が無い, 推論パッケージの外を指す, ファイルでない, 入力か出力が
         1 つでない場合
     """
-    # 組み立て方は一式に写したモデルの定義だけ (クラスの名前からは
+    # 組み立て方は推論パッケージに写したモデルの定義だけ (クラスの名前からは
     # コードを読み込まない)
     metadata = spec.get("metadata")
     how = metadata.get("model") if isinstance(metadata, dict) else None
@@ -946,7 +946,7 @@ def load_policy(
     path: Union[str, Path], model: Optional[nn.Module] = None
 ) -> GuardedPolicy:
     """
-    方策の一式を読み, 守りを当てて行動を返す方策を作る関数
+    方策の推論パッケージを読み, 守りを当てて行動を返す方策を作る関数
 
     実機での実行はしない. 返す方策は, 観測から行動と守りの結果を返すだけで,
     環境や機械には触れない
@@ -954,21 +954,21 @@ def load_policy(
     Parameters
     ----------
     path: Union[str, Path]
-        方策の一式のディレクトリ
+        方策の推論パッケージのディレクトリ
     model: Optional[nn.Module] = None
-        書き出したときと同じ組み立てのモデル (重みは一式から読む), None の
-        場合は一式に写したモデルの定義 (metadata.model.spec) から組み立てる
+        書き出したときと同じ組み立てのモデル (重みは推論パッケージから読む), None の
+        場合は推論パッケージに写したモデルの定義 (metadata.model.spec) から組み立てる
 
     Returns
     ----------
     policy: GuardedPolicy
         act(observation) で行動を返す方策 (cpu で動かす). unused_keys に
-        一式の重みのうち読まなかったキー
+        推論パッケージの重みのうち読まなかったキー
 
     Raises
     ----------
     ValueError
-        一式の形が違う, 一式の外を指す, 重みの sha256 が違う, 重みが
+        推論パッケージの形が違う, 推論パッケージの外を指す, 重みの sha256 が違う, 重みが
         モデルと合わない (足りないか形が違う) 場合
     """
     # バージョンと形と, 重みのファイルの sha256 を確かめてから読み込み

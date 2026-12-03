@@ -7,7 +7,7 @@ import torch
 from ml_eda import load_data
 from torch import nn
 
-# 既製のモデルの一式の入力の項目の種類と, 出力の形 (class は種類の予測,
+# 既製のモデルの推論パッケージの入力の項目の種類と, 出力の形 (class は種類の予測,
 # vector は分類の最後の層の手前の出力の埋め込み)
 READY_INPUTS = ("image",)
 READY_FORMS = ("class", "vector")
@@ -47,7 +47,7 @@ STATUS_TEXT = {
 
 def ready_license(info: dict) -> dict:
     """
-    既製のモデルの一式の ready.license を作る関数
+    既製のモデルの推論パッケージの ready.license を作る関数
 
     読めなかった情報 (alert と message が無いもの) にも警告を付け, 画面が
     補わずに出せるようにする
@@ -172,7 +172,7 @@ READY_LIBRARIES: dict[str, Callable[[str, str], dict]] = {
 
 def check_ready(ready: Any) -> list[str]:
     """
-    既製のモデルの一式の ready の形を確かめる関数
+    既製のモデルの推論パッケージの ready の形を確かめる関数
 
     Parameters
     ----------
@@ -496,7 +496,7 @@ class ReadyEmbedding(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(ReadyEmbedding, self).__init__()
 
-        # 組み立てて重みを読んだモデルと, その最後の全結合の層を保存 (一式
+        # 組み立てて重みを読んだモデルと, その最後の全結合の層を保存 (推論パッケージ
         # の幅を渡すと最後の層の入力の幅と比べる)
         self.model = model
         self.head = last_linear(model)

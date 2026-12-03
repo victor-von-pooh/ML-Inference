@@ -287,7 +287,7 @@ def raw_table(tmp_path: Path, stock: bool) -> Path:
 
 def made_bundle(tmp_path: Path, stock: bool) -> Path:
     """
-    実験と需要の一式を作る関数
+    実験と需要の推論パッケージを作る関数
 
     Parameters
     ----------
@@ -299,9 +299,9 @@ def made_bundle(tmp_path: Path, stock: bool) -> Path:
     Returns
     ----------
     path: Path
-        需要の一式のディレクトリ
+        需要の推論パッケージのディレクトリ
     """
-    # 元の表を渡さない一式
+    # 元の表を渡さない推論パッケージ
     raw = raw_table(tmp_path, stock)
     run = write_demand_run(tmp_path / "work", raw, stock)
     make_demand_bundle(tmp_path / "bundle", run)
@@ -333,7 +333,7 @@ def stock(request: pytest.FixtureRequest) -> bool:
 
 def test_demand_bundle(tmp_path: Path, stock: bool) -> None:
     """
-    需要の一式の予測と, 水準 τ の分位点から発注の数を決める判断を確かめる
+    需要の推論パッケージの予測と, 水準 τ の分位点から発注の数を決める判断を確かめる
     関数
 
     Parameters
@@ -347,7 +347,7 @@ def test_demand_bundle(tmp_path: Path, stock: bool) -> None:
     ----------
     None
     """
-    # 一式づくりと, 元の表で決めた発注の数と実験の発注の数の比べ
+    # 推論パッケージづくりと, 元の表で決めた発注の数と実験の発注の数の比べ
     raw = raw_table(tmp_path, stock)
     run = write_demand_run(tmp_path / "work", raw, stock)
     info = make_demand_bundle(tmp_path / "bundle", run, data=raw)
@@ -692,7 +692,7 @@ def test_demand_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    一式にできない実験と成果物, 古い読む側, 食い違う一式を確かめる関数
+    推論パッケージにできない実験と成果物, 古い読む側, 食い違う推論パッケージを確かめる関数
 
     Parameters
     ----------
@@ -776,7 +776,7 @@ def test_demand_sources(
     assert info["demand"]["check"] is None
     assert any("比べません" in note for note in info["notes"])
 
-    # バージョン 13 までしか知らない読む側と, 食い違う一式
+    # バージョン 13 までしか知らない読む側と, 食い違う推論パッケージ
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 13)
     with pytest.raises(ValueError, match="format_version 14 の推論パッケージ"):
         load_bundle(tmp_path / "bundle")
@@ -802,7 +802,7 @@ def test_demand_sources(
 
 def test_skeleton_output(tmp_path: Path) -> None:
     """
-    骨組みが書いた成果物から一式を作り, 元の表で決めた発注の数が実験の
+    骨組みが書いた成果物から推論パッケージを作り, 元の表で決めた発注の数が実験の
     発注の数と一致することを確かめる関数
 
     Parameters
@@ -823,7 +823,7 @@ def test_skeleton_output(tmp_path: Path) -> None:
     assert (estimator["shortage_cost"], estimator["holding_cost"],
             estimator["max_order"]) == (SHORTAGE, HOLDING, MAX_ORDER)
 
-    # 一式づくりと, 元の表で決めた発注の数と実験の発注の数の比べ
+    # 推論パッケージづくりと, 元の表で決めた発注の数と実験の発注の数の比べ
     info = make_demand_bundle(tmp_path / "bundle", run,
                               data=run / "daily.csv")
     orders = pd.read_csv(run / "demand_orders.csv")

@@ -320,7 +320,7 @@ def product(request: pytest.FixtureRequest) -> bool:
 
 def test_price_bundle(tmp_path: Path, product: bool) -> None:
     """
-    値段の一式の予測と, 上限の中で利益が最も大きい値段の判断を確かめる関数
+    値段の推論パッケージの予測と, 上限の中で利益が最も大きい値段の判断を確かめる関数
 
     Parameters
     ----------
@@ -333,7 +333,7 @@ def test_price_bundle(tmp_path: Path, product: bool) -> None:
     ----------
     None
     """
-    # 一式づくりと, 元の表で選んだ値段と実験の選んだ値段の比べ
+    # 推論パッケージづくりと, 元の表で選んだ値段と実験の選んだ値段の比べ
     raw = raw_table(tmp_path, product)
     run = write_price_run(tmp_path / "work", raw, product)
     info = make_price_bundle(tmp_path / "bundle", run, data=raw)
@@ -518,7 +518,7 @@ def test_price_decision(tmp_path: Path) -> None:
     assert any("売上 (原価 0) で比べた" in note
                for note in result["decision"]["notes"])
 
-    # 結論の決め方, たどり直し, 列の予測の形の一式づくりはエラー
+    # 結論の決め方, たどり直し, 列の予測の形の推論パッケージづくりはエラー
     with pytest.raises(ValueError, match="値段の推論パッケージには"):
         infer(bundle, raw, rules={"min_confidence": 0.5})
     with pytest.raises(ValueError, match="値段の推論パッケージには"):
@@ -612,7 +612,7 @@ def test_price_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    一式にできない実験と成果物, 古い読む側, 食い違う一式を確かめる関数
+    推論パッケージにできない実験と成果物, 古い読む側, 食い違う推論パッケージを確かめる関数
 
     Parameters
     ----------
@@ -686,7 +686,7 @@ def test_price_sources(
     assert info["price"]["check"] is None
     assert any("比べません" in note for note in info["notes"])
 
-    # バージョン 12 までしか知らない読む側と, 食い違う一式
+    # バージョン 12 までしか知らない読む側と, 食い違う推論パッケージ
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 12)
     with pytest.raises(ValueError, match="format_version 13 の推論パッケージ"):
         load_bundle(tmp_path / "bundle")
@@ -709,7 +709,7 @@ def test_price_sources(
 
 def test_skeleton_output(tmp_path: Path) -> None:
     """
-    骨組みが書いた成果物から一式を作り, 値段を選べることを確かめる関数
+    骨組みが書いた成果物から推論パッケージを作り, 値段を選べることを確かめる関数
 
     Parameters
     ----------

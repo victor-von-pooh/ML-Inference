@@ -35,7 +35,7 @@ def counted_rows(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     table: pd.DataFrame
         predict の表
     count: Optional[Any]
@@ -95,7 +95,7 @@ def regression_remeasure(
     ----------
     result: tuple[dict, dict]
         前の記録の当たり具合 (coverage と, 比の形で幅を出せずに除いた
-        行の数 excluded. 記録が無ければ空) と, 新しいエラーの分位点
+        行の数 excluded. 記録が無ければ空) と, 新しい予測誤差の分位点
     """
     # 前の記録の 80 % と 90 % の幅 (比の形は正の予測の行だけ)
     before: dict = {}
@@ -127,7 +127,7 @@ def class_remeasure(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     old: dict
         前の uncertainty (無ければ空)
     table: pd.DataFrame
@@ -139,15 +139,15 @@ def class_remeasure(
     ----------
     result: tuple[dict, dict]
         前の記録のずれ (ece. 記録したときの値で, 渡した実績で測った
-        値ではない) と一式のクラスに無いラベルで除いた行の数 (dropped),
+        値ではない) と推論パッケージのクラスに無いラベルで除いた行の数 (dropped),
         新しい calibration と calibration_of
 
     Raises
     ----------
     ValueError
-        一式のクラスに無いラベルしか無い場合
+        推論パッケージのクラスに無いラベルしか無い場合
     """
-    # ラベルをクラスの番号に (一式に無いラベルの行は除く)
+    # ラベルをクラスの番号に (推論パッケージに無いラベルの行は除く)
     index = {name: number for number, name in enumerate(bundle.classes)}
     labels = label_text(table[target]).map(index)
     known = labels.notna().to_numpy()
@@ -195,7 +195,7 @@ def measure_groups(
     Returns
     ----------
     groups: dict
-        column, values (種類ごとのエラーの 1 % から 99 % の分位点), rows
+        column, values (種類ごとの予測誤差の 1 % から 99 % の分位点), rows
         (種類ごとの行の数), few (行が少なく測らなかった種類の数)
 
     Raises
@@ -229,12 +229,12 @@ def measure_groups(
 
 def width_text(values: list[float], kind: str) -> str:
     """
-    エラーの分位点の 80 % の幅を日本語にする関数
+    予測誤差の分位点の 80 % の幅を日本語にする関数
 
     Parameters
     ----------
     values: list[float]
-        エラーの 1 % から 99 % の分位点
+        予測誤差の 1 % から 99 % の分位点
     kind: str
         relative か absolute
 
@@ -299,7 +299,7 @@ def history_length(bundle: Bundle) -> int:
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
 
     Returns
     ----------
@@ -333,11 +333,11 @@ def step_errors(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式 (目的の列の過去の値を使う回帰と予測の一式)
+        推論の推論パッケージ (目的の列の過去の値を使う回帰と予測の推論パッケージ)
     frame: pd.DataFrame
         読み込んだ実績 (目的の列が分かる)
     keep: np.ndarray
-        測る行の目印 (予測を始める時刻と, エラーを数える行はこの中だけ)
+        測る行の目印 (予測を始める時刻と, 予測誤差を数える行はこの中だけ)
     horizon: int
         何段先まで
     time: str
@@ -399,7 +399,7 @@ def step_time(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     table: pd.DataFrame
         predict の表
     horizon: Any
@@ -415,10 +415,10 @@ def step_time(
     Raises
     ----------
     ValueError
-        分類の一式, 目的の列の過去の値を使わない一式, 段の数が 2 より
+        分類の推論パッケージ, 目的の列の過去の値を使わない推論パッケージ, 段の数が 2 より
         小さい場合, 時刻の列が無い場合と日時として読めない場合
     """
-    # 何段も先まで予測できる一式と, 時刻の列
+    # 何段も先まで予測できる推論パッケージと, 時刻の列
     settings = lag_settings(bundle)
     target = bundle.dataset.info.get("target")
     if bundle.task == "classification" or target not in settings["columns"]:
@@ -447,7 +447,7 @@ def step_time(
 
 def step_quantiles(errors: pd.DataFrame, kind: str) -> dict:
     """
-    段ごとのエラーの分位点を求める関数
+    段ごとの予測誤差の分位点を求める関数
 
     Parameters
     ----------
@@ -459,8 +459,8 @@ def step_quantiles(errors: pd.DataFrame, kind: str) -> dict:
     Returns
     ----------
     steps: dict
-        段 (文字) ごとの, 1 % から 99 % の分位点 (エラーが 20 より少ない段は
-        除く) と, rows (段ごとのエラーの数)
+        段 (文字) ごとの, 1 % から 99 % の分位点 (予測誤差が 20 より少ない段は
+        除く) と, rows (段ごとの予測誤差の数)
     """
     # 比の形は, 予測と実際の値が正の行だけ
     usable = errors
@@ -526,7 +526,7 @@ def remeasure_sentences(
     Parameters
     ----------
     bundle: Bundle
-        推論の一式
+        推論の推論パッケージ
     rows: int
         測った行の数
     before: dict
@@ -593,12 +593,12 @@ def remeasure_sentences(
 
 def write_uncertainty(bundle: Bundle, uncertainty: dict) -> None:
     """
-    一式の inference.yaml の uncertainty を書き換える関数
+    推論パッケージの inference.yaml の uncertainty を書き換える関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の一式 (info も書き換える)
+        推論の推論パッケージ (info も書き換える)
     uncertainty: dict
         新しい uncertainty
 
@@ -628,12 +628,12 @@ def remeasure(
     time: Optional[str] = None, groups: Optional[str] = None
 ) -> dict:
     """
-    目的の列が分かる新しい実績で, 一式の予測の予測誤差を測り直す関数
+    目的の列が分かる新しい実績で, 推論パッケージの予測誤差を測り直す関数
 
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の一式かそのディレクトリ
+        推論の推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict]
         目的の列を持つ新しい実績 (書き出したデータセットの分割の辞書も)
     options: Optional[dict] = None
@@ -642,15 +642,15 @@ def remeasure(
         測る行の目印 (行ごとの真偽値. 過去の値の列を作るために前の行も
         渡し, 新しい期間だけで測る場合など. 省略は全ての行)
     write: bool = True
-        一式に反映するか
+        推論パッケージに反映するか
     horizon: Optional[int] = None
         何段も先の予測誤差も測る場合の段の数 (目的の列の過去の値を使う
-        回帰と予測の一式だけ. 予測を始める時刻を horizon おきにずらし
-        ながら何段も先まで予測し, 段ごとのエラーの分位点を steps に残す)
+        回帰と予測の推論パッケージだけ. 予測を始める時刻を horizon おきにずらし
+        ながら何段も先まで予測し, 段ごとの予測誤差の分位点を steps に残す)
     time: Optional[str] = None
         horizon で予測を始める時刻の列 (省略は前処理の時刻でずらす列)
     groups: Optional[str] = None
-        予測誤差を種類ごとに分けて測る列 (店や品など. 回帰と予測の一式
+        予測誤差を種類ごとに分けて測る列 (店や品など. 回帰と予測の推論パッケージ
         だけ. 量の判断はその種類の行に種類ごとの予測誤差を当てる)
 
     Returns
@@ -666,8 +666,8 @@ def remeasure(
     ----------
     ValueError
         目的の列が無い場合, 目印の数が行の数と違う場合, 測れる行が少ない
-        場合, 一式のクラスに合うラベルの行が少ない場合, horizon が使え
-        ない場合, groups の列が無いか分類の一式か目的の列の場合, 20 行
+        場合, 推論パッケージのクラスに合うラベルの行が少ない場合, horizon が使え
+        ない場合, groups の列が無いか分類の推論パッケージか目的の列の場合, 20 行
         以上の種類が無い場合
     """
     # 予測と, 測る行
@@ -691,7 +691,7 @@ def remeasure(
                 f"groups の列 {groups} が渡した実績に無いか, 目的変数の列です"
             )
 
-    # 回帰はエラーの分位点, 分類は確率の当たり具合
+    # 回帰は予測誤差の分位点, 分類は確率の当たり具合
     uncertainty: dict[str, Any] = {"split": "recent"}
     if bundle.task != "classification":
         prediction = pd.to_numeric(part["prediction"], errors="coerce")
@@ -719,7 +719,7 @@ def remeasure(
         key: old.get(key) for key in ("split", "rows", "kind")
         if old.get(key) is not None
     }
-    # 一式を作ったときの記録は丸ごと残す (restore_uncertainty で戻すため.
+    # 推論パッケージを作ったときの記録は丸ごと残す (restore_uncertainty で戻すため.
     # 何度測り直しても最初の記録)
     original = old.get("original") if old.get("split") == "recent" else (
         {key: value for key, value in old.items() if key != "original"}
@@ -754,12 +754,12 @@ def remeasure(
 
 def restore_uncertainty(bundle: Union[str, Path, Bundle]) -> dict:
     """
-    測り直した一式の予測誤差を, 一式を作ったときの記録に戻す関数
+    測り直した推論パッケージの予測誤差を, 推論パッケージを作ったときの記録に戻す関数
 
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の一式かそのディレクトリ
+        推論の推論パッケージかそのディレクトリ
 
     Returns
     ----------
@@ -769,7 +769,7 @@ def restore_uncertainty(bundle: Union[str, Path, Bundle]) -> dict:
     Raises
     ----------
     ValueError
-        測り直していない一式と, 作ったときの記録が残っていない場合
+        測り直していない推論パッケージと, 作ったときの記録が残っていない場合
     """
     # 測り直した記録の original を反映する
     if not isinstance(bundle, Bundle):
