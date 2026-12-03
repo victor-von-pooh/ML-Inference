@@ -623,8 +623,8 @@ def match_channels(image: Any, channels: Any) -> Any:
 
     ML-EDA の書き出しの手順 grayscale と rgb と同じ求め方にする. 透明度
     は背景に合成せず, 落とす. 学習のチャンネル数が 1 と 3 以外のとき,
-    と画像の形が (高さ, 幅) か (高さ, 幅, チャンネル) でないときは, 何も
-    しない (チャンネル数が違う件として後で飛ばす)
+    または画像の形が (高さ, 幅) か (高さ, 幅, チャンネル) でないときは,
+    何もしない (チャンネル数が違う件として後で飛ばす)
 
     Parameters
     ----------
@@ -638,7 +638,8 @@ def match_channels(image: Any, channels: Any) -> Any:
     matched: Any
         チャンネル数をそろえた画像 (そろえられなければ元のまま)
     """
-    # 透明度 (2 と 4 チャンネル目) を落とし, 1 と 3 の間を変える
+    # 透明度 (2 と 4 チャンネル目) を落としてから, チャンネル数を 1 か 3 に
+    # そろえる
     array = np.asarray(image)
     if channels not in (1, 3) or array.ndim not in (2, 3):
         return image
@@ -652,7 +653,9 @@ def match_channels(image: Any, channels: Any) -> Any:
         array = np.stack([array] * 3, axis=2)
     if channels == 1 and array.ndim == 3:
         weights = np.array([0.299, 0.587, 0.114])
-        gray = (array.astype(np.float32) * weights).sum(axis=2)
+        gray = (array.astype(np.float32) * weights).sum(axis=2) / (
+            weights.sum()
+        )
         array = np.clip(np.round(gray), 0, 255).astype(np.uint8)
     matched = array
 
