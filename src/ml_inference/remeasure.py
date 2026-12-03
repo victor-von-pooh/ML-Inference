@@ -511,7 +511,7 @@ def step_sentence(uncertainty: dict) -> str:
     sentence = (
         f"何段も先の予測誤差 (予測を始める時刻 {uncertainty['origins']} 個): "
         "80 % の幅は " + ", ".join(parts)
-        if parts else "何段も先の予測誤差は, エラーが少なく測れませんでした"
+        if parts else "何段も先の予測誤差は, 測れる行が少なく測れませんでした"
     )
 
     return sentence
