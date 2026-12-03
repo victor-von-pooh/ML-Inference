@@ -16,7 +16,7 @@ from ml_inference import (
 
 def regression_bundle(tmp_path: Path) -> Path:
     """
-    y = 10 x (誤りは比で ±10 % ほど) の回帰の一式を作る関数
+    y = 10 x (エラーは比で ±10 % ほど) の回帰の一式を作る関数
 
     Parameters
     ----------
@@ -28,7 +28,7 @@ def regression_bundle(tmp_path: Path) -> Path:
     path: Path
         一式のディレクトリ
     """
-    # 正の値で, 外れ方が水準に比例するデータ
+    # 正の値で, 予測誤差が水準に比例するデータ
     rng = np.random.default_rng(0)
     x = rng.uniform(1, 10, 400)
     frame = pd.DataFrame({"x": x, "y": 10 * x * rng.uniform(0.9, 1.1, 400)})
@@ -55,7 +55,7 @@ def regression_bundle(tmp_path: Path) -> Path:
 
 def test_uncertainty_and_quantity(tmp_path: Path) -> None:
     """
-    外れ方を比で測り, 損の比の分位点まで置くことを確かめる関数
+    予測誤差を比で測り, 損の比の分位点まで置くことを確かめる関数
 
     Parameters
     ----------
@@ -66,7 +66,7 @@ def test_uncertainty_and_quantity(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 比で ±10 % ほどの外れ方, テスト用で幅が覆う
+    # 比で ±10 % ほどの予測誤差, テスト用で幅が覆う
     path = regression_bundle(tmp_path)
     uncertainty = load_bundle(path).info["uncertainty"]
     assert uncertainty["kind"] == "relative"
@@ -225,7 +225,7 @@ def test_backtest_guard_quantity(tmp_path: Path) -> None:
     assert result["policies"] == uncounted["policies"]
     assert backtest(path, frame, decision)["guard"] is None
 
-    # 型に無い量, 崩れた向きと線, 名前の無い守る指標は誤り
+    # 型に無い量, 崩れた向きと線, 名前の無い守る指標はエラー
     for wrong in (dict(guard, counted="missed"), dict(guard, better="up"),
                   dict(guard, line=float("nan")), dict(guard, name=" "),
                   dict(guard, counted=["shortage"]), dict(guard, line=True)):
@@ -410,7 +410,7 @@ def test_uplift_effect(tmp_path: Path) -> None:
         list(probability * 1000 * 0.3 - 50)
     )
 
-    # 範囲の外, 知らない渡し方, たどり直しは誤り
+    # 範囲の外, 知らない渡し方, たどり直しはエラー
     bundle = load_bundle(path)
     assert check_decision(dict(select, effect=1.5), bundle)
     assert check_decision(dict(select, effect_kind="other"), bundle)
@@ -471,7 +471,7 @@ def test_current_flags(tmp_path: Path) -> None:
         backtest(path, past, triage)
     assert check_decision(dict(triage, current=["now"]), load_bundle(path))
 
-    # 読めない値と欠けた値は誤り
+    # 読めない値と欠けた値はエラー
     with pytest.raises(ValueError, match="読めない値"):
         backtest(path, past.assign(now="たぶん"), triage)
     with pytest.raises(ValueError, match="欠損値"):
@@ -481,7 +481,7 @@ def test_current_flags(tmp_path: Path) -> None:
 
 def test_decision_errors(tmp_path: Path) -> None:
     """
-    意思決定の決め方の誤りを確かめる関数
+    意思決定の決め方のエラーを確かめる関数
 
     Parameters
     ----------

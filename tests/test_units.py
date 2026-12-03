@@ -64,7 +64,7 @@ UNITS = [
 ]
 """
 
-# 読み込まれたら印のファイルを作るモジュールの中身
+# 読み込まれたら目印のファイルを作るモジュールの中身
 MARK_MODULE = '''
 from pathlib import Path
 
@@ -342,7 +342,7 @@ def test_register_units_errors() -> None:
 
 def wrap_spec(width: int, unit: str, inner: str) -> dict:
     """
-    引数に自作の部品を書いたモデルの定義 (版 3) を返す関数
+    引数に自作の部品を書いたモデルの定義 (バージョン 3) を返す関数
 
     Parameters
     ----------

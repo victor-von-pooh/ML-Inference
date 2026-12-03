@@ -83,7 +83,7 @@ def test_split_prediction_matches_model(
     assert list(result["label"]) == [classes[int(i)] for i in y]
     assert np.allclose(result["a"], dataset.frames["test"]["a"])
 
-    # 印付きの Data を返す読み込みと, 印付きの Data の推論
+    # 目印付きの Data を返す読み込みと, 目印付きの Data の推論
     data = read_source(bundle, source)
     assert data.source["preprocessed"] is True
     assert data.source["split"] == "test"
@@ -122,8 +122,8 @@ def test_split_target_is_restored(
 
 def test_split_result_and_rereading(tmp_path: Path) -> None:
     """
-    分割の推論の結果に分割を残して版 5 で書き, 記録から作り直した辞書で
-    外れ方の測り直しとたどり直しができることを確かめる関数
+    分割の推論の結果に分割を残してバージョン 5 で書き, 記録から作り直した辞書で
+    予測誤差の測り直しとたどり直しができることを確かめる関数
 
     Parameters
     ----------
@@ -144,14 +144,14 @@ def test_split_result_and_rereading(tmp_path: Path) -> None:
     }
     assert result["summary"]["rows"] == 100
 
-    # 版 5 で書き, 読み直すと分割の記録が戻る
+    # バージョン 5 で書き, 読み直すと分割の記録が戻る
     root = write_result(result, tmp_path / "result")
     meta = yaml.safe_load((root / "result.yaml").read_text(encoding="utf-8"))
     assert meta["format_version"] == 5
     back = read_result(root)
     assert back["split"] == result["split"]
 
-    # 分割でない結果は今までの版のまま
+    # 分割でない結果は今までのバージョンのまま
     plain = infer(path, pd.DataFrame({"x": [1.0, 2.0]}))
     assert "split" not in plain
     meta = yaml.safe_load(
@@ -161,7 +161,7 @@ def test_split_result_and_rereading(tmp_path: Path) -> None:
     )
     assert meta["format_version"] == 1
 
-    # 印付きの Data を渡しても分割を残す
+    # 目印付きの Data を渡しても分割を残す
     data = read_source(load_bundle(path), source)
     assert infer(path, data)["split"] == result["split"]
 
@@ -179,7 +179,7 @@ def test_split_errors(
     tmp_path: Path, table_dataset: Path, table_csv: Path
 ) -> None:
     """
-    分割を指す辞書の誤り, 違うデータセット, 前処理の前の行が要る処理を
+    分割を指す辞書のエラー, 違うデータセット, 前処理の前の行が要る処理を
     断ることを確かめる関数
 
     Parameters
@@ -234,7 +234,7 @@ def test_split_errors(
 
 def test_split_refused_for_steps_and_other_bundles(tmp_path: Path) -> None:
     """
-    何段も先の予測と何段も先の外れ方と, 表と時系列のデータセットの一式で
+    何段も先の予測と何段も先の予測誤差と, 表と時系列のデータセットの一式で
     ない一式に分割を渡すと断ることを確かめる関数
 
     Parameters
@@ -268,7 +268,7 @@ def test_split_data_from_other_bundle(
     tmp_path: Path, table_dataset: Path, table_csv: Path
 ) -> None:
     """
-    別の一式で読んだ印付きの Data と, 指紋の無い印付きの Data を断る
+    別の一式で読んだ目印付きの Data と, 指紋の無い目印付きの Data を断る
     ことを確かめる関数
 
     Parameters
@@ -306,7 +306,7 @@ def test_split_data_from_other_bundle(
         predict(second, data)
     assert (predict(first, data)["status"] == "ok").all()
 
-    # 指紋の無い印付きの Data も断る
+    # 指紋の無い目印付きの Data も断る
     del data.source["fingerprint"]
     with pytest.raises(ValueError, match="この推論パッケージで分割を読み込み直して"):
         predict(first, data)

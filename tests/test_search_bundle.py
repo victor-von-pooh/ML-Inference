@@ -140,7 +140,7 @@ def search(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
 
 def test_make_search_bundle(search: dict) -> None:
     """
-    版 15 の一式が, 既製のモデルの出どころと索引と骨組みの評価を持つことを
+    バージョン 15 の一式が, 既製のモデルの出どころと索引と骨組みの評価を持つことを
     確かめる関数
 
     Parameters
@@ -152,7 +152,7 @@ def test_make_search_bundle(search: dict) -> None:
     ----------
     None
     """
-    # 版 15. 重みは出どころから読み, 索引と評価は成果物の写し
+    # バージョン 15. 重みは出どころから読み, 索引と評価は成果物のコピー
     info = search["info"]
     assert info["format_version"] == 15 and info["role"] == "rank"
     assert info["output"] == {"form": "ranking"}
@@ -167,7 +167,7 @@ def test_make_search_bundle(search: dict) -> None:
     assert section["evaluation"]["baseline"] == BASELINE
     assert (search["bundle"] / "search_embeddings.npy").is_file()
 
-    # 説明 (ファイルの名前を除いた写し)
+    # 説明 (ファイルの名前を除いたコピー)
     description = describe_bundle(search["bundle"])
     assert description["kind"] == "search" and description["task"] == ""
     assert description["search"]["items"] == 6
@@ -206,7 +206,7 @@ def test_predict_search(search: dict) -> None:
     assert "画像を読めません" in broken["reason"].iloc[0]
     assert pd.isna(broken["rank"].iloc[0])
 
-    # 件数を変える, 索引より多い件数, 誤り
+    # 件数を変える, 索引より多い件数, エラー
     more = predict(search["bundle"], search["queries"], k=4)
     assert len(more[more["path"] == "q_red.png"]) == 4
     every = predict(search["bundle"], search["queries"], k=50)
@@ -252,7 +252,7 @@ def test_infer_and_decide_search(search: dict, tmp_path: Path) -> None:
     assert any("見た目が近い" in s for s in decided["notes"])
     assert result["frame"]["action"].dropna().all()
 
-    # 判断の k で並べ直す, 渡した k と違えば誤り, 空の辞書で決めない
+    # 判断の k で並べ直す, 渡した k と違えばエラー, 空の辞書で決めない
     wide = infer(search["bundle"], search["queries"],
                  decision={"type": "search", "k": 3})
     assert wide["summary"]["k"] == 3 and wide["decision"]["summary"][
@@ -266,7 +266,7 @@ def test_infer_and_decide_search(search: dict, tmp_path: Path) -> None:
     plain = infer(search["bundle"], search["queries"], decision={})
     assert "decision" not in plain and "action" not in plain["frame"]
 
-    # 表から少ない件数を決める, 多い件数と知らない型は誤り
+    # 表から少ない件数を決める, 多い件数と知らない型はエラー
     frame = predict(search["bundle"], search["queries"], k=3)
     fewer = decide(search["bundle"], frame, {"type": "search", "k": 1})
     red = fewer["frame"][fewer["frame"]["path"] == "q_red.png"]
@@ -374,7 +374,7 @@ def test_search_errors(
     ----------
     None
     """
-    # 成果物の誤り (索引の形, 埋め込みの形, 評価の k)
+    # 成果物のエラー (索引の形, 埋め込みの形, 評価の k)
     artifacts = search["artifacts"]
     index_file = artifacts / "search_index.json"
     index = json.loads(index_file.read_text("utf-8"))
@@ -410,7 +410,7 @@ def test_search_errors(
         {"rows": [EVALUATION], "baseline": BASELINE}), encoding="utf-8")
     assert not (tmp_path / "x").exists()
 
-    # 一式の形の誤り
+    # 一式の形のエラー
     bundle = search["bundle"]
     file = bundle / "inference.yaml"
     info = yaml.safe_load(file.read_text("utf-8"))

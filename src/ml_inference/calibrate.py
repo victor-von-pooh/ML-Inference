@@ -322,7 +322,7 @@ def check_calibrate(calibrate: Any, classes: Optional[list]) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 欄の名前, 選び方, 補正するクラス
     if not isinstance(calibrate, dict):

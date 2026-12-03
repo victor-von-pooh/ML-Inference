@@ -166,7 +166,7 @@ def test_noise_bundle_generates_from_count_and_seed(
     ----------
     None
     """
-    # 版 5 で, データセットを持たない
+    # バージョン 5 で, データセットを持たない
     path = diffusion_bundle(tmp_path, "ddim")
     info = read_info(path)
     assert info["format_version"] == 5
@@ -246,7 +246,7 @@ def test_noise_bundle_result_and_description(tmp_path: Path) -> None:
 
 def test_noise_bundle_requests(tmp_path: Path, table_dataset: Path) -> None:
     """
-    件数と種の誤りと, データと件数の取り違えで止まることを確かめる関数
+    件数と種のエラーと, データと件数の取り違えで止まることを確かめる関数
 
     Parameters
     ----------
@@ -259,7 +259,7 @@ def test_noise_bundle_requests(tmp_path: Path, table_dataset: Path) -> None:
     ----------
     None
     """
-    # 件数は 1 以上の整数, 種は整数, 知らない項目は誤り
+    # 件数は 1 以上の整数, 種は整数, 知らない項目はエラー
     path = diffusion_bundle(tmp_path, "ddim")
     cases = [
         ({"count": 0}, "count"),
@@ -275,7 +275,7 @@ def test_noise_bundle_requests(tmp_path: Path, table_dataset: Path) -> None:
             predict(path, request)
     assert len(predict(path, {"count": np.int64(2)})) == 2
 
-    # 雑音だけの一式にデータ, 他の一式に件数と種は誤り
+    # 雑音だけの一式にデータ, 他の一式に件数と種はエラー
     with pytest.raises(ValueError, match="件数と種"):
         predict(path, pd.DataFrame({"a": [1]}))
     width = len(load_dataset(table_dataset).features)
@@ -330,7 +330,7 @@ def test_noise_bundle_versions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    版 5 の決まりと, 版 4 までの読む側が版 5 の一式で止まることを確かめる
+    バージョン 5 の決まりと, バージョン 4 までの読む側がバージョン 5 の一式で止まることを確かめる
     関数
 
     Parameters
@@ -338,13 +338,13 @@ def test_noise_bundle_versions(
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        読める版を戻す
+        読めるバージョンを戻す
 
     Returns
     ----------
     None
     """
-    # dataset が null の一式は版 5 だけ, 版 5 は items を持てない
+    # dataset が null の一式はバージョン 5 だけ, バージョン 5 は items を持てない
     path = diffusion_bundle(tmp_path, "ddim")
     original = read_info(path)
     rewrite(path, {**original, "format_version": 4})
@@ -360,7 +360,7 @@ def test_noise_bundle_versions(
     rewrite(path, original)
     load_bundle(path)
 
-    # 版 4 までしか知らない読む側は, 版 5 の一式を読めないと止まる
+    # バージョン 4 までしか知らない読む側は, バージョン 5 の一式を読めないと止まる
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 4)
     with pytest.raises(ValueError, match="format_version 5 .*読めません"):
         load_bundle(path)
@@ -419,7 +419,7 @@ def test_single_input_noise_bundle(
     assert whole.shape == (7, 3)
     assert np.allclose(whole, parts, atol=1e-6)
 
-    # 読み込みの設定と, 正解, 確かめ, 外れ方を持つ版 5 は誤り
+    # 読み込みの設定と, 正解, 確かめ, 予測誤差を持つバージョン 5 はエラー
     with pytest.raises(ValueError, match="options"):
         predict(path, {"count": 2}, options={"sep": ","})
     original = read_info(path)

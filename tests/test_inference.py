@@ -127,7 +127,7 @@ def test_missing_column_is_explained(
     tmp_path: Path, table_dataset: Path, table_csv: Path
 ) -> None:
     """
-    前処理に要る列が無い場合に, 列の名前を挙げた誤りになることを確かめる
+    前処理に要る列が無い場合に, 列の名前を挙げたエラーになることを確かめる
     関数
 
     Parameters
@@ -222,7 +222,7 @@ def test_rows_with_missing_features_are_skipped(
 
 def test_text_with_prepended_token(tmp_path: Path) -> None:
     """
-    文の番号の並びの先頭に印を足して推論できることを確かめる関数
+    文の番号の並びの先頭に目印を足して推論できることを確かめる関数
 
     Parameters
     ----------
@@ -446,7 +446,7 @@ def test_relative_external_weights(
 
 def test_load_bundle_checks(tmp_path: Path, table_dataset: Path) -> None:
     """
-    一式の外を指すパス, 新しい版, 知らない入力を誤りにすることを確かめる
+    一式の外を指すパス, 新しいバージョン, 知らない入力をエラーにすることを確かめる
     関数
 
     Parameters
@@ -547,7 +547,7 @@ def test_conclusion_rules(
 
 def test_bands_and_rule_errors() -> None:
     """
-    値の帯と, 結論の決め方の誤りを確かめる関数
+    値の区分と, 結論の決め方のエラーを確かめる関数
 
     Parameters
     ----------
@@ -557,7 +557,7 @@ def test_bands_and_rule_errors() -> None:
     ----------
     None
     """
-    # 上限より小さい値はその帯
+    # 上限より小さい値はその区分
     prediction = pd.DataFrame({
         "status": ["ok", "ok", "ok", "skipped"],
         "prediction": [50.0, 100.0, 500.0, None],
@@ -568,7 +568,7 @@ def test_bands_and_rule_errors() -> None:
     assert list(result["frame"]["decision"]) == ["少", "中", "多", "予測なし"]
     assert result["summary"]["values"]["sum"] == 650.0
 
-    # 誤りの一覧
+    # エラーの一覧
     assert check_rules({"min_confidence": 2}, "classification", ["a", "b"])
     assert check_rules({"positive": "c", "threshold": 0.5},
                        "classification", ["a", "b"])
@@ -919,7 +919,7 @@ def test_train_scale_and_reading(
     assert np.isclose(info["model"]["target_scale"]["scale"],
                       y.float().std().item())
 
-    # csv で学習した一式に parquet, ディレクトリは分かる誤り
+    # csv で学習した一式に parquet, ディレクトリは分かるエラー
     frame = pd.DataFrame({"shop": ["東"], "x": [0.2]})
     frame.to_parquet(tmp_path / "new.parquet")
     assert predict(tmp_path / "bundle", tmp_path / "new.parquet")[

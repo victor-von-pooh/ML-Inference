@@ -23,7 +23,7 @@ from ml_inference import (
 GROUPS = 3
 ROWS = 20
 
-# ML-Quest のまとめるの骨組みの比べる相手の名前
+# ML-Quest のクラスタリングの骨組みの比べる相手の名前
 BASELINE = "列の特徴をそのまま k-means で分けたグループ"
 
 
@@ -198,7 +198,7 @@ def nearest(points: np.ndarray, centers: np.ndarray) -> np.ndarray:
 
 def write_group_run(root: Path, frame: pd.DataFrame) -> Path:
     """
-    まとめるの骨組みと同じ成果物を持つ実験のディレクトリを作る関数
+    クラスタリングの骨組みと同じ成果物を持つ実験のディレクトリを作る関数
 
     Parameters
     ----------
@@ -382,7 +382,7 @@ def test_make_group_bundle(tmp_path: Path, group_run: Path) -> None:
     ----------
     None
     """
-    # 学習の表を渡すと遠さの上限を持つ版 16. 列の符号化と群の中心の写し
+    # 学習の表を渡すと遠さの上限を持つバージョン 16. 列の符号化と群の中心のコピー
     frame = customer_rows()
     root = tmp_path / "bundle"
     info = make_group_bundle(root, group_run, data=frame)
@@ -394,7 +394,7 @@ def test_make_group_bundle(tmp_path: Path, group_run: Path) -> None:
     assert group["columns"] == ["spend", "visits", "region"]
     assert (group["id"], group["rows"]) == ("customer", 60)
 
-    # 群の安定性は実験の行の写しと比べる相手の名前
+    # 群の安定性は実験の行のコピーと比べる相手の名前
     stability = group["stability"]
     assert (stability["ari"], stability["ari_min_baseline"]) == (0.97, 0.98)
     assert stability["silhouette_diff"] == pytest.approx(0.07)
@@ -473,7 +473,7 @@ def test_predict_group(tmp_path: Path, group_run: Path) -> None:
         list(expected)
     )
 
-    # 群を作る列が無い, 表に読み込みの設定, 並べる件数は誤り
+    # 群を作る列が無い, 表に読み込みの設定, 並べる件数はエラー
     with pytest.raises(ValueError, match="グループを作る列 region"):
         predict(root, frame.drop(columns="region"))
     with pytest.raises(ValueError, match="options"):
@@ -551,7 +551,7 @@ def test_group_summary(tmp_path: Path, group_run: Path) -> None:
     assert list(result["frame"]["decision"][-2:]) == ["", "予測なし"]
 
     # 書き出しは割り当てない行の群の番号の欠けの型と, 数にできない値の
-    # 混ざる額を残す版 4 で, 読んだ表からも群の要約を作れる (CSV を通した
+    # 混ざる額を残すバージョン 4 で, 読んだ表からも群の要約を作れる (CSV を通した
     # 数は丸めの差まで)
     out = tmp_path / "result"
     write_result(result, out)
@@ -650,7 +650,7 @@ def test_group_representatives(tmp_path: Path, group_run: Path) -> None:
         for entry in result["summary"]["representatives"]
     ]
 
-    # 割り当てた行が無ければ空. 件数, 列, 一式の誤り
+    # 割り当てた行が無ければ空. 件数, 列, 一式のエラー
     assert group_representatives(root, prediction.iloc[:1]) == []
     for count in (0, 1.5, True, "3"):
         with pytest.raises(ValueError, match="1 以上の整数"):
@@ -718,7 +718,7 @@ def test_group_bundle_errors(
     tmp_path: Path, group_run: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    実験の成果物の食い違い, 版の食い違い, 読めない版を確かめる関数
+    実験の成果物の食い違い, バージョンの食い違い, 読めないバージョンを確かめる関数
 
     Parameters
     ----------
@@ -727,13 +727,13 @@ def test_group_bundle_errors(
     group_run: Path
         実験のディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        版を差し替える
+        バージョンを差し替える
 
     Returns
     ----------
     None
     """
-    # 版 8 までしか知らない読む側は止まる
+    # バージョン 8 までしか知らない読む側は止まる
     root = tmp_path / "bundle"
     make_group_bundle(root, group_run)
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 8)
@@ -741,7 +741,7 @@ def test_group_bundle_errors(
         load_bundle(root)
     monkeypatch.undo()
 
-    # group と版と出力の形の食い違い
+    # group とバージョンと出力の形の食い違い
     info = yaml.safe_load((root / "inference.yaml").read_text())
     for change, message in (
         ({"format_version": 8}, "group がある推論パッケージはバージョン 9"),
@@ -756,7 +756,7 @@ def test_group_bundle_errors(
         with pytest.raises(ValueError, match=message):
             load_bundle(root)
 
-    # 成果物の食い違い (書き換えた実験の写しで)
+    # 成果物の食い違い (書き換えた実験のコピーで)
     cases = [
         ("model_spec.yaml", lambda f: f.unlink(), "仮のモデル"),
         ("group_centers.json", lambda f: f.unlink(), "グループの中心"),
@@ -933,7 +933,7 @@ def test_group_result_keeps_mixed(tmp_path: Path, group_run: Path) -> None:
 def test_far_rows(tmp_path: Path, group_run: Path) -> None:
     """
     学習の表から求めた群ごとの距離の上限で, 学習の行には印が付かず, 学習の
-    ときより遠い行に印と件数が付くことを確かめる関数
+    ときより遠い行に目印と件数が付くことを確かめる関数
 
     Parameters
     ----------
@@ -961,7 +961,7 @@ def test_far_rows(tmp_path: Path, group_run: Path) -> None:
                                         "distance", "far"]
     assert train["far"].dtype == bool and not train["far"].any()
 
-    # 学習のときに無い大きな額と回数の行の印 (割り当てない行は印無し)
+    # 学習のときに無い大きな額と回数の行の目印 (割り当てない行は目印無し)
     new = pd.concat([frame.iloc[1:6], pd.DataFrame([
         {"customer": "big", "spend": 1e6, "visits": 500, "region": "north"},
         {"customer": "bad", "spend": "?", "visits": 1, "region": "north"},
@@ -988,7 +988,7 @@ def test_far_rows(tmp_path: Path, group_run: Path) -> None:
         "99 % 点まで)"
     )
 
-    # 書き出して読んだ表の同じ印と件数
+    # 書き出して読んだ表の同じ目印と件数
     out = tmp_path / "result"
     write_result(result, out)
     loaded = read_result(out)
@@ -1030,7 +1030,7 @@ def test_far_training_rows_rarely(tmp_path: Path) -> None:
 
 def test_far_without_limits(tmp_path: Path, group_run: Path) -> None:
     """
-    上限を持たない版 9 の一式は印の列を持たず, 上限を持つ一式だけが元の
+    上限を持たないバージョン 9 の一式は目印の列を持たず, 上限を持つ一式だけが元の
     far の列に「(入力)」を付けることを確かめる関数
 
     Parameters
@@ -1044,7 +1044,7 @@ def test_far_without_limits(tmp_path: Path, group_run: Path) -> None:
     ----------
     None
     """
-    # 学習の表を渡さない版 9 の一式の, そのままの元の far の列
+    # 学習の表を渡さないバージョン 9 の一式の, そのままの元の far の列
     frame = customer_rows().assign(far="x")
     root = tmp_path / "plain"
     make_group_bundle(root, group_run)
@@ -1068,7 +1068,7 @@ def test_far_errors(
     tmp_path: Path, group_run: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    上限の形の誤りと版の食い違いと, 上限の無い群の扱いを確かめる関数
+    上限の形のエラーとバージョンの食い違いと, 上限の無い群の扱いを確かめる関数
 
     Parameters
     ----------
@@ -1077,13 +1077,13 @@ def test_far_errors(
     group_run: Path
         実験のディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        版を差し替える
+        バージョンを差し替える
 
     Returns
     ----------
     None
     """
-    # 版 15 までしか知らない読む側の停止
+    # バージョン 15 までしか知らない読む側の停止
     frame = customer_rows()
     root = tmp_path / "bundle"
     make_group_bundle(root, group_run, data=frame)
@@ -1092,7 +1092,7 @@ def test_far_errors(
         load_bundle(root)
     monkeypatch.undo()
 
-    # 上限の形と版の食い違い
+    # 上限の形とバージョンの食い違い
     file = root / "inference.yaml"
     info = yaml.safe_load(file.read_text(encoding="utf-8"))
     group = info["group"]
@@ -1118,7 +1118,7 @@ def test_far_errors(
         with pytest.raises(ValueError, match=message):
             load_bundle(root)
 
-    # 上限の無い群の行の印無し
+    # 上限の無い群の行の目印無し
     limits = {**far, "thresholds": [None] * GROUPS}
     file.write_text(yaml.safe_dump(
         {**info, "group": {**group, "far": limits}}, allow_unicode=True
@@ -1130,7 +1130,7 @@ def test_far_errors(
 
 def test_far_batch_size(tmp_path: Path, group_run: Path) -> None:
     """
-    一度に渡す行の数が作るときと違っても, 上限ちょうどの学習の行に印が
+    一度に渡す行の数が作るときと違っても, 上限ちょうどの学習の行に目印が
     付かないことを確かめる関数
 
     Parameters
@@ -1149,12 +1149,12 @@ def test_far_batch_size(tmp_path: Path, group_run: Path) -> None:
     root = tmp_path / "bundle"
     make_group_bundle(root, group_run, data=frame, batch_size=256)
 
-    # 1 行ずつ, 7 行ずつ, まとめての推論のどれでも学習の行は印無し
+    # 1 行ずつ, 7 行ずつ, まとめての推論のどれでも学習の行は目印無し
     for batch_size in (1, 7, 256):
         prediction = predict(root, frame, batch_size=batch_size)
         assert not prediction["far"].any(), batch_size
 
-    # 上限を少し超える距離の行だけの印
+    # 上限を少し超える距離の行だけの目印
     far = yaml.safe_load(
         (root / "inference.yaml").read_text(encoding="utf-8")
     )["group"]["far"]

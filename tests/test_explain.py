@@ -206,7 +206,7 @@ def test_effects_with_lagged_target(tmp_path: Path) -> None:
 
 def test_text_bundle_is_rejected(tmp_path: Path) -> None:
     """
-    文の一式では列の効きを求めないことを確かめる関数
+    文の一式では列の重要度を求めないことを確かめる関数
 
     Parameters
     ----------

@@ -39,7 +39,7 @@ def private_names(tree: ast.AST) -> set[str]:
                 if node.module != top or alias.name not in PUBLIC[top]:
                     names.add(f"{node.module}.{alias.name}")
         elif isinstance(node, ast.Import):
-            # 中のモジュールの import と, 別名 (後の属性を追えない) は誤り
+            # 中のモジュールの import と, 別名 (後の属性を追えない) はエラー
             for alias in node.names:
                 if alias.name.split(".")[0] not in PUBLIC:
                     continue
@@ -116,7 +116,7 @@ def test_private_names_found() -> None:
         "ml_modelcontrol.spec.load_spec",
     }
 
-    # 別名を付ける import は, 公開の名前だけを使う場合も誤り
+    # 別名を付ける import は, 公開の名前だけを使う場合もエラー
     aliased = private_names(ast.parse(
         "import ml_eda as e\nimport ml_eda.items as m\ne.load_items(x)\n"
         "from ml_eda import load_items as load\n"

@@ -60,7 +60,7 @@ def check_table_columns(columns: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 1 つ以上の辞書の並び
     if not isinstance(columns, list) or not columns or not all(
@@ -170,7 +170,7 @@ def read_table_columns(value: Union[str, Path, list, dict]) -> list:
     Returns
     ----------
     columns: list
-        列の順の符号化 (中身の確かめは check_table_columns)
+        列の順の符号化 (中身の確認は check_table_columns)
 
     Raises
     ----------

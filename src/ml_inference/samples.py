@@ -117,7 +117,7 @@ def train_sample(
         目的の値が一定の場合 (標準化の幅が 0)
     """
     # 回帰と予測の目的の値の標準化 (一式の target_scale で戻す. 幅が 0 なら
-    # 学習できないので誤り)
+    # 学習できないのでエラー)
     model = build_model(spec, seed=seed)
     x, y = dataset.tensors("train")
     scale: Optional[dict[str, float]] = None
@@ -195,14 +195,14 @@ def make_sample_bundle(
         一式が既にあり, overwrite が False の場合
     ValueError
         表, 時系列, 文でないデータの場合, 目的の値が一定の場合と,
-        make_bundle の誤り
+        make_bundle のエラー
     """
-    # 学習の前の, 置き換えの確かめ
+    # 学習の前の, 置き換えの確認
     final = Path(path).expanduser()
     if final.exists() and not overwrite:
         raise FileExistsError(f"{final} は既にあります")
 
-    # データセットと重みの一時の置き場 (一式は写したデータセットの説明と
+    # データセットと重みの一時の保存場所 (一式は写したデータセットの説明と
     # レシピと重みだけで読める)
     with tempfile.TemporaryDirectory() as work:
         place = Path(work)

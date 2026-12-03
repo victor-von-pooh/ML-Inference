@@ -90,7 +90,7 @@ def test_lag_and_mean() -> None:
 
 def test_baseline_errors() -> None:
     """
-    決まりの誤りと, 求められない場合に止まることを確かめる関数
+    決まりのエラーと, 求められない場合に止まることを確かめる関数
 
     Parameters
     ----------
@@ -214,7 +214,7 @@ def test_baseline_in_decision(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 振り分けの k 期前は誤り, 列の決まりは誤りでない
+    # 振り分けの k 期前はエラー, 列の決まりはエラーでない
     source = tmp_path / "two.csv"
     rng = np.random.default_rng(0)
     pd.DataFrame({"x": rng.normal(size=100),
@@ -244,7 +244,7 @@ def test_baseline_in_decision(tmp_path: Path) -> None:
         backtest(tmp_path / "b", tmp_path / "two.csv",
                  {**triage, "current": {"type": "lag", "periods": 1}})
 
-    # 既定値の current は列の名前だけ (決まりは誤り)
+    # 既定値の current は列の名前だけ (決まりはエラー)
     with pytest.raises(ValueError, match="既定値の current"):
         make_bundle(tmp_path / "c", spec, tmp_path / "two", weights,
                     decision={**triage, "current": {"type": "column",

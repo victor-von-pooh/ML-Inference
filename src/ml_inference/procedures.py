@@ -470,7 +470,7 @@ def get_procedure(name: str) -> Procedure:
     KeyError
         登録簿に無い名前の場合
     """
-    # 無い名前は登録簿の名前を添えた誤り
+    # 無い名前は登録簿の名前を添えたエラー
     if name not in PROCEDURES:
         raise KeyError(
             f"手順 {name} は登録簿にありません (今の手順: "

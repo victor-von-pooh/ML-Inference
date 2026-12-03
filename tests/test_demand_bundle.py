@@ -31,7 +31,7 @@ SHORTAGE = 3
 HOLDING = 1
 MAX_ORDER = 60
 
-# ML-Quest の時間をまたぐ量の判断の骨組みの train.py を書き換えずに短く
+# ML-Quest の需要の予測と発注の骨組みの train.py を書き換えずに短く
 # 動かした実験の成果物と元の表 (ML-Quest の tests/test_demand_skeleton.py
 # の合成の表を 4 商品, 60 日にし, ML-ModelControl の同梱の例
 # tabular_demand の定義で CPU で 8 エポック)
@@ -151,7 +151,7 @@ def write_demand_run(
     root: Path, raw: Path, stock: bool, spec: bool = True
 ) -> Path:
     """
-    時間をまたぐ量の判断の学習のスクリプトと同じ成果物を持つ実験の
+    需要の予測と発注の学習のスクリプトと同じ成果物を持つ実験の
     ディレクトリを作る関数
 
     Parameters
@@ -511,8 +511,8 @@ def test_order_decision(tmp_path: Path) -> None:
                                prediction["q:0.1"])
     assert any("端の水準 0.1" in note for note in below["notes"])
 
-    # 上限を超えない発注と, 上限で切った商品の印
-    # (上限 1.5 の整数の上限は 1. 上限が無ければ 2 以上を発注する商品に印)
+    # 上限を超えない発注と, 上限で切った商品の目印
+    # (上限 1.5 の整数の上限は 1. 上限が無ければ 2 以上を発注する商品に目印)
     free = decide(bundle, prediction, {**quest, "max_order": 1000})
     held = decide(bundle, prediction, {**quest, "max_order": 1.5})
     frame = held["frame"]
@@ -544,7 +544,7 @@ def test_order_decision(tmp_path: Path) -> None:
     assert found["decision"]["summary"]["rows"] == PRODUCTS - 1
     assert pd.isna(found["frame"].loc[0, "order"])
 
-    # 結論の決め方とたどり直しは誤り
+    # 結論の決め方とたどり直しはエラー
     with pytest.raises(ValueError, match="需要の推論パッケージには"):
         infer(bundle, rows, rules={"min_confidence": 0.5})
     with pytest.raises(ValueError, match="需要の推論パッケージには"):
@@ -553,7 +553,7 @@ def test_order_decision(tmp_path: Path) -> None:
 
 def test_daily_table(tmp_path: Path) -> None:
     """
-    日ごとの記録の表の誤りと, 前の期間の欠けを確かめる関数
+    日ごとの記録の表のエラーと, 前の期間の欠けを確かめる関数
 
     Parameters
     ----------
@@ -564,7 +564,7 @@ def test_daily_table(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 同じ商品の同じ日, 商品の id の欠け, 日付の誤り, 列の無い表
+    # 同じ商品の同じ日, 商品の id の欠け, 日付のエラー, 列の無い表
     bundle = load_bundle(made_bundle(tmp_path, False))
     rows = daily_rows(False)
     for change, words in (
@@ -679,7 +679,7 @@ def test_demand_metrics() -> None:
         assert found["saving"] == pytest.approx(saving, nan_ok=True)
         assert found["ratio"] == pytest.approx(ratio, nan_ok=True)
 
-    # 誤りの入力
+    # エラーの入力
     with pytest.raises(ValueError, match="0 以上"):
         order_cost([1, 2], [1, -1], 1, 1)
     with pytest.raises(ValueError, match="holding_cost"):
@@ -699,7 +699,7 @@ def test_demand_sources(
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        読める版を古くする
+        読めるバージョンを古くする
 
     Returns
     ----------
@@ -711,7 +711,7 @@ def test_demand_sources(
     with pytest.raises(ValueError, match="PlaceholderModel"):
         make_demand_bundle(tmp_path / "x", placeholder)
 
-    # 成果物の版と形の誤り
+    # 成果物のバージョンと形のエラー
     run = write_demand_run(tmp_path / "b", raw, True)
     path = run / "demand_estimator.json"
     estimator = json.loads(path.read_text("utf-8"))
@@ -776,7 +776,7 @@ def test_demand_sources(
     assert info["demand"]["check"] is None
     assert any("比べません" in note for note in info["notes"])
 
-    # 版 13 までしか知らない読む側と, 食い違う一式
+    # バージョン 13 までしか知らない読む側と, 食い違う一式
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 13)
     with pytest.raises(ValueError, match="format_version 14 の推論パッケージ"):
         load_bundle(tmp_path / "bundle")

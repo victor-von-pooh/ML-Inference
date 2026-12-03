@@ -114,7 +114,7 @@ def check_items(items: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 1 枚以上の辞書の並びで, 場所は重ならない文字
     if not isinstance(items, list) or not items or not all(
@@ -162,7 +162,7 @@ def check_index(index: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 項目と, 埋め込みを作った既製のモデル
     if not isinstance(index, dict):
@@ -248,7 +248,7 @@ def read_index(path: Path) -> dict:
 
 def reject_constant(name: str) -> Any:
     """
-    JSON の外の定数 (NaN, Infinity) を誤りにする関数
+    JSON の外の定数 (NaN, Infinity) をエラーにする関数
 
     Parameters
     ----------
@@ -435,7 +435,7 @@ def search_section(sources: dict) -> dict:
     search: dict
         SEARCH_KEYS の辞書
     """
-    # 索引の大きさ, 既定の件数と上限, 評価の写し
+    # 索引の大きさ, 既定の件数と上限, 評価のコピー
     index = sources["index"]
     search = {
         "index": INDEX_FILE,
@@ -591,7 +591,7 @@ def make_search_bundle(
 
 def check_search_info(info: dict) -> list[str]:
     """
-    検索の一式 (版 15) の ready と search の形を確かめる関数
+    検索の一式 (バージョン 15) の ready と search の形を確かめる関数
 
     Parameters
     ----------
@@ -601,7 +601,7 @@ def check_search_info(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # ready と出どころから読む重みが要る
     errors = []
@@ -755,7 +755,7 @@ def top_items(
     point: np.ndarray
         問いの埋め込み ((幅,))
     excluded: np.ndarray
-        除く索引の写真の印 ((写真の数,) の真偽値)
+        除く索引の写真の目印 ((写真の数,) の真偽値)
     k: int
         返す件数
 
@@ -963,7 +963,7 @@ def evaluation_sentence(evaluation: Optional[dict]) -> str:
     Parameters
     ----------
     evaluation: Optional[dict]
-        一式の評価の写し
+        一式の評価のコピー
 
     Returns
     ----------
@@ -1056,7 +1056,7 @@ def conclude_search(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
 def check_search_decision(decision: Any) -> list[str]:
     """
-    検索の一式の検索の判断の決め方の誤りを一覧で返す関数
+    検索の一式の検索の判断の決め方のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -1066,7 +1066,7 @@ def check_search_decision(decision: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 検索の判断の型と書ける項目 (type, k)
     if not isinstance(decision, dict) or decision.get("type") != "search":
@@ -1133,7 +1133,7 @@ def decide_search(
     Raises
     ----------
     ValueError
-        決め方に誤りがある場合, 表に列が無い場合, 並べた件数より大きい k
+        決め方にエラーがある場合, 表に列が無い場合, 並べた件数より大きい k
         の場合
     """
     # 決め方と表の確認
@@ -1205,10 +1205,10 @@ def search_of_bundle(bundle: Bundle) -> Optional[dict]:
     Returns
     ----------
     search: Optional[dict]
-        search の欄の写し (ファイルの名前を除く. 検索の一式でなければ
+        search の欄のコピー (ファイルの名前を除く. 検索の一式でなければ
         None)
     """
-    # 画面が件数, 上限, 索引の大きさと評価を出すための写し
+    # 画面が件数, 上限, 索引の大きさと評価を出すためのコピー
     if not bundle.from_search:
         return None
     search = {key: copy.deepcopy(value)

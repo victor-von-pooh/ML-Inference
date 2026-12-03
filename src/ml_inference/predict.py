@@ -30,7 +30,7 @@ from ml_inference.tables import decode_table_rows, table_width
 from ml_inference.texts import ids_to_text, text_vocabulary
 from ml_inference.uplift import predict_uplift, uplift_of_bundle
 
-# 予測しなかった行の印
+# 予測しなかった行の目印
 OK, SKIPPED = "ok", "skipped"
 
 # 予測の値が数でない行の理由
@@ -51,7 +51,7 @@ ARRAY_FORMS = ("mask", "point_cloud", "vector", "image")
 # 繰り返しの手順の中身と時刻の入力 (データからは作らない入力)
 STEP_SOURCES = ("state", "time")
 
-# 版 2 のデータセットの入力の項目の種類ごとの, 元のファイルの読み込み
+# バージョン 2 のデータセットの入力の項目の種類ごとの, 元のファイルの読み込み
 ITEM_LOADERS = {
     "image": "image_folder", "capture": "capture",
     "point_cloud": "pointcloud",
@@ -63,14 +63,14 @@ SHIFT_COLUMNS = ("shift_x", "shift_y", "shift_z")
 # 書き出したデータセットの分割を指す辞書の鍵 (データセットと分割の名前)
 SPLIT_KEYS = ("dataset", "split")
 
-# 前処理を済ませた分割の Data の印 (Data.source の鍵)
+# 前処理を済ませた分割の Data の目印 (Data.source の鍵)
 PREPROCESSED = "preprocessed"
 
 # 前処理を済ませた分割の Data の, 読んだデータセットの指紋 (Data.source
 # の鍵. 説明の項目とレシピの sha256)
 FINGERPRINT = "fingerprint"
 
-# 分割を読むデータセットと一式のデータセットの写しで同じであるべき説明の
+# 分割を読むデータセットと一式のデータセットのコピーで同じであるべき説明の
 # 項目 (前処理を済ませた値は, 同じレシピの当てはめでしか意味を持たない
 # ため. レシピも比べる)
 SPLIT_MATCH = ("kind", "task", "target", "features", "classes")
@@ -151,14 +151,14 @@ def read_source(
     Returns
     ----------
     data: Data
-        読み込んだデータ (分割は前処理を済ませた印付き)
+        読み込んだデータ (分割は前処理を済ませた目印付き)
 
     Raises
     ----------
     ValueError
         表で渡せない種類の場合と, 文の列が無い場合, 分割を読めない場合
     """
-    # 書き出したデータセットの分割は前処理を済ませた印付き
+    # 書き出したデータセットの分割は前処理を済ませた目印付き
     if is_split(source):
         data = read_split(bundle, source, options)
         return data
@@ -236,7 +236,7 @@ def is_split(source: Any) -> bool:
 
 def is_preprocessed(source: Any) -> bool:
     """
-    前処理を済ませた分割 (辞書か, 印付きの Data) かを返す関数
+    前処理を済ませた分割 (辞書か, 目印付きの Data) かを返す関数
 
     Parameters
     ----------
@@ -248,7 +248,7 @@ def is_preprocessed(source: Any) -> bool:
     result: bool
         分割を指す辞書か, read_source が分割から作った Data なら True
     """
-    # 印は真偽値の True だけ
+    # 目印は真偽値の True だけ
     result = is_split(source) or (
         isinstance(source, Data) and source.source.get(PREPROCESSED) is True
     )
@@ -334,7 +334,7 @@ def require_split_bundle(bundle: Bundle) -> None:
     Raises
     ----------
     ValueError
-        表と時系列の, 版 1 のデータセットの列の推論の一式でない場合
+        表と時系列の, バージョン 1 のデータセットの列の推論の一式でない場合
     """
     # 一式ごとに読み方の違う一式と, 1 件の中身が列でない一式の除外
     special = (
@@ -354,7 +354,7 @@ def read_split(
     bundle: Bundle, source: dict, options: Optional[dict] = None
 ) -> Data:
     """
-    書き出したデータセットの分割を, 前処理を済ませた印付きで読む関数
+    書き出したデータセットの分割を, 前処理を済ませた目印付きで読む関数
 
     Parameters
     ----------
@@ -377,7 +377,7 @@ def read_split(
         渡せない一式の場合, 読み込みの設定を渡した場合, データセットを
         読めない場合, 無い分割の場合, 一式のデータセットと違う場合
     """
-    # 一式と辞書の確かめ (読み込みの設定は場所を読むときだけ)
+    # 一式と辞書の確認 (読み込みの設定は場所を読むときだけ)
     require_split_bundle(bundle)
     if options:
         raise ValueError(
@@ -386,8 +386,8 @@ def read_split(
         )
     root, name = split_request(source)
 
-    # データセットの中だけを読む (版 2 と 3, 外を指す場所は ML-EDA の誤り.
-    # 壊れた説明や分割のファイルの誤り (YAML, parquet など) も, 元の文を
+    # データセットの中だけを読む (バージョン 2 と 3, 外を指す場所は ML-EDA のエラー.
+    # 壊れた説明や分割のファイルのエラー (YAML, parquet など) も, 元の文を
     # 添えた ValueError に)
     try:
         dataset = load_dataset(root)
@@ -401,7 +401,7 @@ def read_split(
             f"{root} に {name} の分割はありません (分割: {names})"
         )
 
-    # 一式のデータセットの写しと, 説明の項目とレシピが同じもの (欠損の値
+    # 一式のデータセットのコピーと, 説明の項目とレシピが同じもの (欠損の値
     # も等しく比べるため, 書き出した文字で)
     own, theirs = match_items(bundle.dataset), match_items(dataset)
     different = [key for key in own if own[key] != theirs[key]]
@@ -514,7 +514,7 @@ def fingerprint(dataset: Any) -> str:
 
 def check_preprocessed(bundle: Bundle, data: Data) -> None:
     """
-    印付きの Data が, この一式と同じデータセットから読んだものかを
+    目印付きの Data が, この一式と同じデータセットから読んだものかを
     確かめる関数
 
     Parameters
@@ -551,7 +551,7 @@ def refuse_preprocessed(source: Any, what: str) -> None:
     source: Any
         渡したデータ
     what: str
-        処理の名前 (誤りの文に使う)
+        処理の名前 (エラーメッセージに使う)
 
     Returns
     ----------
@@ -816,7 +816,7 @@ def shape_inputs(
     ValueError
         データに無い出どころを使う入力がある場合
     """
-    # 件数 (手順の雑音の形と時刻の置き場に)
+    # 件数 (手順の雑音の形と時刻の保存場所に)
     if count is None:
         count = len(next(iter(sources.values()))) if sources else 0
     procedure = bundle.procedure
@@ -883,7 +883,7 @@ def step_placeholder(
     ValueError
         渡した中身から始まる手順で items が無い場合
     """
-    # 時刻は手順が渡すので置き場だけ
+    # 時刻は手順が渡すので保存場所だけ
     if item["source"] == "time" or procedure is None:
         tensor = torch.zeros(count)
         return tensor
@@ -1054,7 +1054,7 @@ def start_states(
     Parameters
     ----------
     like: torch.Tensor
-        (件数, 1 件の形) の置き場
+        (件数, 1 件の形) の保存場所
     generator: torch.Generator
         乱数の生成器
 
@@ -1398,7 +1398,7 @@ def decode_mask(bundle: Bundle, outputs: np.ndarray) -> dict:
             "領域の出力は (件数, クラスの数, 高さ, 幅) か (件数, 高さ, 幅) "
             f"にしてください (今は {tuple(outputs.shape)})"
         )
-    # 版 2 のデータセットの一式は, クラスの番号を領域の値に
+    # バージョン 2 のデータセットの一式は, クラスの番号を領域の値に
     values = getattr(bundle, "mask_values", None)
     if values:
         masks = np.asarray(values, dtype=np.int64)[masks.astype(np.int64)]
@@ -1635,7 +1635,7 @@ def predict(
         推論の一式かそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict, list]
         推論するデータ (雑音だけの一式は件数と種の辞書 {"count": n,
-        "seed": s}. 並べるの一式は利用者の値の並びか利用者の列を持つ表.
+        "seed": s}. ランキングの一式は利用者の値の並びか利用者の列を持つ表.
         書き出したデータセットの分割は {"dataset": 場所, "split": 名前}
         で, 前処理をかけずに推論する)
     options: Optional[dict] = None
@@ -1645,17 +1645,17 @@ def predict(
     device: str = "cpu"
         使うデバイス
     k: Optional[int] = None
-        並べるの一式の, 利用者ごとに並べる件数 (省くと一式の rank.k). 検索
+        ランキングの一式の, 利用者ごとに並べる件数 (省くと一式の rank.k). 検索
         の一式の, 問いごとに返す件数 (省くと一式の search.k)
     seen: Union[str, Path, pd.DataFrame, None] = None
-        並べるの一式の, 前に反応した品物の表 (渡すと除いて並べる)
+        ランキングの一式の, 前に反応した品物の表 (渡すと除いて並べる)
 
     Returns
     ----------
     result: pd.DataFrame
         元の列 (雑音だけの一式は sample と seed) と, status, reason,
         prediction (分類は confidence と p:<クラス> も) か output の列
-        (表の出力は列の符号化の列. 並べるの一式は利用者と順位ごとの user,
+        (表の出力は列の符号化の列. ランキングの一式は利用者と順位ごとの user,
         status, reason, rank, item, score. 群分けの一式は元の列と status,
         reason, group, distance. 異常の度合いの一式は元の列と status,
         reason, score, rank, column, column_share. 効果の一式は元の列と
@@ -1671,7 +1671,7 @@ def predict(
     ValueError
         前処理できない場合と, 出力の形が合わない場合
     """
-    # データの読み込みと, 種類に合わせた中身 (版 2 のデータセットの一式は
+    # データの読み込みと, 種類に合わせた中身 (バージョン 2 のデータセットの一式は
     # 1 件の扱いで)
     if batch_size < 1:
         raise ValueError("batch_size は 1 以上にしてください")
@@ -1816,7 +1816,7 @@ def infer_kept(
     columns = decode(bundle, raw)
 
     # 数でない予測 (入力の無限大など) の行は予測しなかった行に (整数に
-    # 変える形があるので, 読む前のモデルの出力でも確かめ)
+    # 変える形があるので, 読む前のモデルの出力でも確認)
     finite = finite_rows(bundle, columns) & finite_raw(raw)
     if not finite.all():
         rows = np.flatnonzero(keep)[~finite]
@@ -2138,7 +2138,7 @@ def options_of(bundle: Bundle) -> dict:
 
 def uncertainty_summary(uncertainty: Optional[dict]) -> Optional[dict]:
     """
-    外れ方の記録から, 分位点の並びを除いた要約を返す関数
+    予測誤差の記録から, 分位点の並びを除いた要約を返す関数
 
     Parameters
     ----------
@@ -2150,7 +2150,7 @@ def uncertainty_summary(uncertainty: Optional[dict]) -> Optional[dict]:
     summary: Optional[dict]
         split, rows, kind, measured_at, coverage, ece, restorable
         (作ったときの記録に戻せるか), horizon と steps_measured (段ごとの
-        外れ方を測った段の数と, 測れた最も先の段), groups (外れ方を種類
+        予測誤差を測った段の数と, 測れた最も先の段), groups (予測誤差を種類
         ごとに測った列と種類の数. 測っていなければ None). 記録が無ければ
         None
     """
@@ -2254,9 +2254,9 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
     description: dict
         名前, 種類, タスク, 目的の列, クラス, 学習に使う列, 読み込み,
         前処理の手順, モデルの入力, 実験, 結論の既定値, 何段も先まで
-        予測できるか, 実験の記録との比べ, 外れ方の記録の要約, 注意
+        予測できるか, 実験の記録との比べ, 予測誤差の記録の要約, 注意
     """
-    # 画面が一式を選ぶときに要ること (版 2 のデータセットの target は
+    # 画面が一式を選ぶときに要ること (バージョン 2 のデータセットの target は
     # 正解の種類の辞書なので, 目的の列の名前は無し)
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
@@ -2366,7 +2366,7 @@ def ready_of_bundle(bundle: Bundle) -> Optional[dict]:
 
 def items_of_bundle(bundle: Bundle) -> Optional[dict]:
     """
-    版 2 のデータセットの一式の 1 件の扱いを, 説明の形で返す関数
+    バージョン 2 のデータセットの一式の 1 件の扱いを, 説明の形で返す関数
 
     Parameters
     ----------
@@ -2376,7 +2376,7 @@ def items_of_bundle(bundle: Bundle) -> Optional[dict]:
     Returns
     ----------
     items: Optional[dict]
-        items の欄と入力の項目の種類 (input_kind). 版 1 のデータセットの
+        items の欄と入力の項目の種類 (input_kind). バージョン 1 のデータセットの
         一式は None
     """
     # 画面が入力の選び方 (画像か撮影か点群か) を決めるため
@@ -2402,10 +2402,10 @@ def target_of(bundle: Bundle) -> Optional[dict]:
     Returns
     ----------
     target: Optional[dict]
-        kind と origin (版 2 までの一式は kind: column. 分からなければ
+        kind と origin (バージョン 2 までの一式は kind: column. 分からなければ
         None). 写しなので, 書き換えても一式は変わらない
     """
-    # 版 3 は書いたままの写し, 版 2 までは列の予測
+    # バージョン 3 は書いたままの写し, バージョン 2 までは列の予測
     if "target" in bundle.info:
         target = copy.deepcopy(bundle.info.get("target"))
         return target
@@ -2423,7 +2423,7 @@ def infer_arrays(
     Parameters
     ----------
     bundle: Bundle
-        版 2 のデータセットの一式
+        バージョン 2 のデータセットの一式
     arrays: list
         件ごとのモデルの入力の配列 (大きさの違う画像も混ざってよい)
     batch_size: int
@@ -2463,15 +2463,15 @@ def item_rows(
     bundle: Bundle, source: Union[str, Path]
 ) -> tuple[pd.DataFrame, list, Optional[np.ndarray], list, list]:
     """
-    版 2 のデータセットの一式で推論するデータを読み, 件ごとの入力を返す
+    バージョン 2 のデータセットの一式で推論するデータを読み, 件ごとの入力を返す
     関数
 
     Parameters
     ----------
     bundle: Bundle
-        版 2 のデータセットの一式
+        バージョン 2 のデータセットの一式
     source: Union[str, Path]
-        版 2 のデータセットのディレクトリか, 入力の項目と同じ種類の元の
+        バージョン 2 のデータセットのディレクトリか, 入力の項目と同じ種類の元の
         ファイル (画像, 撮影, 点群) の場所
 
     Returns
@@ -2509,14 +2509,14 @@ def dataset_rows(
     bundle: Bundle, path: Path
 ) -> tuple[pd.DataFrame, list, Optional[np.ndarray], list, list]:
     """
-    版 2 のデータセットの全ての件に, 学習と同じ扱いをかける関数
+    バージョン 2 のデータセットの全ての件に, 学習と同じ扱いをかける関数
 
     Parameters
     ----------
     bundle: Bundle
-        版 2 のデータセットの一式
+        バージョン 2 のデータセットの一式
     path: Path
-        版 2 のデータセットのディレクトリ
+        バージョン 2 のデータセットのディレクトリ
 
     Returns
     ----------
@@ -2580,7 +2580,7 @@ def prepared(
     Parameters
     ----------
     bundle: Bundle
-        版 2 のデータセットの一式
+        バージョン 2 のデータセットの一式
     part: Any
         番号で 1 件 (辞書) か中身を返す並び (ItemSplit か読み込みの関数)
     index: int
@@ -2625,7 +2625,7 @@ def raw_rows(
     Parameters
     ----------
     bundle: Bundle
-        版 2 のデータセットの一式
+        バージョン 2 のデータセットの一式
     path: Path
         元のファイルかディレクトリ
 
@@ -2724,7 +2724,7 @@ class ItemReader:
         content: Any
             (高さ, 幅, チャンネル) の画像の配列か (点の数, 3) の点
         """
-        # 手順は項目の steps から (版 2 のデータセットは手順無し). 領域
+        # 手順は項目の steps から (バージョン 2 のデータセットは手順無し). 領域
         # を戻すため, 手順の前の大きさ
         item = self.data.load_item(index)
         if self.channels is not None:
@@ -2741,14 +2741,14 @@ def predict_items(
     bundle: Bundle, source: Union[str, Path], batch_size: int, device: str
 ) -> pd.DataFrame:
     """
-    版 2 のデータセットの一式で, 件ごとの予測を返す関数
+    バージョン 2 のデータセットの一式で, 件ごとの予測を返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        版 2 のデータセットの一式
+        バージョン 2 のデータセットの一式
     source: Union[str, Path]
-        版 2 のデータセットか元のファイルの場所
+        バージョン 2 のデータセットか元のファイルの場所
     batch_size: int
         1 回に渡す件数
     device: str

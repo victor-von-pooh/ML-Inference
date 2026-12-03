@@ -155,7 +155,7 @@ def ready_group(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
 
 def test_make_ready_group_bundle(ready_group: dict) -> None:
     """
-    版 17 の一式が, 既製のモデルの出どころと群の中心と骨組みの群の安定性
+    バージョン 17 の一式が, 既製のモデルの出どころと群の中心と骨組みの群の安定性
     を持つことを確かめる関数
 
     Parameters
@@ -167,8 +167,8 @@ def test_make_ready_group_bundle(ready_group: dict) -> None:
     ----------
     None
     """
-    # 写真を渡したので遠さの上限を持つ版 17. 重みは出どころから読み, 群の
-    # 中心と要約は成果物の写し
+    # 写真を渡したので遠さの上限を持つバージョン 17. 重みは出どころから読み, 群の
+    # 中心と要約は成果物のコピー
     info = ready_group["info"]
     assert info["format_version"] == 17 and info["role"] == "group"
     assert info["output"] == {"form": "cluster"}
@@ -184,7 +184,7 @@ def test_make_ready_group_bundle(ready_group: dict) -> None:
     assert group["stability"]["baseline"] == BASELINE
     assert [row["group"] for row in group["summary"]] == [0, 1, "全体"]
 
-    # 群分けの一式の説明と, 出どころと置き場
+    # 群分けの一式の説明と, 出どころと保存場所
     description = describe_bundle(ready_group["bundle"])
     assert description["kind"] == "group" and description["task"] == ""
     assert description["group"]["k"] == 2
@@ -296,7 +296,7 @@ def test_ready_group_errors(
         make_group_bundle(tmp_path / "x", artifacts, license=LICENSE)
     centers_file.write_text(json.dumps(centers), encoding="utf-8")
 
-    # 一式の形の誤り (行を見分ける列, 群の要約の列, ready が無い)
+    # 一式の形のエラー (行を見分ける列, 群の要約の列, ready が無い)
     bundle = ready_group["bundle"]
     file = bundle / "inference.yaml"
     info = yaml.safe_load(file.read_text("utf-8"))

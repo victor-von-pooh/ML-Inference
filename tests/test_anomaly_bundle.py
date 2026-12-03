@@ -45,7 +45,7 @@ def sensor_rows() -> pd.DataFrame:
     ----------
     frame: pd.DataFrame
         reading_id, temp, vibration, current, is_anomaly の表 (異常の行
-        にだけ印)
+        にだけ目印)
     """
     # 3 つの列が連れ立って動く正常の行と, 振動だけ外れた異常の行
     rng = np.random.default_rng(0)
@@ -242,7 +242,7 @@ def raw(tmp_path: Path) -> Path:
     path: Path
         CSV のファイル
     """
-    # 印の無い行は空欄
+    # 目印の無い行は空欄
     path = tmp_path / "readings.csv"
     sensor_rows().to_csv(path, index=False)
 
@@ -355,7 +355,7 @@ def test_anomaly_bundle(tmp_path: Path, raw: Path, score: str) -> None:
 
 def test_anomaly_decision(tmp_path: Path, raw: Path) -> None:
     """
-    振り分けの決め方の誤りと使えない機能を確かめる関数
+    振り分けの決め方のエラーと使えない機能を確かめる関数
 
     Parameters
     ----------
@@ -386,7 +386,7 @@ def test_anomaly_decision(tmp_path: Path, raw: Path) -> None:
     found = decide(bundle, frame, {"type": "triage", "capacity": 2})
     assert int(found["frame"]["action"].sum()) == 2
 
-    # 結論の決め方とたどり直しは誤り
+    # 結論の決め方とたどり直しはエラー
     with pytest.raises(ValueError, match="異常スコアの推論パッケージには"):
         infer(bundle, raw, rules={"min_confidence": 0.5})
     with pytest.raises(ValueError, match="異常スコアの推論パッケージには"):
@@ -395,7 +395,7 @@ def test_anomaly_decision(tmp_path: Path, raw: Path) -> None:
 
 def test_anomaly_reviews(tmp_path: Path, raw: Path) -> None:
     """
-    人の確かめの結果を 1 件ずつ結果の隣に足し, 読み直せることを確かめる関数
+    人の確認の結果を 1 件ずつ結果の隣に足し, 読み直せることを確かめる関数
 
     Parameters
     ----------
@@ -437,7 +437,7 @@ def test_anomaly_reviews(tmp_path: Path, raw: Path) -> None:
                   "2026-11-26T10:00:00+09:00")
     assert read_reviews(place)["id"].tolist() == ["r060", "r001", "r060"]
 
-    # 形の誤り
+    # 形のエラー
     with pytest.raises(ValueError, match="judgment"):
         record_review(place, "r060", "異常", "山田")
     with pytest.raises(ValueError, match="reviewer"):
@@ -484,7 +484,7 @@ def test_anomaly_sources(
     raw: Path
         元の表の CSV
     monkeypatch: pytest.MonkeyPatch
-        読める版を古くする
+        読めるバージョンを古くする
 
     Returns
     ----------
@@ -496,7 +496,7 @@ def test_anomaly_sources(
     with pytest.raises(ValueError, match="PlaceholderModel"):
         make_anomaly_bundle(tmp_path / "x", placeholder)
 
-    # 成果物の版と形の誤り
+    # 成果物のバージョンと形のエラー
     run = write_anomaly_run(tmp_path / "b", raw, "distance")
     scorer = json.loads((run / "anomaly_scorer.json").read_text("utf-8"))
     for change, words in (({"format_version": 2}, "バージョン 2"),
@@ -527,7 +527,7 @@ def test_anomaly_sources(
     assert info["anomaly"]["check"]["rows"] == 10
     assert any("比べたのは" in note for note in info["notes"])
 
-    # 版 10 までしか知らない読む側と, 食い違う一式
+    # バージョン 10 までしか知らない読む側と, 食い違う一式
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 10)
     with pytest.raises(ValueError, match="format_version 11 の推論パッケージ"):
         load_bundle(tmp_path / "bundle")

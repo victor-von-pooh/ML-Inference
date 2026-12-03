@@ -115,7 +115,7 @@ def table_bundle(tmp_path: Path, name: str, **options: Any) -> Path:
 
 def test_table_bundle_returns_typed_rows(tmp_path: Path) -> None:
     """
-    表の出力の雑音だけの一式が版 7 で列の符号化を写し, 件数と種から列の
+    表の出力の雑音だけの一式がバージョン 7 で列の符号化を写し, 件数と種から列の
     名前と型のある表を返し, ベクトルの一式の行を戻した値と同じになること
     を確かめる関数
 
@@ -128,7 +128,7 @@ def test_table_bundle_returns_typed_rows(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 7 で, 列の符号化と 1 件の形 (符号化した行の幅) を持つ
+    # バージョン 7 で, 列の符号化と 1 件の形 (符号化した行の幅) を持つ
     path = table_bundle(tmp_path, "table")
     info = read_info(path)
     assert info["format_version"] == 7
@@ -189,7 +189,7 @@ def test_table_bundle_result_and_description(tmp_path: Path) -> None:
                         output_options={"columns": file})
     assert read_info(path)["output"]["columns"] == COLUMNS
 
-    # 結論は件数だけ. 書き出しは版 1 の表で, 配列を書かない
+    # 結論は件数だけ. 書き出しはバージョン 1 の表で, 配列を書かない
     result = infer(path, {"count": 4, "seed": 0})
     assert result["form"] == "table"
     assert result["summary"]["rows"] == 4
@@ -228,7 +228,7 @@ def test_make_table_bundle_errors(
     ----------
     None
     """
-    # 列の符号化の無い場合, 形の誤り, 予測の表の列と重なる名前, 幅の違い
+    # 列の符号化の無い場合, 形のエラー, 予測の表の列と重なる名前, 幅の違い
     number = {"type": "number", "mean": 0.0, "std": 1.0, "integer": False}
     cases = [
         ({}, "columns"),
@@ -267,7 +267,7 @@ def test_table_bundle_versions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    版 7 の決まりと, 版 6 までの読む側が版 7 の一式で止まることを確かめる
+    バージョン 7 の決まりと, バージョン 6 までの読む側がバージョン 7 の一式で止まることを確かめる
     関数
 
     Parameters
@@ -275,13 +275,13 @@ def test_table_bundle_versions(
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        読める版を戻す
+        読めるバージョンを戻す
 
     Returns
     ----------
     None
     """
-    # 表の出力は版 7 だけ, 版 7 は表の出力だけ, 列の符号化の誤り
+    # 表の出力はバージョン 7 だけ, バージョン 7 は表の出力だけ, 列の符号化のエラー
     path = table_bundle(tmp_path, "table")
     original = read_info(path)
     rewrite(path, {**original, "format_version": 5})
@@ -302,7 +302,7 @@ def test_table_bundle_versions(
     rewrite(path, original)
     load_bundle(path)
 
-    # 版 6 までしか知らない読む側は, 版 7 の一式を読めないと止まる
+    # バージョン 6 までしか知らない読む側は, バージョン 7 の一式を読めないと止まる
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 6)
     with pytest.raises(ValueError, match="format_version 7 .*読めません"):
         load_bundle(path)

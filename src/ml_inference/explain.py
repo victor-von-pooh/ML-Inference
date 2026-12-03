@@ -30,7 +30,7 @@ def sample_rows(
     rng: np.random.Generator
 ) -> pd.DataFrame:
     """
-    列の効きを求めるのに使う行を選ぶ関数
+    列の重要度を求めるのに使う行を選ぶ関数
 
     Parameters
     ----------
@@ -430,7 +430,7 @@ def row_effect(
 
 def reason_text(names: list[str], values: np.ndarray) -> Optional[str]:
     """
-    1 行の列の効きを, 大きい順の短い文にする関数
+    1 行の列の重要度を, 大きい順の短い文にする関数
 
     Parameters
     ----------

@@ -25,12 +25,12 @@ from ml_inference.grouping import read_table
 from ml_inference.units import check_units
 from ml_inference.uplift import read_json
 
-# 実験の中の成果物 (ML-Quest の値段を変える判断の骨組みが書く名前)
+# 実験の中の成果物 (ML-Quest の価格の最適化の骨組みが書く名前)
 ESTIMATOR_FILE = "price_estimator.json"
 RECIPE_FILE = "price_recipe.yaml"
 EVALUATION_FILE = "evaluations/price_{split}.json"
 
-# 読める値段の決め方の成果物の版と, 今の値段の決め方 (商品の id の列が
+# 読める値段の決め方の成果物のバージョンと, 今の値段の決め方 (商品の id の列が
 # あれば median, 無ければ row) と, 出力の決まり
 ESTIMATOR_VERSION = 1
 CURRENT_RULES = {True: "median", False: "row"}
@@ -115,19 +115,19 @@ def decimal_of(value: Any) -> Decimal:
 
 def check_candidates(candidates: Any, where: str) -> list[str]:
     """
-    値段の候補の誤りを一覧で返す関数
+    値段の候補のエラーを一覧で返す関数
 
     Parameters
     ----------
     candidates: Any
         今の値段に対する変える割合の並び
     where: str
-        誤りの文に使う項目の名前
+        エラーメッセージに使う項目の名前
 
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # -1 より大きい有限の数の並びで, 重ならず, 0 を含む
     if not isinstance(candidates, (list, tuple)) or not candidates or not (
@@ -148,19 +148,19 @@ def check_candidates(candidates: Any, where: str) -> list[str]:
 
 def check_max_change(value: Any, where: str) -> list[str]:
     """
-    値段を変える幅の上限の誤りを一覧で返す関数
+    値段を変える幅の上限のエラーを一覧で返す関数
 
     Parameters
     ----------
     value: Any
         変える割合の絶対値の上限
     where: str
-        誤りの文に使う項目の名前
+        エラーメッセージに使う項目の名前
 
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 0 以上の有限の数 (守る指標なので省けない)
     good = is_number(value) and math.isfinite(value) and value >= 0
@@ -174,7 +174,7 @@ def check_max_change(value: Any, where: str) -> list[str]:
 
 def check_columns(estimator: dict) -> list[str]:
     """
-    値段の決め方の成果物の列の誤りを一覧で返す関数
+    値段の決め方の成果物の列のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -184,7 +184,7 @@ def check_columns(estimator: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 予測に使う列 (最後が値段の列), 値段と行の id の列, 原価と商品の id
     features = estimator["features"]
@@ -221,7 +221,7 @@ def check_columns(estimator: dict) -> list[str]:
 
 def check_estimator(estimator: Any) -> list[str]:
     """
-    値段の決め方の成果物 (price_estimator.json) の誤りを一覧で返す関数
+    値段の決め方の成果物 (price_estimator.json) のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -231,9 +231,9 @@ def check_estimator(estimator: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
-    # 版, 鍵, 列, ファイルの名前
+    # バージョン, 鍵, 列, ファイルの名前
     if not isinstance(estimator, dict):
         return ["値段の決め方が辞書ではありません"]
     version = estimator.get("format_version")
@@ -309,7 +309,7 @@ def read_estimator(path: Path) -> dict:
     ValueError
         JSON でない場合と, 形が違う場合
     """
-    # JSON の外の NaN と Infinity も誤り
+    # JSON の外の NaN と Infinity もエラー
     if not path.is_file():
         raise FileNotFoundError(f"値段の決め方 {path} がありません")
     estimator = read_json(path)
@@ -322,7 +322,7 @@ def read_estimator(path: Path) -> dict:
 
 def read_recipe(path: Path, estimator: dict) -> dict:
     """
-    値段を変えた記録の表のレシピの写しを読んで確かめる関数
+    値段を変えた記録の表のレシピのコピーを読んで確かめる関数
 
     Parameters
     ----------
@@ -461,7 +461,7 @@ def read_evaluations(root: Path) -> dict:
 
 def run_sources(run: Union[str, Path]) -> dict:
     """
-    値段を変える判断の実験のディレクトリから, 一式に要るものを読む関数
+    価格の最適化の実験のディレクトリから, 一式に要るものを読む関数
 
     Parameters
     ----------
@@ -515,7 +515,7 @@ def run_sources(run: Union[str, Path]) -> dict:
 
 def check_price_info(info: dict) -> list[str]:
     """
-    版 13 の一式の price の欄と, 受け持ちと出力の形を確かめる関数
+    バージョン 13 の一式の price の欄と, 役割と出力の形を確かめる関数
 
     Parameters
     ----------
@@ -525,9 +525,9 @@ def check_price_info(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
-    # 欄, 受け持ち
+    # 欄, 役割
     price = info.get("price")
     if not isinstance(price, dict):
         return [f"バージョン {PRICE_BUNDLE_VERSION} の推論パッケージには price が必要です"]
@@ -748,7 +748,7 @@ def number_values(values: pd.Series, lowest: float, open_low: bool) -> tuple:
     Returns
     ----------
     found: tuple
-        float64 の値 (読めない値は nan) と, 読めた行の印
+        float64 の値 (読めない値は nan) と, 読めた行の目印
     """
     # 真偽値, 数でない値, 範囲の外の値の除外
     numbers = np.array([
@@ -780,7 +780,7 @@ def candidate_units(
     current: np.ndarray
         行ごとの今の値段
     rows: np.ndarray
-        予測する行の印
+        予測する行の目印
     changes: list
         今の値段に対する変える割合の並び
     batch_size: int
@@ -840,7 +840,7 @@ def cost_values(
     Returns
     ----------
     found: tuple[np.ndarray, np.ndarray, Optional[str]]
-        float64 の原価 (原価の列が無い一式と表は 0), 読めた行の印, 使った
+        float64 の原価 (原価の列が無い一式と表は 0), 読めた行の目印, 使った
         原価の列の名前 (無ければ None)
     """
     # 原価の列が無い一式か表は, 利益を売上で数える 0
@@ -999,7 +999,7 @@ def profit_lift(
     ValueError
         形が合わない場合と, 値が決まりの外の場合
     """
-    # 形と値の確かめ (ML-Found の profit_lift と同じ決まり)
+    # 形と値の確認 (ML-Found の profit_lift と同じ決まり)
     price = np.asarray(price, dtype=np.float64).reshape(-1)
     units = np.asarray(units, dtype=np.float64)
     cost = np.zeros(len(price)) if cost is None else np.asarray(
@@ -1077,7 +1077,7 @@ def predict_price(
     ValueError
         表でない場合と, 値段の列か前処理に要る列が無い場合
     """
-    # 表の読み込みと, 値段と原価の確かめ
+    # 表の読み込みと, 値段と原価の確認
     frame = read_table(source, options, "値段を選ぶ表")
     price = bundle.info["price"]
     if price["price"] not in frame.columns:
@@ -1298,7 +1298,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
     ValueError
         予測が件数の数でない場合
     """
-    # 予測の形の確かめ (raw_units の中) と, 値が数かの確かめ
+    # 予測の形の確認 (raw_units の中) と, 値が数かの確認
     units = raw_units(
         bundle.model(), np.zeros((PROBE_ROWS, width), dtype=np.float32),
         bundle.cache["price_estimator"]["model"], batch_size, "cpu"
@@ -1321,7 +1321,7 @@ def price_section(sources: dict) -> dict:
     price: dict
         price の欄 (check は None)
     """
-    # 成果物の写し (損失で割った値と出力の決まりは price_estimator.json
+    # 成果物のコピー (損失で割った値と出力の決まりは price_estimator.json
     # の中だけ)
     estimator = sources["estimator"]
     model = estimator["model"]
@@ -1357,7 +1357,7 @@ def make_price_bundle(
     batch_size: int = 256
 ) -> dict:
     """
-    新しい行の値段を選ぶ一式を, 値段を変える判断の実験から作る関数
+    新しい行の値段を選ぶ一式を, 価格の最適化の実験から作る関数
 
     Parameters
     ----------
@@ -1508,11 +1508,11 @@ def check_price_bundle(bundle: Bundle) -> None:
     Raises
     ----------
     FileNotFoundError
-        成果物の写しが無い場合
+        成果物のコピーが無い場合
     ValueError
         成果物の形が違う場合と, 成果物と一式の欄が食い違う場合
     """
-    # 値段の決め方とレシピの写し (一式の外は誤り)
+    # 値段の決め方とレシピのコピー (一式の外はエラー)
     price = bundle.info["price"]
     estimator = read_estimator(inside(bundle.path, price["estimator"]))
     recipe = read_recipe(inside(bundle.path, price["recipe"]), estimator)
@@ -1732,7 +1732,7 @@ def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
 def check_price_decision(decision: dict) -> list[str]:
     """
-    値段の一式の値段の判断の決め方の誤りを一覧で返す関数
+    値段の一式の値段の判断の決め方のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -1742,7 +1742,7 @@ def check_price_decision(decision: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 値段の判断の型と書ける項目 (type, candidates, max_change)
     if decision.get("type") != "price":
@@ -1850,7 +1850,7 @@ def decide_price(
     Raises
     ----------
     ValueError
-        決め方に誤りがある場合と, 表に予測の列が無い場合
+        決め方にエラーがある場合と, 表に予測の列が無い場合
     """
     # 決め方と表の確認
     decision = plain(dict(decision))
@@ -1941,9 +1941,9 @@ def price_of_bundle(bundle: Bundle) -> Optional[dict]:
     Returns
     ----------
     price: Optional[dict]
-        price の欄の写し (値段の一式でなければ None)
+        price の欄のコピー (値段の一式でなければ None)
     """
-    # 画面が値段の候補と実験の評価を出すための写し
+    # 画面が値段の候補と実験の評価を出すためのコピー
     if not bundle.from_price:
         return None
     price = copy.deepcopy(bundle.info["price"])

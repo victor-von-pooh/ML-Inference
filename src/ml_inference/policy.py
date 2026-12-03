@@ -1,7 +1,7 @@
 """
 強化学習の方策の一式 (ML-Found の policy/) の読み込みと守りの適用
 
-一式の形と守りの決まりは ML-Found の方策の一式 (版 1) と同じで, ML-Found の
+一式の形と守りの決まりは ML-Found の方策の一式 (バージョン 1) と同じで, ML-Found の
 コードに頼らずに読む. モデルは, 渡されたものか, 一式に写したモデルの定義
 (ML-ModelControl の形) から組み立てたものを使う
 """
@@ -19,7 +19,7 @@ from torch import nn
 from ml_inference.bundle import inside
 from ml_inference.units import check_units
 
-# 読める方策の一式 (policy.json) の形の版
+# 読める方策の一式 (policy.json) の形のバージョン
 POLICY_FORMAT_VERSION = 1
 
 # 一式のファイルの名前
@@ -30,7 +30,7 @@ WEIGHTS_FILE = "policy.pt"
 FALLBACK_KINDS = {"stop", "handover", "action"}
 
 # 空間, 守り, 外れたときの動きに書ける項目 (書き損じを見つけるため,
-# 他の項目は誤り)
+# 他の項目はエラー)
 SPACE_KEYS = {
     "discrete": {"type", "n", "start"},
     "box": {"type", "shape", "low", "high"}
@@ -82,7 +82,7 @@ def bounds_from_json(
     fill: float
         制限なしの値 (下限は -inf, 上限は inf)
     name: str
-        誤りの文に出す名前
+        エラーメッセージに出す名前
 
     Returns
     ----------
@@ -103,7 +103,7 @@ def bounds_from_json(
             f"{name} は要素が {size} 個のリストにしてください: {items!r}"
         )
 
-    # 要素は有限の数か None だけ (nan, 無限大, 真偽値, 文字は誤り)
+    # 要素は有限の数か None だけ (nan, 無限大, 真偽値, 文字はエラー)
     for value in items:
         is_number = isinstance(value, (int, float)) and not isinstance(
             value, bool
@@ -431,7 +431,7 @@ def check_box_guards(guards: dict, act_space: dict) -> None:
 
 def check_policy_spec(spec: Any) -> None:
     """
-    policy.json の中身の版と形を確かめる関数
+    policy.json の中身のバージョンと形を確かめる関数
 
     Parameters
     ----------
@@ -445,9 +445,9 @@ def check_policy_spec(spec: Any) -> None:
     Raises
     ----------
     ValueError
-        版が無いか新しい, 形が違う場合 (守りを読み違えないように止める)
+        バージョンが無いか新しい, 形が違う場合 (守りを読み違えないように止める)
     """
-    # 版が無いものと新しい版は, 守りを読み違えないように停止
+    # バージョンが無いものと新しいバージョンは, 守りを読み違えないように停止
     if not isinstance(spec, dict):
         raise ValueError("policy.json は辞書にしてください")
     version = spec.get("format_version")
@@ -499,7 +499,7 @@ def check_policy_spec(spec: Any) -> None:
 
 def reject_constant(name: str) -> Any:
     """
-    JSON の外の値 (NaN, Infinity) を読んだら誤りにする関数
+    JSON の外の値 (NaN, Infinity) を読んだらエラーにする関数
 
     Parameters
     ----------
@@ -537,10 +537,10 @@ def read_policy_spec(path: Union[str, Path]) -> dict[str, Any]:
     Raises
     ----------
     ValueError
-        policy.json が一式の外を指す場合と, 版か形が違う場合
+        policy.json が一式の外を指す場合と, バージョンか形が違う場合
     """
     # 一式の外を指すリンクは読まず, NaN と Infinity は JSON の外なので
-    # 拒んで読み, 版と形を確認
+    # 拒んで読み, バージョンと形を確認
     spec = json.loads(
         inside(Path(path), SPEC_FILE).read_text(encoding="utf-8"),
         parse_constant=reject_constant
@@ -843,7 +843,7 @@ class GuardedPolicy:
             return result
 
         # 勾配を記録せずにモデルを動かし, forward の出力に守りを適用.
-        # モデルの誤りも外れたときの動き
+        # モデルのエラーも外れたときの動き
         shape = self.spec["observation_space"]["shape"]
         obs = torch.as_tensor(
             np.asarray(observation, dtype=np.float32).reshape(shape)
@@ -971,7 +971,7 @@ def load_policy(
         一式の形が違う, 一式の外を指す, 重みの sha256 が違う, 重みが
         モデルと合わない (足りないか形が違う) 場合
     """
-    # 版と形と, 重みのファイルの sha256 を確かめてから読み込み
+    # バージョンと形と, 重みのファイルの sha256 を確かめてから読み込み
     directory = Path(path)
     spec = read_policy_spec(directory)
     weights = inside(directory, spec["weights"])
@@ -983,7 +983,7 @@ def load_policy(
     state = torch.load(weights, map_location="cpu", weights_only=True)
 
     # 重みはモデルの state_dict 全体なので, 行動に使わない重み (log_std,
-    # 価値の関数など) は余ってよく, モデルの重みが足りなければ誤り
+    # 価値の関数など) は余ってよく, モデルの重みが足りなければエラー
     if model is None:
         model = policy_model(directory, spec)
     model = model.cpu()

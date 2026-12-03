@@ -293,7 +293,7 @@ def guard_cases() -> list[dict]:
         policy.json の中身, 観測, 出力, 結果
     """
     # 選んでよい行動と決めた行動の discrete, 狭い範囲と止める box
-    # (数にできない出力は誤りの文が NumPy の版で変わるので除く)
+    # (数にできない出力はエラーメッセージが NumPy のバージョンで変わるので除く)
     discrete = {"type": "discrete", "n": 3, "start": 1}
     obs2 = {
         "type": "box", "shape": [2], "low": [-5.0, -5.0], "high": [5.0, 5.0]

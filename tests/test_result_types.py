@@ -31,7 +31,7 @@ def kept(values: pd.Series) -> list:
 def test_types_survive_round_trip(tmp_path: Path) -> None:
     """
     数や真偽値に見える文字の列と欠けのある整数の列が, 書き出して読み直して
-    も同じ値になり, 値の変わる列だけの型が版 3 で残ることを確かめる関数
+    も同じ値になり, 値の変わる列だけの型がバージョン 3 で残ることを確かめる関数
 
     Parameters
     ----------
@@ -79,7 +79,7 @@ def test_types_survive_round_trip(tmp_path: Path) -> None:
 
 def test_versions_and_rewrite(tmp_path: Path) -> None:
     """
-    型を残す列が無ければ版 1 のまま, 古い結果は今までどおり読め, 書き直す
+    型を残す列が無ければバージョン 1 のまま, 古い結果は今までどおり読め, 書き直す
     と型は書く表から決め直すことを確かめる関数
 
     Parameters
@@ -91,7 +91,7 @@ def test_versions_and_rewrite(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 読み直して変わらない表は型を残さず版 1
+    # 読み直して変わらない表は型を残さずバージョン 1
     frame = pd.DataFrame({"name": ["a", None], "value": [1.5, 2.0],
                           "status": ["ok", "ok"]})
     root = write_result({"frame": frame}, tmp_path / "plain")
@@ -120,7 +120,7 @@ def test_versions_and_rewrite(tmp_path: Path) -> None:
 
 def test_types_with_artifacts(tmp_path: Path) -> None:
     """
-    配列の出力の結果でも型が残り, 版 3 の結果の配列を読んで書き直せること
+    配列の出力の結果でも型が残り, バージョン 3 の結果の配列を読んで書き直せること
     を確かめる関数
 
     Parameters
@@ -188,7 +188,7 @@ def test_columns_without_types(tmp_path: Path) -> None:
     assert back["format_version"] == 1 and "column_types" not in back
     assert back["frame"]["empty"].isna().all()
 
-    # 0 行の表も版 1 のまま
+    # 0 行の表もバージョン 1 のまま
     frame = pd.DataFrame({
         "code": pd.Series([], dtype=object),
         "group": pd.array([], dtype="Int64"),
@@ -253,7 +253,7 @@ def write_raw(root: Path, csv: str, meta: dict) -> Path:
     root: Path
         結果のディレクトリ
     """
-    # 版と列の型を決めて書くため (write_result は型を表から決める)
+    # バージョンと列の型を決めて書くため (write_result は型を表から決める)
     root.mkdir(parents=True)
     (root / "predictions.csv").write_text(csv, encoding="utf-8-sig")
     (root / "result.yaml").write_text(yaml.safe_dump(meta), encoding="utf-8")
@@ -275,7 +275,7 @@ def test_given_types(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 3 の結果 (順位は欠けのある整数, 番号は数に見える文字)
+    # バージョン 3 の結果 (順位は欠けのある整数, 番号は数に見える文字)
     root = write_raw(
         tmp_path / "typed",
         "user,rank,code,count,status\n1,1,001,3,ok\n2,,002,,skipped\n",
@@ -313,7 +313,7 @@ def test_given_types(tmp_path: Path) -> None:
                         fallback_types={"count": "integer"})["frame"]
     assert kept(table["count"]) == ["3", None]
 
-    # 辞書でない対応と知らない型の名前は誤り
+    # 辞書でない対応と知らない型の名前はエラー
     with pytest.raises(ValueError, match="override_types"):
         read_result(root, override_types=["user"])
     with pytest.raises(ValueError, match="fallback_types"):
@@ -325,7 +325,7 @@ def test_given_types(tmp_path: Path) -> None:
 
 def test_given_types_old_versions(tmp_path: Path) -> None:
     """
-    column_types の無い版 1 と 2 の結果では, 補いの型が全ての列に効き,
+    column_types の無いバージョン 1 と 2 の結果では, 補いの型が全ての列に効き,
     配列の列の欠けは空の文字のままであることを確かめる関数
 
     Parameters
@@ -337,7 +337,7 @@ def test_given_types_old_versions(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 1 の結果 (群の番号は欠けがあると小数に見える)
+    # バージョン 1 の結果 (群の番号は欠けがあると小数に見える)
     root = write_raw(
         tmp_path / "one", "group,name,status\n0,a,ok\n,b,skipped\n",
         {"format_version": 1},
@@ -349,7 +349,7 @@ def test_given_types_old_versions(tmp_path: Path) -> None:
     assert kept(table["group"]) == [0, None]
     assert table["name"].tolist() == ["a", "b"]
 
-    # 版 2 の配列の結果も, 配列の列の欠けは型に依らず空の文字
+    # バージョン 2 の配列の結果も, 配列の列の欠けは型に依らず空の文字
     root = write_raw(
         tmp_path / "two",
         "id,artifact,status\n7,artifacts/000000.npy,ok\n8,,skipped\n",
@@ -440,7 +440,7 @@ def test_text_without_tokens(tmp_path: Path) -> None:
 
 def test_mixed_columns_round_trip(tmp_path: Path) -> None:
     """
-    数と文字の混ざる列が版 4 で残り, 読み直すと値ごとに書き出す前と同じ型
+    数と文字の混ざる列がバージョン 4 で残り, 読み直すと値ごとに書き出す前と同じ型
     と値になることを確かめる関数
 
     Parameters
@@ -519,7 +519,7 @@ def test_mixed_columns_round_trip(tmp_path: Path) -> None:
 def test_mixed_columns_not_kept(tmp_path: Path) -> None:
     """
     値ごとの型で戻せない混ざる列 (真偽値, 無限の小数, float32, 配列を
-    含む列) は残さず, 版 3 までのまま今までどおり文字で読めることを確かめる
+    含む列) は残さず, バージョン 3 までのまま今までどおり文字で読めることを確かめる
     関数
 
     Parameters
@@ -531,7 +531,7 @@ def test_mixed_columns_not_kept(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 混ざる列にしない列だけの表は, 他の型を残す版 3
+    # 混ざる列にしない列だけの表は, 他の型を残すバージョン 3
     frame = pd.DataFrame({
         "flag": pd.Series(["a", True, 1], dtype=object),
         "huge": pd.Series(["a", np.inf, 1], dtype=object),
@@ -564,7 +564,7 @@ def test_mixed_columns_not_kept(tmp_path: Path) -> None:
 def test_mixed_columns_given_types(tmp_path: Path) -> None:
     """
     混ざる列にも呼び手の強い型が先に効き, 補いの型は効かず, 壊れた行の
-    記録と知らない新しい版は扱いが決まっていることを確かめる関数
+    記録と知らない新しいバージョンは扱いが決まっていることを確かめる関数
 
     Parameters
     ----------
@@ -575,7 +575,7 @@ def test_mixed_columns_given_types(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 版 4 の結果 (額は混ざる列, 2 行目は数に見える文字)
+    # バージョン 4 の結果 (額は混ざる列, 2 行目は数に見える文字)
     root = write_raw(
         tmp_path / "mixed", "spend,status\n962.8,ok\n001,skipped\nx,ok\n",
         {"format_version": 4, "column_types": {"spend": "mixed"},
@@ -604,7 +604,7 @@ def test_mixed_columns_given_types(tmp_path: Path) -> None:
         )
         assert read_result(broken)["frame"]["spend"].tolist() == [962.8, 1]
 
-    # 知らない新しい版は読まない
+    # 知らない新しいバージョンは読まない
     newer = write_raw(tmp_path / "newer", "spend\n1\n",
                       {"format_version": 6})
     with pytest.raises(ValueError, match="format_version 6"):

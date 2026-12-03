@@ -71,7 +71,7 @@ def ready_license(info: dict) -> dict:
     if not isinstance(license["alert"], bool):
         license["alert"] = license["status"] != "commercial"
 
-    # 警告の説明が無ければ, ライセンスと分類と次の一手
+    # 警告の説明が無ければ, ライセンスと分類と次にすること
     if license["alert"] and not license["message"]:
         license["message"] = (
             f"ライセンス: {license['license'] or '不明'} "
@@ -107,7 +107,7 @@ def torchvision_weights(model: str, weights: str) -> dict:
     ValueError
         モデルか重みの名前が無い場合と, 画像の分類の重みでない場合
     """
-    # 重みの名前の一覧 (DEFAULT は版の決まった名前に)
+    # 重みの名前の一覧 (DEFAULT はバージョンの決まった名前に)
     try:
         from torchvision import models
     except ImportError as error:
@@ -182,7 +182,7 @@ def check_ready(ready: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 出どころの名前, 入力の項目の種類, 前処理
     if not isinstance(ready, dict):
@@ -227,9 +227,9 @@ def check_file(ready: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
-    # ファイルの名前は区切りと .. を含まない名前だけ (置き場の外を指さない)
+    # ファイルの名前は区切りと .. を含まない名前だけ (保存場所の外を指さない)
     errors = []
     url = ready.get("url")
     if url is not None and not isinstance(url, str):
@@ -258,7 +258,7 @@ def check_preprocess(preprocess: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 大きさは正の整数, 補い方は決まった名前, 正規化は 3 つの数
     if not isinstance(preprocess, dict):
@@ -448,7 +448,7 @@ def weights_file(ready: dict) -> Path:
     Returns
     ----------
     path: Path
-        PyTorch の置き場 (torch.hub.get_dir() の checkpoints) の, 出どころ
+        PyTorch の保存場所 (torch.hub.get_dir() の checkpoints) の, 出どころ
         のファイルの名前の場所
     """
     # torchvision は初回に取りに行き, ここに置いて次から読む

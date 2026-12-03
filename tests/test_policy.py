@@ -120,7 +120,7 @@ def rewrite_spec(directory: Path, change: dict) -> None:
     ----------
     None
     """
-    # 読んで書き換えて書き戻し
+    # 読んで書き換えて反映
     path = directory / "policy.json"
     spec = json.loads(path.read_text(encoding="utf-8"))
     spec.update(change)
@@ -242,7 +242,7 @@ def test_passed_model(tmp_path: Path) -> None:
 
 def test_model_error_falls_back(tmp_path: Path) -> None:
     """
-    モデルの誤りと数にできない観測が外れたときの動きになることを確かめる
+    モデルのエラーと数にできない観測が外れたときの動きになることを確かめる
     関数
 
     Parameters
@@ -266,7 +266,7 @@ def test_model_error_falls_back(tmp_path: Path) -> None:
 
         def forward(self, x: torch.Tensor) -> torch.Tensor:
             """
-            常に誤りを出す関数
+            常にエラーを出す関数
 
             Parameters
             ----------
@@ -280,7 +280,7 @@ def test_model_error_falls_back(tmp_path: Path) -> None:
             """
             raise RuntimeError("壊れた")
 
-    # モデルの誤りと数にできない観測は元の制御に戻す
+    # モデルのエラーと数にできない観測は元の制御に戻す
     policy = load_policy(POLICIES / "cartpole", Broken())
     result = policy.act([0.0, 0.0, 0.0, 0.0])
     assert result == {
@@ -374,7 +374,7 @@ def test_rejects_bad_spec(tmp_path: Path, change: dict, message: str) -> None:
     change: dict
         書き換える項目と値
     message: str
-        誤りの文に入る言葉
+        エラーメッセージに入る言葉
 
     Returns
     ----------
@@ -408,7 +408,7 @@ def test_rejects_bad_guards(
     change: dict
         守りの書き換える項目と値
     message: str
-        誤りの文に入る言葉
+        エラーメッセージに入る言葉
 
     Returns
     ----------
@@ -447,7 +447,7 @@ def test_rejects_nan_in_json(tmp_path: Path) -> None:
 
 def test_huge_integer_falls_back() -> None:
     """
-    float にできない桁の大きな整数の観測と出力は, 誤りにせずに外れたときの
+    float にできない桁の大きな整数の観測と出力は, エラーにせずに外れたときの
     動きにすることを確かめる関数
 
     Parameters

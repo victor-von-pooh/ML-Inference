@@ -48,7 +48,7 @@ def check_baseline(
     baseline: Any, columns: Optional[list[str]] = None
 ) -> list[str]:
     """
-    今のやり方の決まりの誤りを一覧で返す関数
+    今のやり方の決まりのエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -60,7 +60,7 @@ def check_baseline(
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 種類と知らない項目
     if not isinstance(baseline, dict):
@@ -205,9 +205,9 @@ def current_from_baseline(
     Raises
     ----------
     ValueError
-        決まりの誤り, 列が無い場合, 間隔を求められない場合
+        決まりのエラー, 列が無い場合, 間隔を求められない場合
     """
-    # 決まりの確かめ (列はデータの列で)
+    # 決まりの確認 (列はデータの列で)
     frame = data.frame if isinstance(data, Data) else data
     errors = check_baseline(baseline, [str(c) for c in frame.columns])
     if errors:
@@ -216,7 +216,7 @@ def current_from_baseline(
         values = frame[baseline["column"]].rename(BASELINE_NAME)
         return values
 
-    # k 期前と平均の目的の列, 時刻の列, 間隔の確かめ
+    # k 期前と平均の目的の列, 時刻の列, 間隔の確認
     name = baseline.get("target") or target
     time = baseline.get("time")
     if not name or name not in frame.columns:

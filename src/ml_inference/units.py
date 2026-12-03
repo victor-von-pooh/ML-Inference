@@ -1,5 +1,5 @@
 """
-自作の部品の登録と, 一式のモデルの定義の部品の確かめ
+自作の部品の登録と, 一式のモデルの定義の部品の確認
 
 研究の自作の部品は, アプリの起動の設定で明示したモジュールからだけ登録する.
 一式やモデルの定義に書かれた名前からは何も読み込まない
@@ -11,7 +11,7 @@ from ml_modelcontrol import get_unit
 # 定義の部分モデルを指す部品の名前の頭 (登録簿を見ない)
 SUBGRAPH_PREFIX = "sub."
 
-# 引数に書く部品の入れ子の上限 (ML-ModelControl の版 3 と同じ. ノードの
+# 引数に書く部品の入れ子の上限 (ML-ModelControl のバージョン 3 と同じ. ノードの
 # 引数に書いた部品が 1 段目)
 MAX_UNIT_DEPTH = 10
 
@@ -36,7 +36,7 @@ class UnregisteredUnitError(ValueError):
 
     def __str__(self) -> str:
         """
-        誤りの文を返す関数
+        エラーメッセージを返す関数
 
         Parameters
         ----------
@@ -107,7 +107,7 @@ def spec_units(spec: dict) -> list[tuple[str, str]]:
     pairs: list[tuple[str, str]]
         (ノードの名前, 部品の名前). 部分モデルのノードは「部分モデル/
         ノード」, 外部の重みを読む部品 (weights.unit) は「ノード.weights」,
-        引数に書いた部品 (版 3) は「ノード.params.引数」(中の部品は
+        引数に書いた部品 (バージョン 3) は「ノード.params.引数」(中の部品は
         「ノード.params.引数.params.引数」)
     """
     # 本体と, 名前を付けた部分モデル
@@ -116,7 +116,7 @@ def spec_units(spec: dict) -> list[tuple[str, str]]:
     if isinstance(subgraphs, dict):
         graphs += [(f"{name}/", graph) for name, graph in subgraphs.items()]
 
-    # ノードごとの部品の名前 (形の誤りは ML-ModelControl の確かめに任せる)
+    # ノードごとの部品の名前 (形のエラーは ML-ModelControl の確認に任せる)
     pairs: list[tuple[str, str]] = []
     for prefix, graph in graphs:
         nodes = graph.get("nodes") if isinstance(graph, dict) else None
@@ -143,7 +143,7 @@ def param_units(
     place: str, params: Any, depth: int = 1, seen: tuple = ()
 ) -> list[tuple[str, str]]:
     """
-    ノードの引数に書いた部品 (版 3) の, 場所と部品の名前の組を返す関数
+    ノードの引数に書いた部品 (バージョン 3) の, 場所と部品の名前の組を返す関数
 
     Parameters
     ----------
@@ -162,7 +162,7 @@ def param_units(
         (引数の場所, 部品の名前). 外側の部品を先に並べる
     """
     # unit を文字で持つ辞書の値だけが引数の部品 (深すぎる入れ子と循環
-    # は, ML-ModelControl の確かめが誤りにするので, たどらずに止める)
+    # は, ML-ModelControl の確認がエラーにするので, たどらずに止める)
     pairs: list[tuple[str, str]] = []
     if not isinstance(params, dict):
         return pairs
@@ -220,7 +220,7 @@ def check_units(spec: dict) -> None:
 
 def unit_message(units: list[str], nodes: list[str]) -> str:
     """
-    登録されていない部品の誤りの文を作る関数
+    登録されていない部品のエラーメッセージを作る関数
 
     Parameters
     ----------

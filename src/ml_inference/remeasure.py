@@ -22,7 +22,7 @@ from ml_inference.uncertainty import (
 # 測り直すのに要る行の数の下限
 REMEASURE_MIN_ROWS = 20
 
-# 何段も先の外れ方で, 予測を始める時刻の数の上限 (新しい方から)
+# 何段も先の予測誤差で, 予測を始める時刻の数の上限 (新しい方から)
 MAX_ORIGINS = 30
 
 
@@ -30,7 +30,7 @@ def counted_rows(
     bundle: Bundle, table: pd.DataFrame, count: Optional[Any]
 ) -> np.ndarray:
     """
-    測る行 (予測でき, 目的の値が分かり, 数える印のある行) を返す関数
+    測る行 (予測でき, 目的の値が分かり, 数える目印のある行) を返す関数
 
     Parameters
     ----------
@@ -39,7 +39,7 @@ def counted_rows(
     table: pd.DataFrame
         predict の表
     count: Optional[Any]
-        数える行の印 (省略は全ての行)
+        数える行の目印 (省略は全ての行)
 
     Returns
     ----------
@@ -49,7 +49,7 @@ def counted_rows(
     Raises
     ----------
     ValueError
-        目的の列が無い場合, 印の数が行の数と違う場合, 測る行が少ない
+        目的の列が無い場合, 目印の数が行の数と違う場合, 測る行が少ない
         場合
     """
     # 目的の列と, backtest と同じ行の選び方
@@ -80,7 +80,7 @@ def regression_remeasure(
     old: dict, prediction: np.ndarray, answers: np.ndarray
 ) -> tuple[dict, dict]:
     """
-    回帰の外れ方を測り直し, 前の記録の幅が覆った割合を求める関数
+    回帰の予測誤差を測り直し, 前の記録の幅が覆った割合を求める関数
 
     Parameters
     ----------
@@ -95,7 +95,7 @@ def regression_remeasure(
     ----------
     result: tuple[dict, dict]
         前の記録の当たり具合 (coverage と, 比の形で幅を出せずに除いた
-        行の数 excluded. 記録が無ければ空) と, 新しい誤りの分位点
+        行の数 excluded. 記録が無ければ空) と, 新しいエラーの分位点
     """
     # 前の記録の 80 % と 90 % の幅 (比の形は正の予測の行だけ)
     before: dict = {}
@@ -177,7 +177,7 @@ def measure_groups(
     answers: np.ndarray, kind: str
 ) -> dict:
     """
-    回帰の外れ方を, 分ける列の値 (行の種類) ごとに測る関数
+    回帰の予測誤差を, 分ける列の値 (行の種類) ごとに測る関数
 
     Parameters
     ----------
@@ -190,12 +190,12 @@ def measure_groups(
     answers: np.ndarray
         実際の値
     kind: str
-        全ての行で選んだ外れ方の形 (種類ごとも同じ形)
+        全ての行で選んだ予測誤差の形 (種類ごとも同じ形)
 
     Returns
     ----------
     groups: dict
-        column, values (種類ごとの誤りの 1 % から 99 % の分位点), rows
+        column, values (種類ごとのエラーの 1 % から 99 % の分位点), rows
         (種類ごとの行の数), few (行が少なく測らなかった種類の数)
 
     Raises
@@ -203,7 +203,7 @@ def measure_groups(
     ValueError
         測れる種類が無い場合
     """
-    # 20 行以上の種類だけ測る (少ない種類は全ての行の外れ方)
+    # 20 行以上の種類だけ測る (少ない種類は全ての行の予測誤差)
     keys = pd.Series([group_key(v) for v in part[column].tolist()])
     values: dict[str, list[float]] = {}
     rows: dict[str, int] = {}
@@ -229,12 +229,12 @@ def measure_groups(
 
 def width_text(values: list[float], kind: str) -> str:
     """
-    誤りの分位点の 80 % の幅を日本語にする関数
+    エラーの分位点の 80 % の幅を日本語にする関数
 
     Parameters
     ----------
     values: list[float]
-        誤りの 1 % から 99 % の分位点
+        エラーの 1 % から 99 % の分位点
     kind: str
         relative か absolute
 
@@ -258,14 +258,14 @@ def width_text(values: list[float], kind: str) -> str:
 
 def group_sentence(groups: dict, kind: str) -> str:
     """
-    種類ごとの外れ方を日本語の文にする関数
+    種類ごとの予測誤差を日本語の文にする関数
 
     Parameters
     ----------
     groups: dict
         measure_groups の結果
     kind: str
-        外れ方の形
+        予測誤差の形
 
     Returns
     ----------
@@ -337,7 +337,7 @@ def step_errors(
     frame: pd.DataFrame
         読み込んだ実績 (目的の列が分かる)
     keep: np.ndarray
-        測る行の印 (予測を始める時刻と, 誤りを数える行はこの中だけ)
+        測る行の目印 (予測を始める時刻と, エラーを数える行はこの中だけ)
     horizon: int
         何段先まで
     time: str
@@ -394,7 +394,7 @@ def step_time(
     bundle: Bundle, table: pd.DataFrame, horizon: Any, time: Optional[str]
 ) -> str:
     """
-    何段も先の外れ方を測れるかを確かめ, 時刻の列を返す関数
+    何段も先の予測誤差を測れるかを確かめ, 時刻の列を返す関数
 
     Parameters
     ----------
@@ -447,7 +447,7 @@ def step_time(
 
 def step_quantiles(errors: pd.DataFrame, kind: str) -> dict:
     """
-    段ごとの誤りの分位点を求める関数
+    段ごとのエラーの分位点を求める関数
 
     Parameters
     ----------
@@ -459,8 +459,8 @@ def step_quantiles(errors: pd.DataFrame, kind: str) -> dict:
     Returns
     ----------
     steps: dict
-        段 (文字) ごとの, 1 % から 99 % の分位点 (誤りが 20 より少ない段は
-        除く) と, rows (段ごとの誤りの数)
+        段 (文字) ごとの, 1 % から 99 % の分位点 (エラーが 20 より少ない段は
+        除く) と, rows (段ごとのエラーの数)
     """
     # 比の形は, 予測と実際の値が正の行だけ
     usable = errors
@@ -484,7 +484,7 @@ def step_quantiles(errors: pd.DataFrame, kind: str) -> dict:
 
 def step_sentence(uncertainty: dict) -> str:
     """
-    段ごとの外れ方の 80 % の幅を述べる文を作る関数
+    段ごとの予測誤差の 80 % の幅を述べる文を作る関数
 
     Parameters
     ----------
@@ -539,7 +539,7 @@ def remeasure_sentences(
     sentences: list[str]
         文
     """
-    # 前の記録の当たり具合と, 新しい外れ方
+    # 前の記録の当たり具合と, 新しい予測誤差
     sentences = []
     if bundle.task != "classification":
         coverage = before.get("coverage")
@@ -628,7 +628,7 @@ def remeasure(
     time: Optional[str] = None, groups: Optional[str] = None
 ) -> dict:
     """
-    目的の列が分かる新しい実績で, 一式の予測の外れ方を測り直す関数
+    目的の列が分かる新しい実績で, 一式の予測の予測誤差を測り直す関数
 
     Parameters
     ----------
@@ -639,19 +639,19 @@ def remeasure(
     options: Optional[dict] = None
         読み込みの設定
     count: Optional[Any] = None
-        測る行の印 (行ごとの真偽値. 過去の値の列を作るために前の行も
+        測る行の目印 (行ごとの真偽値. 過去の値の列を作るために前の行も
         渡し, 新しい期間だけで測る場合など. 省略は全ての行)
     write: bool = True
-        一式に書き戻すか
+        一式に反映するか
     horizon: Optional[int] = None
-        何段も先の外れ方も測る場合の段の数 (目的の列の過去の値を使う
+        何段も先の予測誤差も測る場合の段の数 (目的の列の過去の値を使う
         回帰と予測の一式だけ. 予測を始める時刻を horizon おきにずらし
-        ながら何段も先まで予測し, 段ごとの誤りの分位点を steps に残す)
+        ながら何段も先まで予測し, 段ごとのエラーの分位点を steps に残す)
     time: Optional[str] = None
         horizon で予測を始める時刻の列 (省略は前処理の時刻でずらす列)
     groups: Optional[str] = None
-        外れ方を種類ごとに分けて測る列 (店や品など. 回帰と予測の一式
-        だけ. 量の判断はその種類の行に種類ごとの外れ方を当てる)
+        予測誤差を種類ごとに分けて測る列 (店や品など. 回帰と予測の一式
+        だけ. 量の判断はその種類の行に種類ごとの予測誤差を当てる)
 
     Returns
     ----------
@@ -665,7 +665,7 @@ def remeasure(
     Raises
     ----------
     ValueError
-        目的の列が無い場合, 印の数が行の数と違う場合, 測れる行が少ない
+        目的の列が無い場合, 目印の数が行の数と違う場合, 測れる行が少ない
         場合, 一式のクラスに合うラベルの行が少ない場合, horizon が使え
         ない場合, groups の列が無いか分類の一式か目的の列の場合, 20 行
         以上の種類が無い場合
@@ -691,7 +691,7 @@ def remeasure(
                 f"groups の列 {groups} が渡した実績に無いか, 目的変数の列です"
             )
 
-    # 回帰は誤りの分位点, 分類は確率の当たり具合
+    # 回帰はエラーの分位点, 分類は確率の当たり具合
     uncertainty: dict[str, Any] = {"split": "recent"}
     if bundle.task != "classification":
         prediction = pd.to_numeric(part["prediction"], errors="coerce")
@@ -728,7 +728,7 @@ def remeasure(
     if original:
         uncertainty["original"] = original
 
-    # 何段も先の外れ方 (1 段目の記録と同じ形)
+    # 何段も先の予測誤差 (1 段目の記録と同じ形)
     if horizon is not None:
         time = step_time(bundle, table, horizon, time)
         frame = data.frame.reset_index(drop=True)
@@ -737,7 +737,7 @@ def remeasure(
         uncertainty["horizon"] = int(horizon)
         uncertainty["origins"] = int(errors["origin"].nunique())
 
-    # 文と, 書き戻し
+    # 文と, 反映
     sentences = remeasure_sentences(bundle, rows, before, uncertainty)
     if write:
         write_uncertainty(bundle, uncertainty)
@@ -754,7 +754,7 @@ def remeasure(
 
 def restore_uncertainty(bundle: Union[str, Path, Bundle]) -> dict:
     """
-    測り直した一式の外れ方を, 一式を作ったときの記録に戻す関数
+    測り直した一式の予測誤差を, 一式を作ったときの記録に戻す関数
 
     Parameters
     ----------
@@ -771,7 +771,7 @@ def restore_uncertainty(bundle: Union[str, Path, Bundle]) -> dict:
     ValueError
         測り直していない一式と, 作ったときの記録が残っていない場合
     """
-    # 測り直した記録の original を書き戻す
+    # 測り直した記録の original を反映する
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
     now = bundle.info.get("uncertainty") or {}

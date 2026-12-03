@@ -33,14 +33,14 @@ EFFECTS_FILE = "uplift_effects.csv"
 EVALUATION_FILE = "evaluations/uplift_{split}.json"
 CURVE_FILE = "evaluations/qini_curve_{split}.json"
 
-# 読める効果の決め方の成果物の版と, 効果の決め方 (t_learner は処置の群と
+# 読める効果の決め方の成果物のバージョンと, 効果の決め方 (t_learner は処置の群と
 # 対照の群の 2 つの予測, s_learner は処置の列を入力の最後に足した 1 つの
 # 予測)
 ESTIMATOR_VERSION = 1
 LEARNERS = ("t_learner", "s_learner")
 SINGLE = "s_learner"
 
-# 効果の決め方ごとの一式の版
+# 効果の決め方ごとの一式のバージョン
 LEARNER_VERSIONS = {"t_learner": UPLIFT_BUNDLE_VERSION,
                     SINGLE: SINGLE_UPLIFT_BUNDLE_VERSION}
 
@@ -133,7 +133,7 @@ def check_scale(outcome: Any, scale: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 0 と 1 は null, 量は有限の mean と正の std
     if outcome == "binary":
@@ -154,7 +154,7 @@ def check_scale(outcome: Any, scale: Any) -> list[str]:
 
 def check_estimator(estimator: Any) -> list[str]:
     """
-    効果の決め方の成果物 (uplift_estimator.json) の誤りを一覧で返す関数
+    効果の決め方の成果物 (uplift_estimator.json) のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -164,9 +164,9 @@ def check_estimator(estimator: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
-    # 版, 鍵, 決め方, 結果の種類
+    # バージョン, 鍵, 決め方, 結果の種類
     if not isinstance(estimator, dict):
         return ["効果の決め方が辞書ではありません"]
     version = estimator.get("format_version")
@@ -253,7 +253,7 @@ def read_estimator(path: Path) -> dict:
     ValueError
         JSON でない場合と, 形が違う場合
     """
-    # JSON の外の NaN と Infinity も誤り
+    # JSON の外の NaN と Infinity もエラー
     if not path.is_file():
         raise FileNotFoundError(f"効果の決め方 {path} がありません")
     try:
@@ -270,7 +270,7 @@ def read_estimator(path: Path) -> dict:
 
 def read_recipe(path: Path) -> dict:
     """
-    前処理のレシピの写しを読み, 介入の記録の表のレシピかを確かめる関数
+    前処理のレシピのコピーを読み, 介入の記録の表のレシピかを確かめる関数
 
     Parameters
     ----------
@@ -366,7 +366,7 @@ def read_json(path: Path) -> Any:
     ValueError
         JSON でない場合と, JSON の外の NaN と Infinity がある場合
     """
-    # JSON の外の NaN と Infinity も誤り (他の成果物の読み込みと同じ)
+    # JSON の外の NaN と Infinity もエラー (他の成果物の読み込みと同じ)
     try:
         table = json.loads(path.read_text(encoding="utf-8"),
                            parse_constant=refuse_constant)
@@ -527,7 +527,7 @@ def uplift_keys(learner: str) -> tuple:
 
 def check_uplift_info(info: dict) -> list[str]:
     """
-    版 12 と 18 の一式の uplift の欄と, 受け持ちと出力の形を確かめる関数
+    バージョン 12 と 18 の一式の uplift の欄と, 役割と出力の形を確かめる関数
 
     Parameters
     ----------
@@ -537,9 +537,9 @@ def check_uplift_info(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
-    # 版ごとの効果の決め方と欄, 受け持ち, 出力の形
+    # バージョンごとの効果の決め方と欄, 役割, 出力の形
     version = info.get("format_version")
     learner = next(key for key, value in LEARNER_VERSIONS.items()
                    if value == version)
@@ -704,7 +704,7 @@ def chunk_outputs(model: Any, chunk: torch.Tensor, estimator: dict) -> dict:
     Returns
     ----------
     found: dict
-        treated, control から (誤りの文の予測の呼び名, 予測のテンソル) の
+        treated, control から (エラーメッセージの予測の呼び名, 予測のテンソル) の
         組 (呼び名は t_learner は出力の名前, s_learner は出力の名前と処置
         の列の値)
 
@@ -1046,7 +1046,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
     ValueError
         2 つの予測が件数の数でない場合
     """
-    # 予測の形の確かめ (raw_outputs の中) と, 値が数かの確かめ
+    # 予測の形の確認 (raw_outputs の中) と, 値が数かの確認
     treated, control = raw_outputs(
         bundle.model(), np.zeros((PROBE_ROWS, width), dtype=np.float32),
         bundle.cache["uplift_estimator"], batch_size, "cpu"
@@ -1095,7 +1095,7 @@ def uplift_section(sources: dict) -> dict:
     uplift: dict
         uplift の欄 (check は None)
     """
-    # 成果物の写し (標準化の値と結果の予測にする決まりは
+    # 成果物のコピー (標準化の値と結果の予測にする決まりは
     # uplift_estimator.json の中だけ)
     estimator = sources["estimator"]
     budget = estimator["budget"]
@@ -1279,11 +1279,11 @@ def check_uplift_bundle(bundle: Bundle) -> None:
     Raises
     ----------
     FileNotFoundError
-        成果物の写しが無い場合
+        成果物のコピーが無い場合
     ValueError
         成果物の形が違う場合と, 成果物と一式の欄が食い違う場合
     """
-    # 効果の決め方とレシピの写し (一式の外は誤り)
+    # 効果の決め方とレシピのコピー (一式の外はエラー)
     uplift = bundle.info["uplift"]
     estimator = read_estimator(inside(bundle.path, uplift["estimator"]))
     recipe = read_recipe(inside(bundle.path, uplift["recipe"]))
@@ -1810,7 +1810,7 @@ def conclude_uplift(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
 def check_uplift_decision(decision: dict) -> list[str]:
     """
-    効果の一式の配る判断の決め方の誤りを一覧で返す関数
+    効果の一式の配る判断の決め方のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -1820,7 +1820,7 @@ def check_uplift_decision(decision: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 配る判断の型と書ける項目 (type, budget)
     if decision.get("type") != "treat":
@@ -1861,7 +1861,7 @@ def decide_uplift(
     Raises
     ----------
     ValueError
-        決め方に誤りがある場合と, 表に効果の列が無い場合
+        決め方にエラーがある場合と, 表に効果の列が無い場合
     """
     # 決め方と表の確認
     decision = plain(dict(decision))
@@ -1939,9 +1939,9 @@ def uplift_of_bundle(bundle: Bundle) -> Optional[dict]:
     Returns
     ----------
     uplift: Optional[dict]
-        uplift の欄の写し (効果の一式でなければ None)
+        uplift の欄のコピー (効果の一式でなければ None)
     """
-    # 画面が効果の読み方と実験の評価を出すための写し
+    # 画面が効果の読み方と実験の評価を出すためのコピー
     if not bundle.from_uplift:
         return None
     uplift = copy.deepcopy(bundle.info["uplift"])

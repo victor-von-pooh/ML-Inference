@@ -20,8 +20,8 @@ from ml_inference.remeasure import history_length
 
 def test_remeasure_regression(tmp_path: Path) -> None:
     """
-    外れ方の広がった実績で測り直すと, 前の記録の当たり具合を返し, 一式の
-    外れ方と量の判断が変わることを確かめる関数
+    予測誤差の広がった実績で測り直すと, 前の記録の当たり具合を返し, 一式の
+    予測誤差と量の判断が変わることを確かめる関数
 
     Parameters
     ----------
@@ -32,7 +32,7 @@ def test_remeasure_regression(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 誤りが比で ±40 % に広がった実績
+    # エラーが比で ±40 % に広がった実績
     path = regression_bundle(tmp_path)
     rng = np.random.default_rng(5)
     x = rng.uniform(1, 10, 300)
@@ -41,14 +41,14 @@ def test_remeasure_regression(tmp_path: Path) -> None:
     decision = {"type": "quantity", "under_cost": 9, "over_cost": 1}
     before = decide(bundle, predict(bundle, recent), decision)
 
-    # 書き戻さない場合の一式 (変わらない)
+    # 反映しない場合の一式 (変わらない)
     checked = remeasure(path, recent, write=False)
     assert checked["rows"] == 300 and checked["written"] is False
     assert checked["before"]["coverage"]["80"] < 0.75
     assert "予測誤差を小さく見積もっていた" in checked["sentences"][0]
     assert load_bundle(path).info["uncertainty"]["split"] == "valid"
 
-    # 書き戻した後の実績の分割の記録と, 9 : 1 の量の増え
+    # 反映した後の実績の分割の記録と, 9 : 1 の量の増え
     result = remeasure(path, recent)
     saved = load_bundle(path).info["uncertainty"]
     assert saved["split"] == "recent" and saved["rows"] == 300
@@ -77,7 +77,7 @@ def test_remeasure_regression(tmp_path: Path) -> None:
 
 def test_remeasure_count_and_errors(tmp_path: Path) -> None:
     """
-    数える行の印と, 測れない場合の誤りを確かめる関数
+    数える行の目印と, 測れない場合のエラーを確かめる関数
 
     Parameters
     ----------
@@ -88,7 +88,7 @@ def test_remeasure_count_and_errors(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 印のある行と目的の値の分かる行だけの測り直し
+    # 目印のある行と目的の値の分かる行だけの測り直し
     path = regression_bundle(tmp_path)
     x = np.linspace(1, 10, 50)
     recent = pd.DataFrame({"x": x, "y": 10 * x})
@@ -105,7 +105,7 @@ def test_remeasure_count_and_errors(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="要素の数"):
         remeasure(path, recent, count=count[:10], write=False)
 
-    # 比の形の記録では, 予測が 0 以下の行を確かめから除く
+    # 比の形の記録では, 予測が 0 以下の行を確認から除く
     negative = pd.DataFrame({"x": np.linspace(-5, 5, 60),
                              "y": np.linspace(-50, 50, 60)})
     checked = remeasure(path, negative, write=False)
@@ -150,7 +150,7 @@ def test_remeasure_classification(tmp_path: Path) -> None:
 
 def test_remeasure_groups(tmp_path: Path) -> None:
     """
-    店ごとに外れ方を測り直すと, 量の判断が店ごとの外れ方を使い, 文に
+    店ごとに予測誤差を測り直すと, 量の判断が店ごとの予測誤差を使い, 文に
     そう添えることを確かめる関数
 
     Parameters
@@ -162,7 +162,7 @@ def test_remeasure_groups(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 店 A は ±5 %, 店 B と D は ±40 % の誤り. 店 C は 10 行, D は 40 行
+    # 店 A は ±5 %, 店 B と D は ±40 % のエラー. 店 C は 10 行, D は 40 行
     path = regression_bundle(tmp_path)
     rng = np.random.default_rng(7)
     x = rng.uniform(1, 10, 450)
@@ -203,7 +203,7 @@ def test_remeasure_groups(tmp_path: Path) -> None:
     assert any("store の D (40 行) の予測誤差は 100 行より少ない" in note
                for note in coarse["notes"])
 
-    # 分位点が 99 個の数でない種類は, 全ての行の外れ方に戻して添える
+    # 分位点が 99 個の数でない種類は, 全ての行の予測誤差に戻して添える
     broken = load_bundle(path)
     broken.info["uncertainty"]["groups"]["values"]["B"] = [1.0, 2.0]
     repaired = decide(broken, predict(broken, fresh), decision)
@@ -212,7 +212,7 @@ def test_remeasure_groups(tmp_path: Path) -> None:
     assert any("store の B の予測誤差の記録は 99 個" in note
                for note in repaired["notes"])
 
-    # 予測の表に分ける列が無ければ, 全ての行の外れ方と添える
+    # 予測の表に分ける列が無ければ, 全ての行の予測誤差と添える
     plain = decide(bundle, predict(bundle, fresh[["x"]]), decision)
     assert len(set(plain["frame"]["level"])) == 1
     assert any("store の列が無い" in note for note in plain["notes"])
@@ -222,7 +222,7 @@ def test_remeasure_groups(tmp_path: Path) -> None:
     assert "groups" not in load_bundle(path).info["uncertainty"]
     assert describe_bundle(path)["uncertainty"]["groups"] is None
 
-    # 無い列, 目的の列, 20 行以上の種類の無い列, 分類の一式は誤り
+    # 無い列, 目的の列, 20 行以上の種類の無い列, 分類の一式はエラー
     with pytest.raises(ValueError, match="groups の列"):
         remeasure(path, recent, groups="shop", write=False)
     with pytest.raises(ValueError, match="groups の列"):
@@ -271,7 +271,7 @@ def walk_bundle(tmp_path: Path) -> tuple[Path, pd.DataFrame]:
     result: tuple[Path, pd.DataFrame]
         一式のディレクトリと, 元のデータ
     """
-    # k 段先の誤りの広がりは 1 段先の √k 倍
+    # k 段先のエラーの広がりは 1 段先の √k 倍
     rng = np.random.default_rng(0)
     days = pd.date_range("2025-01-01", periods=200).strftime("%Y-%m-%d")
     walks = [500 + np.cumsum(rng.normal(0, 5, 200)) for _ in range(2)]
@@ -306,8 +306,8 @@ def walk_bundle(tmp_path: Path) -> tuple[Path, pd.DataFrame]:
 
 def test_remeasure_steps(tmp_path: Path) -> None:
     """
-    何段も先の外れ方を段ごとに測り, 先の段ほど広く, 量の判断がその段の
-    外れ方を使うことを確かめる関数
+    何段も先の予測誤差を段ごとに測り, 先の段ほど広く, 量の判断がその段の
+    予測誤差を使うことを確かめる関数
 
     Parameters
     ----------
@@ -329,7 +329,7 @@ def test_remeasure_steps(tmp_path: Path) -> None:
     assert width["5"] > 1.5 * width["1"]
     assert any("何段も先の予測誤差" in s for s in result["sentences"])
 
-    # 先の 5 日を予測して 9 : 1 で置くと, 5 段目は段ごとの外れ方で多め
+    # 先の 5 日を予測して 9 : 1 で置くと, 5 段目は段ごとの予測誤差で多め
     future = pd.DataFrame({
         "date": np.repeat(pd.date_range("2025-07-20", periods=5).strftime(
             "%Y-%m-%d"
@@ -350,7 +350,7 @@ def test_remeasure_steps(tmp_path: Path) -> None:
     skipped = rows.head(3).assign(status="skipped")
     assert "決められる行" in decide(bundle, skipped, decision)["sentences"][0]
 
-    # 店ごとの外れ方と段ごとの外れ方を一緒に測ると, 1 段目の行は店ごと,
+    # 店ごとの予測誤差と段ごとの予測誤差を一緒に測ると, 1 段目の行は店ごと,
     # 2 段目より先は段ごと (店で分けない)
     both = remeasure(path, frame, count=count, horizon=5, groups="s")
     assert set(both["uncertainty"]["groups"]["values"]) == {"a", "b"}

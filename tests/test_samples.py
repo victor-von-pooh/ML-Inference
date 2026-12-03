@@ -94,8 +94,8 @@ def test_make_sample_bundle(tmp_path: Path) -> None:
         )
         assert info["name"] == f"見本 {kind}"
         bundle = load_bundle(tmp_path / kind)
-        # 元のデータは場所 (手元の場所を残す版 1 の書き出し) か名前だけ
-        # (手元の場所を残さない版 1 の書き出し)
+        # 元のデータは場所 (手元の場所を残すバージョン 1 の書き出し) か名前だけ
+        # (手元の場所を残さないバージョン 1 の書き出し)
         described = bundle.dataset.info["source"]
         if "path" in described:
             assert described["path"] == str(source)
@@ -123,7 +123,7 @@ def test_make_sample_bundle(tmp_path: Path) -> None:
     make_sample_bundle(tmp_path / "class", tmp_path / "class.csv",
                        settings["class"][0], overwrite=True, steps=5)
 
-    # 目的の値が一定なら学習できないので誤り (NaN の一式を作らない)
+    # 目的の値が一定なら学習できないのでエラー (NaN の一式を作らない)
     flat = tmp_path / "flat.csv"
     frames["value"].assign(y=5.0).to_csv(flat, index=False)
     with pytest.raises(ValueError, match="一定"):

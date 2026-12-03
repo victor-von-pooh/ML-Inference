@@ -24,7 +24,7 @@ ROWS = 60
 CANDIDATES = [-0.1, -0.05, 0, 0.05, 0.1]
 MAX_CHANGE = 0.1
 
-# ML-Quest の値段を変える判断の骨組みの train.py を書き換えずに短く動かした
+# ML-Quest の価格の最適化の骨組みの train.py を書き換えずに短く動かした
 # 実験の成果物と元の表 (商品ごとに選ぶ実験と, 商品の id と原価の無い行ごと
 # に選ぶ実験)
 SKELETON_OUTPUT = Path(__file__).parent / "price_skeleton"
@@ -145,7 +145,7 @@ def write_price_run(
     root: Path, raw: Path, product: bool, spec: bool = True
 ) -> Path:
     """
-    値段を変える判断の骨組みと同じ成果物を持つ実験のディレクトリを作る関数
+    価格の最適化の骨組みと同じ成果物を持つ実験のディレクトリを作る関数
 
     Parameters
     ----------
@@ -518,7 +518,7 @@ def test_price_decision(tmp_path: Path) -> None:
     assert any("売上 (原価 0) で比べた" in note
                for note in result["decision"]["notes"])
 
-    # 結論の決め方, たどり直し, 列の予測の形の一式づくりは誤り
+    # 結論の決め方, たどり直し, 列の予測の形の一式づくりはエラー
     with pytest.raises(ValueError, match="値段の推論パッケージには"):
         infer(bundle, raw, rules={"min_confidence": 0.5})
     with pytest.raises(ValueError, match="値段の推論パッケージには"):
@@ -566,7 +566,7 @@ def test_price_metrics() -> None:
         assert found["ratio"] == pytest.approx(ratio, nan_ok=True)
         assert found["changed"] == changed
 
-    # 上限と割合は 10 進の表記どおりに比べる, 誤りの入力
+    # 上限と割合は 10 進の表記どおりに比べる, エラーの入力
     found = profit_lift([10.0], [-0.3, 0, 0.3], [[200, 100, 90]],
                         max_change=0.3)
     assert found["items"]["change"] == [-0.3]
@@ -619,7 +619,7 @@ def test_price_sources(
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        読める版を古くする
+        読めるバージョンを古くする
 
     Returns
     ----------
@@ -631,7 +631,7 @@ def test_price_sources(
     with pytest.raises(ValueError, match="PlaceholderModel"):
         make_price_bundle(tmp_path / "x", placeholder)
 
-    # 成果物の版と形の誤り
+    # 成果物のバージョンと形のエラー
     run = write_price_run(tmp_path / "b", raw, False)
     path = run / "price_estimator.json"
     estimator = json.loads(path.read_text("utf-8"))
@@ -686,7 +686,7 @@ def test_price_sources(
     assert info["price"]["check"] is None
     assert any("比べません" in note for note in info["notes"])
 
-    # 版 12 までしか知らない読む側と, 食い違う一式
+    # バージョン 12 までしか知らない読む側と, 食い違う一式
     monkeypatch.setattr(bundle_module, "BUNDLE_FORMAT_VERSION", 12)
     with pytest.raises(ValueError, match="format_version 13 の推論パッケージ"):
         load_bundle(tmp_path / "bundle")

@@ -27,7 +27,7 @@ RECIPE_FILE = "anomaly_recipe.yaml"
 SCORES_FILE = "anomaly_scores.csv"
 EVALUATION_FILE = "evaluations/anomaly_{split}.json"
 
-# 読める度合いの決め方の成果物の版
+# 読める度合いの決め方の成果物のバージョン
 SCORER_VERSION = 1
 
 # 度合いの決め方と, 文に使う名前 (骨組みの SCORE_NAMES と同じ)
@@ -122,7 +122,7 @@ def finite_matrix(value: Any, shape: tuple) -> bool:
     result: bool
         形が同じで, 全てが有限の数なら True
     """
-    # 数にできない値と真偽値は誤り
+    # 数にできない値と真偽値はエラー
     try:
         array = np.asarray(value, dtype=np.float64)
     except (TypeError, ValueError):
@@ -138,7 +138,7 @@ def finite_matrix(value: Any, shape: tuple) -> bool:
 
 def check_scorer(scorer: Any) -> list[str]:
     """
-    度合いの決め方の成果物 (anomaly_scorer.json) の誤りを一覧で返す関数
+    度合いの決め方の成果物 (anomaly_scorer.json) のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -148,9 +148,9 @@ def check_scorer(scorer: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
-    # 版と決め方
+    # バージョンと決め方
     if not isinstance(scorer, dict):
         return ["異常スコアの決め方が辞書ではありません"]
     version = scorer.get("format_version")
@@ -218,7 +218,7 @@ def check_scorer(scorer: Any) -> list[str]:
 
 def refuse_constant(value: str) -> None:
     """
-    JSON の外の NaN と Infinity を誤りにする関数
+    JSON の外の NaN と Infinity をエラーにする関数
 
     Parameters
     ----------
@@ -259,7 +259,7 @@ def read_scorer(path: Path) -> dict:
     ValueError
         JSON でない場合と, 形が違う場合
     """
-    # JSON の外の NaN と Infinity も誤り
+    # JSON の外の NaN と Infinity もエラー
     if not path.is_file():
         raise FileNotFoundError(f"異常スコアの決め方 {path} がありません")
     try:
@@ -276,7 +276,7 @@ def read_scorer(path: Path) -> dict:
 
 def read_recipe(path: Path) -> dict:
     """
-    前処理のレシピの写しを読み, 異常の検知のレシピかを確かめる関数
+    前処理のレシピのコピーを読み, 異常の検知のレシピかを確かめる関数
 
     Parameters
     ----------
@@ -442,7 +442,7 @@ def run_sources(run: Union[str, Path]) -> dict:
 
 def check_anomaly_info(info: dict) -> list[str]:
     """
-    版 11 の一式の anomaly の欄と, 決め方と model の食い違いを確かめる関数
+    バージョン 11 の一式の anomaly の欄と, 決め方と model の食い違いを確かめる関数
 
     Parameters
     ----------
@@ -452,7 +452,7 @@ def check_anomaly_info(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 欄と出力の形
     anomaly = info.get("anomaly")
@@ -738,7 +738,7 @@ def row_features(
     Raises
     ----------
     ValueError
-        前処理に要る列が無い場合 (ML-EDA の誤り)
+        前処理に要る列が無い場合 (ML-EDA のエラー)
     """
     # 当てはめた値のままの前処理 (行を落とす手順で落ちた行は欠損)
     transformed = dataset.transform(frame)
@@ -962,7 +962,7 @@ def probe_autoencoder(bundle: Bundle, width: int, batch_size: int) -> None:
     ValueError
         再構成が (件数, 列の数) の数の配列でない場合
     """
-    # 再構成の形の確かめ (autoencoder_parts の中)
+    # 再構成の形の確認 (autoencoder_parts の中)
     parts = autoencoder_parts(
         bundle.model(), np.zeros((PROBE_ROWS, width), dtype=np.float32),
         bundle.cache["anomaly_scorer"]["model"], batch_size, "cpu"
@@ -988,7 +988,7 @@ def anomaly_section(sources: dict) -> dict:
     anomaly: dict
         anomaly の欄 (check は None)
     """
-    # 成果物の写し (中心と精度行列は anomaly_scorer.json の中だけ)
+    # 成果物のコピー (中心と精度行列は anomaly_scorer.json の中だけ)
     scorer = sources["scorer"]
     model = scorer["model"] or {}
     anomaly = {
@@ -1179,11 +1179,11 @@ def check_anomaly_bundle(bundle: Bundle) -> None:
     Raises
     ----------
     FileNotFoundError
-        成果物の写しが無い場合
+        成果物のコピーが無い場合
     ValueError
         成果物の形が違う場合と, 成果物と一式の欄が食い違う場合
     """
-    # 度合いの決め方とレシピの写し (一式の外は誤り)
+    # 度合いの決め方とレシピのコピー (一式の外はエラー)
     anomaly = bundle.info["anomaly"]
     scorer = read_scorer(inside(bundle.path, anomaly["scorer"]))
     recipe = read_recipe(inside(bundle.path, anomaly["recipe"]))
@@ -1388,7 +1388,7 @@ def conclude_anomaly(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
 def check_anomaly_decision(decision: dict) -> list[str]:
     """
-    異常の度合いの一式の振り分けの決め方の誤りを一覧で返す関数
+    異常の度合いの一式の振り分けの決め方のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -1398,7 +1398,7 @@ def check_anomaly_decision(decision: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 振り分けの型と書ける項目 (type, capacity)
     if decision.get("type") != "triage":
@@ -1420,7 +1420,7 @@ def decide_anomaly(
     bundle: Bundle, prediction: pd.DataFrame, decision: dict
 ) -> dict:
     """
-    度合いの高い順に, 件数の上限まで人の確かめに回す行を決める関数
+    度合いの高い順に, 件数の上限まで人の確認に回す行を決める関数
 
     Parameters
     ----------
@@ -1441,7 +1441,7 @@ def decide_anomaly(
     Raises
     ----------
     ValueError
-        決め方に誤りがある場合と, 表に度合いの列が無い場合
+        決め方にエラーがある場合と, 表に度合いの列が無い場合
     """
     # 決め方と表の確認
     decision = plain(dict(decision))
@@ -1511,9 +1511,9 @@ def anomaly_of_bundle(bundle: Bundle) -> Optional[dict]:
     Returns
     ----------
     anomaly: Optional[dict]
-        anomaly の欄の写し (異常の度合いの一式でなければ None)
+        anomaly の欄のコピー (異常の度合いの一式でなければ None)
     """
-    # 画面が度合いの読み方と実験の評価を出すための写し
+    # 画面が度合いの読み方と実験の評価を出すためのコピー
     if not bundle.from_anomaly:
         return None
     anomaly = copy.deepcopy(bundle.info["anomaly"])

@@ -33,7 +33,7 @@ def node_keys(state: dict, node: str) -> list[str]:
     keys: list[str]
         ノードの重みのキー (並べた順)
     """
-    # ML-ModelControl のモデルのノードの置き場 (nodes の下. 部分モデルの
+    # ML-ModelControl のモデルのノードの保存場所 (nodes の下. 部分モデルの
     # 中は外のノードの nodes の下)
     prefix = "nodes." + ".nodes.".join(node.split(".")) + "."
     keys = sorted(k for k in state if k.startswith(prefix))
@@ -230,7 +230,7 @@ def check_shared(nodes: dict, given: dict) -> None:
     """
     同じ部分モデルの同じノードに渡した情報がそろうかを確かめる関数
 
-    版の固定は部分モデルの定義を書き換え, その部分モデルを使う全ての
+    バージョンの固定は部分モデルの定義を書き換え, その部分モデルを使う全ての
     ノードに当たるため
 
     Parameters
@@ -359,7 +359,7 @@ def inner_pretrained(item: dict) -> bool:
 
 def pin_spec(spec: dict, infos: dict) -> dict:
     """
-    写せない重みの版を固定した定義を返す関数
+    写せない重みのバージョンを固定した定義を返す関数
 
     Parameters
     ----------
@@ -371,11 +371,11 @@ def pin_spec(spec: dict, infos: dict) -> dict:
     Returns
     ----------
     pinned: dict
-        revision の引数を持つ部品で, 写せない重みの版を pinned_revision に
+        revision の引数を持つ部品で, 写せない重みのバージョンを pinned_revision に
         替えた定義 (元の定義は変えない. 部分モデルの中のノードは部分モデル
         の定義を替えるので, その部分モデルを使う全てのノードに当たる)
     """
-    # 写せない重みで, 版の識別子が分かり, 部品が revision を受け取るもの
+    # 写せない重みで, バージョンの識別子が分かり, 部品が revision を受け取るもの
     # (部品が登録簿に無ければ固定しない)
     pinned = copy.deepcopy(spec)
     items = node_items(pinned)
@@ -416,7 +416,7 @@ def placement_notes(
     unchanged: bool
         学習で変わっていないか
     readable: bool
-        ライセンスと版の識別子を読めたか
+        ライセンスとバージョンの識別子を読めたか
     layered: bool
         定義のノードが外部の重み (weights) を重ねるか
 

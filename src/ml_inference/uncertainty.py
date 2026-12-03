@@ -9,7 +9,7 @@ from ml_inference.predict import (
     decode, inverse_target, run_model, shape_inputs
 )
 
-# 外れ方を測るときに推論する行の上限と, 1 回に推論する行の数
+# 予測誤差を測るときに推論する行の上限と, 1 回に推論する行の数
 UNCERTAINTY_ROWS = 50000
 UNCERTAINTY_BATCH = 256
 
@@ -71,7 +71,7 @@ def adjusted_levels(count: int) -> np.ndarray:
     Parameters
     ----------
     count: int
-        誤りを測った行の数
+        エラーを測った行の数
 
     Returns
     ----------
@@ -133,7 +133,7 @@ def residual_values(
     prediction: np.ndarray, answers: np.ndarray, kind: str
 ) -> list[float]:
     """
-    決めた形で, 誤りの 1 % から 99 % の分位点を求める関数
+    決めた形で, エラーの 1 % から 99 % の分位点を求める関数
 
     Parameters
     ----------
@@ -164,7 +164,7 @@ def residual_quantiles(
     prediction: np.ndarray, answers: np.ndarray
 ) -> dict:
     """
-    誤りの分位点を, 差と比の 2 つの形で求め, 使う形を選ぶ関数
+    エラーの分位点を, 差と比の 2 つの形で求め, 使う形を選ぶ関数
 
     Parameters
     ----------
@@ -207,7 +207,7 @@ def interval(
     prediction: np.ndarray, quantiles: dict, low: int, high: int
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    予測と誤りの分位点から, 予測の幅を求める関数
+    予測とエラーの分位点から, 予測の幅を求める関数
 
     Parameters
     ----------
@@ -384,7 +384,7 @@ def split_eces(
     eces: dict[str, Any]
         ece (検証用) と test_ece (テスト用. テスト用の分割が無ければ None)
     """
-    # 測り方は外れ方の記録 (class_calibration) と同じ
+    # 測り方は予測誤差の記録 (class_calibration) と同じ
     frames = dataset.frames or {}
     columns, answers = split_outputs(bundle, dataset, "valid", rows)
     eces: dict[str, Any] = {
@@ -403,7 +403,7 @@ def measure_uncertainty(
     bundle: Bundle, dataset: Dataset
 ) -> Optional[dict[str, Any]]:
     """
-    一式の予測の外れ方を, 検証用の分割で測ってテスト用の分割で確かめる
+    一式の予測の予測誤差を, 検証用の分割で測ってテスト用の分割で確かめる
     関数
 
     Parameters
@@ -416,7 +416,7 @@ def measure_uncertainty(
     Returns
     ----------
     uncertainty: Optional[dict[str, Any]]
-        split, rows と, 回帰は誤りの分位点とテスト用で幅が覆った割合
+        split, rows と, 回帰はエラーの分位点とテスト用で幅が覆った割合
         (coverage), 分類は確率の当たり具合 (calibration) とテスト用の
         ずれ (test_ece). 目的の値の無いデータセットは None
     """
@@ -438,7 +438,7 @@ def measure_uncertainty(
     ) > 0
     uncertainty: dict[str, Any] = {"split": split, "rows": int(rows)}
 
-    # 回帰と予測は誤りの分位点と, テスト用で覆った割合
+    # 回帰と予測はエラーの分位点と, テスト用で覆った割合
     if bundle.task != "classification":
         prediction = columns["prediction"].astype(float)
         quantiles = residual_quantiles(prediction, answers)

@@ -17,7 +17,7 @@ BLOCKED = "前の先の行を予測できないので, 過去の値が揃いま�
 
 def target_values(frame: pd.DataFrame, target: str) -> pd.Series:
     """
-    目的の列を数にする関数 (空は欠損, 数にできない値は誤り)
+    目的の列を数にする関数 (空は欠損, 数にできない値はエラー)
 
     Parameters
     ----------
@@ -36,7 +36,7 @@ def target_values(frame: pd.DataFrame, target: str) -> pd.Series:
     ValueError
         数にできない値がある場合
     """
-    # 空の文字も欠損にし, それ以外で数にできない値は読み込みの誤りとする
+    # 空の文字も欠損にし, それ以外で数にできない値は読み込みのエラーとする
     raw = frame[target]
     blank = raw.isna() | (raw.astype(str).str.strip() == "")
     values = pd.to_numeric(raw.where(~blank), errors="coerce")
@@ -91,7 +91,7 @@ def future_rows(values: pd.Series, keys: pd.Series) -> np.ndarray:
     Returns
     ----------
     future: np.ndarray
-        先の行の印 (過去の途中の空の行は含まない)
+        先の行の目印 (過去の途中の空の行は含まない)
     """
     # 後ろから数えて, 分かる値がまだ出てこない行
     known = values.notna().astype(int)
@@ -128,7 +128,7 @@ def forecast(
     ----------
     result: pd.DataFrame
         predict の表に, step (何段目の予測か. 先の行でなければ欠損) を
-        足した表. 先の行の目的の列には予測した値が入る. 先の行の印は
+        足した表. 先の行の目的の列には予測した値が入る. 先の行の目印は
         result.attrs["ahead"] (行ごとの真偽値)
 
     Raises
@@ -179,7 +179,7 @@ def forecast(
     result["ahead"] = future
     result.index = order
     result = result.sort_index().reset_index(drop=True)
-    # 先の行の印は表の外に (列は predict の表と同じにする)
+    # 先の行の目印は表の外に (列は predict の表と同じにする)
     ahead = result.pop("ahead").to_numpy(dtype=bool)
     result.attrs["ahead"] = ahead
 
@@ -204,7 +204,7 @@ def advance(
     keys: pd.Series
         系列の名前
     future: np.ndarray
-        先の行の印
+        先の行の目印
     recursive: bool
         目的の列の過去の値を使う一式か (使わなければ 1 回で予測する)
     batch_size: int

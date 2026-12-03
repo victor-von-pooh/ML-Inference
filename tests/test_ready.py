@@ -20,14 +20,14 @@ from ml_inference.ready import ReadyEmbedding, check_head, prepare_ready
 # 出どころの重みの倍率 (入れ替わった出どころを試すため変える)
 SOURCE = {"scale": 1.0}
 
-# 作り物の種類の名前の表と前処理
+# ダミーの種類の名前の表と前処理
 CLASSES = ["cat", "dog", "bird"]
 PREPROCESS = {
     "resize": 10, "crop": 8, "interpolation": "bilinear",
     "mean": [0.5, 0.5, 0.5], "std": [0.5, 0.5, 0.5],
 }
 
-# 作り物のライセンスの情報 (ネットワークを使わない)
+# ダミーのライセンスの情報 (ネットワークを使わない)
 LICENSE = {
     "unit": "test.ReadyNet", "model": "tiny", "hub_id": None,
     "revision": None, "pinned_revision": None, "license": None,
@@ -75,7 +75,7 @@ register_unit(ReadyNet, name="test.ReadyNet", overwrite=True)
 
 def tiny_weights(model: str, weights: str) -> dict:
     """
-    作り物の出どころの重みの説明を返す関数
+    ダミーの出どころの重みの説明を返す関数
 
     Parameters
     ----------
@@ -107,7 +107,7 @@ def tiny_weights(model: str, weights: str) -> dict:
 @pytest.fixture
 def ready_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """
-    作り物の出どころの既製のモデルの一式を作る関数
+    ダミーの出どころの既製のモデルの一式を作る関数
 
     Parameters
     ----------
@@ -121,7 +121,7 @@ def ready_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path: Path
         一式
     """
-    # 作り物の出どころを足して作る
+    # ダミーの出どころを足して作る
     monkeypatch.setitem(READY_LIBRARIES, "test", tiny_weights)
     path = tmp_path / "tiny"
     make_ready_bundle(path, "tiny", "V1", library="test", license=LICENSE,
@@ -160,7 +160,7 @@ def write_images(folder: Path) -> Path:
 
 def test_ready_bundle_pins_weights(ready_bundle: Path) -> None:
     """
-    重みを写さずに版と hash を固定し, 説明が種類の名前を返すことを
+    重みを写さずにバージョンと hash を固定し, 説明が種類の名前を返すことを
     確かめる関数
 
     Parameters
@@ -172,7 +172,7 @@ def test_ready_bundle_pins_weights(ready_bundle: Path) -> None:
     ----------
     None
     """
-    # 版 6. 重みは空で, 出どころから読む記録
+    # バージョン 6. 重みは空で, 出どころから読む記録
     info = yaml.safe_load((ready_bundle / "inference.yaml").read_text("utf-8"))
     assert info["format_version"] == 6 and info["dataset"] is None
     assert info["output"] == {"form": "class", "classes": CLASSES}
@@ -185,7 +185,7 @@ def test_ready_bundle_pins_weights(ready_bundle: Path) -> None:
     assert info["ready"]["license"]["alert"] is True
     assert any("商用で使う前に" in n for n in info["notes"])
 
-    # 説明は種類の名前の表と, 出どころと置き場
+    # 説明は種類の名前の表と, 出どころと保存場所
     description = describe_bundle(ready_bundle)
     assert description["kind"] == "ready"
     assert description["task"] == "classification"
@@ -214,7 +214,7 @@ def test_unreadable_license_gets_alert(
     ----------
     None
     """
-    # pretrained_info が誤りになる (ネットワークが無いなど)
+    # pretrained_info がエラーになる (ネットワークが無いなど)
     def broken(unit: str, params: Any = None, fetch: bool = True) -> dict:
         raise OSError("つながらない")
 
@@ -298,7 +298,7 @@ def test_ready_bundle_stops_on_other_weights(
     ----------
     None
     """
-    # 入れ替わった出どころは誤り
+    # 入れ替わった出どころはエラー
     folder = write_images(tmp_path / "images")
     info = yaml.safe_load((ready_bundle / "inference.yaml").read_text("utf-8"))
     pinned = info["model"]["pretrained"][0]["sha256"]
@@ -318,7 +318,7 @@ def test_ready_bundle_checks(
     ready_bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    出どころの名前の誤りと, 版 6 の形の誤りを確かめる関数
+    出どころの名前のエラーと, バージョン 6 の形のエラーを確かめる関数
 
     Parameters
     ----------
@@ -341,7 +341,7 @@ def test_ready_bundle_checks(
         make_ready_bundle(tmp_path / "x", "tiny", "V2", library="test",
                           license=LICENSE)
 
-    # ready の無い版 6, 前処理の誤り, 版 5 の ready
+    # ready の無いバージョン 6, 前処理のエラー, バージョン 5 の ready
     file = ready_bundle / "inference.yaml"
     info = yaml.safe_load(file.read_text("utf-8"))
     cases: list[tuple[dict, str]] = [
@@ -476,7 +476,7 @@ register_unit(PoolNet, name="test.PoolNet", overwrite=True)
 
 def other_weights(unit: str) -> Any:
     """
-    部品だけを変えた作り物の出どころの重みの説明を返す関数を作る関数
+    部品だけを変えたダミーの出どころの重みの説明を返す関数を作る関数
 
     Parameters
     ----------
@@ -515,7 +515,7 @@ def other_weights(unit: str) -> Any:
 @pytest.fixture
 def embedding_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """
-    作り物の出どころの既製のモデルの埋め込みの一式を作る関数
+    ダミーの出どころの既製のモデルの埋め込みの一式を作る関数
 
     Parameters
     ----------
@@ -555,7 +555,7 @@ def test_embedding_bundle_returns_penultimate(
     ----------
     None
     """
-    # 版 6. 出力は幅 3 の埋め込みで, 種類の名前の表は無い
+    # バージョン 6. 出力は幅 3 の埋め込みで, 種類の名前の表は無い
     file = embedding_bundle / "inference.yaml"
     info = yaml.safe_load(file.read_text("utf-8"))
     assert info["format_version"] == 6
@@ -566,7 +566,7 @@ def test_embedding_bundle_returns_penultimate(
     assert description["kind"] == "ready" and description["task"] == ""
     assert description["classes"] == []
 
-    # 埋め込みは前処理した画像のチャンネルの平均 (作り物の最後の層の入力)
+    # 埋め込みは前処理した画像のチャンネルの平均 (ダミーの最後の層の入力)
     folder = write_images(tmp_path / "images")
     result = predict(embedding_bundle, folder)
     rows = result.set_index("path")
@@ -590,7 +590,7 @@ def test_embedding_bundle_checks(
     embedding_bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    埋め込みを取り出せないモデルと, 形の誤りで止まることを確かめる関数
+    埋め込みを取り出せないモデルと, 形のエラーで止まることを確かめる関数
 
     Parameters
     ----------
@@ -625,7 +625,7 @@ def test_embedding_bundle_checks(
                           conclusion={"min_confidence": 0.5})
     assert not (tmp_path / "x").exists()
 
-    # 一式の形の誤り (幅, 種類の名前の表, 結論の決め方)
+    # 一式の形のエラー (幅, 種類の名前の表, 結論の決め方)
     file = embedding_bundle / "inference.yaml"
     info = yaml.safe_load(file.read_text("utf-8"))
     cases: list[tuple[dict, str]] = [
@@ -651,7 +651,7 @@ def test_embedding_bundle_checks(
     with pytest.raises(ValueError, match="0 回通りました"):
         embedder(torch.zeros(1, 3, 8, 8))
 
-    # 最後の層の入力と違う幅は, 組み立てるときの誤り
+    # 最後の層の入力と違う幅は, 組み立てるときのエラー
     changed = {**info, "output": {"form": "vector", "shape": [4]}}
     file.write_text(yaml.safe_dump(changed, allow_unicode=True),
                     encoding="utf-8")

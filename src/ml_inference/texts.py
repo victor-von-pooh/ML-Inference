@@ -15,11 +15,11 @@ PAD = 0
 # 並びの長さの既定 (ML-EDA の vocabulary の length の既定)
 DEFAULT_LENGTH = 128
 
-# 部分語の空白の印 (ML-EDA の部分語の区切りの Metaspace)
+# 部分語の空白の目印 (ML-EDA の部分語の区切りの Metaspace)
 METASPACE = "\u2581"
 
 # 語の分け方で, 空白を挟んで並べる語 (かなと漢字を除く文字と数字の並び.
-# ML-EDA の語の分け方と同じ文字の組) と, 語彙の外の印
+# ML-EDA の語の分け方と同じ文字の組) と, 語彙の外の目印
 SPACED = re.compile(r"[^\W_\u3040-\u30ff\u3400-\u9fff]+|<[^<>]+>")
 
 # 後ろの語との間に空白を入れる記号と, 前の語との間に空白を入れる記号
@@ -180,7 +180,7 @@ def join_tokens(tokens: list[str], unit: str) -> str:
     text: str
         文
     """
-    # 文字はそのまま, 部分語は空白の印を空白に
+    # 文字はそのまま, 部分語は空白の目印を空白に
     if unit == "char":
         text = "".join(tokens)
         return text

@@ -72,7 +72,7 @@ def test_ids_to_text_by_unit() -> None:
     chars = {"vocabulary": ["<pad>", "<unk>", "良", "い"], "unit": "char"}
     assert ids_to_text([2, 3, 0], chars, [], None) == "良い"
 
-    # 部分語は空白の印を空白に
+    # 部分語は空白の目印を空白に
     pieces = {
         "vocabulary": ["<pad>", "<unk>", "\u2581go", "od", "\u2581item",
                        "!"],

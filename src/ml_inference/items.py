@@ -17,7 +17,7 @@ PREPARES = tuple(PREPARE_KINDS)
 POINT_PREPARES = ("capture_points", "points")
 POINT_KINDS = tuple(PREPARE_KINDS[p] for p in POINT_PREPARES)
 
-# 版 2 のデータセットから作れる出力の形 (正解の種類と同じ)
+# バージョン 2 のデータセットから作れる出力の形 (正解の種類と同じ)
 ITEM_FORMS = ("mask", "point_cloud")
 
 # 出力を元の座標に戻す方法 (正規化の平行移動を引く)
@@ -49,7 +49,7 @@ def check_items(items: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 欄の名前と型
     if not isinstance(items, dict):
@@ -103,7 +103,7 @@ def check_options(prepare: Any, options: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        誤りの一覧 (無ければ空)
+        エラーの一覧 (無ければ空)
     """
     # 知らない設定と, 点の数と種の型
     if prepare not in OPTION_NAMES:
@@ -176,12 +176,12 @@ def mask_classes(entry: dict) -> tuple[list[int], list[str]]:
 
 def item_form(dataset: ItemDataset) -> str:
     """
-    版 2 のデータセットから一式を作れるかを確かめ, 出力の形を返す関数
+    バージョン 2 のデータセットから一式を作れるかを確かめ, 出力の形を返す関数
 
     Parameters
     ----------
     dataset: ItemDataset
-        版 2 のデータセット
+        バージョン 2 のデータセット
 
     Returns
     ----------
@@ -191,7 +191,7 @@ def item_form(dataset: ItemDataset) -> str:
     Raises
     ----------
     ValueError
-        予測するの領域か点群のデータセットでない場合
+        予測の領域か点群のデータセットでない場合
     """
     # 作れるのは予測するで, 正解の種類が領域か点群のものだけ
     form = (dataset.info.get("target") or {}).get("kind")
@@ -210,13 +210,13 @@ def item_defaults(
     dataset: ItemDataset, form: str, given: Optional[dict]
 ) -> tuple[dict, Optional[list[str]]]:
     """
-    版 2 のデータセットと渡した欄から, 一式の items の省いた欄を埋める
+    バージョン 2 のデータセットと渡した欄から, 一式の items の省いた欄を埋める
     関数 (扱い方の設定は確かめない)
 
     Parameters
     ----------
     dataset: ItemDataset
-        版 2 のデータセット
+        バージョン 2 のデータセット
     form: str
         出力の形 (mask か point_cloud)
     given: Optional[dict]
@@ -292,12 +292,12 @@ def resolve_items(
     dataset: ItemDataset, form: str, given: Optional[dict]
 ) -> tuple[dict, Optional[list[str]]]:
     """
-    版 2 のデータセットと渡した欄から, 一式の items を決める関数
+    バージョン 2 のデータセットと渡した欄から, 一式の items を決める関数
 
     Parameters
     ----------
     dataset: ItemDataset
-        版 2 のデータセット
+        バージョン 2 のデータセット
     form: str
         出力の形 (mask か point_cloud)
     given: Optional[dict]
@@ -311,7 +311,7 @@ def resolve_items(
     Raises
     ----------
     ValueError
-        項目が無い場合, 扱い方と項目の種類が合わない場合, 欄に誤りが
+        項目が無い場合, 扱い方と項目の種類が合わない場合, 欄にエラーが
         ある場合
     """
     # 省いた欄を埋めてから, 設定まで確かめる
@@ -331,7 +331,7 @@ def resolve_items(
 
 def entry_rows(info: dict) -> list[dict]:
     """
-    版 2 のデータセットの説明の項目を, 書き出した順の行にする関数
+    バージョン 2 のデータセットの説明の項目を, 書き出した順の行にする関数
 
     Parameters
     ----------
@@ -342,7 +342,7 @@ def entry_rows(info: dict) -> list[dict]:
     ----------
     rows: list[dict]
         name, kind, role, shape, points (点を選ぶ数が要るか), steps
-        (書き出しでかけた中身の手順. 版 2 と手順の無い項目は空) の並び
+        (書き出しでかけた中身の手順. バージョン 2 と手順の無い項目は空) の並び
     """
     # 手順は辞書の並びだけ
     rows = []
@@ -394,7 +394,7 @@ def target_classes(info: dict) -> list[dict]:
 
 def describe_items(path: Union[str, Path]) -> dict:
     """
-    版 2 と 3 のデータセット (ファイルの組) を読み, 一式を作る前の説明と
+    バージョン 2 と 3 のデータセット (ファイルの組) を読み, 一式を作る前の説明と
     items の既定を返す関数
 
     Parameters
@@ -414,10 +414,10 @@ def describe_items(path: Union[str, Path]) -> dict:
     Raises
     ----------
     ValueError
-        dataset.yaml が無い場合と, 版 2 と 3 のデータセットとして読めない
-        場合 (ML-EDA の load_items の誤りをそのまま)
+        dataset.yaml が無い場合と, バージョン 2 と 3 のデータセットとして読めない
+        場合 (ML-EDA の load_items のエラーをそのまま)
     """
-    # 読めるかと版の確認は ML-EDA の読み込み
+    # 読めるかとバージョンの確認は ML-EDA の読み込み
     dataset = load_items(Path(path).expanduser())
     info = dataset.info
     target = info.get("target") or {}
@@ -716,7 +716,7 @@ def target_points(
     items: dict, content: Any, rng: Optional[np.random.Generator]
 ) -> np.ndarray:
     """
-    確かめで比べる正解の点を選ぶ関数
+    確認で比べる正解の点を選ぶ関数
 
     Parameters
     ----------
@@ -876,7 +876,7 @@ def captured(
     label: str
         写す先の名前
     steps: Optional[list] = None
-        各枚の画像にかける中身の手順 (版 3 のデータセットの撮影の項目の
+        各枚の画像にかける中身の手順 (バージョン 3 のデータセットの撮影の項目の
         steps)
 
     Returns
@@ -919,7 +919,7 @@ def work_directory() -> tempfile.TemporaryDirectory:
     work: tempfile.TemporaryDirectory
         一時のディレクトリ (使い終えたら消す)
     """
-    # 推論のあいだだけの置き場
+    # 推論のあいだだけの保存場所
     work = tempfile.TemporaryDirectory(prefix="ml_inference_capture_")
 
     return work
