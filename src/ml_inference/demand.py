@@ -1601,7 +1601,7 @@ def make_demand_bundle(
     options: Optional[dict] = None
         data のファイルの読み込みの設定 (load_data に渡す)
     copy_weights: bool = True
-        重みを推論パッケージに写すか (写さない場合は絶対パスで指す)
+        重みを推論パッケージに写すか (コピーしない場合は絶対パスで指す)
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     pretrained: Optional[dict] = None

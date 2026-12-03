@@ -67,7 +67,7 @@ ARTIFACT_COLUMN = "artifact"
 # 文の出力の番号の並びの列 (この列のある表は文の出力)
 TOKENS_COLUMN = "tokens"
 
-# 書き出すときに result.yaml へ写さない結果の項目 (表, 形, 読んだ場所,
+# 書き出すときに result.yaml へコピーしない結果の項目 (表, 形, 読んだ場所,
 # 読んだバージョンと中身と列の型と数に見える文字の行の記録)
 RESULT_OWN_KEYS = ("frame", "form", "directory", "format_version",
                    "artifacts", COLUMN_TYPES_KEY, TEXT_ROWS_KEY)

@@ -2405,7 +2405,7 @@ def target_of(bundle: Bundle) -> Optional[dict]:
         kind と origin (バージョン 2 までの推論パッケージは kind: column. 分からなければ
         None). 写しなので, 書き換えても推論パッケージは変わらない
     """
-    # バージョン 3 は書いたままの写し, バージョン 2 までは列の予測
+    # バージョン 3 は書いたままのコピーし, バージョン 2 までは列の予測
     if "target" in bundle.info:
         target = copy.deepcopy(bundle.info.get("target"))
         return target

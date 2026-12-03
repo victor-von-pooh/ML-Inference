@@ -277,7 +277,7 @@ def broken_run(
     run: Path, root: Path, name: str, edit: Callable[[Path], None]
 ) -> Path:
     """
-    実験のディレクトリを写し, 1 つのファイルを書き換える関数
+    実験のディレクトリをコピーし, 1 つのファイルを書き換える関数
 
     Parameters
     ----------

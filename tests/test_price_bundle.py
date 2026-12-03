@@ -234,7 +234,7 @@ def write_price_run(
         }))
     pd.concat(tables).to_csv(run / "price_choices.csv", index=False)
 
-    # 値段の決め方, レシピの写し, 評価
+    # 値段の決め方, レシピのコピーし, 評価
     estimator = {
         "format_version": 1, "recipe": "price_recipe.yaml",
         "choices": "price_choices.csv", "features": FEATURES,

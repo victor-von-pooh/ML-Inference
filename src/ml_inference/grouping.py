@@ -1428,8 +1428,8 @@ def make_group_bundle(
         data のファイルの読み込みの設定 (load_data に渡す. 既製の埋め込み
         は使えない)
     copy_weights: bool = True
-        重みを推論パッケージに写すか (写さない場合は絶対パスで指す. 既製の埋め込みは
-        いつも写さない)
+        重みを推論パッケージに写すか (コピーしない場合は絶対パスで指す. 既製の埋め込みは
+        いつもコピーしない)
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     pretrained: Optional[dict] = None

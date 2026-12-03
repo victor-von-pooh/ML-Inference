@@ -229,7 +229,7 @@ def write_uplift_run(
         "mean": float(train_y.mean()), "std": float(train_y.std())
     }
 
-    # 行ごとの効果, 効果の決め方, レシピの写し, 評価
+    # 行ごとの効果, 効果の決め方, レシピのコピーし, 評価
     tables = []
     for split, part in splits.items():
         part.update(skeleton_estimate(model, part["x"], scale, learner))

@@ -115,7 +115,7 @@ def table_bundle(tmp_path: Path, name: str, **options: Any) -> Path:
 
 def test_table_bundle_returns_typed_rows(tmp_path: Path) -> None:
     """
-    表の出力の雑音だけの推論パッケージがバージョン 7 で列の符号化を写し, 件数と種から列の
+    表の出力の雑音だけの推論パッケージがバージョン 7 で列の符号化をコピーし, 件数と種から列の
     名前と型のある表を返し, ベクトルの推論パッケージの行を戻した値と同じになること
     を確かめる関数
 

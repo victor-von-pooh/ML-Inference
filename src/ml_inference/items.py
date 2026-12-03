@@ -193,7 +193,7 @@ def item_form(dataset: ItemDataset) -> str:
     ValueError
         予測の領域か点群のデータセットでない場合
     """
-    # 作れるのは予測するで, 正解の種類が領域か点群のものだけ
+    # 作れるのは予測で, 正解の種類が領域か点群のものだけ
     form = (dataset.info.get("target") or {}).get("kind")
     if dataset.info.get("role") != "predict" or form not in ITEM_FORMS:
         raise ValueError(

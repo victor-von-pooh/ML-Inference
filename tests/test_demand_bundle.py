@@ -223,7 +223,7 @@ def write_demand_run(
         }))
     pd.concat(tables).to_csv(run / "demand_orders.csv", index=False)
 
-    # 需要の決め方, レシピの写し, 評価
+    # 需要の決め方, レシピのコピーし, 評価
     train = dataset.info["demand"]["splits"]["train"]
     estimator = {
         "format_version": 1, "recipe": "demand_recipe.yaml",

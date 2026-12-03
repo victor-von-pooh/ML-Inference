@@ -947,7 +947,7 @@ def test_pretrained_info_is_read_lazily(
     path = table_bundle(tmp_path, table_dataset)
     assert read_info(path)["model"]["pretrained"] == []
 
-    # 読んだ情報で置き方を決める (読めない部品は unknown で写さない側)
+    # 読んだ情報で置き方を決める (読めない部品は unknown でコピーしない側)
     calls = []
     monkeypatch.setattr(
         ml_modelcontrol, "pretrained_info", FakeInfo(calls), raising=False
@@ -1166,7 +1166,7 @@ def test_subgraph_pretrained_info(
     inner = [n for n in info["notes"] if "情報を渡されなかった" in n]
     assert len(inner) == 1 and "block.inner.fc2 " in inner[0]
 
-    # 重みを写さない推論パッケージには注意を出さない
+    # 重みをコピーしない推論パッケージには注意を出さない
     info = make_bundle(tmp_path / "unwritten", spec, table_dataset, weights,
                        copy_weights=False, pretrained={})
     assert not any("ライセンス" in n for n in info["notes"])

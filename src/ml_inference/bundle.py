@@ -2106,7 +2106,7 @@ def make_bundle(
     name: Optional[str] = None
         推論パッケージの名前 (省略するとディレクトリの名前)
     copy_weights: bool = True
-        重みを推論パッケージに写すか (写さない場合は絶対パスで指す)
+        重みを推論パッケージに写すか (コピーしない場合は絶対パスで指す)
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     role: Optional[str] = None
@@ -2657,7 +2657,7 @@ def ready_record(
         "source": "読めなかった (ライセンスの情報を読めない)",
     }
 
-    # バージョンは重みの名前 (名前ごとに重みのファイルが決まる). 重みは写さない
+    # バージョンは重みの名前 (名前ごとに重みのファイルが決まる). 重みはコピーしない
     record: dict[str, Any] = {"node": "model"}
     record.update({k: info.get(k) for k in INFO_KEYS})
     record["model"] = model
@@ -2829,7 +2829,7 @@ def noise_fields(
         raise ValueError(EFFECT_ONLY)
 
     # 出力の形 (役割は省くと生成する. 正解は無し. 表の列の符号化は
-    # 推論パッケージに写し, 1 件の形は省くと符号化した行の幅)
+    # 推論パッケージにコピーし, 1 件の形は省くと符号化した行の幅)
     output = {"form": form, **plain(dict(options or {}))}
     if "form" in (options or {}):
         raise ValueError("output_options に form は書けません (form で選ぶ)")
@@ -3375,7 +3375,7 @@ def item_fields(
         予測の領域か点群のデータセットでない場合と, 出力の形が正解の
         種類と違う場合
     """
-    # 作れるのは予測するで, 正解の種類が領域か点群のものだけ
+    # 作れるのは予測で, 正解の種類が領域か点群のものだけ
     from ml_inference.items import item_form, resolve_items
 
     described = dataset.info.get("target") or {}
