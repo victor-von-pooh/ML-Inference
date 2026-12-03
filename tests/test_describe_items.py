@@ -108,7 +108,7 @@ def test_description_problems(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 予測するでないデータセットは説明だけ
+    # 予測でないデータセットは説明だけ
     raw = write_image_masks(tmp_path / "raw", count=12, seed=0)
     dataset = tmp_path / "masks"
     export_image_masks(raw["images"], raw["masks"], dataset,

@@ -161,7 +161,7 @@ def write_policy(
         model.log_std = nn.Parameter(torch.full((1,), -0.5))
         model.value = nn.Linear(spec["inputs"]["obs"]["shape"][1], 1)
 
-    # 定義を推論パッケージに写し, その場所を metadata に
+    # 定義を推論パッケージにコピーし, その場所を metadata に
     directory = HERE / name
     directory.mkdir(parents=True, exist_ok=True)
     dump_spec(spec, directory / "model_spec.yaml")

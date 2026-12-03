@@ -187,7 +187,7 @@ def write_anomaly_run(
                     "precision": np.linalg.inv(covariance).tolist(),
                     "ridge": 0.001}
 
-    # 行ごとの度合い, 度合いの決め方, レシピの写し, 評価
+    # 行ごとの度合い, 度合いの決め方, レシピのコピーし, 評価
     tables = []
     for split, part in splits.items():
         found = skeleton_parts(score, part["x"], model, distance)

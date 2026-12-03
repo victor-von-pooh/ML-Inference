@@ -575,7 +575,7 @@ def make_rank_bundle(
     name: Optional[str] = None
         推論パッケージの名前 (省略するとディレクトリの名前)
     copy_weights: bool = True
-        重みを推論パッケージに写すか (写さない場合は絶対パスで指す)
+        重みを推論パッケージに写すか (コピーしない場合は絶対パスで指す)
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     pretrained: Optional[dict] = None
