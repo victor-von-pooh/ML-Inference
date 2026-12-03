@@ -617,6 +617,51 @@ def choose(
     return chosen
 
 
+def match_channels(image: Any, channels: Any) -> Any:
+    """
+    画像のチャンネル数を学習の入力のチャンネル数にそろえる関数
+
+    ML-EDA の書き出しの手順 grayscale と rgb と同じ求め方にする. 透明度
+    は背景に合成せず, 落とす. 学習のチャンネル数が 1 と 3 以外のとき,
+    または画像の形が (高さ, 幅) か (高さ, 幅, チャンネル) でないときは,
+    何もしない (チャンネル数が違う件として後で飛ばす)
+
+    Parameters
+    ----------
+    image: Any
+        (高さ, 幅) か (高さ, 幅, チャンネル) の uint8 の画像
+    channels: Any
+        学習の入力のチャンネル数 (分からなければ None)
+
+    Returns
+    ----------
+    matched: Any
+        チャンネル数をそろえた画像 (そろえられなければ元のまま)
+    """
+    # 透明度 (2 と 4 チャンネル目) を落としてから, チャンネル数を 1 か 3 に
+    # そろえる
+    array = np.asarray(image)
+    if channels not in (1, 3) or array.ndim not in (2, 3):
+        return image
+    if array.ndim == 3:
+        if array.shape[2] not in (1, 2, 3, 4):
+            return image
+        has_alpha = array.shape[2] in (2, 4)
+        array = array[:, :, :array.shape[2] - 1 if has_alpha else None]
+        array = array[:, :, 0] if array.shape[2] == 1 else array
+    if channels == 3 and array.ndim == 2:
+        array = np.stack([array] * 3, axis=2)
+    if channels == 1 and array.ndim == 3:
+        weights = np.array([0.299, 0.587, 0.114])
+        gray = (array.astype(np.float32) * weights).sum(axis=2) / (
+            weights.sum()
+        )
+        array = np.clip(np.round(gray), 0, 255).astype(np.uint8)
+    matched = array
+
+    return matched
+
+
 def prepare_item(
     items: dict, content: Any, position: int
 ) -> tuple[np.ndarray, Optional[np.random.Generator]]:

@@ -15,7 +15,7 @@ from ml_inference.anomaly import anomaly_of_bundle, predict_anomaly
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
 from ml_inference.items import (
-    captured, prepare_item, restore_size, work_directory
+    captured, match_channels, prepare_item, restore_size, work_directory
 )
 from ml_inference.procedures import (
     get_procedure, make_generator, run_procedure, start_noise
@@ -2702,6 +2702,12 @@ class ItemReader:
             entry.get("steps")
         )
         self.sizes: dict = {}
+        # 画像は学習のチャンネル数にそろえる (透明度のある PNG や灰色の
+        # 画像を飛ばさないため)
+        shape = entry.get("shape")
+        self.channels = shape[2] if entry.get("kind") == "image" and (
+            isinstance(shape, list) and len(shape) == 3
+        ) else None
 
     def __getitem__(self, index: int) -> Any:
         """
@@ -2721,6 +2727,8 @@ class ItemReader:
         # 手順は項目の steps から (版 2 のデータセットは手順無し). 領域
         # を戻すため, 手順の前の大きさ
         item = self.data.load_item(index)
+        if self.channels is not None:
+            item = match_channels(item, self.channels)
         if self.remember:
             shape = np.shape(item)
             self.sizes[index] = (int(shape[0]), int(shape[1]))

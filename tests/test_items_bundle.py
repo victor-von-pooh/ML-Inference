@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 import torch
 import yaml
+import ml_eda
 from ml_eda import export_capture_clouds, export_image_masks, load_items
 from ml_eda.synthetic import write_image_masks, write_shape_captures
 from ml_modelcontrol import build_model
@@ -13,7 +14,8 @@ from ml_inference import (
     artifact_path, describe_bundle, infer, load_bundle, make_bundle, predict,
     read_result, write_result
 )
-from ml_inference.items import defined_points, restore_size
+from ml_inference.items import defined_points, match_channels, restore_size
+from ml_inference.predict import ItemReader
 
 # 画像と深度の読み書き (任意の依存. 無い環境では飛ばす)
 Image = pytest.importorskip("PIL.Image")
@@ -346,22 +348,47 @@ def test_mask_bundle_skips_and_errors(tmp_path: Path, masks: dict) -> None:
     ----------
     None
     """
-    # 灰色の画像は学習の 3 チャンネルと違うので飛ばす
+    # 学習の 3 チャンネルと違う画像 (灰色, 透明度付き, パレット) は
+    # 3 チャンネルにそろえて推論する. そろえられない 4 チャンネルの学習の
+    # 分は下で確認する
     spec = mask_spec()
     run = fake_run(tmp_path / "run", spec, "valid/loss", 1.0)
     make_bundle(tmp_path / "bundle", spec, masks["dataset"], run)
     images = tmp_path / "new"
     images.mkdir()
-    Image.fromarray(np.zeros((24, 32), dtype=np.uint8)).save(
-        images / "gray.png"
+    rng = np.random.default_rng(0)
+    rgb = rng.integers(0, 256, (24, 32, 3), dtype=np.uint8)
+    alpha = rng.integers(0, 256, (24, 32, 1), dtype=np.uint8)
+    gray = rgb[:, :, 0]
+    Image.fromarray(rgb).save(images / "color.png")
+    Image.fromarray(np.concatenate([rgb, alpha], axis=2)).save(
+        images / "rgba.png"
     )
-    Image.fromarray(np.zeros((24, 32, 3), dtype=np.uint8)).save(
-        images / "color.png"
+    Image.fromarray(gray).save(images / "gray.png")
+    Image.fromarray(np.stack([gray, alpha[:, :, 0]], axis=2)).save(
+        images / "la.png"
     )
+    Image.fromarray(rgb).convert("P").save(images / "palette.png")
     frame = predict(tmp_path / "bundle", images).set_index("path")
-    assert frame.loc["gray.png", "status"] == "skipped"
-    assert "チャンネル" in frame.loc["gray.png", "reason"]
-    assert frame.loc["color.png", "status"] == "ok"
+    assert set(frame["status"]) == {"ok"}, frame[["reason"]]
+    # 透明度は落とすだけなので, RGBA は同じ RGB と同じ結果
+    assert frame.loc["rgba.png", "output"].shape == (24, 32)
+    assert np.array_equal(
+        frame.loc["rgba.png", "output"], frame.loc["color.png", "output"]
+    )
+    # 灰色は同じ値を 3 つ重ねたものと同じ結果
+    Image.fromarray(np.stack([gray] * 3, axis=2)).save(images / "rep.png")
+    frame = predict(tmp_path / "bundle", images).set_index("path")
+    assert np.array_equal(
+        frame.loc["gray.png", "output"], frame.loc["rep.png", "output"]
+    )
+    assert np.array_equal(
+        frame.loc["la.png", "output"], frame.loc["rep.png", "output"]
+    )
+
+    # そろえられない形 (4 チャンネルで学習した推論パッケージに 3 チャンネル)
+    # は, そのまま返す
+    assert match_channels(rgb, 4) is rgb
 
     # 版 2 に使えない引数と, 正解の種類と違う形
     cases = [
@@ -662,3 +689,103 @@ def test_resized_cloud_bundle(tmp_path: Path) -> None:
     for _, row in by_dataset.iterrows():
         other = raw_rows.loc[row["id"]]
         assert np.allclose(other["output"], row["output"], atol=1e-5)
+
+
+def test_match_channels() -> None:
+    """
+    match_channels が各入力で ML-EDA の rgb と grayscale と同じ値を
+    返すことと, ItemReader が学習のチャンネル数を取ることを確認する関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 全ての (チャンネル数, 学習のチャンネル数) の組で形と値を確認
+    rng = np.random.default_rng(0)
+    gray_step = ml_eda.ITEM_STEPS["grayscale"].apply
+    rgb_step = ml_eda.ITEM_STEPS["rgb"].apply
+    full = rng.integers(0, 256, (40, 50, 4), dtype=np.uint8)
+    # 灰色化の丸めの境目 (1 ずれやすい (0, 0, 250) など) も入れる
+    full[0, 0] = (0, 0, 250, 255)
+    for count in (1, 3, 4):
+        image = full[:, :, :count]
+        for channels in (1, 3):
+            matched = match_channels(image, channels)
+            assert matched.dtype == np.uint8
+            if channels == 1:
+                assert matched.shape == (40, 50)
+                theirs = gray_step(image[:, :, 0] if count == 1 else image,
+                                   {}, {})
+            else:
+                assert matched.shape == (40, 50, 3)
+                theirs = rgb_step(image[:, :, 0] if count == 1 else image,
+                                  {}, {})
+            assert np.array_equal(matched, theirs)
+    # 2 次元の灰色, 2 チャンネル (LA) からも同じ
+    flat = full[:, :, 0]
+    assert match_channels(flat, 1) is not None
+    assert np.array_equal(match_channels(flat, 1), flat)
+    assert np.array_equal(
+        match_channels(flat, 3), rgb_step(flat, {}, {})
+    )
+    pair = full[:, :, :2]
+    assert np.array_equal(match_channels(pair, 1), pair[:, :, 0])
+    assert np.array_equal(
+        match_channels(pair, 3), np.stack([pair[:, :, 0]] * 3, axis=2)
+    )
+
+    # そろえない入力はそのまま返す
+    assert match_channels(full, None) is full
+    assert match_channels(full, 4) is full
+    five = rng.integers(0, 256, (4, 5, 5), dtype=np.uint8)
+    assert match_channels(five, 3) is five
+    vector = np.arange(5)
+    assert match_channels(vector, 3) is vector
+
+    # ItemReader は画像で shape が (高さ, 幅, チャンネル) のときだけ
+    # チャンネル数を取る
+    class Stub:
+        def load_item(self, index):
+            return full
+
+    def reader(entry):
+        return ItemReader(
+            Stub(), {"format_version": 2, "entries": {"x": entry}}, "x"
+        )
+
+    assert reader({"kind": "image", "shape": [8, 8, 3]}).channels == 3
+    assert reader({"kind": "image", "shape": [8, 8]}).channels is None
+    assert reader({"kind": "image"}).channels is None
+    assert reader({"kind": "points", "shape": [8, 8, 3]}).channels is None
+    assert reader({"kind": "image", "shape": [8, 8, 3]})[0].shape == (
+        40, 50, 3
+    )
+    assert reader({"kind": "image", "shape": [8, 8, 4]})[0] is full
+
+
+def test_wide_png_channels(tmp_path: Path) -> None:
+    """
+    16 ビットの PNG を ML-EDA が読んだ形から, 学習のチャンネル数に
+    そろえられることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 16 ビットの灰色は ML-EDA の read_image が 2 次元の uint8 にする
+    values = np.linspace(0, 65535, 24 * 32).reshape(24, 32).astype(np.uint16)
+    path = tmp_path / "wide.png"
+    Image.fromarray(values).save(path)
+    image = ml_eda.read_image(path)
+    assert image.dtype == np.uint8 and image.ndim == 2
+    assert np.array_equal(match_channels(image, 1), image)
+    assert match_channels(image, 3).shape == (24, 32, 3)
