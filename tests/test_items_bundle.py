@@ -346,22 +346,51 @@ def test_mask_bundle_skips_and_errors(tmp_path: Path, masks: dict) -> None:
     ----------
     None
     """
-    # 灰色の画像は学習の 3 チャンネルと違うので飛ばす
+    # 学習の 3 チャンネルと違う画像 (灰色, 透明度付き, パレット) は
+    # 3 チャンネルにそろえて推論する. そろえられない 2 チャンネルの
+    # 学習の分は下で確かめる
     spec = mask_spec()
     run = fake_run(tmp_path / "run", spec, "valid/loss", 1.0)
     make_bundle(tmp_path / "bundle", spec, masks["dataset"], run)
     images = tmp_path / "new"
     images.mkdir()
-    Image.fromarray(np.zeros((24, 32), dtype=np.uint8)).save(
-        images / "gray.png"
+    rng = np.random.default_rng(0)
+    rgb = rng.integers(0, 256, (24, 32, 3), dtype=np.uint8)
+    alpha = rng.integers(0, 256, (24, 32, 1), dtype=np.uint8)
+    gray = rgb[:, :, 0]
+    Image.fromarray(rgb).save(images / "color.png")
+    Image.fromarray(np.concatenate([rgb, alpha], axis=2)).save(
+        images / "rgba.png"
     )
-    Image.fromarray(np.zeros((24, 32, 3), dtype=np.uint8)).save(
-        images / "color.png"
+    Image.fromarray(gray).save(images / "gray.png")
+    Image.fromarray(np.stack([gray, alpha[:, :, 0]], axis=2)).save(
+        images / "la.png"
     )
+    Image.fromarray(rgb).convert("P").save(images / "palette.png")
     frame = predict(tmp_path / "bundle", images).set_index("path")
-    assert frame.loc["gray.png", "status"] == "skipped"
-    assert "チャンネル" in frame.loc["gray.png", "reason"]
-    assert frame.loc["color.png", "status"] == "ok"
+    assert set(frame["status"]) == {"ok"}, frame[["reason"]]
+    # 透明度は落とすだけなので, RGBA は同じ RGB と同じ結果
+    assert frame.loc["rgba.png", "output"].shape == (24, 32)
+    assert np.array_equal(
+        frame.loc["rgba.png", "output"], frame.loc["color.png", "output"]
+    )
+    # 灰色は同じ値を 3 つ重ねたものと同じ結果
+    Image.fromarray(np.stack([gray] * 3, axis=2)).save(images / "rep.png")
+    frame = predict(tmp_path / "bundle", images).set_index("path")
+    assert np.array_equal(
+        frame.loc["gray.png", "output"], frame.loc["rep.png", "output"]
+    )
+    assert np.array_equal(
+        frame.loc["la.png", "output"], frame.loc["rep.png", "output"]
+    )
+
+    # そろえられない形 (4 チャンネルで学習した一式に 3 チャンネル) は飛ばす
+    from ml_inference.items import match_channels
+    assert match_channels(rgb, 4) is rgb
+    assert match_channels(rgb, 1).shape == (24, 32)
+    assert match_channels(np.concatenate([rgb, alpha], axis=2), 3).shape == (
+        24, 32, 3
+    )
 
     # 版 2 に使えない引数と, 正解の種類と違う形
     cases = [
