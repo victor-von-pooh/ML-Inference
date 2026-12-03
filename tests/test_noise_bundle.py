@@ -419,7 +419,7 @@ def test_single_input_noise_bundle(
     assert whole.shape == (7, 3)
     assert np.allclose(whole, parts, atol=1e-6)
 
-    # 読み込みの設定と, 正解, 確かめ, 予測誤差を持つバージョン 5 はエラー
+    # 読み込みの設定と, 正解, 確認, 予測誤差を持つバージョン 5 はエラー
     with pytest.raises(ValueError, match="options"):
         predict(path, {"count": 2}, options={"sep": ","})
     original = read_info(path)
