@@ -16,7 +16,7 @@ from ml_inference.conclude import conclude, conclude_outputs, origin_sentence
 from ml_inference.decision import decide
 from ml_inference.forecast import forecast as forecast_rows
 from ml_inference.predict import (
-    ARRAY_FORMS, OK, is_preprocessed, noise_request, predict,
+    ARRAY_FORMS, OK, is_preprocessed, lead_step, noise_request, predict,
     split_record, target_of
 )
 from ml_inference.demand import conclude_demand
@@ -176,7 +176,10 @@ def infer(
         dataset と name), created_at, frame
         (予測と判断の表. 何段も先の予測は先の行だけで step 付き),
         summary, sentences, rules, (decision を渡すと) decision
-        (summary, sentences, notes, decision. 表には action などの列)
+        (summary, sentences, notes, decision. 表には action などの列).
+        列の出力の推論パッケージでは, unused_columns (推論に使わない入力の
+        列. 求められなければ None) と horizon (正解を先へずらした期の数.
+        無ければ None) も
     """
     # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     if not isinstance(bundle, Bundle):
@@ -248,6 +251,7 @@ def infer(
         prediction = prediction[ahead].reset_index(drop=True)
     else:
         prediction = predict(bundle, source, options, batch_size, device)
+    unused = prediction.attrs.get("unused_columns")
     conclusion = conclude(prediction, bundle.task, bundle.classes, merged)
     sentence = origin_sentence(target_of(bundle))
     if sentence:
@@ -263,6 +267,8 @@ def infer(
         **source_fields(bundle, source),
         "created_at": dt.datetime.now().astimezone().isoformat(),
         **conclusion,
+        "unused_columns": unused,
+        "horizon": (lead_step(bundle) or {}).get("horizon"),
     }
 
     return result

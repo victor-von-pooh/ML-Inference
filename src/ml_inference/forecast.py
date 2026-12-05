@@ -7,8 +7,8 @@ from ml_eda import Data
 
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.predict import (
-    NOT_FINITE, lag_settings, predict, read_source, refuse_preprocessed,
-    series_keys
+    NOT_FINITE, lag_settings, lead_step, predict, read_source,
+    refuse_preprocessed, series_keys
 )
 
 # 先の行を予測できなかった理由
@@ -143,6 +143,12 @@ def forecast(
     if bundle.task == "classification":
         raise ValueError("何段も先の予測は, 回帰と予測の推論パッケージだけです")
     refuse_preprocessed(source, "何段も先の予測")
+    if lead_step(bundle) is not None:
+        raise ValueError(
+            "正解を先へずらしたデータセット (lead) の推論パッケージでは、何段も"
+            "先の予測は使えません。予測は既に決める時点から "
+            f"{lead_step(bundle)['horizon']} 期先の値です。"
+        )
     data = read_source(bundle, source, options)
     target = bundle.dataset.info.get("target")
     if not target or target not in data.frame.columns:
