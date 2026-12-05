@@ -738,6 +738,10 @@ def trained_channels(
     """
     画像のデータセットの推論パッケージで, 学習の入力のチャンネル数を返す関数
 
+    学習の 1 件の形は (チャンネル, 高さ, 幅) が前提 (ML-EDA の画像の書き
+    出しの形). 1 件を (高さ, 幅, チャンネル) で返す自前の手順では, 先頭の
+    高さをチャンネル数と取り違える
+
     Parameters
     ----------
     bundle: Bundle
@@ -794,7 +798,7 @@ def items_of(
                 arrays.append(None)
                 reasons.append("文が空です")
                 continue
-            # 画像は手順の前に学習のチャンネル数にそろえる (カラーや透明度の
+            # 手順の前に学習のチャンネル数へそろえる処理 (カラーや透明度の
             # ある PNG を飛ばさないため)
             if channels is not None:
                 item = match_channels(item, channels)
