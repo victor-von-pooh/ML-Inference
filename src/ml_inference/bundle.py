@@ -786,6 +786,32 @@ class Bundle:
                 f"出力の形が {self.form} の推論パッケージには {what} を使えません "
                 f"(使えるのは {', '.join(COLUMN_FORMS)} の推論パッケージだけ)"
             )
+        if len(self.targets) > 1:
+            raise ValueError(
+                f"正解の列が複数の推論パッケージには、{what}を使えません。"
+                "予測の表の prediction:<列> の値を見てください。"
+            )
+
+    @property
+    def targets(self) -> list[str]:
+        """
+        データセットの正解の列の名前の並びを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        targets: list[str]
+            説明の targets (正解の列が 1 つなら, 目的の列 1 つか空)
+        """
+        # 複数の正解の列は ML-EDA の説明の targets
+        info = self.dataset.info if self.dataset is not None else {}
+        target = info.get("target")
+        targets = list(info.get("targets") or ([target] if target else []))
+
+        return targets
 
     def model(self) -> Any:
         """
@@ -1025,15 +1051,7 @@ def check_info(info: Any) -> list[str]:
     elif model.get("pretrained") is not None:
         errors.extend(check_pretrained(model["pretrained"]))
     if isinstance(model, dict) and model.get("target_scale") is not None:
-        scale = model["target_scale"]
-        if not isinstance(scale, dict) or not all(
-            isinstance(scale.get(k), (int, float))
-            and not isinstance(scale.get(k), bool)
-            for k in ("center", "scale")
-        ):
-            errors.append(
-                "model.target_scale は center と scale の数にしてください"
-            )
+        errors.extend(check_target_scale(model["target_scale"]))
     if info.get("dataset") is None and version not in DATASETLESS_VERSIONS:
         errors.append("dataset (データセットの説明の場所) が必要です")
     elif info.get("dataset") is not None and not info.get("dataset"):
@@ -1170,6 +1188,57 @@ def check_info(info: Any) -> list[str]:
         from ml_inference.search import check_search_info
 
         errors.extend(check_search_info(info))
+
+    return errors
+
+
+def scale_size(value: Any) -> Optional[int]:
+    """
+    目的の値の標準化の値が数か数の並びかと, 並びの長さを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        center か scale の値
+
+    Returns
+    ----------
+    size: Optional[int]
+        数なら 0, 数の並びならその長さ, どちらでもなければ None
+    """
+    # 真偽値は数にしない
+    items = value if isinstance(value, list) else [value]
+    if not items or not all(
+        isinstance(v, (int, float)) and not isinstance(v, bool)
+        for v in items
+    ):
+        return None
+    size = len(items) if isinstance(value, list) else 0
+
+    return size
+
+
+def check_target_scale(scale: Any) -> list[str]:
+    """
+    目的の値の標準化 (model.target_scale) の形を確かめる関数
+
+    Parameters
+    ----------
+    scale: Any
+        center と scale の辞書 (正解の列が複数なら, 列ごとの数の並び)
+
+    Returns
+    ----------
+    errors: list[str]
+        形のエラー
+    """
+    # 数か, 同じ長さの数の並び
+    sizes = [scale_size(scale.get(k)) if isinstance(scale, dict) else None
+             for k in ("center", "scale")]
+    errors = [] if None not in sizes and sizes[0] == sizes[1] else [
+        "model.target_scale は center と scale の数 (正解の列が複数なら"
+        "同じ長さの数の並び) にしてください"
+    ]
 
     return errors
 
@@ -2986,7 +3055,11 @@ def measure_column(
             bundle, dataset, calibrate
         )
 
-    # 意思決定のための予測誤差 (失敗しても作るのは止めない)
+    # 意思決定のための予測誤差 (失敗しても作るのは止めない. 正解の列が
+    # 複数なら意思決定を使えないので測らない)
+    if len(bundle.targets) > 1:
+        info["uncertainty"] = None
+        return
     try:
         info["uncertainty"] = measure_uncertainty(bundle, dataset)
     except Exception as error:
@@ -3129,6 +3202,11 @@ def train_scale(dataset: Dataset, how: str) -> dict:
         raise ValueError("学習用の分割の目的の値が無いので求められません")
     _, y = dataset.tensors("train")
     values = y.float()
+    if values.ndim == 2:
+        # 正解の列が複数なら列ごと
+        scale = {"center": values.mean(dim=0).tolist(),
+                 "scale": values.std(dim=0).tolist()}
+        return scale
     scale = {"center": values.mean().item(), "scale": values.std().item()}
 
     return scale
@@ -3230,7 +3308,14 @@ def check_against_run(
             ))
         else:
             answers = inverse_target(bundle, np.asarray(y[start:stop]))
-            total += float(np.sum(np.abs(columns["prediction"] - answers)))
+            names = bundle.targets
+            predicted = np.column_stack(
+                [columns[f"prediction:{name}"] for name in names]
+            ) if len(names) > 1 else columns["prediction"]
+            # 正解の列が複数なら, 列の平均の誤差 (学習の mae と同じ)
+            total += float(np.sum(np.abs(predicted - answers))) / max(
+                1, len(names)
+            )
     value = total / rows
     check = check_record(run, comparable, split, rows, metric, value)
 
