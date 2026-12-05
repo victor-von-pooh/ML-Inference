@@ -27,7 +27,8 @@ from ml_inference.policy import (
     read_policy_spec
 )
 from ml_inference.predict import (
-    OK, SKIPPED, describe_bundle, predict, read_source, target_of
+    OK, SKIPPED, describe_bundle, predict, read_source, target_of,
+    unused_columns
 )
 from ml_inference.price import make_price_bundle
 from ml_inference.procedures import (
@@ -122,5 +123,6 @@ __all__ = [
     "start_noise",
     "summary_sentences",
     "target_of",
+    "unused_columns",
     "write_result",
 ]

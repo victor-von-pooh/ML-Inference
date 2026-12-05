@@ -105,6 +105,117 @@ def lag_settings(bundle: Bundle) -> dict:
     return settings
 
 
+def lead_step(bundle: Bundle) -> Optional[dict]:
+    """
+    データセットのレシピの, 正解を先へずらす手順 (lead) を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+
+    Returns
+    ----------
+    spec: Optional[dict]
+        lead の手順 (horizon, time, freq など. 無ければ None)
+    """
+    # レシピの手順から 1 つ (ML-EDA は 1 つだけ書ける)
+    dataset = bundle.dataset
+    steps = dataset.recipe.get("steps", []) if dataset is not None else []
+    spec = next((s for s in steps if s.get("op") == "lead"), None)
+
+    return spec
+
+
+def unused_columns(
+    bundle: Bundle, columns: list
+) -> Optional[list[str]]:
+    """
+    渡したデータの列のうち, 推論に使わない列を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    columns: list
+        渡したデータの列の名前
+
+    Returns
+    ----------
+    unused: Optional[list[str]]
+        学習のデータに無かった列と, 学習のレシピで削除した列 (目的変数を
+        除く). 表と時系列でないか, 学習のデータの列が分からなければ None
+    """
+    # 学習のデータの元の列 (データセットの説明の source.columns)
+    dataset = bundle.dataset
+    if dataset is None or dataset.info.get("kind") not in (
+        "table", "timeseries"
+    ):
+        return None
+    known = (dataset.info.get("source") or {}).get("columns")
+    if not isinstance(known, list):
+        return None
+
+    # 削除した列 (drop_columns の列) は, 他の手順が読まなければ使わない
+    # (時刻の列や系列を分ける列は, 過去の値と先の値を作ってから削除する)
+    dropped: set = set()
+    read: set = set()
+    for spec in dataset.recipe.get("steps", []):
+        names = spec.get("state", {}).get("columns") or spec.get("columns")
+        names = [names] if isinstance(names, str) else list(names or [])
+        if spec.get("op") == "drop_columns":
+            dropped.update(names)
+            continue
+        by = spec.get("by") or []
+        read.update(names, [by] if isinstance(by, str) else by,
+                    [spec[key] for key in ("column", "time")
+                     if isinstance(spec.get(key), str)])
+    target = dataset.info.get("target")
+    used = {str(name) for name in known} - {
+        str(name) for name in dropped - read
+    }
+    unused = [str(name) for name in columns
+              if str(name) != target and str(name) not in used]
+
+    return unused
+
+
+def target_times(
+    bundle: Bundle, frame: pd.DataFrame
+) -> Optional[pd.Series]:
+    """
+    行ごとの予測の対象の時刻 (その行の時刻 + horizon × freq) を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    frame: pd.DataFrame
+        渡したデータ
+
+    Returns
+    ----------
+    times: Optional[pd.Series]
+        予測の対象の時刻 (時刻の読めない行は欠損). 時刻でずらす lead が
+        無いか, 時刻の列が無ければ None
+    """
+    # 時刻でずらす lead だけ (行でずらすと間隔が決まらない)
+    spec = lead_step(bundle)
+    if not spec or not spec.get("time") or spec["time"] not in frame.columns:
+        return None
+    try:
+        step = pd.to_timedelta(spec.get("freq", "1D"))
+    except ValueError:
+        return None
+    column = frame[spec["time"]]
+    times = column if pd.api.types.is_datetime64_any_dtype(column) else (
+        pd.to_datetime(column, errors="coerce", format="mixed")
+    )
+    times = (times + step * int(spec["horizon"])).reset_index(drop=True)
+
+    return times
+
+
 def series_keys(frame: pd.DataFrame, settings: dict) -> pd.Series:
     """
     行ごとの系列の名前を返す関数
@@ -1808,6 +1919,16 @@ def predict(
     columns = infer_kept(bundle, sources, keep, reasons, batch_size, device)
     result = attach_columns(bundle, data.frame, columns, keep, reasons)
 
+    # 予測の対象の時刻 (正解を先へずらしたデータセット) と, 推論に使わない
+    # 列
+    times = target_times(bundle, data.frame)
+    if times is not None:
+        result = result.rename(columns={"target_time": "target_time (入力)"})
+        result["target_time"] = times
+    result.attrs["unused_columns"] = unused_columns(
+        bundle, list(data.frame.columns)
+    )
+
     return result
 
 
@@ -2339,7 +2460,7 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         "decision": info.get("decision"),
         "forecastable": bundle.column_output and (
             bundle.task != "classification"
-        ) and (
+        ) and lead_step(bundle) is None and (
             bundle.dataset.info.get("target") in lag_settings(bundle)[
                 "columns"
             ]
