@@ -732,6 +732,34 @@ def trained_shape(bundle: Bundle) -> Optional[tuple]:
     return shape
 
 
+def trained_channels(
+    bundle: Bundle, trained: Optional[tuple]
+) -> Optional[int]:
+    """
+    画像のデータセットの推論パッケージで, 学習の入力のチャンネル数を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    trained: Optional[tuple]
+        学習の 1 件の形 (trained_shape の値)
+
+    Returns
+    ----------
+    channels: Optional[int]
+        (チャンネル, 高さ, 幅) の先頭の数 (画像でないか形が分からなければ
+        None)
+    """
+    # 画像の 1 件は (チャンネル, 高さ, 幅)
+    kind = bundle.dataset.info.get("kind")
+    channels = trained[0] if kind == "image" and trained is not None and (
+        len(trained) == 3
+    ) else None
+
+    return channels
+
+
 def items_of(
     bundle: Bundle, data: Data
 ) -> tuple[Optional[np.ndarray], list[str]]:
@@ -758,6 +786,7 @@ def items_of(
     reasons = []
     trained = trained_shape(bundle)
     shape = trained
+    channels = trained_channels(bundle, trained)
     for index in range(len(data.frame)):
         try:
             item = data.load_item(index)
@@ -765,6 +794,10 @@ def items_of(
                 arrays.append(None)
                 reasons.append("文が空です")
                 continue
+            # 画像は手順の前に学習のチャンネル数にそろえる (カラーや透明度の
+            # ある PNG を飛ばさないため)
+            if channels is not None:
+                item = match_channels(item, channels)
             array = bundle.dataset.transform_item(item)
         except Exception as error:
             arrays.append(None)
