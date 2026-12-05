@@ -500,6 +500,55 @@ def test_distribution_bundle(
         )
 
 
+
+def test_distribution_quantity(
+    tmp_path: Path, regression_dataset: Path
+) -> None:
+    """
+    分布の推論パッケージの量の意思決定が, 損の比で決まる水準 τ の点を,
+    出した分位点の間を直線で補って決めることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    regression_dataset: Path
+        目的の列を変換した回帰のデータセット
+
+    Returns
+    ----------
+    None
+    """
+    # 3 つの分位点を出す推論パッケージの予測
+    levels = [0.1, 0.5, 0.9]
+    path = table_bundle(
+        tmp_path, regression_dataset, 3, form="distribution",
+        output_options={"quantiles": levels}
+    )
+    bundle = load_bundle(path)
+    frame = pd.DataFrame({"shop": ["東", "西"], "x": [0.1, -1.0],
+                          "y": [100.0, 200.0]})
+    result = predict(bundle, frame)
+    values = result[["q:0.1", "q:0.5", "q:0.9"]].to_numpy()
+
+    # τ = 0.9 は 0.9 の分位点, τ = 0.3 は 0.1 と 0.5 の間の直線の点,
+    # τ = 0.99 は端の 0.9 の分位点 (刻みを細かくして量をそのまま見る)
+    for under, over, want in (
+        (9.0, 1.0, values[:, 2]),
+        (3.0, 7.0, values[:, 0] + (values[:, 1] - values[:, 0]) * 0.5),
+        (99.0, 1.0, values[:, 2]),
+    ):
+        decided = decide(bundle, result, {
+            "type": "quantity", "under_cost": under, "over_cost": over,
+            "step": 0.001,
+        })
+        level = decided["frame"]["level"].to_numpy()
+        assert np.allclose(level, want, atol=0.002), (under, level, want)
+        assert decided["summary"]["kind"] == "quantiles"
+        assert any("モデルが出した分位点" in note
+                   for note in decided["notes"])
+
+
 def test_array_decoders() -> None:
     """
     領域, 点群, 画像, 文の出力の読み方を確かめる関数

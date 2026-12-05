@@ -709,6 +709,53 @@ def outcomes(
     return values
 
 
+def model_outcomes(
+    bundle: Bundle, frame: pd.DataFrame
+) -> Optional[np.ndarray]:
+    """
+    分布の推論パッケージが出した水準ごとの分位点から, 行ごとの 1 % から
+    99 % の点を作る関数
+
+    水準の間は直線で補い, 最も小さい水準より下と最も大きい水準より上は
+    端の分位点のままにする (需要の推論パッケージの見込みの損と同じ形.
+    分位点の関数を平らに延ばす)
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    frame: pd.DataFrame
+        予測の表 (q:<水準> の列)
+
+    Returns
+    ----------
+    values: Optional[np.ndarray]
+        (行, 99) のありうる値 (分布の列の出力でないか, 分位点の列が無ければ
+        None)
+    """
+    # 列の出力の分布 (需要の推論パッケージは発注の判断で決める)
+    output = bundle.info.get("output") or {}
+    levels = output.get("quantiles") if isinstance(output, dict) else None
+    if bundle.form != "distribution" or bundle.from_demand or not levels:
+        return None
+    names = [f"q:{level:g}" for level in levels]
+    if not set(names) <= set(frame.columns):
+        return None
+
+    # 行ごとに小さい順に並べ (分位点の交差を直す), 1 % から 99 % で引く
+    found = np.sort(np.nan_to_num(
+        frame[names].apply(pd.to_numeric, errors="coerce")
+        .to_numpy(dtype=float)
+    ), axis=1)
+    grid = np.arange(1, 100) / 100
+    values = np.vstack([
+        np.interp(grid, np.asarray(levels, dtype=float), row)
+        for row in found
+    ]) if len(found) else np.zeros((0, len(grid)))
+
+    return values
+
+
 def quantity_cost(
     level: np.ndarray, actual: np.ndarray, under: np.ndarray,
     over: np.ndarray
@@ -808,7 +855,6 @@ def decide_quantity(
     """
     # 損の比 τ で決まる分位点まで置く (新聞売りの問題の答え). 足りない損
     # が 0 なら足さない, 余る損が 0 なら 99 % の点
-    kind, quantiles = residual_samples(bundle)
     amounts, _ = amounts_of(frame, decision)
     under = np.nan_to_num(amounts["under_cost"])
     over = np.nan_to_num(amounts["over_cost"])
@@ -819,8 +865,17 @@ def decide_quantity(
     step = float(decision.get("step", 1))
     tau = under / np.maximum(under + over, 1e-12)
     index = np.clip(np.round(tau * 100).astype(int), 1, 99) - 1
-    grid, by_step, grouped = row_quantiles(bundle, frame, quantiles)
-    possible = outcomes(prediction, kind, grid)
+    # ありうる値は, 分布の推論パッケージならモデルが出した分位点から,
+    # 他は予測と予測誤差の記録から (どちらも 1 % から 99 % の点)
+    possible = model_outcomes(bundle, frame)
+    if possible is not None:
+        kind: str = "quantiles"
+        by_step: Optional[dict] = None
+        grouped: Optional[dict] = None
+    else:
+        kind, quantiles = residual_samples(bundle)
+        grid, by_step, grouped = row_quantiles(bundle, frame, quantiles)
+        possible = outcomes(prediction, kind, grid)
     goal = possible[np.arange(len(frame)), index]
     action = best_amount(goal, stock, step, possible, under, over)
     action = np.where(tau <= 0, 0.0, action)
@@ -1202,7 +1257,16 @@ def caveats(
             "費用などで, 1 期間の答えは目安)"
         )
         below = uncertainty.get("test_below")
-        if below and summary["tau_min"] is not None:
+        if summary.get("kind") == "quantiles":
+            # 分布の推論パッケージは予測誤差の記録でなく, 出した分位点で決める
+            levels = (bundle.info.get("output") or {}).get("quantiles") or []
+            notes.append(
+                "量は, モデルが出した分位点 (水準 "
+                + ", ".join(f"{level:g}" for level in levels)
+                + ") の間を直線で補った水準 τ の点で決めた (τ が学んだ水準の"
+                "外なら端の分位点. 予測誤差の記録は使わない)"
+            )
+        elif below and summary["tau_min"] is not None:
             level = int(np.clip(round(summary["tau_min"] * 100), 1, 99))
             notes.append(
                 f"予測誤差は"
@@ -1218,7 +1282,9 @@ def caveats(
                 f"予測誤差は渡した実績の {uncertainty.get('rows', 0):,} 行で"
                 "測り直した (その後に傾向が変われば, また測り直す)"
             )
-        if uncertainty.get("kind") == "absolute":
+        if uncertainty.get("kind") == "absolute" and (
+            summary.get("kind") != "quantiles"
+        ):
             notes.append(
                 "予測誤差は水準に依らない差で持っている (大きな行では予測誤差"
                 "を小さく, 小さな行では大きく見積もりうる)"
