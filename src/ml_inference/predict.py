@@ -2507,6 +2507,7 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         "run": info.get("run"),
         "conclusion": info.get("conclusion") or {},
         "decision": info.get("decision"),
+        "targets": bundle.targets,
         "forecastable": bundle.column_output and (
             bundle.task != "classification"
         ) and lead_step(bundle) is None and (
