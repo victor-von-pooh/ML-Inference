@@ -75,6 +75,83 @@ def test_images(tmp_path: Path) -> None:
     assert np.allclose(got, expected, atol=1e-5)
 
 
+@pytest.mark.parametrize("trained", ["L", "RGB"])
+def test_image_channels(tmp_path: Path, trained: str) -> None:
+    """
+    中身の手順のある画像の推論パッケージで, 学習とチャンネル数の違う画像
+    (カラー, 灰色, 透明度のある PNG, パレットの PNG, JPEG) を学習の
+    チャンネル数にそろえて推論することを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    trained: str
+        学習の画像のモード (L は 1 チャンネル, RGB は 3 チャンネル)
+
+    Returns
+    ----------
+    None
+    """
+    # 学習の画像は全て同じモード (手順にチャンネル数をそろえるものは無い)
+    rng = np.random.default_rng(0)
+    for label, base in (("light", 200), ("dark", 50)):
+        (tmp_path / "shapes" / label).mkdir(parents=True)
+        for index in range(6):
+            pixels = np.clip(
+                base + rng.normal(0, 10, (8, 8, 3)), 0, 255
+            ).astype(np.uint8)
+            Image.fromarray(pixels).convert(trained).save(
+                tmp_path / "shapes" / label / f"{index}.png"
+            )
+    recipe = {
+        "format_version": 1, "target": "label", "task": "classification",
+        "item_steps": [{"op": "resize", "width": 8, "height": 8},
+                       {"op": "normalize"}],
+        "split": {"method": "stratified", "valid": 0.34, "seed": 0},
+    }
+    export_dataset(load_data(tmp_path / "shapes"), recipe, tmp_path / "ds")
+    channels = 1 if trained == "L" else 3
+    spec = flat_spec([channels, 8, 8], 2)
+    weights = save_weights(spec, tmp_path / "w.pt")
+    make_bundle(tmp_path / "bundle", spec, tmp_path / "ds", weights)
+
+    # 学習と違うモードの画像 (JPEG はスマホの写真のように大きさも違う)
+    color = np.zeros((8, 8, 3), np.uint8)
+    color[:, :, 0], color[:, :, 1], color[:, :, 2] = 250, 120, 30
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    image = Image.fromarray(color)
+    image.save(fresh / "a_rgb.png")
+    image.convert("RGBA").save(fresh / "b_rgba.png")
+    image.convert("P").save(fresh / "c_palette.png")
+    image.convert("L").save(fresh / "d_gray.png")
+    image.convert("LA").save(fresh / "e_gray_alpha.png")
+    image.resize((32, 24)).save(fresh / "f_photo.jpg")
+    result = predict(tmp_path / "bundle", fresh)
+    assert list(result["status"]) == ["ok"] * 6, list(result["reason"])
+
+    # 学習と同じモードにしてから手で前処理した確率と同じ
+    dataset = load_dataset(tmp_path / "ds")
+    model = build_model(spec)
+    model.load_state_dict(torch.load(weights))
+    names = result["path"].map(lambda value: Path(value).name)
+    for name in ("a_rgb.png", "b_rgba.png", "d_gray.png"):
+        source = Image.open(fresh / name)
+        if trained == "L":
+            gray = np.asarray(source.convert("RGB"), np.float32) @ np.array(
+                [0.299, 0.587, 0.114], np.float32
+            )
+            pixels = np.clip(np.round(gray), 0, 255).astype(np.uint8)
+        else:
+            pixels = np.asarray(source.convert("RGB"))
+        x = torch.from_numpy(dataset.transform_item(pixels)[None])
+        with torch.no_grad():
+            expected = model(x).softmax(dim=1)[0].numpy()
+        got = result.loc[names == name, ["p:dark", "p:light"]].to_numpy()[0]
+        assert np.allclose(got, expected, atol=1e-5)
+
+
 def test_pointclouds(tmp_path: Path) -> None:
     """
     点群の推論パッケージで, 点の数の違う新しい点群を推論できることを確かめる関数
