@@ -1342,9 +1342,41 @@ def inverse_target(bundle: Bundle, values: np.ndarray) -> np.ndarray:
     result: np.ndarray
         元の単位の値
     """
+    # 正解の列が複数なら, 列ごとに戻す
+    names = bundle.targets
+    if len(names) > 1 and np.ndim(values) == 2:
+        result = np.column_stack([
+            inverse_column(bundle, np.asarray(values)[:, index], name)
+            for index, name in enumerate(names)
+        ])
+        return result
+    result = inverse_column(bundle, values, bundle.dataset.info.get("target"))
+
+    return result
+
+
+def inverse_column(
+    bundle: Bundle, values: np.ndarray, target: Any
+) -> np.ndarray:
+    """
+    レシピで変換した 1 つの正解の列の値を, 元の単位に戻す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    values: np.ndarray
+        モデルの出力の値
+    target: Any
+        正解の列の名前
+
+    Returns
+    ----------
+    result: np.ndarray
+        元の単位の値
+    """
     # 目的の列を変換した手順を逆の順に戻す
-    target = bundle.dataset.info.get("target")
-    result = values.astype(np.float64)
+    result = np.asarray(values).astype(np.float64)
     for spec in reversed(bundle.dataset.recipe.get("steps", [])):
         state = spec.get("state") or {}
         if spec["op"] in ("standardize", "minmax"):
@@ -1409,7 +1441,10 @@ def scale_back(bundle: Bundle, outputs: np.ndarray) -> np.ndarray:
     # 前処理の外の標準化を戻してから, レシピの変換を逆の順に
     scale = bundle.info["model"].get("target_scale")
     if scale:
-        outputs = outputs * float(scale["scale"]) + float(scale["center"])
+        # 正解の列が複数なら列ごとの数の並び
+        outputs = outputs * np.asarray(scale["scale"], dtype=float) + (
+            np.asarray(scale["center"], dtype=float)
+        )
     values = inverse_target(bundle, outputs)
 
     return values
@@ -1436,6 +1471,20 @@ def decode_value(bundle: Bundle, outputs: np.ndarray) -> dict:
     ValueError
         出力の形が合わない場合
     """
+    # 正解の列が複数なら列ごとの値 (prediction は最初の列)
+    names = bundle.targets
+    if len(names) > 1:
+        if outputs.ndim != 2 or outputs.shape[1] != len(names):
+            raise ValueError(
+                f"{bundle.task} の出力は (件数, {len(names)}) にしてください "
+                f"(正解の列が {len(names)} 個. 今は {tuple(outputs.shape)})"
+            )
+        values = scale_back(bundle, outputs)
+        columns = {"prediction": values[:, 0]}
+        columns.update({f"prediction:{name}": values[:, index]
+                        for index, name in enumerate(names)})
+        return columns
+
     # 回帰と予測は 1 つの値
     if outputs.ndim == 2 and outputs.shape[1] == 1:
         outputs = outputs[:, 0]
