@@ -21,7 +21,9 @@ from ml_inference.procedures import (
     get_procedure, make_generator, run_procedure, start_noise
 )
 from ml_inference.demand import demand_of_bundle, predict_demand
-from ml_inference.dropped import dropped_reason
+from ml_inference.dropped import (
+    MISSING_PREFIX, dropped_reason, history_reasons
+)
 from ml_inference.grouping import group_of_bundle, predict_group
 from ml_inference.price import predict_price, price_of_bundle
 from ml_inference.ranking import predict_rank, rank_of_bundle
@@ -728,10 +730,15 @@ def features_of(
         lost = [name for name, value in zip(frame.columns, row)
                 if pd.isna(value)]
         reasons.append(
-            "前処理の後に欠損: " + ", ".join(lost[:5])
+            MISSING_PREFIX + ", ".join(lost[:5])
             + (" など" if len(lost) > 5 else "") if lost else ""
         )
     reasons = [a or b for a, b in zip(failed, reasons)]
+    # 前の行が足りずに過去の値の列を作れない行は, 足す行の長さを書く
+    if data.source.get(PREPROCESSED) is not True:
+        reasons = history_reasons(
+            bundle.dataset.recipe.get("steps", []), data.frame, reasons
+        )
 
     return x, reasons
 
