@@ -16,6 +16,7 @@ from ml_inference import (
     check_rules, conclude, describe_bundle, infer, load_bundle, make_bundle,
     predict, write_result
 )
+from ml_inference.dropped import dropped_reason
 
 
 def table_bundle(tmp_path: Path, dataset: Path, **options: Any) -> Path:
@@ -799,7 +800,9 @@ def test_rows_dropped_by_recipe(tmp_path: Path) -> None:
     # 負の行は理由付きで飛ばし, 他は予測
     result = predict(path, pd.DataFrame({"a": [-1.0, 0.5]}))
     assert list(result["status"]) == ["skipped", "ok"]
-    assert "filter_rows" in result.loc[0, "reason"]
+    # 理由は手順の名前でなく, 手順の働きで言う
+    reason = result.loc[0, "reason"]
+    assert "条件に合わない行" in reason and "filter_rows" not in reason
 
 
 def test_check_against_run(tmp_path: Path, table_dataset: Path) -> None:
@@ -927,3 +930,25 @@ def test_train_scale_and_reading(
     ].tolist() == ["ok"]
     with pytest.raises(ValueError, match="ディレクトリ"):
         predict(tmp_path / "bundle", tmp_path)
+
+
+def test_dropped_reason() -> None:
+    """
+    前処理で落ちた行の理由を, 手順の名前でなく働きで書くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 決めた文, ML-EDA の説明から作る文, 知らない手順の文
+    assert dropped_reason("drop_missing") == (
+        "欠損のある行なので、前処理で除きます (学習でも使わない行)"
+    )
+    assert "drop_missing" not in dropped_reason("drop_missing")
+    assert dropped_reason("unknown_op") == (
+        "前処理で除く行です (学習でも使わない行)"
+    )
