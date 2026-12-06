@@ -13,6 +13,7 @@ import yaml
 from ml_eda import Dataset
 from ml_modelcontrol import dump_spec, load_spec
 
+from ml_inference.dropped import dropped_reason
 from ml_inference.bundle import (
     ANOMALY_BUNDLE_VERSION, Bundle, bundle_notes, inside, load_bundle,
     plan_weights, run_summary
@@ -744,9 +745,7 @@ def row_features(
     transformed = dataset.transform(frame)
     reasons = [""] * len(transformed)
     for row, op in (transformed.attrs.get("dropped") or {}).items():
-        reasons[int(row)] = (
-            f"前処理の手順 {op} で除く行です (学習でも使わない行)"
-        )
+        reasons[int(row)] = dropped_reason(str(op))
 
     # 数にできない値も欠損とした, 欠けた列の理由
     numbers = transformed.apply(lambda c: pd.to_numeric(c, errors="coerce"))
