@@ -11,6 +11,7 @@ from ml_modelcontrol import build_model
 from ml_inference import (
     backtest, describe_bundle, forecast, infer, make_bundle, predict
 )
+from ml_inference.dropped import history_reasons
 
 
 def test_forecast_steps_per_series(tmp_path: Path) -> None:
@@ -188,3 +189,71 @@ def test_backtest_groups_by_time(tmp_path: Path) -> None:
     assert "date ごとに選び直した" in result["sentences"][1]
     rowwise = backtest(tmp_path / "bundle", frame, decision, group=None)
     assert rowwise["group"] is None
+
+
+def test_short_history_reason(tmp_path: Path) -> None:
+    """
+    過去の値が足りない行の理由に, 前の何日分の行を足せばよいかを書くこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 日ごとの 2 系列で, 時刻で 1 日前と 3 日前にずらす
+    days = pd.date_range("2025-01-01", periods=20).strftime("%Y-%m-%d")
+    frame = pd.DataFrame({
+        "date": np.r_[days, days], "s": ["a"] * 20 + ["b"] * 20,
+        "y": np.arange(40.0),
+    })
+    source = tmp_path / "s.csv"
+    frame.to_csv(source, index=False)
+    recipe = {
+        "format_version": 1, "target": "y", "task": "forecasting",
+        "steps": [
+            {"op": "lag", "columns": ["y"], "lags": [1, 3], "by": ["s"],
+             "time": "date", "freq": "1D"},
+            {"op": "drop_missing"},
+            {"op": "drop_columns", "columns": ["s", "date"]},
+        ],
+        "split": {"method": "random", "valid": 0.2, "seed": 0},
+    }
+    export_dataset(load_data(source), recipe, tmp_path / "ds")
+    spec = linear_spec(2, 1)
+    torch.save(build_model(spec).state_dict(), tmp_path / "w.pt")
+    make_bundle(tmp_path / "bundle", spec, tmp_path / "ds", tmp_path / "w.pt")
+
+    # 系列ごとの始めの 3 日は, 前の 3 日分の行を足すように知らせる
+    result = predict(tmp_path / "bundle", frame)
+    short = result["reason"].str.contains("前の 3 日分の行も一緒に", na=False)
+    assert list(result.index[short]) == [0, 1, 2, 20, 21, 22]
+    assert (result.loc[short, "status"] == "skipped").all()
+    assert (result.loc[~short, "status"] == "ok").all()
+
+
+def test_history_reasons_by_rows() -> None:
+    """
+    行でずらす過去の値と, 欠損でない理由の扱いを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 行でずらす移動平均 (2 つ前から 3 行) は前の 4 行が要る
+    frame = pd.DataFrame({"y": np.arange(6.0)})
+    steps = [{"op": "lag", "columns": ["y"], "lags": [], "windows": [3],
+              "gap": 2}]
+    lost = "前処理の後に欠損: y_mean3"
+    reasons = history_reasons(steps, frame, [lost] * 4 + ["", "条件"])
+    assert reasons[0].endswith("この行の前の 4 行も一緒に渡してください")
+    assert reasons[3] == reasons[0]
+    assert reasons[4:] == ["", "条件"]
