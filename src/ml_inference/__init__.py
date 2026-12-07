@@ -13,7 +13,8 @@ from ml_inference.conclude import (
     conclude_outputs, origin_sentence, summary_sentences
 )
 from ml_inference.decision import (
-    GUARD_COUNTS, GUARD_UNCOUNTED, backtest, check_decision, decide
+    GUARD_COUNTS, GUARD_PER_PERIOD, GUARD_UNCOUNTED, backtest,
+    check_decision, decide
 )
 from ml_inference.demand import make_demand_bundle
 from ml_inference.explain import explain, explain_rows
@@ -58,6 +59,7 @@ __all__ = [
     "Bundle",
     "FORMS",
     "GUARD_COUNTS",
+    "GUARD_PER_PERIOD",
     "GUARD_UNCOUNTED",
     "NO_PREDICTION",
     "GuardedPolicy",
