@@ -1,0 +1,165 @@
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+from conftest import flat_spec, save_weights
+from ml_eda import export_dataset, load_data, load_dataset
+
+from ml_inference import make_bundle, predict
+
+# 画像の読み書き (任意の依存. 無い環境では画像のテストを飛ばす)
+Image = pytest.importorskip("PIL.Image")
+
+
+def write_images(root: Path) -> None:
+    """
+    明るい画像と暗い画像をクラスのフォルダに書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 1 枚ずつ違う画素の画像
+    rng = np.random.default_rng(0)
+    for label, base in (("light", 200), ("dark", 50)):
+        (root / label).mkdir(parents=True)
+        for index in range(10):
+            pixels = np.clip(
+                base + rng.normal(0, 10, (8, 8, 3)), 0, 255
+            ).astype(np.uint8)
+            Image.fromarray(pixels).save(root / label / f"{index}.png")
+
+
+def test_learned_items(tmp_path: Path) -> None:
+    """
+    画像の推論パッケージが, 学習用と検証用の分割の件を learned の列で
+    知らせ, テスト用と新しい件は空にすることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 学習用, 検証用, テスト用に分けた画像のデータセット
+    write_images(tmp_path / "pets")
+    recipe = {
+        "format_version": 1, "target": "label", "task": "classification",
+        "item_steps": [{"op": "normalize"}],
+        "split": {"method": "stratified", "valid": 0.2, "test": 0.2,
+                  "seed": 0},
+    }
+    export_dataset(load_data(tmp_path / "pets"), recipe, tmp_path / "ds")
+    spec = flat_spec([3, 8, 8], 2)
+    weights = save_weights(spec, tmp_path / "w.pt")
+    make_bundle(tmp_path / "bundle", spec, tmp_path / "ds", weights)
+    assert (tmp_path / "bundle" / "dataset" / "learned.npz").is_file()
+
+    # 元のフォルダと新しい画像を推論すると, 分割ごとの件の数だけ知らせる
+    fresh = tmp_path / "pets" / "light" / "new.png"
+    Image.fromarray(np.full((8, 8, 3), 210, np.uint8)).save(fresh)
+    result = predict(tmp_path / "bundle", tmp_path / "pets")
+    counts = load_dataset(tmp_path / "ds").info["splits"]
+    learned = result["learned"].value_counts().to_dict()
+    assert learned["train"] == counts["train"]["rows"]
+    assert learned["valid"] == counts["valid"]["rows"]
+    assert learned[""] == counts["test"]["rows"] + 1
+    names = result["path"].map(lambda value: Path(value).name)
+    assert result.loc[names == "new.png", "learned"].iloc[0] == ""
+
+    # 予測は変えない
+    assert (result["status"] == "ok").all()
+
+
+def test_learned_texts(tmp_path: Path) -> None:
+    """
+    文の推論パッケージが, 学習に使った文を learned の列で知らせることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 学習用と検証用だけに分けた文のデータセット
+    texts = ["good item", "bad item", "very good", "very bad"] * 5
+    labels = ["g", "b", "g", "b"] * 5
+    source = tmp_path / "reviews.csv"
+    pd.DataFrame({"text": texts, "label": labels}).to_csv(source, index=False)
+    recipe = {
+        "format_version": 1, "target": "label", "task": "classification",
+        "steps": [],
+        "item_steps": [{"op": "vocabulary", "unit": "word", "length": 4,
+                        "max_tokens": 40}],
+        "split": {"method": "random", "valid": 0.2, "test": 0.0, "seed": 0},
+    }
+    export_dataset(load_data(source, text_column="text"), recipe,
+                   tmp_path / "ds")
+
+    # 番号の並びを埋め込んで平らにし, 2 クラスを出すモデル
+    spec = {
+        "format_version": 1,
+        "inputs": {"ids": {"shape": [2, 4], "dtype": "int64"}},
+        "nodes": {
+            "emb": {"unit": "nn.Embedding",
+                    "params": {"num_embeddings": 64, "embedding_dim": 2},
+                    "inputs": "ids"},
+            "flat": {"unit": "nn.Flatten", "inputs": "emb"},
+            "head": {"unit": "nn.Linear",
+                     "params": {"in_features": 8, "out_features": 2},
+                     "inputs": "flat"},
+        },
+        "outputs": {"logits": "head"},
+    }
+    weights = save_weights(spec, tmp_path / "w.pt")
+    make_bundle(tmp_path / "bundle", spec, tmp_path / "ds", weights)
+
+    # 学習に使った文は分割の名前, 新しい文は空
+    result = predict(
+        tmp_path / "bundle", pd.DataFrame({"text": ["good item", "so so"]})
+    )
+    assert result["learned"].iloc[0] in ("train", "valid")
+    assert result["learned"].iloc[1] == ""
+
+
+def test_table_has_no_learned(
+    tmp_path: Path, table_dataset: Path, table_csv: Path
+) -> None:
+    """
+    表の推論パッケージは指紋を持たず, learned の列を足さないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    table_dataset: Path
+        表のデータセット
+    table_csv: Path
+        元の表
+
+    Returns
+    ----------
+    None
+    """
+    # 表の推論パッケージを作って元の表を推論する
+    info = load_dataset(table_dataset).info
+    spec = flat_spec([len(info["features"])], len(info["classes"]))
+    weights = save_weights(spec, tmp_path / "w.pt")
+    make_bundle(tmp_path / "bundle", spec, table_dataset, weights)
+    assert not (tmp_path / "bundle" / "dataset" / "learned.npz").exists()
+    result = predict(tmp_path / "bundle", table_csv)
+    assert "learned" not in result.columns
