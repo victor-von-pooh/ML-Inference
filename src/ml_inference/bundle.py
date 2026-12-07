@@ -20,6 +20,7 @@ from ml_inference.conclude import check_rules, plain
 from ml_inference.items import (
     ITEM_FORMS, PREPARE_KINDS, check_items, check_point_count
 )
+from ml_inference.learned import write_learned
 from ml_inference.procedures import PROCEDURES, get_procedure, option_names
 from ml_inference.ready import (
     READY_FORMS, READY_LIBRARIES, ReadyEmbedding, check_head, check_ready,
@@ -2305,6 +2306,9 @@ def make_bundle(
                                  "名前ではありません")
             shutil.copy(data_dir / recipe_name,
                         writing / "dataset" / recipe_name)
+            # 画像などは学習に使った件の指紋 (推論で学習に使った件を知らせる
+            # ため)
+            write_learned(full, writing / "dataset")
         if copy_weights and kept is not None:
             torch.save(kept, writing / "final_model.pt")
         elif copy_weights:

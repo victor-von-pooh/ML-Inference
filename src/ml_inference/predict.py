@@ -17,6 +17,7 @@ from ml_inference.calibrate import apply_calibration
 from ml_inference.items import (
     captured, match_channels, prepare_item, restore_size, work_directory
 )
+from ml_inference.learned import learned_splits, read_learned
 from ml_inference.procedures import (
     get_procedure, make_generator, run_procedure, start_noise
 )
@@ -1963,16 +1964,26 @@ def predict(
     if "features" in plan:
         sources["features"], found = features_of(bundle, data)
         reasons = [a or b for a, b in zip(reasons, found)]
+    learned = None
     if "items" in plan:
         items, found = items_of(bundle, data)
         if items is not None:
             sources["items"] = items
         reasons = [a or b for a, b in zip(reasons, found)]
+        # 学習に使った件 (指紋を持つ推論パッケージだけ)
+        known = read_learned(bundle.dataset.path)
+        if known is not None:
+            learned = [""] * count if items is None else learned_splits(
+                known, items, found
+            )
 
     # 予測できる行だけ推論し, 元の列に予測の列を並べる
     keep = np.array([not r for r in reasons], dtype=bool)
     columns = infer_kept(bundle, sources, keep, reasons, batch_size, device)
     result = attach_columns(bundle, data.frame, columns, keep, reasons)
+    if learned is not None:
+        result = result.rename(columns={"learned": "learned (入力)"})
+        result["learned"] = learned
 
     # 予測の対象の時刻 (正解を先へずらしたデータセット) と, 推論に使わない
     # 列
