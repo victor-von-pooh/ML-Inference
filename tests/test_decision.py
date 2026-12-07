@@ -9,8 +9,9 @@ from ml_eda import export_dataset, load_data
 from ml_modelcontrol import build_model
 
 from ml_inference import (
-    GUARD_COUNTS, GUARD_UNCOUNTED, backtest, check_decision, decide, infer,
-    load_bundle, make_bundle, predict, remeasure
+    GUARD_COUNTS, GUARD_PER_PERIOD, GUARD_UNCOUNTED, backtest,
+    check_decision, decide, infer, load_bundle, make_bundle, predict,
+    remeasure
 )
 
 
@@ -209,6 +210,19 @@ def test_backtest_guard_quantity(tmp_path: Path) -> None:
     assert above["guard"]["better"] == "higher"
     assert above["guard"]["kept"] is False
     assert any("以上. 守れなかった" in text for text in above["sentences"])
+
+    # 1 日あたりの線は, データの全体で数えた量と比べない (割合は比べる)
+    daily = backtest(path, frame, decision, guard=dict(
+        guard, counted="shortage", unit="個 (1 日あたり)", line=1e9
+    ))
+    assert daily["guard"]["per_period"] is True
+    assert daily["guard"]["kept"] is None
+    assert daily["guard"]["note"] == GUARD_PER_PERIOD
+    assert any(GUARD_PER_PERIOD in text for text in daily["sentences"])
+    rated = backtest(path, frame, decision,
+                     guard=dict(guard, unit="1 日あたり"))
+    assert rated["guard"]["per_period"] is False
+    assert rated["guard"]["kept"] is (rate <= 0.5)
 
     # 向きを省けば量の向き, 線が無ければ守れたかは数えない
     loose = backtest(path, frame, decision,

@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from typing import Any, Optional, Union
 
@@ -98,6 +99,15 @@ GUARD_UNCOUNTED = "過去のデータでは数えられない. 課題の場で�
 
 # 守る指標の向き
 GUARD_BETTER = ("lower", "higher")
+
+# 期間あたりの単位 (「件 (1 日あたり)」「件/日」「毎月」など)
+PER_PERIOD = re.compile(r"あたり|当たり|/\s*(日|週|月|年)|毎(日|週|月|年)")
+
+# 期間あたりの守る線と, データの全体で数えた件数を比べないときの文
+GUARD_PER_PERIOD = (
+    "守る線は期間あたりで, 渡したデータの期間とそろわないので, 守れたかを"
+    "決めない"
+)
 
 
 def check_amount(
@@ -2074,7 +2084,7 @@ def guard_result(
     ----------
     result: tuple[dict, str]
         守る指標 (name, unit, counted, description, value, line, better,
-        kept, note) と文
+        kept, note, per_period) と文
     """
     # 指していなければ数えず, 課題の場で数えると添える
     name = guard["name"].strip()
@@ -2084,7 +2094,8 @@ def guard_result(
     counted = guard.get("counted")
     item = {"name": name, "unit": guard.get("unit"), "counted": counted,
             "description": None, "value": None, "line": line,
-            "better": guard.get("better"), "kept": None, "note": None}
+            "better": guard.get("better"), "kept": None, "note": None,
+            "per_period": False}
     if counted is None:
         item["note"] = GUARD_UNCOUNTED
         return item, f"ガードレール指標「{name}」は, {GUARD_UNCOUNTED}"
@@ -2104,6 +2115,17 @@ def guard_result(
     text = f"{amount_text(scale * value)}{mark}" + (
         f" {unit}" if unit else ""
     )
+    # 期間あたりの単位の件数や量は, データの全体で数えた値と比べない
+    # (渡したデータの期間が分からず, 1 日あたりの線に合計を当てないため)
+    item["per_period"] = bool(
+        not counted.endswith("_rate") and PER_PERIOD.search(unit)
+    )
+    if item["per_period"]:
+        item["note"] = GUARD_PER_PERIOD
+        return item, (
+            f"ガードレール指標「{name}」({count['description']}) は, 渡した"
+            f"データの全体で {amount_text(value)}. {GUARD_PER_PERIOD}"
+        )
     if line is None:
         return item, (f"ガードレール指標「{name}」({count['description']}) は, "
                       f"この方針で {text} (守る線は無い)")
