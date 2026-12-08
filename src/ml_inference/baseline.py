@@ -64,13 +64,13 @@ def check_baseline(
     """
     # 種類と知らない項目
     if not isinstance(baseline, dict):
-        return ["今のやり方の決まりは辞書にしてください"]
+        return ["今のやり方の決まりは辞書にしてください。"]
     kind = baseline.get("type")
     if kind not in BASELINE_TYPES:
-        return [f"今のやり方の type は {', '.join(BASELINE_TYPES)} の"
-                "どれかにしてください"]
+        return [f"今のやり方の type は {'、'.join(BASELINE_TYPES)} の"
+                "どれかにしてください。"]
     errors = [
-        f"今のやり方に知らない項目です: {key}"
+        f"今のやり方に知らない項目です: {key}。"
         for key in baseline if key not in BASELINE_KEYS
     ]
 
@@ -78,24 +78,24 @@ def check_baseline(
     if kind == "column":
         column = baseline.get("column")
         if not isinstance(column, str) or not column:
-            errors.append("今のやり方の column は列の名前にしてください")
+            errors.append("今のやり方の column は列の名前にしてください。")
         elif columns is not None and column not in columns:
-            errors.append(f"今のやり方の列 {column} がデータにありません")
+            errors.append(f"今のやり方の列 {column} がデータにありません。")
         return errors
     periods = baseline.get("periods")
     if isinstance(periods, bool) or not isinstance(
         periods, (int, np.integer)
     ) or periods < 1:
-        errors.append("今のやり方の periods は 1 以上の整数にしてください")
+        errors.append("今のやり方の periods は 1 以上の整数にしてください。")
     for name in ("target", "time", "freq"):
         value = baseline.get(name)
         if value is not None and (not isinstance(value, str) or not value):
-            errors.append(f"今のやり方の {name} は文字にしてください")
+            errors.append(f"今のやり方の {name} は文字にしてください。")
     by = baseline.get("by")
     if by is not None and not isinstance(by, str) and not (
         isinstance(by, list) and all(isinstance(b, str) for b in by)
     ):
-        errors.append("今のやり方の by は列の名前の並びにしてください")
+        errors.append("今のやり方の by は列の名前の並びにしてください。")
     if isinstance(baseline.get("freq"), str):
         try:
             step = pd.to_timedelta(baseline["freq"])
@@ -104,18 +104,18 @@ def check_baseline(
         if pd.isna(step) or step <= pd.Timedelta(0):
             errors.append(
                 f"今のやり方の freq を正の間隔として読めません: "
-                f"{baseline['freq']} (86400s, 1D, 1h など)"
+                f"{baseline['freq']} (86400s、1D、1h など)。"
             )
     target = baseline.get("target")
     if isinstance(target, str) and target in [baseline.get("time"),
                                               *series_columns(baseline)]:
-        errors.append(f"今のやり方の目的変数の列 {target} は, 時刻の列と系列を"
-                      "分ける列にできません")
+        errors.append(f"今のやり方の目的変数の列 {target} は、時刻の列と系列を"
+                      "分ける列にできません。")
     if columns is not None:
         wanted = [baseline.get("target"), baseline.get("time"),
                   *series_columns(baseline)]
         errors += [
-            f"今のやり方の列 {name} がデータにありません"
+            f"今のやり方の列 {name} がデータにありません。"
             for name in wanted if isinstance(name, str) and name not in columns
         ]
 
@@ -211,7 +211,7 @@ def current_from_baseline(
     frame = data.frame if isinstance(data, Data) else data
     errors = check_baseline(baseline, [str(c) for c in frame.columns])
     if errors:
-        raise ValueError(". ".join(errors))
+        raise ValueError("".join(errors))
     if baseline["type"] == "column":
         values = frame[baseline["column"]].rename(BASELINE_NAME)
         return values
@@ -221,18 +221,18 @@ def current_from_baseline(
     time = baseline.get("time")
     if not name or name not in frame.columns:
         raise ValueError(f"今のやり方を求める目的変数の列 {name} がデータに"
-                         "ありません")
+                         "ありません。")
     if name == baseline.get("time") or name in series_columns(baseline):
-        raise ValueError(f"今のやり方の目的変数の列 {name} は, 時刻の列と系列を"
-                         "分ける列にできません")
+        raise ValueError(f"今のやり方の目的変数の列 {name} は、時刻の列と系列を"
+                         "分ける列にできません。")
     if not time:
         raise ValueError(
-            "k 期前と平均は時刻の列で数えるので, 今のやり方の time に時刻の"
-            "列を書いてください (無ければ今のやり方の値の列で書く)"
+            "k 期前と平均は時刻の列で数えるので、今のやり方の time に時刻の"
+            "列を書いてください (無ければ今のやり方の値の列で書く)。"
         )
     freq = baseline.get("freq") or interval_freq(frame[time])
     if freq is None:
-        raise ValueError(f"時刻の列 {time} から 1 期の間隔を求められません")
+        raise ValueError(f"時刻の列 {time} から 1 期の間隔を求められません。")
 
     # ML-EDA の時刻でずらす手順 (暦の k 期前. その時刻が無ければ欠損)
     k = int(baseline["periods"])

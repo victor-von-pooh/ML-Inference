@@ -12,7 +12,7 @@ from ml_inference.predict import (
 )
 
 # 先の行を予測できなかった理由
-BLOCKED = "前の先の行を予測できないので, 過去の値が揃いません"
+BLOCKED = "前の先の行を予測できないので、過去の値が揃いません。"
 
 
 def target_values(frame: pd.DataFrame, target: str) -> pd.Series:
@@ -42,10 +42,10 @@ def target_values(frame: pd.DataFrame, target: str) -> pd.Series:
     values = pd.to_numeric(raw.where(~blank), errors="coerce")
     bad = values.isna() & ~blank
     if bad.any():
-        examples = ", ".join(map(str, raw[bad].unique()[:3]))
+        examples = "、".join(map(str, raw[bad].unique()[:3]))
         raise ValueError(
-            f"目的変数の列 {target} に数にできない値があります ({examples}). "
-            "load_data で読んだ形にそろえてください"
+            f"目的変数の列 {target} に数にできない値があります ({examples})。"
+            "load_data で読んだ形にそろえてください。"
         )
 
     return values
@@ -141,7 +141,7 @@ def forecast(
         bundle = load_bundle(bundle)
     bundle.require_column("何段も先の予測")
     if bundle.task == "classification":
-        raise ValueError("何段も先の予測は, 回帰と予測の推論パッケージだけです")
+        raise ValueError("何段も先の予測は、回帰と予測の推論パッケージだけです。")
     refuse_preprocessed(source, "何段も先の予測")
     if lead_step(bundle) is not None:
         raise ValueError(
@@ -153,7 +153,7 @@ def forecast(
     target = bundle.dataset.info.get("target")
     if not target or target not in data.frame.columns:
         raise ValueError(
-            f"目的変数の列 {target} が必要です (過去の行は値を, 先の行は空を書く)"
+            f"目的変数の列 {target} が必要です (過去の行は値を、先の行は空を書く)。"
         )
     settings = lag_settings(bundle)
     order = time_order(data.frame.reset_index(drop=True), settings)

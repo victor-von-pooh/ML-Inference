@@ -53,25 +53,25 @@ def check_items(items: Any) -> list[str]:
     """
     # 欄の名前と型
     if not isinstance(items, dict):
-        return ["items は辞書にしてください"]
+        return ["items は辞書にしてください。"]
     errors = []
     unknown = [str(k) for k in items if k not in ITEM_KEYS]
     if unknown:
-        errors.append(f"items に知らない欄があります: {', '.join(unknown)}")
+        errors.append(f"items に知らない欄があります: {'、'.join(unknown)}。")
     if not isinstance(items.get("input"), str):
-        errors.append("items.input (入力の項目の名前) が必要です")
+        errors.append("items.input (入力の項目の名前) が必要です。")
     if items.get("target") is not None and not isinstance(
         items["target"], str
     ):
-        errors.append("items.target は項目の名前にしてください")
+        errors.append("items.target は項目の名前にしてください。")
     prepare = items.get("prepare")
     if prepare not in PREPARES:
         errors.append(
-            f"items.prepare は {', '.join(PREPARES)} のどれかにしてください"
+            f"items.prepare は {'、'.join(PREPARES)} のどれかにしてください。"
         )
     options = items.get("options") or {}
     if not isinstance(options, dict):
-        errors.append("items.options は辞書にしてください")
+        errors.append("items.options は辞書にしてください。")
         options = {}
     errors.extend(check_options(prepare, options))
     values = items.get("values")
@@ -82,9 +82,9 @@ def check_items(items: Any) -> list[str]:
         ) and len(set(values)) == len(values)
     ):
         errors.append("items.values は 0 以上の重ならない整数の並びにして"
-                      "ください")
+                      "ください。")
     if items.get("restore") not in (None, *RESTORES):
-        errors.append("items.restore は shift か null にしてください")
+        errors.append("items.restore は shift か null にしてください。")
 
     return errors
 
@@ -112,8 +112,8 @@ def check_options(prepare: Any, options: dict) -> list[str]:
     unknown = [str(k) for k in options if k not in OPTION_NAMES[prepare]]
     if unknown:
         errors.append(
-            f"items.options の {', '.join(unknown)} は扱い方 {prepare} に"
-            "ありません"
+            f"items.options の {'、'.join(unknown)} は扱い方 {prepare} に"
+            "ありません。"
         )
     if prepare in POINT_PREPARES:
         for key in ("points", "target_points"):
@@ -123,10 +123,10 @@ def check_options(prepare: Any, options: dict) -> list[str]:
                 and value > 0
             ):
                 errors.append(f"items.options.{key} は 1 以上の整数にして"
-                              "ください")
+                              "ください。")
         seed = options.get("seed", 0)
         if not isinstance(seed, int) or isinstance(seed, bool) or seed < 0:
-            errors.append("items.options.seed は 0 以上の整数にしてください")
+            errors.append("items.options.seed は 0 以上の整数にしてください。")
 
     return errors
 
@@ -160,14 +160,14 @@ def mask_classes(entry: dict) -> tuple[list[int], list[str]]:
     ]
     if not named:
         raise ValueError(
-            "領域の値の名前 (classes) も値の一覧 (values) もありません. "
-            "items の values で, クラスの番号ごとの領域の値を渡してください"
+            "領域の値の名前 (classes) も値の一覧 (values) もありません。"
+            "items の values で、クラスの番号ごとの領域の値を渡してください。"
         )
     names = {int(item["value"]): str(item["name"]) for item in named}
     if 0 in values and 0 not in names:
         names[0] = BACKGROUND
     if len(names) < 2:
-        raise ValueError(f"領域のクラスが 2 つ未満です: {names}")
+        raise ValueError(f"領域のクラスが 2 つ未満です: {names}。")
     ordered = sorted(names)
     classes = (ordered, [names[v] for v in ordered])
 
@@ -197,10 +197,10 @@ def item_form(dataset: ItemDataset) -> str:
     form = (dataset.info.get("target") or {}).get("kind")
     if dataset.info.get("role") != "predict" or form not in ITEM_FORMS:
         raise ValueError(
-            f"バージョン 2 のデータセットから推論パッケージを作れるのは, 予測する (role: "
-            f"predict) で正解の種類が {', '.join(ITEM_FORMS)} のものだけ"
-            f"です (今は role: {dataset.info.get('role')}, 正解の種類: "
-            f"{form})"
+            f"バージョン 2 のデータセットから推論パッケージを作れるのは、予測する (role: "
+            f"predict) で正解の種類が {'、'.join(ITEM_FORMS)} のものだけ"
+            f"です (今は role: {dataset.info.get('role')}、正解の種類: "
+            f"{form})。"
         )
 
     return form
@@ -243,10 +243,10 @@ def item_defaults(
         if entry is not None and entry not in entries:
             raise ValueError(
                 f"items.{label} の {entry} はデータセットの項目にありません "
-                f"(項目: {', '.join(entries)})"
+                f"(項目: {'、'.join(entries)})。"
             )
     if name is None:
-        raise ValueError("データセットに入力の項目がありません")
+        raise ValueError("データセットに入力の項目がありません。")
 
     # 扱い方は入力の項目の種類から
     kind = entries[name].get("kind")
@@ -255,17 +255,17 @@ def item_defaults(
     if prepare is None or PREPARE_KINDS.get(prepare) != kind:
         raise ValueError(
             f"入力の項目 {name} (種類 {kind}) の扱い方を決められません "
-            f"(扱えるのは {', '.join(sorted(set(PREPARE_KINDS.values())))})"
+            f"(扱えるのは {'、'.join(sorted(set(PREPARE_KINDS.values())))})。"
         )
     if form == "mask" and prepare != "image":
-        raise ValueError("領域の推論パッケージの入力は画像 (扱い方 image) だけです")
+        raise ValueError("領域の推論パッケージの入力は画像 (扱い方 image) だけです。")
 
     # 領域の値と名前, 点群の戻し方
     names = None
     values = given.get("values")
     if form == "mask":
         if target is None:
-            raise ValueError("領域の正解の項目がありません")
+            raise ValueError("領域の正解の項目がありません。")
         ordered, labels = mask_classes(entries[target])
         if values is None:
             values, names = ordered, labels
@@ -319,11 +319,11 @@ def resolve_items(
     items, names = item_defaults(dataset, form, given)
     unknown = [k for k in given if k not in ITEM_KEYS]
     errors = check_items(items) + (
-        [f"items に知らない欄があります: {', '.join(map(str, unknown))}"]
+        [f"items に知らない欄があります: {'、'.join(map(str, unknown))}。"]
         if unknown else []
     )
     if errors:
-        raise ValueError("items のエラー: " + " / ".join(errors))
+        raise ValueError("items のエラー: " + "".join(errors))
     resolved = (items, names)
 
     return resolved
@@ -519,10 +519,10 @@ def check_point_count(spec: dict, inputs: Optional[dict], items: dict) -> None:
         if points is not None and points != chosen:
             raise ValueError(
                 f"モデルの定義の入力 {name} の点の数は {points} (shape "
-                f"{defined.get('shape')}) ですが, 推論パッケージの点の数 "
-                f"items.options.points は {chosen} です. 学習のスクリプト"
-                "が選んだ点の数が正しい方に合わせ, items.options.points "
-                f"か定義の inputs.{name}.shape を直してください"
+                f"{defined.get('shape')}) ですが、推論パッケージの点の数 "
+                f"items.options.points は {chosen} です。学習のスクリプト"
+                "が選んだ点の数が正しい方に合わせ、items.options.points "
+                f"か定義の inputs.{name}.shape を直してください。"
             )
 
 
@@ -551,9 +551,9 @@ def backproject(capture: dict) -> np.ndarray:
     convention = capture["convention"]
     axes = str(convention.get("camera_axes", "OpenGL"))
     if not axes.startswith("OpenGL") or convention.get("depth") != "z":
-        raise ValueError(f"扱えない撮影の座標の決まりです: {convention}")
+        raise ValueError(f"扱えない撮影の座標の決まりです: {convention}。")
     if capture["depth"] is None:
-        raise ValueError("深度の無い枚があります")
+        raise ValueError("深度の無い枚があります。")
     intr = capture["intrinsics"]
     center = float(convention.get("pixel_center", 0.5))
     clouds = []
@@ -578,7 +578,7 @@ def backproject(capture: dict) -> np.ndarray:
         clouds.append(camera @ pose[:3, :3].T + pose[:3, 3])
     points = np.concatenate(clouds) if clouds else np.zeros((0, 3))
     if len(points) == 0:
-        raise ValueError("深度から戻せる点がありません")
+        raise ValueError("深度から戻せる点がありません。")
 
     return points
 
@@ -610,7 +610,7 @@ def choose(
     """
     # 点が足りないときだけ重ねての選び
     if len(points) == 0:
-        raise ValueError("点の無い点群があります")
+        raise ValueError("点の無い点群があります。")
     index = rng.choice(len(points), count, replace=len(points) < count)
     chosen = np.asarray(points)[index].astype(np.float32)
 
@@ -694,7 +694,7 @@ def prepare_item(
         if image.ndim == 2:
             image = image[:, :, None]
         if image.ndim != 3:
-            raise ValueError(f"画像の形が {image.shape} です")
+            raise ValueError(f"画像の形が {image.shape} です。")
         array = image.transpose(2, 0, 1).astype(np.float32) / 255.0
         prepared = (array, None)
         return prepared
@@ -706,7 +706,7 @@ def prepare_item(
         np.asarray(content)
     )
     if points.ndim != 2 or points.shape[1] != 3:
-        raise ValueError(f"点群の形が {points.shape} です ((点の数, 3) だけ)")
+        raise ValueError(f"点群の形が {points.shape} です ((点の数, 3) だけ)。")
     prepared = (choose(points, int(options["points"]), rng), rng)
 
     return prepared
@@ -894,8 +894,8 @@ def captured(
     if not normalize:
         if steps:
             raise ValueError(
-                "正規化しないデータセットの撮影には, 1 件ごとの前処理をかけられ"
-                "ません"
+                "正規化しないデータセットの撮影には、1 件ごとの前処理をかけられ"
+                "ません。"
             )
         capture = (read_capture(path), np.zeros(3))
         return capture

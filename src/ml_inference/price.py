@@ -80,9 +80,9 @@ ADDED_COLUMNS = (*PRICE_FRAME_COLUMNS, *DECISION_COLUMNS, "decision")
 INPUT_MARK = " (入力)"
 
 # 飛ばす行の理由
-BAD_PRICE = "値段が 0 より大きい数ではありません"
-BAD_COST = "原価が 0 以上の数ではありません"
-NOT_FINITE = "予測が数ではありません"
+BAD_PRICE = "値段が 0 より大きい数ではありません。"
+BAD_COST = "原価が 0 以上の数ではありません。"
+NOT_FINITE = "予測が数ではありません。"
 
 # 値段の判断で書ける項目, 同じ利益とみなす差の割合, 予測し直す行の数
 PRICE_DECISION_KEYS = ("type", "candidates", "max_change")
@@ -134,14 +134,14 @@ def check_candidates(candidates: Any, where: str) -> list[str]:
         all(is_number(c) and math.isfinite(c) and c > -1 for c in candidates)
     ):
         errors = [f"{where} は -1 より大きい数の並び (今の値段に対する変える"
-                  "割合) にしてください"]
+                  "割合) にしてください。"]
         return errors
     changes = [decimal_of(c) for c in candidates]
     errors = []
     if len(set(changes)) != len(changes):
-        errors.append(f"{where} に同じ割合が 2 つあります")
+        errors.append(f"{where} に同じ割合が 2 つあります。")
     if Decimal(0) not in changes:
-        errors.append(f"{where} には今の値段 (0) を含めてください")
+        errors.append(f"{where} には今の値段 (0) を含めてください。")
 
     return errors
 
@@ -166,7 +166,7 @@ def check_max_change(value: Any, where: str) -> list[str]:
     good = is_number(value) and math.isfinite(value) and value >= 0
     errors = [] if good else [
         f"{where} (値段を変える幅の上限) は 0 以上の数にしてください (守る"
-        "指標なので省けません)"
+        "指標なので省けません)。"
     ]
 
     return errors
@@ -192,29 +192,29 @@ def check_columns(estimator: dict) -> list[str]:
     if not isinstance(features, list) or not features or not all(
         isinstance(name, str) and name for name in features
     ) or len(set(features)) != len(features):
-        errors.append("features は重ならない列の名前の並びにしてください")
+        errors.append("features は重ならない列の名前の並びにしてください。")
         features = []
     for key in ("price", "id"):
         if not isinstance(estimator[key], str) or not estimator[key]:
-            errors.append(f"{key} は列の名前にしてください")
+            errors.append(f"{key} は列の名前にしてください。")
     for key in ("cost", "product"):
         value = estimator[key]
         if value is not None and (not isinstance(value, str) or not value):
-            errors.append(f"{key} は null か列の名前にしてください")
+            errors.append(f"{key} は null か列の名前にしてください。")
     if errors:
         return errors
     if features[-1] != estimator["price"]:
         errors.append(f"features の最後は値段の列 {estimator['price']} に"
-                      "してください")
+                      "してください。")
 
     # 値段, 原価, 商品の id, 行の id の列は互いに違い, 予測に使わない
     names = [estimator[key] for key in ("price", "cost", "product", "id")
              if estimator[key] is not None]
     if len(set(names)) != len(names):
-        errors.append("price, cost, product, id は違う列にしてください")
+        errors.append("price、cost、product、id は違う列にしてください。")
     used = [name for name in names[1:] if name in features]
     if used:
-        errors.append(f"予測に使う列に {', '.join(used)} があります")
+        errors.append(f"予測に使う列に {'、'.join(used)} があります。")
 
     return errors
 
@@ -235,32 +235,32 @@ def check_estimator(estimator: Any) -> list[str]:
     """
     # バージョン, 鍵, 列, ファイルの名前
     if not isinstance(estimator, dict):
-        return ["値段の決め方が辞書ではありません"]
+        return ["値段の決め方が辞書ではありません。"]
     version = estimator.get("format_version")
     if version != ESTIMATOR_VERSION:
         return [f"値段の決め方のバージョン {version} は読めません (バージョン "
-                f"{ESTIMATOR_VERSION} だけ)"]
-    errors = [f"値段の決め方に {key} がありません"
+                f"{ESTIMATOR_VERSION} だけ)。"]
+    errors = [f"値段の決め方に {key} がありません。"
               for key in ESTIMATOR_KEYS if key not in estimator]
     if errors:
         return errors
     errors.extend(check_columns(estimator))
     for key in ("recipe", "choices"):
         if not isinstance(estimator[key], str) or not estimator[key]:
-            errors.append(f"{key} はファイルの名前にしてください")
+            errors.append(f"{key} はファイルの名前にしてください。")
 
     # 今の値段の決め方, 候補と上限, 弾力性の上げ幅
     product = estimator["product"] is not None
     if estimator["current"] != CURRENT_RULES[product]:
         errors.append(
             f"current は商品の id の列が{'ある' if product else '無い'}ので "
-            f"{CURRENT_RULES[product]} にしてください"
+            f"{CURRENT_RULES[product]} にしてください。"
         )
     errors.extend(check_candidates(estimator["candidates"], "candidates"))
     errors.extend(check_max_change(estimator["max_change"], "max_change"))
     step = estimator["elasticity_step"]
     if not is_number(step) or float(step) != ELASTICITY_STEP:
-        errors.append(f"elasticity_step は {ELASTICITY_STEP} にしてください")
+        errors.append(f"elasticity_step は {ELASTICITY_STEP} にしてください。")
 
     # モデルの名前と出力の決まり, 損失で割った値, 学習用の分割の要約
     model = estimator["model"]
@@ -268,13 +268,13 @@ def check_estimator(estimator: Any) -> list[str]:
         isinstance(model.get(key), str) and model[key]
         for key in MODEL_NAMES
     ):
-        errors.append("model は input と units の名前にしてください")
+        errors.append("model は input と units の名前にしてください。")
     elif model.get("link") != LINK:
         errors.append(f"model.link は {LINK} にしてください (出力がそのまま"
-                      "販売数)")
+                      "販売数)。")
     scale = estimator["scale"]
     if not (is_number(scale) and math.isfinite(scale) and scale > 0):
-        errors.append("scale は 0 より大きい数にしてください")
+        errors.append("scale は 0 より大きい数にしてください。")
     train = estimator["train"]
     if not isinstance(train, dict) or not all(
         is_whole(train.get(key), 0) for key in ("products", "changed")
@@ -282,8 +282,8 @@ def check_estimator(estimator: Any) -> list[str]:
         is_number(train.get("elasticity"))
         and math.isfinite(train["elasticity"])
     )):
-        errors.append("train は products と changed の 0 以上の整数と, "
-                      "elasticity の数か null にしてください")
+        errors.append("train は products と changed の 0 以上の整数と、"
+                      "elasticity の数か null にしてください。")
 
     return errors
 
@@ -311,11 +311,11 @@ def read_estimator(path: Path) -> dict:
     """
     # JSON の外の NaN と Infinity もエラー
     if not path.is_file():
-        raise FileNotFoundError(f"値段の決め方 {path} がありません")
+        raise FileNotFoundError(f"値段の決め方 {path} がありません。")
     estimator = read_json(path)
     errors = check_estimator(estimator)
     if errors:
-        raise ValueError(f"{path} のエラー: " + " / ".join(errors))
+        raise ValueError(f"{path} のエラー: " + "".join(errors))
 
     return estimator
 
@@ -346,28 +346,28 @@ def read_recipe(path: Path, estimator: dict) -> dict:
     """
     # 手順の並びを持つ, task が price のレシピ
     if not path.is_file():
-        raise FileNotFoundError(f"前処理のレシピ {path} がありません")
+        raise FileNotFoundError(f"前処理のレシピ {path} がありません。")
     recipe = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(recipe, dict) or recipe.get("task") != "price" or (
         not isinstance(recipe.get("steps"), list)
     ):
         raise ValueError(
             f"{path} は値段を変えた記録の表のレシピ (task: price と steps) "
-            "ではありません"
+            "ではありません。"
         )
 
     # 値段の列と売れた数の列 (予測に使わない列)
     if recipe.get("price") != estimator["price"]:
         raise ValueError(
             f"{path} の値段の列 {recipe.get('price')} が値段の決め方の "
-            f"{estimator['price']} と違います"
+            f"{estimator['price']} と違います。"
         )
     target = recipe.get("target")
     others = [*estimator["features"],
               *(estimator[key] for key in ("cost", "product", "id"))]
     if not isinstance(target, str) or not target or target in others:
         raise ValueError(f"{path} の target (販売数の列) は予測に使わない"
-                         "他と重ならない列の名前にしてください")
+                         "他と重ならない列の名前にしてください。")
 
     return recipe
 
@@ -398,14 +398,14 @@ def read_choices(path: Path, key: str) -> pd.DataFrame:
     """
     # 鍵は文字 (先頭の 0 などを残すため)
     if not path.is_file():
-        raise FileNotFoundError(f"選んだ値段の表 {path} がありません")
+        raise FileNotFoundError(f"選んだ値段の表 {path} がありません。")
     choices = pd.read_csv(path, dtype={key: str}, keep_default_na=False,
                           na_values=[""])
     expected = [key, *CHOICES_COLUMNS]
     if list(choices.columns) != expected:
         raise ValueError(
-            f"{path} の列は {', '.join(expected)} にしてください (今は "
-            f"{', '.join(map(str, choices.columns))})"
+            f"{path} の列は {'、'.join(expected)} にしてください (今は "
+            f"{'、'.join(map(str, choices.columns))})。"
         )
 
     # 空にならない数の列と, 空にもなる原価と弾力性
@@ -414,9 +414,9 @@ def read_choices(path: Path, key: str) -> pd.DataFrame:
         numbers = values.to_numpy(dtype=np.float64)
         empty = choices[name].isna().to_numpy()
         if name in CHOICES_NUMBERS and not np.isfinite(numbers).all():
-            raise ValueError(f"{path} の {name} に数でない値があります")
+            raise ValueError(f"{path} の {name} に数でない値があります。")
         if not (np.isfinite(numbers) | empty).all():
-            raise ValueError(f"{path} の {name} に数でない値があります")
+            raise ValueError(f"{path} の {name} に数でない値があります。")
         choices[name] = values.astype(np.float64)
 
     return choices
@@ -485,7 +485,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     # 値段の決め方, レシピ, 選んだ値段, 評価
     root = Path(run).expanduser().resolve()
     if not root.is_dir():
-        raise ValueError(f"実験のディレクトリ {root} がありません")
+        raise ValueError(f"実験のディレクトリ {root} がありません。")
     estimator = read_estimator(root / ESTIMATOR_FILE)
     recipe_file = inside(root, estimator["recipe"])
     recipe = read_recipe(recipe_file, estimator)
@@ -495,13 +495,13 @@ def run_sources(run: Union[str, Path]) -> dict:
     # 売れ行きのモデルの重みと定義 (仮のモデルで学習した実験は定義無し)
     weights = root / "final_model.pt"
     if not weights.is_file():
-        raise ValueError(f"重み {weights} がありません")
+        raise ValueError(f"重み {weights} がありません。")
     spec = root / "model_spec.yaml"
     if not spec.is_file():
         raise ValueError(
             f"モデルの定義 {spec} がありません (仮のモデル "
-            "PlaceholderModel で学習した実験は推論パッケージにできません. 定義を"
-            "置いて学習し直してください)"
+            "PlaceholderModel で学習した実験は推論パッケージにできません)。定義を"
+            "置いて学習し直してください。"
         )
     sources = {
         "root": root, "estimator": estimator, "recipe_file": recipe_file,
@@ -530,24 +530,24 @@ def check_price_info(info: dict) -> list[str]:
     # 欄, 役割
     price = info.get("price")
     if not isinstance(price, dict):
-        return [f"バージョン {PRICE_BUNDLE_VERSION} の推論パッケージには price が必要です"]
-    errors = [f"price に {key} がありません"
+        return [f"バージョン {PRICE_BUNDLE_VERSION} の推論パッケージには price が必要です。"]
+    errors = [f"price に {key} がありません。"
               for key in PRICE_KEYS if key not in price]
     unknown = [str(key) for key in price if key not in PRICE_KEYS]
     if unknown:
-        errors.append(f"price に知らない項目があります: {', '.join(unknown)}")
+        errors.append(f"price に知らない項目があります: {'、'.join(unknown)}。")
     if info.get("role") != "effect":
         errors.append(f"バージョン {PRICE_BUNDLE_VERSION} の推論パッケージの役割は "
-                      "effect (効果を見積もる) にしてください")
+                      "effect (効果を見積もる) にしてください。")
     if errors:
         return errors
 
     # ファイルの名前, 値段の列, 候補と上限
     for key in ("estimator", "recipe"):
         if not isinstance(price[key], str) or not price[key]:
-            errors.append(f"price.{key} はファイルの名前にしてください")
+            errors.append(f"price.{key} はファイルの名前にしてください。")
     if not isinstance(price["price"], str) or not price["price"]:
-        errors.append("price.price は列の名前にしてください")
+        errors.append("price.price は列の名前にしてください。")
     errors.extend(check_candidates(price["candidates"], "price.candidates"))
     errors.extend(check_max_change(price["max_change"], "price.max_change"))
 
@@ -580,13 +580,13 @@ def check_price_spec(spec: dict, names: dict) -> None:
     if inputs != [names["input"]]:
         raise ValueError(
             f"売れ行きのモデルの入力は {names['input']} の 1 つにしてください"
-            f" (今は {', '.join(inputs) or '無し'})"
+            f" (今は {'、'.join(inputs) or '無し'})。"
         )
     outputs = spec.get("outputs") or {}
     if names["units"] not in outputs:
         raise ValueError(
             f"売れ行きのモデルの出力に {names['units']} がありません (出力: "
-            f"{', '.join(map(str, outputs)) or '無し'})"
+            f"{'、'.join(map(str, outputs)) or '無し'})。"
         )
 
 
@@ -662,14 +662,14 @@ def raw_units(
                     if names["units"] not in value:
                         raise ValueError(
                             f"売れ行きのモデルの出力に {names['units']} が"
-                            "ありません"
+                            "ありません。"
                         )
                     value = value[names["units"]]
                 if tuple(value.shape) not in ((len(chunk),),
                                               (len(chunk), 1)):
                     raise ValueError(
                         f"予測 {names['units']} の形 {tuple(value.shape)} が"
-                        f" ({len(chunk)},) か ({len(chunk)}, 1) ではありません"
+                        f" ({len(chunk)},) か ({len(chunk)}, 1) ではありません。"
                     )
                 found.append(value.reshape(-1).cpu())
     finally:
@@ -907,11 +907,11 @@ def price_elasticity(now: Any, raised: Any) -> dict:
     raised = np.asarray(raised, dtype=np.float64).reshape(-1)
     if not len(now) or now.shape != raised.shape:
         raise ValueError("予測した数は同じ長さの 1 つ以上の並びにして"
-                         "ください")
+                         "ください。")
     if not (np.isfinite(now).all() and np.isfinite(raised).all()) or (
         (now < 0).any() or (raised < 0).any()
     ):
-        raise ValueError("予測した数は 0 以上の有限の数にしてください")
+        raise ValueError("予測した数は 0 以上の有限の数にしてください。")
 
     # 行ごとの弾力性と, nan でない行の平均
     values = elasticity_of(now, raised)
@@ -1011,15 +1011,15 @@ def profit_lift(
     if not len(price) or units.shape != (len(price), len(candidates)) or (
         cost.shape != price.shape
     ):
-        errors.append("値段, 予測した数, 原価の形が合いません")
+        errors.append("値段、予測した数、原価の形が合いません。")
     elif not (np.isfinite(price).all() and (price > 0).all()):
-        errors.append("今の値段は 0 より大きい有限の数にしてください")
+        errors.append("今の値段は 0 より大きい有限の数にしてください。")
     elif not (np.isfinite(units).all() and (units >= 0).all()):
-        errors.append("予測した数は 0 以上の有限の数にしてください")
+        errors.append("予測した数は 0 以上の有限の数にしてください。")
     elif not (np.isfinite(cost).all() and (cost >= 0).all()):
-        errors.append("原価は 0 以上の有限の数にしてください")
+        errors.append("原価は 0 以上の有限の数にしてください。")
     if errors:
-        raise ValueError("見込みの利益の比べのエラー: " + " / ".join(errors))
+        raise ValueError("見込みの利益の比較のエラー: " + "".join(errors))
 
     # 候補ごとの見込みの利益と, 選んだ候補
     changes = [float(c) for c in candidates]
@@ -1082,7 +1082,7 @@ def predict_price(
     price = bundle.info["price"]
     if price["price"] not in frame.columns:
         raise ValueError(f"表に値段の列 {price['price']} がありません (今の"
-                         "値段に使います)")
+                         "値段に使います)。")
     current, priced = number_values(frame[price["price"]], 0.0, True)
     cost, costed, _ = cost_values(bundle, frame)
     reasons = [
@@ -1224,8 +1224,8 @@ def choice_check(
     key = estimator["product"] or estimator["id"]
     frame = read_table(data, options, "元の表")
     if key not in frame.columns:
-        note = (f"元の表にキーの列 {key} が無いので, 推論パッケージで選んだ値段を実験の"
-                "選んだ値段と比べません")
+        note = (f"元の表にキーの列 {key} が無いので、推論パッケージで選んだ値段を実験の"
+                "選んだ値段と比べません。")
         found = (None, [note])
         return found
     prediction = predict_price(bundle, frame, None, batch_size, "cpu")
@@ -1243,9 +1243,9 @@ def choice_check(
         for name, count in zip(names, counts)
     ], dtype=bool)
     if not matched.any():
-        note = ("元の表の鍵に, 実験と同じ行で選んだ鍵が無いので (商品が分割"
-                "をまたぐ表など), 推論パッケージで選んだ値段を実験の選んだ値段と比べ"
-                "ません")
+        note = ("元の表の鍵に、実験と同じ行で選んだ鍵が無いので (商品が分割"
+                "をまたぐ表など)、推論パッケージで選んだ値段を実験の選んだ値段と比べ"
+                "ません。")
         found = (None, [note])
         return found
 
@@ -1261,15 +1261,15 @@ def choice_check(
     notes = []
     if check["agreement"] < AGREEMENT:
         notes.append(
-            f"元の表で推論パッケージが選んだ値段が, 実験の選んだ値段と "
+            f"元の表で推論パッケージが選んだ値段が、実験の選んだ値段と "
             f"{check['agreement'] * 100:.1f} % の鍵でしか同じになりません "
-            "(前処理のレシピか重みが学習と違う可能性があります)"
+            "(前処理のレシピか重みが学習と違う可能性があります)。"
         )
     if check["rows"] < len(expected):
         notes.append(
-            f"実験の選んだ値段の {len(expected):,} 行のうち, 比べたのは "
-            f"{check['rows']:,} 行です (分割をまたぐ商品と, 元の表に無いか"
-            "出せない行のある鍵は比べません)"
+            f"実験の選んだ値段の {len(expected):,} 行のうち、比べたのは "
+            f"{check['rows']:,} 行です (分割をまたぐ商品と、元の表に無いか"
+            "出せない行のある鍵は比べません)。"
         )
     found = (check, notes)
 
@@ -1304,7 +1304,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
         bundle.cache["price_estimator"]["model"], batch_size, "cpu"
     )
     if not np.isfinite(units).all():
-        raise ValueError("0 の行の販売数の予測が数ではありません")
+        raise ValueError("0 の行の販売数の予測が数ではありません。")
 
 
 def price_section(sources: dict) -> dict:
@@ -1402,11 +1402,11 @@ def make_price_bundle(
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
-            raise FileExistsError(f"{final} は既にあります")
+            raise FileExistsError(f"{final} は既にあります。")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません。")
     if batch_size < 1:
-        raise ValueError("batch_size は 1 以上にしてください")
+        raise ValueError("batch_size は 1 以上にしてください。")
 
     # 実験の成果物と, モデルの入力と出力の約束
     sources = run_sources(run)
@@ -1532,8 +1532,8 @@ def check_price_bundle(bundle: Bundle) -> None:
     ]
     if mismatch:
         raise ValueError(
-            f"price の {', '.join(mismatch)} が値段の決め方 "
-            f"{price['estimator']} と違います"
+            f"price の {'、'.join(mismatch)} が値段の決め方 "
+            f"{price['estimator']} と違います。"
         )
     bundle.cache["price_estimator"] = estimator
     bundle.cache["price_dataset"] = price_dataset(bundle.path, recipe,
@@ -1597,7 +1597,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     """
     # 評価の無い実験の, 予測した数と弾力性を見る文
     if not evaluations:
-        sentences = ["実験の評価が無いので, 予測した数と弾力性を見て確認する"]
+        sentences = ["実験の評価が無いので、予測した数と弾力性を見て確認する。"]
         return sentences
     sentences = []
     for split, row in evaluations.items():
@@ -1611,11 +1611,11 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
             f" 倍 (差 {row['profit_gain']:.4g}"
         )
         if row["profit_ratio"] is not None:
-            lift += (f". 値段を変える商品 {row['changed']} / "
+            lift += (f"。値段を変える商品 {row['changed']} / "
                      f"{row['products']})")
         sentences.append(
             f"{SPLIT_NAMES.get(split, split)}の販売数の平均絶対誤差 "
-            f"{row['mae']:.4g}, {elasticity}, {lift}"
+            f"{row['mae']:.4g}、{elasticity}、{lift}。"
         )
 
     return sentences
@@ -1640,11 +1640,11 @@ def cost_sentence(bundle: Bundle, prediction: pd.DataFrame) -> Optional[str]:
     # 推論パッケージに原価の列が無いか, 表に原価の列が無い
     name = bundle.info["price"]["cost"]
     if name is None:
-        sentence = "原価の列が無いので, 利益は売上 (原価 0) で数える"
+        sentence = "原価の列が無いので、利益は売上 (原価 0) で数える。"
         return sentence
     if column_in(name, prediction) is None:
-        sentence = (f"表に原価の列 {name} が無いので, 利益は売上 (原価 0) "
-                    "で数える")
+        sentence = (f"表に原価の列 {name} が無いので、利益は売上 (原価 0) "
+                    "で数える。")
         return sentence
 
     return None
@@ -1701,17 +1701,17 @@ def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
             "販売数を今の値段 (行の値段の列) で予測した")
     if summary["skipped"]:
         head += f" ({summary['skipped']:,} 行は出せず)"
-    sentences = [head]
+    sentences = [f"{head}。"]
     if summary["units"] is not None:
         sentences.append(
             f"今の値段での予測した数の平均 {summary['units']['mean']:.4g} "
-            f"(和 {summary['units']['total']:.4g})"
+            f"(和 {summary['units']['total']:.4g})。"
         )
     if elasticity is not None and elasticity["mean"] is not None:
         sentences.append(
             f"値段を {price['elasticity_step'] * 100:g} % 上げたときに予測"
             f"した数が変わる割合 (弾力性) の平均 {elasticity['mean']:.3g} % "
-            f"({elasticity['counted']:,} 行)"
+            f"({elasticity['counted']:,} 行)。"
         )
     cost = cost_sentence(bundle, prediction)
     if cost is not None:
@@ -1720,9 +1720,9 @@ def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     measured = summary["measured"]
     if measured is not None:
         sentences.append(
-            f"渡した表の販売数で数えた平均絶対誤差 {measured['mae']:.4g}, "
+            f"渡した表の販売数で数えた平均絶対誤差 {measured['mae']:.4g}、"
             f"二乗平均平方根誤差 {measured['rmse']:.4g} "
-            f"({measured['rows']:,} 行. 記録の値段での予測の誤差)"
+            f"({measured['rows']:,} 行、記録の値段での予測の誤差)。"
         )
     conclusion = {"frame": frame, "summary": summary,
                   "sentences": sentences, "rules": {}}
@@ -1746,10 +1746,10 @@ def check_price_decision(decision: dict) -> list[str]:
     """
     # 値段の判断の型と書ける項目 (type, candidates, max_change)
     if decision.get("type") != "price":
-        return ["値段の推論パッケージの意思決定は値段の判断 (type: price) だけです"]
+        return ["値段の推論パッケージの意思決定は値段の判断 (type: price) だけです。"]
     errors = [
-        f"値段の推論パッケージの値段の判断に書けない項目です: {key} (書けるのは type, "
-        "candidates, max_change だけ. 原価は表の原価の列から読む)"
+        f"値段の推論パッケージの値段の判断に書けない項目です: {key} (書けるのは type、"
+        "candidates、max_change だけ)。原価は表の原価の列から読む。"
         for key in decision if key not in PRICE_DECISION_KEYS
     ]
     errors.extend(check_candidates(decision.get("candidates"),
@@ -1806,20 +1806,20 @@ def decision_sentences(summary: dict) -> list[str]:
              else "今の値段の利益の和が 0 以下なので比は無し")
     sentences = [
         f"{summary['rows']:,} 行のうち {summary['changed']:,} 行の値段を変え"
-        f"る (上げる {summary['raised']:,} 行, 下げる "
-        f"{summary['lowered']:,} 行. 候補 [{candidates}], 変える幅の上限 "
-        f"{summary['max_change']:g}). 見込みの利益の和は "
+        f"る (上げる {summary['raised']:,} 行、下げる "
+        f"{summary['lowered']:,} 行、候補 [{candidates}]、変える幅の上限 "
+        f"{summary['max_change']:g})。見込みの利益の和は "
         f"{summary['total']:.4g} (今の値段のままなら "
-        f"{summary['current_total']:.4g}. 差 {summary['gain']:.4g}, {ratio})"
+        f"{summary['current_total']:.4g}、差 {summary['gain']:.4g}、{ratio})。"
     ]
     if summary["limited"]:
         sentences.append(
             f"上限を超える候補の方が見込みの利益の大きい行が "
-            f"{summary['limited']:,} 行ある (上限はガードレール指標なので選ばない)"
+            f"{summary['limited']:,} 行ある (上限はガードレール指標なので選ばない)。"
         )
     if summary["undecided"]:
         sentences.append(f"候補の値段で予測できない {summary['undecided']:,}"
-                         " 行は決めない")
+                         " 行は決めない。")
 
     return sentences
 
@@ -1858,9 +1858,9 @@ def decide_price(
     missing = [c for c in ("status", "current_price", "cost")
                if c not in prediction.columns]
     if missing:
-        errors.append(f"予測の表に {', '.join(missing)} の列がありません")
+        errors.append(f"予測の表に {'、'.join(missing)} の列がありません。")
     if errors:
-        raise ValueError("意思決定の決め方のエラー: " + " / ".join(errors))
+        raise ValueError("意思決定の決め方のエラー: " + "".join(errors))
 
     # 予測した行の候補ごとの予測した数 (元の列から求め直す)
     changes = list(decision["candidates"])
@@ -1911,13 +1911,13 @@ def decide_price(
 
     # 前提, 値段を変える行の数と見込みの利益の文 (前提は notes にも)
     notes = [
-        "販売数は値段を入力に入れたモデルの予測で, 試しに値段を変えた記録"
+        "販売数は値段を入力に入れたモデルの予測で、試しに値段を変えた記録"
         " (無作為に近い) を前提にしている (売れ行きに合わせて値段を決めた記録"
-        "から学ぶと偏る)",
-        "選んだ値段の利益は見込みで, 値段を変える試験で確認する (機械学習の"
-        "結果は判断の材料)",
-        f"候補は今の値段に対する変える割合で, 変える幅の上限 "
-        f"{decision['max_change']:g} (ガードレール指標) を超える候補は選ばない",
+        "から学ぶと偏る)。",
+        "選んだ値段の利益は見込みで、値段を変える試験で確認する (機械学習の"
+        "結果は判断の材料)。",
+        f"候補は今の値段に対する変える割合で、変える幅の上限 "
+        f"{decision['max_change']:g} (ガードレール指標) を超える候補は選ばない。",
     ]
     cost_note = cost_sentence(bundle, prediction)
     if cost_note is not None:

@@ -79,8 +79,8 @@ QUANTILE_MARK = "q:"
 INPUT_MARK = " (入力)"
 
 # 飛ばす行の理由
-BAD_STOCK = "在庫の数が 0 以上の数ではありません"
-NOT_FINITE = "予測が数ではありません"
+BAD_STOCK = "在庫の数が 0 以上の数ではありません。"
+NOT_FINITE = "予測が数ではありません。"
 
 # 発注の判断で書ける項目
 ORDER_DECISION_KEYS = ("type", "shortage_cost", "holding_cost", "max_order")
@@ -214,13 +214,13 @@ def check_order_values(values: dict, where: str) -> list[str]:
         if not positive_cost(values.get(key)):
             errors.append(
                 f"{where}{key} ({label}) は商品 1 つあたりの正の数にして"
-                "ください (省けません)"
+                "ください (省けません)。"
             )
     limit = values.get("max_order")
     if not (is_number(limit) and math.isfinite(limit) and limit >= 0):
         errors.append(
             f"{where}max_order (発注の数の上限) は 0 以上の数にしてください "
-            "(ガードレール指標なので省けません)"
+            "(ガードレール指標なので省けません)。"
         )
 
     return errors
@@ -249,8 +249,8 @@ def check_levels(levels: Any, where: str) -> list[str]:
         decimal_of(a) < decimal_of(b) for a, b in zip(levels, levels[1:])
     )
     errors = [] if good else [
-        f"{where} は 0 より大きく 1 より小さい数の, 小さい順の並びにして"
-        "ください"
+        f"{where} は 0 より大きく 1 より小さい数の、小さい順の並びにして"
+        "ください。"
     ]
 
     return errors
@@ -276,14 +276,14 @@ def check_columns(estimator: dict) -> list[str]:
     if not isinstance(features, list) or not features or not all(
         isinstance(name, str) and name for name in features
     ) or len(set(features)) != len(features):
-        errors.append("features は重ならない列の名前の並びにしてください")
+        errors.append("features は重ならない列の名前の並びにしてください。")
         features = []
     for key in ("product", "date", "units", "id"):
         if not isinstance(estimator[key], str) or not estimator[key]:
-            errors.append(f"{key} は列の名前にしてください")
+            errors.append(f"{key} は列の名前にしてください。")
     stock = estimator["stock"]
     if stock is not None and (not isinstance(stock, str) or not stock):
-        errors.append("stock は null か列の名前にしてください")
+        errors.append("stock は null か列の名前にしてください。")
     if errors:
         return errors
 
@@ -292,11 +292,11 @@ def check_columns(estimator: dict) -> list[str]:
              for key in ("product", "date", "units", "id", "stock")
              if estimator[key] is not None]
     if len(set(names)) != len(names):
-        errors.append("product, date, units, id, stock は違う列にして"
-                      "ください")
+        errors.append("product、date、units、id、stock は違う列にして"
+                      "ください。")
     used = [name for name in names if name in features]
     if used:
-        errors.append(f"予測に使う列に {', '.join(used)} があります")
+        errors.append(f"予測に使う列に {'、'.join(used)} があります。")
 
     return errors
 
@@ -317,24 +317,24 @@ def check_estimator(estimator: Any) -> list[str]:
     """
     # バージョン, 鍵, 列, ファイルの名前
     if not isinstance(estimator, dict):
-        return ["需要の決め方が辞書ではありません"]
+        return ["需要の決め方が辞書ではありません。"]
     version = estimator.get("format_version")
     if version != ESTIMATOR_VERSION:
         return [f"需要の決め方のバージョン {version} は読めません (バージョン "
-                f"{ESTIMATOR_VERSION} だけ)"]
-    errors = [f"需要の決め方に {key} がありません"
+                f"{ESTIMATOR_VERSION} だけ)。"]
+    errors = [f"需要の決め方に {key} がありません。"
               for key in ESTIMATOR_KEYS if key not in estimator]
     if errors:
         return errors
     errors.extend(check_columns(estimator))
     for key in ("recipe", "orders"):
         if not isinstance(estimator[key], str) or not estimator[key]:
-            errors.append(f"{key} はファイルの名前にしてください")
+            errors.append(f"{key} はファイルの名前にしてください。")
 
     # 期間, 水準, 損と上限
     for key in ("horizon", "interval"):
         if not is_whole(estimator[key], 1):
-            errors.append(f"{key} は 1 以上の整数 (日数) にしてください")
+            errors.append(f"{key} は 1 以上の整数 (日数) にしてください。")
     errors.extend(check_levels(estimator["levels"], "levels"))
     errors.extend(check_order_values(estimator, ""))
 
@@ -344,14 +344,14 @@ def check_estimator(estimator: Any) -> list[str]:
         isinstance(model.get(key), str) and model[key]
         for key in MODEL_NAMES
     ):
-        errors.append("model は input と quantiles の名前にしてください")
+        errors.append("model は input と quantiles の名前にしてください。")
     train = estimator["train"]
     mean = train.get("demand_mean") if isinstance(train, dict) else None
     if not isinstance(train, dict) or not all(
         is_whole(train.get(key), 0) for key in ("rows", "products")
     ) or not (mean is None or (is_number(mean) and math.isfinite(mean))):
-        errors.append("train は rows と products の 0 以上の整数と, "
-                      "demand_mean の数か null にしてください")
+        errors.append("train は rows と products の 0 以上の整数と、"
+                      "demand_mean の数か null にしてください。")
 
     return errors
 
@@ -379,11 +379,11 @@ def read_estimator(path: Path) -> dict:
     """
     # JSON の外の NaN と Infinity もエラー
     if not path.is_file():
-        raise FileNotFoundError(f"需要の決め方 {path} がありません")
+        raise FileNotFoundError(f"需要の決め方 {path} がありません。")
     estimator = read_json(path)
     errors = check_estimator(estimator)
     if errors:
-        raise ValueError(f"{path} のエラー: " + " / ".join(errors))
+        raise ValueError(f"{path} のエラー: " + "".join(errors))
 
     return estimator
 
@@ -414,14 +414,14 @@ def read_recipe(path: Path, estimator: dict) -> dict:
     """
     # 手順の並びを持つ, task が demand のレシピ
     if not path.is_file():
-        raise FileNotFoundError(f"前処理のレシピ {path} がありません")
+        raise FileNotFoundError(f"前処理のレシピ {path} がありません。")
     recipe = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(recipe, dict) or recipe.get("task") != "demand" or (
         not isinstance(recipe.get("steps"), list)
     ):
         raise ValueError(
             f"{path} は需要の記録の表のレシピ (task: demand と steps) では"
-            "ありません"
+            "ありません。"
         )
 
     # 役割の列と期間 (書かない項目は ML-EDA の既定)
@@ -436,7 +436,7 @@ def read_recipe(path: Path, estimator: dict) -> dict:
                 if value != estimator[key]]
     if mismatch:
         raise ValueError(
-            f"{path} の {', '.join(mismatch)} が需要の決め方と違います"
+            f"{path} の {'、'.join(mismatch)} が需要の決め方と違います。"
         )
 
     return recipe
@@ -468,15 +468,15 @@ def read_orders(path: Path, estimator: dict) -> pd.DataFrame:
     """
     # 商品の id は文字 (先頭の 0 などを残すため)
     if not path.is_file():
-        raise FileNotFoundError(f"発注の数の表 {path} がありません")
+        raise FileNotFoundError(f"発注の数の表 {path} がありません。")
     product, date = estimator["product"], estimator["date"]
     orders = pd.read_csv(path, dtype={product: str, date: str},
                          keep_default_na=False, na_values=[""])
     expected = [product, date, *ORDERS_COLUMNS]
     if list(orders.columns) != expected:
         raise ValueError(
-            f"{path} の列は {', '.join(expected)} にしてください (今は "
-            f"{', '.join(map(str, orders.columns))})"
+            f"{path} の列は {'、'.join(expected)} にしてください (今は "
+            f"{'、'.join(map(str, orders.columns))})。"
         )
     orders[date] = parse_days(orders[date], f"{path} の {date}")
 
@@ -486,9 +486,9 @@ def read_orders(path: Path, estimator: dict) -> pd.DataFrame:
         numbers = values.to_numpy(dtype=np.float64)
         empty = orders[name].isna().to_numpy()
         if name in ORDERS_NUMBERS and not np.isfinite(numbers).all():
-            raise ValueError(f"{path} の {name} に数でない値があります")
+            raise ValueError(f"{path} の {name} に数でない値があります。")
         if not (np.isfinite(numbers) | empty).all():
-            raise ValueError(f"{path} の {name} に数でない値があります")
+            raise ValueError(f"{path} の {name} に数でない値があります。")
         orders[name] = values.astype(np.float64)
 
     return orders
@@ -556,7 +556,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     # 需要の決め方, レシピ, 発注の数, 評価
     root = Path(run).expanduser().resolve()
     if not root.is_dir():
-        raise ValueError(f"実験のディレクトリ {root} がありません")
+        raise ValueError(f"実験のディレクトリ {root} がありません。")
     estimator = read_estimator(root / ESTIMATOR_FILE)
     recipe_file = inside(root, estimator["recipe"])
     recipe = read_recipe(recipe_file, estimator)
@@ -565,13 +565,13 @@ def run_sources(run: Union[str, Path]) -> dict:
     # 需要のモデルの重みと定義 (仮のモデルで学習した実験は定義無し)
     weights = root / "final_model.pt"
     if not weights.is_file():
-        raise ValueError(f"重み {weights} がありません")
+        raise ValueError(f"重み {weights} がありません。")
     spec = root / "model_spec.yaml"
     if not spec.is_file():
         raise ValueError(
             f"モデルの定義 {spec} がありません (仮のモデル "
-            "PlaceholderModel で学習した実験は推論パッケージにできません. 定義を"
-            "置いて学習し直してください)"
+            "PlaceholderModel で学習した実験は推論パッケージにできません)。定義を"
+            "置いて学習し直してください。"
         )
     sources = {
         "root": root, "estimator": estimator, "recipe_file": recipe_file,
@@ -600,29 +600,29 @@ def check_demand_info(info: dict) -> list[str]:
     # 欄, 役割, 出力の形
     demand = info.get("demand")
     if not isinstance(demand, dict):
-        return [f"バージョン {DEMAND_BUNDLE_VERSION} の推論パッケージには demand が必要です"]
-    errors = [f"demand に {key} がありません"
+        return [f"バージョン {DEMAND_BUNDLE_VERSION} の推論パッケージには demand が必要です。"]
+    errors = [f"demand に {key} がありません。"
               for key in DEMAND_KEYS if key not in demand]
     unknown = [str(key) for key in demand if key not in DEMAND_KEYS]
     if unknown:
-        errors.append(f"demand に知らない項目があります: {', '.join(unknown)}")
+        errors.append(f"demand に知らない項目があります: {'、'.join(unknown)}。")
     if info.get("role") != "predict":
         errors.append(f"バージョン {DEMAND_BUNDLE_VERSION} の推論パッケージの役割は "
-                      "predict (予測する) にしてください")
+                      "predict (予測する) にしてください。")
     output = info.get("output") if isinstance(info.get("output"), dict) else {}
     if output.get("form") != "distribution":
         errors.append(f"バージョン {DEMAND_BUNDLE_VERSION} の推論パッケージの出力の形は "
-                      "distribution (分位点) にしてください")
+                      "distribution (分位点) にしてください。")
     if errors:
         return errors
 
     # ファイルの名前, 列, 損と上限
     for key in ("estimator", "recipe"):
         if not isinstance(demand[key], str) or not demand[key]:
-            errors.append(f"demand.{key} はファイルの名前にしてください")
+            errors.append(f"demand.{key} はファイルの名前にしてください。")
     for key in ("product", "date"):
         if not isinstance(demand[key], str) or not demand[key]:
-            errors.append(f"demand.{key} は列の名前にしてください")
+            errors.append(f"demand.{key} は列の名前にしてください。")
     errors.extend(check_order_values(demand, "demand."))
 
     return errors
@@ -654,13 +654,13 @@ def check_demand_spec(spec: dict, names: dict) -> None:
     if inputs != [names["input"]]:
         raise ValueError(
             f"需要のモデルの入力は {names['input']} の 1 つにしてください"
-            f" (今は {', '.join(inputs) or '無し'})"
+            f" (今は {'、'.join(inputs) or '無し'})。"
         )
     outputs = spec.get("outputs") or {}
     if names["quantiles"] not in outputs:
         raise ValueError(
             f"需要のモデルの出力に {names['quantiles']} がありません (出力: "
-            f"{', '.join(map(str, outputs)) or '無し'})"
+            f"{'、'.join(map(str, outputs)) or '無し'})。"
         )
 
 
@@ -738,14 +738,14 @@ def raw_quantiles(
                     if names["quantiles"] not in value:
                         raise ValueError(
                             f"需要のモデルの出力に {names['quantiles']} が"
-                            "ありません"
+                            "ありません。"
                         )
                     value = value[names["quantiles"]]
                 if tuple(value.shape) != (len(chunk), width):
                     raise ValueError(
                         f"予測 {names['quantiles']} の形 "
                         f"{tuple(value.shape)} が ({len(chunk)}, {width}) "
-                        "ではありません"
+                        "ではありません。"
                     )
                 found.append(value.cpu())
     finally:
@@ -789,7 +789,7 @@ def parse_days(values: pd.Series, name: str) -> pd.Series:
         pd.api.types.is_numeric_dtype(values)
     ):
         raise ValueError(f"日付の列 {name} が日付ではありません "
-                         f"({values.dtype})")
+                         f"({values.dtype})。")
     parsed = values
     if not pd.api.types.is_datetime64_any_dtype(values):
         parsed = pd.to_datetime(values, errors="coerce", format="mixed")
@@ -802,8 +802,8 @@ def parse_days(values: pd.Series, name: str) -> pd.Series:
     bad = int((parsed.isna() | (parsed != days)).sum())
     if bad:
         raise ValueError(
-            f"日付の列 {name} に, 欠損か, 読めない値か, 時刻を含む値が {bad:,} 行"
-            "あります (日ごとの日付にしてください)"
+            f"日付の列 {name} に、欠損か、読めない値か、時刻を含む値が {bad:,} 行"
+            "あります (日ごとの日付にしてください)。"
         )
 
     return days
@@ -835,12 +835,12 @@ def table_keys(bundle: Bundle, frame: pd.DataFrame) -> tuple:
     demand = bundle.info["demand"]
     for key, label in (("product", "商品の id"), ("date", "日付")):
         if demand[key] not in frame.columns:
-            raise ValueError(f"表に{label}の列 {demand[key]} がありません")
+            raise ValueError(f"表に{label}の列 {demand[key]} がありません。")
     products = frame[demand["product"]]
     if int(products.isna().sum()):
         raise ValueError(
             f"商品の id の列 {demand['product']} に欠損値が "
-            f"{int(products.isna().sum()):,} 行あります"
+            f"{int(products.isna().sum()):,} 行あります。"
         )
     days = parse_days(frame[demand["date"]], demand["date"])
 
@@ -850,7 +850,7 @@ def table_keys(bundle: Bundle, frame: pd.DataFrame) -> tuple:
     if twins:
         raise ValueError(
             f"同じ商品の同じ日の行が {twins:,} 行あります (1 日 1 行に"
-            "まとめてください)"
+            "まとめてください)。"
         )
     found = (keys.reset_index(drop=True), days.reset_index(drop=True))
 
@@ -1242,15 +1242,15 @@ def pinball_loss(actual: Any, quantiles: Any, levels: Any) -> dict:
     if not points or not all(0 < level < 1 for level in points) or (
         len(set(points)) != len(points)
     ):
-        raise ValueError("分位点の水準は 0 より大きく 1 より小さい, 重なら"
-                         "ない数の並びにしてください")
+        raise ValueError("分位点の水準は 0 より大きく 1 より小さい、重なら"
+                         "ない数の並びにしてください。")
     if not len(actual) or quantiles.shape != (len(actual), len(points)):
         raise ValueError("分位点の予測は (行の数, 水準の数) の形にして"
-                         "ください")
+                         "ください。")
     if not (np.isfinite(actual).all() and (actual >= 0).all()):
-        raise ValueError("実際の値は 0 以上の有限の数にしてください")
+        raise ValueError("実際の値は 0 以上の有限の数にしてください。")
     if not np.isfinite(quantiles).all():
-        raise ValueError("分位点の予測に nan か無限大があります")
+        raise ValueError("分位点の予測に nan か無限大があります。")
 
     # 水準 q の損 max(q (y - ŷ), (q - 1) (y - ŷ))
     level = np.array(points)[None, :]
@@ -1301,7 +1301,7 @@ def order_cost(
                                  "holding_cost": holding_cost,
                                  "max_order": 0}, "")
     if errors:
-        raise ValueError("見込みの損のエラー: " + " / ".join(errors))
+        raise ValueError("見込みの損のエラー: " + "".join(errors))
     shortage = float(decimal_of(shortage_cost))
     holding = float(decimal_of(holding_cost))
     demand = np.asarray(demand, dtype=np.float64).reshape(-1)
@@ -1313,11 +1313,11 @@ def order_cost(
         array = np.asarray(value, dtype=np.float64).reshape(-1)
         if not len(demand) or array.shape != demand.shape:
             raise ValueError(f"実際の需要と{name}は同じ長さの 1 つ以上の"
-                             "並びにしてください")
+                             "並びにしてください。")
         arrays[name] = array
     for name, array in (("実際の需要", demand), *arrays.items()):
         if not (np.isfinite(array).all() and (array >= 0).all()):
-            raise ValueError(f"{name}は 0 以上の有限の数にしてください")
+            raise ValueError(f"{name}は 0 以上の有限の数にしてください。")
 
     # 行ごとの損と, 比べる売れる数での損, 差と比
     short, excess, cost = row_costs(demand, arrays["売れる数"], shortage,
@@ -1439,8 +1439,8 @@ def order_check(
     missing = [estimator[key] for key in ("product", "date")
                if estimator[key] not in frame.columns]
     if missing:
-        note = (f"元の表に {', '.join(missing)} の列が無いので, 推論パッケージで決めた"
-                "発注の数を実験の発注の数と比べません")
+        note = (f"元の表に {'、'.join(missing)} の列が無いので、推論パッケージで決めた"
+                "発注の数を実験の発注の数と比べません。")
         found = (None, [note])
         return found
     keys, days = table_keys(bundle, frame)
@@ -1456,8 +1456,8 @@ def order_check(
                                                 batch_size, "cpu")
     good = np.array([not r for r in reasons], dtype=bool)
     if not good.any():
-        note = ("元の表に, 実験の発注の数の行と同じ商品と日の出せる行が無い"
-                "ので, 推論パッケージで決めた発注の数を実験の発注の数と比べません")
+        note = ("元の表に、実験の発注の数の行と同じ商品と日の出せる行が無い"
+                "ので、推論パッケージで決めた発注の数を実験の発注の数と比べません。")
         found = (None, [note])
         return found
 
@@ -1484,15 +1484,15 @@ def order_check(
     notes = []
     if check["agreement"] < AGREEMENT:
         notes.append(
-            f"元の表で推論パッケージが決めた発注の数が, 実験の発注の数と "
+            f"元の表で推論パッケージが決めた発注の数が、実験の発注の数と "
             f"{check['agreement'] * 100:.1f} % の行でしか同じになりません "
-            "(前処理のレシピか重みが学習と違う可能性があります)"
+            "(前処理のレシピか重みが学習と違う可能性があります)。"
         )
     if check["rows"] < len(orders):
         notes.append(
-            f"実験の発注の数の {len(orders):,} 行のうち, 比べたのは "
+            f"実験の発注の数の {len(orders):,} 行のうち、比べたのは "
             f"{check['rows']:,} 行です (元の表に無いか出せない行は比べ"
-            "ません)"
+            "ません)。"
         )
     found = (check, notes)
 
@@ -1529,7 +1529,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
         "cpu"
     )
     if not np.isfinite(values).all():
-        raise ValueError("0 の行の分位点の予測が数ではありません")
+        raise ValueError("0 の行の分位点の予測が数ではありません。")
 
 
 def demand_section(sources: dict) -> dict:
@@ -1628,11 +1628,11 @@ def make_demand_bundle(
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
-            raise FileExistsError(f"{final} は既にあります")
+            raise FileExistsError(f"{final} は既にあります。")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません。")
     if batch_size < 1:
-        raise ValueError("batch_size は 1 以上にしてください")
+        raise ValueError("batch_size は 1 以上にしてください。")
 
     # 実験の成果物と, モデルの入力と出力の約束
     sources = run_sources(run)
@@ -1763,8 +1763,8 @@ def check_demand_bundle(bundle: Bundle) -> None:
         mismatch.append("output.quantiles")
     if mismatch:
         raise ValueError(
-            f"demand の {', '.join(mismatch)} が需要の決め方 "
-            f"{demand['estimator']} と違います"
+            f"demand の {'、'.join(mismatch)} が需要の決め方 "
+            f"{demand['estimator']} と違います。"
         )
     bundle.cache["demand_estimator"] = estimator
     bundle.cache["demand_dataset"] = demand_dataset(bundle.path, recipe,
@@ -1791,7 +1791,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     """
     # 評価の無い実験の, 分位点の予測を見る文
     if not evaluations:
-        sentences = ["実験の評価が無いので, 分位点の予測を見て確認する"]
+        sentences = ["実験の評価が無いので、分位点の予測を見て確認する。"]
         return sentences
     sentences = []
     for split, row in evaluations.items():
@@ -1799,10 +1799,10 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
                  else f"比 {row['order_cost_ratio']:.4g}")
         sentences.append(
             f"{SPLIT_NAMES.get(split, split)}の需要の 0.5 の分位点の平均絶対"
-            f"誤差 {row['mae']:.4g}, 分位点の損失 {row['pinball_loss']:.4g},"
-            f" 発注の数の損 {row['order_cost']:.4g} (前の期間と同じ数の発注"
-            f"なら {row['baseline_cost']:.4g}. 差 "
-            f"{row['order_cost_saving']:.4g}, {ratio})"
+            f"誤差 {row['mae']:.4g}、分位点の損失 {row['pinball_loss']:.4g}、"
+            f"発注の数の損 {row['order_cost']:.4g} (前の期間と同じ数の発注"
+            f"なら {row['baseline_cost']:.4g}、差 "
+            f"{row['order_cost_saving']:.4g}、{ratio})。"
         )
 
     return sentences
@@ -1829,10 +1829,10 @@ def stock_sentence(
     # 推論パッケージに在庫の数の列が無いか, 表に在庫の数の列が無い
     name = bundle.info["demand"]["stock"]
     if name is None:
-        sentence = "在庫の数の列が無いので, 在庫は 0 として数える"
+        sentence = "在庫の数の列が無いので、在庫は 0 として数える。"
         return sentence
     if column_in(name, prediction) is None:
-        sentence = f"表に在庫の数の列 {name} が無いので, 在庫は 0 として数える"
+        sentence = f"表に在庫の数の列 {name} が無いので、在庫は 0 として数える。"
         return sentence
 
     return None
@@ -1892,24 +1892,24 @@ def conclude_demand(bundle: Bundle, prediction: pd.DataFrame) -> dict:
             "決める日は商品ごとの表の最後の日)")
     if summary["skipped"]:
         head += f" ({summary['skipped']:,} 商品は出せず)"
-    sentences = [head]
+    sentences = [f"{head}。"]
     if summary["dates"] is not None:
         span = summary["dates"]
         sentences.append(
-            f"発注を決める日は {span['min']}" if span["min"] == span["max"]
-            else f"発注を決める日は {span['min']} から {span['max']}"
+            f"発注を決める日は {span['min']}。" if span["min"] == span["max"]
+            else f"発注を決める日は {span['min']} から {span['max']}。"
         )
     if summary["prediction"] is not None:
         sentences.append(
             f"先の {summary['horizon']} 日の需要の 0.5 の分位点の平均 "
             f"{summary['prediction']['mean']:.4g} (和 "
-            f"{summary['prediction']['total']:.4g})"
+            f"{summary['prediction']['total']:.4g})。"
         )
     if summary["previous"] is not None and summary["previous"]["counted"]:
         sentences.append(
             f"前の {summary['horizon']} 日の販売数の合計の平均 "
             f"{summary['previous']['mean']:.4g} "
-            f"({summary['previous']['counted']:,} 商品)"
+            f"({summary['previous']['counted']:,} 商品)。"
         )
     stock = stock_sentence(bundle, prediction)
     if stock is not None:
@@ -1938,11 +1938,11 @@ def check_order_decision(decision: dict) -> list[str]:
     # 発注の判断の型と書ける項目 (type, shortage_cost, holding_cost,
     # max_order)
     if decision.get("type") != "order":
-        return ["需要の推論パッケージの意思決定は発注の判断 (type: order) だけです"]
+        return ["需要の推論パッケージの意思決定は発注の判断 (type: order) だけです。"]
     errors = [
-        f"需要の推論パッケージの発注の判断に書けない項目です: {key} (書けるのは type, "
-        "shortage_cost, holding_cost, max_order だけ. 在庫の数は表の在庫の"
-        "数の列から読む)"
+        f"需要の推論パッケージの発注の判断に書けない項目です: {key} (書けるのは type、"
+        "shortage_cost、holding_cost、max_order だけ)。在庫の数は表の在庫の"
+        "数の列から読む。"
         for key in decision if key not in ORDER_DECISION_KEYS
     ]
     errors.extend(check_order_values(decision, ""))
@@ -1976,14 +1976,14 @@ def decision_notes(
     levels = bundle.output_info["quantiles"]
     horizon = bundle.info["demand"]["horizon"]
     notes = [
-        f"書いた損 (品切れ {decision['shortage_cost']:g}, 売れ残り "
-        f"{decision['holding_cost']:g}. 商品 1 つあたり) と, 先の {horizon} "
-        "日の需要の分位点の予測が正しいとすれば, 見込みの損が最も小さいのは"
-        f"水準 τ = {float(tau):.4g} の分位点から在庫を引いた数で, 発注の数は"
+        f"書いた損 (商品 1 つあたりの品切れ {decision['shortage_cost']:g}、"
+        f"売れ残り {decision['holding_cost']:g}) と、先の {horizon} "
+        "日の需要の分位点の予測が正しいとすれば、見込みの損が最も小さいのは"
+        f"水準 τ = {float(tau):.4g} の分位点から在庫を引いた数で、発注の数は"
         f"整数にして 0 から上限 {decision['max_order']:g} (ガードレール指標) に"
-        "収める",
+        "収める。",
         "需要は在庫が 0 の日の販売数 (需要より少ない) も含む記録から"
-        "学んでいるので, 品切れの多い商品では少なめに出ることがある",
+        "学んでいるので、品切れの多い商品では少なめに出ることがある。",
     ]
 
     # 学んだ水準の範囲の外
@@ -1992,16 +1992,16 @@ def decision_notes(
         end = levels[0] if tau < low else levels[-1]
         notes.append(
             f"τ = {float(tau):.4g} は学んだ水準の範囲 [{levels[0]:g}, "
-            f"{levels[-1]:g}] の外なので, 端の水準 {end:g} の分位点を使った "
-            "(分布の端は学んでいないので, 見込みの損は少なめに出る)"
+            f"{levels[-1]:g}] の外なので、端の水準 {end:g} の分位点を使った "
+            "(分布の端は学んでいないので、見込みの損は少なめに出る)。"
         )
     stock = stock_sentence(bundle, prediction)
     if stock is not None:
         notes.append(stock.replace("数える", "発注の数を決めた"))
     notes.append(
-        "見込みの損と前の期間と同じ数の発注との比べは同じ予測の分布から数え"
-        "たもので, 必ずこの決め方が良く出る. 実際の損は発注の後の販売数で"
-        "確認する (機械学習の結果は判断の材料)"
+        "見込みの損と前の期間と同じ数の発注との比較は同じ予測の分布から数え"
+        "たもので、必ずこの決め方が良く出る。実際の損は発注の後の販売数で"
+        "確認する (機械学習の結果は判断の材料)。"
     )
 
     return notes
@@ -2025,9 +2025,9 @@ def decision_sentences(summary: dict) -> list[str]:
     # 発注する行の数と見込みの損
     sentences = [
         f"{summary['rows']:,} 商品のうち {summary['ordered']:,} 商品で発注"
-        f"する (発注の数の和 {summary['total']:,.0f}. 水準 "
-        f"{summary['level']:.4g}, 上限 {summary['max_order']:g}). 見込みの"
-        f"損の和は {summary['expected_cost']:.4g}"
+        f"する (発注の数の和 {summary['total']:,.0f}、水準 "
+        f"{summary['level']:.4g}、上限 {summary['max_order']:g})。見込みの"
+        f"損の和は {summary['expected_cost']:.4g}。"
     ]
 
     # 前の期間と同じ数の発注との比べ
@@ -2035,19 +2035,19 @@ def decision_sentences(summary: dict) -> list[str]:
         ratio = (f"比 {summary['ratio']:.4g}" if summary["ratio"] is not None
                  else "比は無し")
         sentences.append(
-            f"前の期間と同じ数を発注すると, 見込みの損は "
+            f"前の期間と同じ数を発注すると、見込みの損は "
             f"{summary['baseline_cost']:.4g} (この決め方なら "
-            f"{summary['compared_cost']:.4g}. {summary['compared']:,} 商品. "
-            f"差 {summary['saving']:.4g}, {ratio})"
+            f"{summary['compared_cost']:.4g}、{summary['compared']:,} 商品、"
+            f"差 {summary['saving']:.4g}、{ratio})。"
         )
     if summary["capped"]:
         sentences.append(
             f"上限で切った商品が {summary['capped']:,} 商品ある (τ の分位点"
-            "から在庫を引いた数が上限を超える. 上限はガードレール指標なので超えない)"
+            "から在庫を引いた数が上限を超える)。上限はガードレール指標なので超えない。"
         )
     if summary["undecided"]:
         sentences.append(f"分位点を予測できない {summary['undecided']:,} 商品"
-                         "は決めない")
+                         "は決めない。")
 
     return sentences
 
@@ -2090,9 +2090,9 @@ def decide_order(
     missing = [c for c in ("status", "on_hand", "previous_demand", *names)
                if c not in prediction.columns]
     if missing:
-        errors.append(f"予測の表に {', '.join(missing)} の列がありません")
+        errors.append(f"予測の表に {'、'.join(missing)} の列がありません。")
     if errors:
-        raise ValueError("意思決定の決め方のエラー: " + " / ".join(errors))
+        raise ValueError("意思決定の決め方のエラー: " + "".join(errors))
 
     # 予測した行の τ の分位点と発注の数
     shortage = float(decision["shortage_cost"])

@@ -55,7 +55,7 @@ def counted_rows(
     # 目的の列と, backtest と同じ行の選び方
     target = bundle.dataset.info.get("target")
     if target not in table.columns:
-        raise ValueError(f"測り直すには目的変数の列 {target} が必要です")
+        raise ValueError(f"測り直すには目的変数の列 {target} が必要です。")
     keep = np.array(
         (table["status"] == "ok") & table[target].notna(), dtype=bool
     )
@@ -64,13 +64,13 @@ def counted_rows(
         if mark.shape != keep.shape:
             raise ValueError(
                 f"count の要素の数 ({mark.size:,}) が行の数 ({len(keep):,}) "
-                "と違います"
+                "と違います。"
             )
         keep &= mark
     if keep.sum() < REMEASURE_MIN_ROWS:
         raise ValueError(
-            f"測り直せる行 (予測し, 目的の値が分かる行) が {int(keep.sum())}"
-            f" 行です. {REMEASURE_MIN_ROWS} 行以上必要です"
+            f"測り直せる行 (予測し、目的の値が分かる行) が {int(keep.sum())}"
+            f" 行です。{REMEASURE_MIN_ROWS} 行以上必要です。"
         )
 
     return keep
@@ -154,7 +154,7 @@ def class_remeasure(
     if known.sum() < REMEASURE_MIN_ROWS:
         raise ValueError(
             "目的変数の列のラベルが推論パッケージのクラス ("
-            + ", ".join(bundle.classes) + ") と合う行が少なすぎます"
+            + "、".join(bundle.classes) + ") と合う行が少なすぎます。"
         )
     part = table[known]
     columns = {name: part[name].to_numpy() for name in part.columns
@@ -219,8 +219,8 @@ def measure_groups(
         rows[key] = int(inside.sum())
     if not values:
         raise ValueError(
-            f"{column} の種類に {REMEASURE_MIN_ROWS} 行以上のものが無いので,"
-            " 種類ごとの予測誤差を測れません"
+            f"{column} の種類に {REMEASURE_MIN_ROWS} 行以上のものが無いので、"
+            "種類ごとの予測誤差を測れません。"
         )
     groups = {"column": column, "values": values, "rows": rows, "few": few}
 
@@ -281,11 +281,11 @@ def group_sentence(groups: dict, kind: str) -> str:
     sentence = (
         f"{groups['column']} ごとの予測誤差を {len(widths)} 種類で測った ("
         f"80 % の幅の最も狭い {narrow} は "
-        f"{width_text(groups['values'][narrow], kind)}, 最も広い {wide} は "
+        f"{width_text(groups['values'][narrow], kind)}、最も広い {wide} は "
         f"{width_text(groups['values'][wide], kind)}"
-        + (f". {REMEASURE_MIN_ROWS} 行より少ない {groups['few']} 種類は全ての"
+        + (f"。{REMEASURE_MIN_ROWS} 行より少ない {groups['few']} 種類は全ての"
            "行の予測誤差" if groups["few"] else "")
-        + ")"
+        + ")。"
     )
 
     return sentence
@@ -422,14 +422,14 @@ def step_time(
     settings = lag_settings(bundle)
     target = bundle.dataset.info.get("target")
     if bundle.task == "classification" or target not in settings["columns"]:
-        raise ValueError("何段も先の予測誤差は, 目的変数の列の過去の値を使う回帰"
-                         "と予測の推論パッケージだけで測れます")
+        raise ValueError("何段も先の予測誤差は、目的変数の列の過去の値を使う回帰"
+                         "と予測の推論パッケージだけで測れます。")
     if not isinstance(horizon, (int, np.integer)) or horizon < 2:
-        raise ValueError("horizon は 2 以上の整数にしてください")
+        raise ValueError("horizon は 2 以上の整数にしてください。")
     times = sorted(c for c in settings["time"] if c in table.columns)
     column = time or (times[0] if times else None)
     if column is None or column not in table.columns:
-        raise ValueError("予測を始める時刻の列 (time) を指定してください")
+        raise ValueError("予測を始める時刻の列 (time) を指定してください。")
     # 整数の列 (期の番号) は順番として認め, 他の数の列と, 日時として
     # 読めない値の多い列の除外
     values = table[column]
@@ -439,8 +439,8 @@ def step_time(
         return str(column)
     parsed = pd.to_datetime(values, errors="coerce", format="mixed")
     if pd.api.types.is_numeric_dtype(values) or parsed.notna().mean() < 0.5:
-        raise ValueError(f"列 {column} は日時として読めません. 予測を始める"
-                         "時刻の列を選んでください")
+        raise ValueError(f"列 {column} は日時として読めません。予測を始める"
+                         "時刻の列を選んでください。")
 
     return str(column)
 
@@ -510,8 +510,8 @@ def step_sentence(uncertainty: dict) -> str:
         )
     sentence = (
         f"何段も先の予測誤差 (予測を始める時刻 {uncertainty['origins']} 個): "
-        "80 % の幅は " + ", ".join(parts)
-        if parts else "何段も先の予測誤差は, 測れる行が少なく測れませんでした"
+        "80 % の幅は " + "、".join(parts) + "。"
+        if parts else "何段も先の予測誤差は、測れる行が少なく測れませんでした。"
     )
 
     return sentence
@@ -547,15 +547,15 @@ def remeasure_sentences(
         if coverage:
             low = coverage["80"] < 0.75
             sentences.append(
-                f"今の記録の 80 % の幅は, 渡した実績の {rows - excluded:,} "
+                f"今の記録の 80 % の幅は、渡した実績の {rows - excluded:,} "
                 f"行の {coverage['80'] * 100:.0f} % を覆った (90 % の幅は "
                 f"{coverage['90'] * 100:.0f} %)"
-                + (". 予測誤差を小さく見積もっていた" if low else "")
+                + ("。予測誤差を小さく見積もっていた。" if low else "。")
             )
         if excluded:
             sentences.append(
-                f"予測が 0 以下の {excluded:,} 行は, 今の記録 (比の形) では"
-                "幅を出せないので確認から除いた"
+                f"予測が 0 以下の {excluded:,} 行は、今の記録 (比の形) では"
+                "幅を出せないので確認から除いた。"
             )
         kind = uncertainty["kind"]
         lower, upper = uncertainty[kind][9], uncertainty[kind][89]
@@ -567,7 +567,7 @@ def remeasure_sentences(
             f"{'+' if upper >= 0 else '-'}{amount_text(abs(upper))}"
         )
         sentences.append(
-            f"測り直した予測誤差の 80 % の幅は, {width} ({rows:,} 行で測った)"
+            f"測り直した予測誤差の 80 % の幅は、{width} ({rows:,} 行で測った)。"
         )
         if uncertainty.get("groups"):
             sentences.append(group_sentence(uncertainty["groups"], kind))
@@ -578,14 +578,14 @@ def remeasure_sentences(
     ece = uncertainty["calibration"]["ece"]
     recorded = before.get("ece")
     sentences.append(
-        f"渡した実績の {rows:,} 行で, 確率と実際に当たった割合のずれは平均"
+        f"渡した実績の {rows:,} 行で、確率と実際に当たった割合のずれは平均"
         f" {ece * 100:.1f} ポイント"
-        + ("" if recorded is None
-           else f" (記録したときは {recorded * 100:.1f} ポイント)")
+        + ("。" if recorded is None
+           else f" (記録したときは {recorded * 100:.1f} ポイント)。")
     )
     if before.get("dropped"):
         sentences.append(
-            f"推論パッケージのクラスに無いラベルの {before['dropped']:,} 行は除いた"
+            f"推論パッケージのクラスに無いラベルの {before['dropped']:,} 行は除いた。"
         )
 
     return sentences
@@ -685,10 +685,10 @@ def remeasure(
     if groups is not None:
         if bundle.task == "classification":
             raise ValueError("種類ごとの予測誤差 (groups) は回帰と予測の推論パッケージ"
-                             "だけです")
+                             "だけです。")
         if groups == target or groups not in table.columns:
             raise ValueError(
-                f"groups の列 {groups} が渡した実績に無いか, 目的変数の列です"
+                f"groups の列 {groups} が渡した実績に無いか、目的変数の列です。"
             )
 
     # 回帰は予測誤差の分位点, 分類は確率の当たり具合
@@ -698,7 +698,7 @@ def remeasure(
         answers = pd.to_numeric(part[target], errors="coerce")
         finite = np.isfinite(prediction) & np.isfinite(answers)
         if finite.sum() < REMEASURE_MIN_ROWS:
-            raise ValueError("数の予測と目的の値がそろった行が少なすぎます")
+            raise ValueError("数の予測と目的の値がそろった行が少なすぎます。")
         before, measured = regression_remeasure(
             old, prediction[finite].to_numpy(float),
             answers[finite].to_numpy(float)
@@ -776,8 +776,8 @@ def restore_uncertainty(bundle: Union[str, Path, Bundle]) -> dict:
         bundle = load_bundle(bundle)
     now = bundle.info.get("uncertainty") or {}
     if now.get("split") != "recent" or not now.get("original"):
-        raise ValueError("戻せる記録がありません (測り直していない推論パッケージか,"
-                         " 作ったときの記録が残っていない推論パッケージです)")
+        raise ValueError("戻せる記録がありません (測り直していない推論パッケージか、"
+                         "作ったときの記録が残っていない推論パッケージです)。")
     uncertainty = dict(now["original"])
     write_uncertainty(bundle, uncertainty)
 

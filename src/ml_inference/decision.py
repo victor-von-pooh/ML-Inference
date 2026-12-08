@@ -95,7 +95,7 @@ GUARD_COUNTS = {
 }
 
 # 数える量を指していない守る指標に添える文
-GUARD_UNCOUNTED = "過去のデータでは数えられない. 課題の場で数える"
+GUARD_UNCOUNTED = "過去のデータでは数えられない。課題の場で数える。"
 
 # 守る指標の向き
 GUARD_BETTER = ("lower", "higher")
@@ -105,8 +105,8 @@ PER_PERIOD = re.compile(r"あたり|当たり|/\s*(日|週|月|年)|毎(日|週|
 
 # 期間あたりの守る線と, データの全体で数えた件数を比べないときの文
 GUARD_PER_PERIOD = (
-    "守る線は期間あたりで, 渡したデータの期間とそろわないので, 守れたかを"
-    "決めない"
+    "守る線は期間あたりで、渡したデータの期間とそろわないので、守れたかを"
+    "決めない。"
 )
 
 
@@ -140,17 +140,17 @@ def check_amount(
     value = decision.get(name)
     if value is None:
         if required:
-            errors.append(f"{name} を書いてください")
+            errors.append(f"{name} を書いてください。")
         return
     if isinstance(value, str):
         if columns is not None and value not in columns:
-            errors.append(f"{name} の列 {value} が予測の表にありません")
+            errors.append(f"{name} の列 {value} が予測の表にありません。")
         return
     if not is_number(value) or value < 0 or (
         upper is not None and value > upper
     ):
         limit = f"から {upper} の" if upper is not None else "以上の"
-        errors.append(f"{name} は 0 {limit}数か列の名前にしてください")
+        errors.append(f"{name} は 0 {limit}数か列の名前にしてください。")
 
 
 def is_uplift(decision: dict) -> bool:
@@ -218,21 +218,21 @@ def check_uplift(
     if decision.get("effect_goal") not in EFFECT_GOALS:
         errors.append(
             "effect_goal (当たりを減らしたいか増やしたいか) は "
-            f"{', '.join(EFFECT_GOALS)} のどれかにしてください"
+            f"{'、'.join(EFFECT_GOALS)} のどれかにしてください。"
         )
 
     # 行ごとに違う見積もりはふつう列 (効果のモデルの出力)
     value = decision.get("effect")
     if value is None:
-        errors.append("effect を書いてください")
+        errors.append("effect を書いてください。")
         return
     if isinstance(value, str):
         if columns is not None and value not in columns:
-            errors.append(f"effect の列 {value} が予測の表にありません")
+            errors.append(f"effect の列 {value} が予測の表にありません。")
         return
     if not is_number(value) or not -1 <= value <= 1:
         errors.append(
-            "effect (確率の差) は -1 から 1 の数か列の名前にしてください"
+            "effect (確率の差) は -1 から 1 の数か列の名前にしてください。"
         )
 
 
@@ -264,7 +264,7 @@ def check_decision(
     # 効果の推論パッケージは効果の上位から配る判断, 値段の推論パッケージは値段の判断, 需要の
     # 推論パッケージは発注の判断の確認)
     if not isinstance(decision, dict):
-        return ["意思決定の決め方は辞書にしてください"]
+        return ["意思決定の決め方は辞書にしてください。"]
     if bundle.from_anomaly:
         errors = check_anomaly_decision(decision)
         return errors
@@ -282,22 +282,22 @@ def check_decision(
         return errors
     kind = decision.get("type")
     if kind not in DECISION_KEYS:
-        return [f"type は {', '.join(DECISION_KEYS)} のどれかにしてください"]
+        return [f"type は {'、'.join(DECISION_KEYS)} のどれかにしてください。"]
     errors = [
-        f"{kind} に知らない項目です: {key}"
+        f"{kind} に知らない項目です: {key}。"
         for key in decision if key not in DECISION_KEYS[kind]
     ]
 
     # 型と推論パッケージの組み合わせ
     if kind == "quantity":
         if bundle.task == "classification":
-            errors.append("quantity は回帰と予測の推論パッケージにだけ使えます")
+            errors.append("quantity は回帰と予測の推論パッケージにだけ使えます。")
     elif bundle.task != "classification" or len(bundle.classes) != 2:
-        errors.append(f"{kind} は 2 クラスの分類の推論パッケージにだけ使えます")
+        errors.append(f"{kind} は 2 クラスの分類の推論パッケージにだけ使えます。")
     elif str(decision.get("positive")) not in bundle.classes:
         errors.append(
-            f"positive は {', '.join(bundle.classes)} のどれかにして"
-            "ください"
+            f"positive は {'、'.join(bundle.classes)} のどれかにして"
+            "ください。"
         )
 
     # 型ごとの損得と制約 (uplift の効果は -1 から 1 と向き)
@@ -306,12 +306,12 @@ def check_decision(
         decision.get("effect_kind") or "share"
     ) not in EFFECT_KINDS:
         errors.append(
-            f"effect_kind は {', '.join(EFFECT_KINDS)} のどれかにしてください"
+            f"effect_kind は {'、'.join(EFFECT_KINDS)} のどれかにしてください。"
         )
     if not uplift and decision.get("effect_goal") is not None:
         errors.append(
             "effect_goal は effect_kind が uplift のときだけ書いてください"
-            " (防げる割合では使わない)"
+            " (防げる割合では使わない)。"
         )
     for name in AMOUNTS[kind]:
         if name == "effect" and uplift:
@@ -326,11 +326,11 @@ def check_decision(
         if value is not None and (not is_number(value) or value < 0 or (
             name == "step" and value == 0
         )):
-            errors.append(f"{name} は正の数にしてください")
+            errors.append(f"{name} は正の数にしてください。")
         elif name in ("budget", "capacity") and value is not None and (
             value != int(value)
         ):
-            errors.append(f"{name} は件数なので整数にしてください")
+            errors.append(f"{name} は件数なので整数にしてください。")
     errors += check_current(
         decision.get("current"), kind, columns if with_current else None
     )
@@ -368,16 +368,16 @@ def check_current(
                   for message in check_baseline(current, columns)]
         if current.get("type") in ("lag", "mean") and kind != "quantity":
             errors.append(
-                "current の k 期前と平均 (lag, mean) は量を決める型"
-                " (quantity) だけに使えます. 行動したかは列で書いて"
-                "ください"
+                "current の k 期前と平均 (lag、mean) は量を決める型"
+                " (quantity) だけに使えます。行動したかは列で書いて"
+                "ください。"
             )
         return errors
     if not isinstance(current, str):
         errors.append("current は今のやり方の列の名前か決まり (辞書) に"
-                      "してください")
+                      "してください。")
     elif columns is not None and current not in columns:
-        errors.append(f"current の列 {current} が予測の表にありません")
+        errors.append(f"current の列 {current} が予測の表にありません。")
 
     return errors
 
@@ -472,8 +472,8 @@ def residual_samples(bundle: Bundle) -> tuple[str, np.ndarray]:
     kind = uncertainty.get("kind")
     if not kind or not uncertainty.get(kind):
         raise ValueError(
-            "この推論パッケージは予測誤差を残していません. 量を決めるには推論パッケージを"
-            "作り直してください (バージョン 2 から予測誤差を測る)"
+            "この推論パッケージは予測誤差を残していません。量を決めるには推論パッケージを"
+            "作り直してください (バージョン 2 から予測誤差を測る)。"
         )
     samples = (kind, np.asarray(uncertainty[kind], dtype=float))
 
@@ -634,33 +634,33 @@ def group_notes(grouped: dict) -> list[str]:
         return notes
     if grouped.get("absent"):
         notes.append(
-            f"予測誤差は {column} ごとに測ってあるが, 予測の表に {column} の"
-            "列が無いので, 全ての行で 1 つの予測誤差を当てた"
+            f"予測誤差は {column} ごとに測ってあるが、予測の表に {column} の"
+            "列が無いので、全ての行で 1 つの予測誤差を当てた。"
         )
         return notes
     notes.append(
         f"予測誤差は {column} ごとに測ったものを当てた "
         f"({grouped.get('grouped', 0):,} 行"
-        + (f". 記録に無い {column} と欠損値の "
+        + (f"。記録に無い {column} と欠損値の "
            f"{grouped['fallback']:,} 行は全ての行の予測誤差"
            if grouped.get("fallback") else "")
-        + ")"
+        + ")。"
     )
     if grouped.get("broken"):
         notes.append(
-            f"{column} の {', '.join(sorted(grouped['broken']))} の予測誤差の"
-            "記録は 99 個の分位点の数でないので使わず, 全ての行の予測誤差を"
-            "当てた"
+            f"{column} の {'、'.join(sorted(grouped['broken']))} の予測誤差の"
+            "記録は 99 個の分位点の数でないので使わず、全ての行の予測誤差を"
+            "当てた。"
         )
     if grouped.get("few"):
-        few = ", ".join(
+        few = "、".join(
             f"{key} ({count} 行)" for key, count in sorted(
                 grouped["few"].items()
             )
         )
         notes.append(
             f"{column} の {few} の予測誤差は {COARSE_ROWS} 行より少ない行で"
-            "測ったので粗い"
+            "測ったので粗い。"
         )
 
     return notes
@@ -1251,73 +1251,73 @@ def caveats(
     if summary["missing"]:
         notes.append(
             f"損得の値が欠損した (か範囲の外の) {summary['missing']:,} 行は"
-            "決めていない"
+            "決めていない。"
         )
     rows = uncertainty.get("rows")
     if rows is not None and rows < 100:
         notes.append(
-            f"予測誤差と確率の当たり具合は {rows} 行だけで測ったので粗い"
+            f"予測誤差と確率の当たり具合は {rows} 行だけで測ったので粗い。"
         )
 
     # 量: 1 期間, 予測誤差の記録, 打ち切られた需要, 何段も先の予測
     if kind == "quantity":
         notes.append(
-            "量は次の 1 期間の需要に対するもの (届くまでの日数, 発注の周期,"
-            " 余りの持ち越しは考えていない. 持ち越す場合の余る損は保管の"
-            "費用などで, 1 期間の答えは目安)"
+            "量は次の 1 期間の需要に対するもの (届くまでの日数、発注の周期、"
+            "余りの持ち越しは考えていない)。持ち越す場合の余る損は保管の"
+            "費用などで、1 期間の答えは目安。"
         )
         below = uncertainty.get("test_below")
         if summary.get("kind") == "quantiles":
             # 分布の推論パッケージは予測誤差の記録でなく, 出した分位点で決める
             levels = (bundle.info.get("output") or {}).get("quantiles") or []
             notes.append(
-                "量は, モデルが出した分位点 (水準 "
+                "量は、モデルが出した分位点 (水準 "
                 + ", ".join(f"{level:g}" for level in levels)
                 + ") の間を直線で補った水準 τ の点で決めた (τ が学んだ水準の"
-                "外なら端の分位点. 予測誤差の記録は使わない)"
+                "外なら端の分位点)。予測誤差の記録は使わない。"
             )
         elif below and summary["tau_min"] is not None:
             level = int(np.clip(round(summary["tau_min"] * 100), 1, 99))
             notes.append(
                 f"予測誤差は"
                 f"{SPLIT_NAMES.get(uncertainty.get('split'), '検証用')}"
-                f"の分割で測った. {level}"
-                f" % の点を, テスト用の分割の実際の値が下回ったのは "
+                f"の分割で測った。{level}"
+                f" % の点を、テスト用の分割の実際の値が下回ったのは "
                 f"{below[level - 1] * 100:.0f} %"
-                + (" (予測誤差を小さく見積もっている. 量は少なめ)"
-                   if below[level - 1] < level / 100 - 0.05 else "")
+                + (" (予測誤差を小さく見積もっている)。量は少なめ。"
+                   if below[level - 1] < level / 100 - 0.05 else "。")
             )
         elif uncertainty.get("split") == "recent":
             notes.append(
                 f"予測誤差は渡した実績の {uncertainty.get('rows', 0):,} 行で"
-                "測り直した (その後に傾向が変われば, また測り直す)"
+                "測り直した (その後に傾向が変われば、また測り直す)。"
             )
         if uncertainty.get("kind") == "absolute" and (
             summary.get("kind") != "quantiles"
         ):
             notes.append(
                 "予測誤差は水準に依らない差で持っている (大きな行では予測誤差"
-                "を小さく, 小さな行では大きく見積もりうる)"
+                "を小さく、小さな行では大きく見積もりうる)。"
             )
         notes.append(
-            "過去の値が欠品などで抑えられていたなら, 学習した需要と予測誤差"
-            "は小さめで, 量も少なめ"
+            "過去の値が欠品などで抑えられていたなら、学習した需要と予測誤差"
+            "は小さめで、量も少なめ。"
         )
         notes.extend(group_notes(summary.get("by_group") or {}))
         if "step" in prediction.columns and (
             pd.to_numeric(prediction["step"], errors="coerce") > 1
         ).any():
             notes.append(
-                "2 段目より先の予測には, 段ごとに測った予測誤差を当てた ("
-                f"{max_step(uncertainty)} 段まで. それより先は最も先の段の"
+                "2 段目より先の予測には、段ごとに測った予測誤差を当てた ("
+                f"{max_step(uncertainty)} 段まで。それより先は最も先の段の"
                 "予測誤差"
-                + (". 段ごとの予測誤差は種類で分けない"
+                + ("。段ごとの予測誤差は種類で分けない"
                    if (summary.get("by_group") or {}).get("grouped") else "")
-                + ")"
+                + ")。"
                 if summary.get("by_step") else
                 "2 段目より先の予測にも 1 つ先の予測誤差を当てている (先の段"
-                "ほど予測誤差は大きく, 量は少なめ. 実績で段ごとの予測誤差を"
-                "測り直せる)"
+                "ほど予測誤差は大きく、量は少なめ)。実績で段ごとの予測誤差を"
+                "測り直せる。"
             )
         return notes
 
@@ -1327,13 +1327,13 @@ def caveats(
     if ece is not None:
         notes.append(
             f"確率と実際に当たった割合のずれは平均 {ece * 100:.1f} ポイント"
-            + ((" (大きい. uplift の得は確率を使わず, 比べの順にだけ"
-                "使う)" if is_uplift(decision)
-                else " (大きいので, 確率を額面どおりに使う判断は粗い)")
+            + ((" (大きい)。uplift の得は確率を使わず、uplift の高い順に"
+                "並べるときだけ使う" if is_uplift(decision)
+                else " (大きいので、確率を額面どおりに使う判断は粗い)")
                if ece > 0.05 else "")
-            + (f". 渡した実績の {uncertainty.get('rows', 0):,} 行で測り"
-               "直した値"
-               if uncertainty.get("split") == "recent" else "")
+            + (f"。渡した実績の {uncertainty.get('rows', 0):,} 行で測り"
+               "直した値。"
+               if uncertainty.get("split") == "recent" else "。")
         )
     calibrate = bundle.info.get("calibrate")
     if calibrate:
@@ -1342,35 +1342,35 @@ def caveats(
         method = str(calibrate.get("method"))
         notes.append(
             f"確率は{SPLIT_NAMES.get(calibrate.get('split'), '検証用')}の"
-            f"分割の {calibrate.get('rows', 0):,} 行で, "
+            f"分割の {calibrate.get('rows', 0):,} 行で、"
             f"{CALIBRATE_NAMES.get(method, method)}で補正した"
-            + (". テスト用の分割のずれ (確率と実際の当たり方の差の平均, "
-               f"ECE) は, 補正の前が {earlier * 100:.1f} ポイント, 補正の"
-               f"後が {later * 100:.1f} ポイント"
-               if earlier is not None and later is not None else "")
+            + ("。テスト用の分割のずれ (確率と実際の当たり方の差の平均、"
+               f"ECE) は、補正の前が {earlier * 100:.1f} ポイント、補正の"
+               f"後が {later * 100:.1f} ポイント。"
+               if earlier is not None and later is not None else "。")
         )
     if is_uplift(decision):
         goal = (
-            "当たりを減らしたいので, 差が負の行ほど得"
+            "当たりを減らしたいので、差が負の行ほど得"
             if decision.get("effect_goal") == "reduce"
-            else "当たりを増やしたいので, 差が正の行ほど得"
+            else "当たりを増やしたいので、差が正の行ほど得"
         )
         notes.append(
-            f"効果 ({decision['effect']}) は, 行動したときの当たりの確率 −"
-            f" しないときの当たりの確率の見積もり ({goal}). 見積もりは, 行動"
+            f"効果 ({decision['effect']}) は、行動したときの当たりの確率 −"
+            f" しないときの当たりの確率の見積もり ({goal})。見積もりは、行動"
             "を無作為に割り当てた記録でしか確認できない (行動した人を選ん"
-            "だ記録だけでは偏る). 行動すると悪くなる行は選ばない"
+            "だ記録だけでは偏る)。行動すると悪くなる行は選ばない。"
         )
     elif kind == "select":
         notes.append(
-            f"行動で当たりの損を防げる割合 ({decision['effect']}) と, その"
+            f"行動で当たりの損を防げる割合 ({decision['effect']}) と、その"
             "効果が当たりの確率に比例することは仮定 (確率の高い行ほど防げ"
-            "るとは限らない. 確認するには, 行動した組としない組を比べる"
-            "試験が必要)"
+            "るとは限らない)。確認するには、行動した組としない組を比較する"
+            "試験が必要。"
         )
     notes.append(
-        "人の判断を補う材料で, 自動で決めるものではない (重い判断では, "
-        "グループごとの見逃しの割合なども確認する)"
+        "人の判断を補う材料で、自動で決めるものではない (重い判断では、"
+        "グループごとの見逃しの割合なども確認する)。"
     )
 
     return notes
@@ -1402,43 +1402,43 @@ def sentences_of(
     rows = summary["rows"]
     target = bundle.dataset.info.get("target") or "値"
     if rows == 0:
-        sentences = ["決められる行がありません (予測でき, 損得の値が揃った"
-                     "行が必要)"]
+        sentences = ["決められる行がありません (予測でき、損得の値が揃った"
+                     "行が必要)。"]
         return sentences
     tail = (
-        " (同じ前提から計算した比べなので, この方針は必ず同じか良く出る. "
-        "実際の差は過去のデータでバックテストして確認する)"
+        "。同じ前提から計算した比較なので、この方針は必ず同じか良く出る。"
+        "実際の差は過去のデータでバックテストして確認する。"
     )
     if is_uplift(decision):
         tail = (
-            " (同じ見積もりから計算した比べなので, この方針は必ず同じか良く"
-            "出る. 実際の差は, 行動を無作為に割り当てた試験で確認する)"
+            "。同じ見積もりから計算した比較なので、この方針は必ず同じか良く"
+            "出る。実際の差は、行動を無作為に割り当てた試験で確認する。"
         )
     if kind == "quantity":
         tau = range_text(summary["tau_min"], summary["tau_max"], True)
         sentences = [
             f"足りない損 {decision['under_cost']} と余る損 "
-            f"{decision['over_cost']}, 予測誤差の記録が正しいとすれば, "
-            f"損が最も小さいのは {target} の予測誤差の {tau} の点まで置くこと",
-            f"{rows:,} 行のうち {summary['acting']:,} 行に, 合計 "
-            f"{amount_text(summary['amount'])} を足す",
+            f"{decision['over_cost']}、予測誤差の記録が正しいとすれば、"
+            f"損が最も小さいのは {target} の予測誤差の {tau} の点まで置くこと。",
+            f"{rows:,} 行のうち {summary['acting']:,} 行に、合計 "
+            f"{amount_text(summary['amount'])} を足す。",
             f"その前提での見込みの損は {amount_text(summary['expected_cost'])}"
-            f", 予測の値どおりに置くと {amount_text(summary['baseline_cost'])}"
+            f"、予測の値どおりに置くと {amount_text(summary['baseline_cost'])}"
             + tail,
         ]
     elif kind == "select":
         basis = (
-            "確率の差の見積もり (効果のモデル) と, 書いた価値, 費用のもとで"
+            "確率の差の見積もり (効果のモデル) と、書いた価値、費用のもとで"
             if is_uplift(decision)
-            else "確率と, 書いた価値, 費用, 効果 (仮定) のもとで"
+            else "確率と、書いた価値、費用、効果 (仮定) のもとで"
         )
         sentences = [
-            f"{basis}, 見込みの得が正の"
-            f"行を{'上限まで' if summary['limited'] else '全て'}選ぶと, "
+            f"{basis}、見込みの得が正の"
+            f"行を{'上限まで' if summary['limited'] else '全て'}選ぶと、"
             f"{rows:,} 件のうち {summary['acting']:,} 件 (費用の合計 "
-            f"{amount_text(summary['amount'])})",
+            f"{amount_text(summary['amount'])})。",
             f"その前提での見込みの得は {amount_text(summary['expected_gain'])}"
-            ", " + ", ".join(
+            "、" + "、".join(
                 f"{name}なら {amount_text(value)}"
                 for name, value in summary["baselines"].items()
             ) + tail,
@@ -1449,13 +1449,13 @@ def sentences_of(
         )
         sentences = [
             f"見逃しの損 {decision['miss_cost']} と空振りの損 "
-            f"{decision['false_alarm_cost']}, 確率が当たっているとすれば, "
+            f"{decision['false_alarm_cost']}、確率が当たっているとすれば、"
             f"損が最も小さいのは確率 {threshold} 以上を回すこと"
-            + (f" (回せるのは {decision['capacity']} 件まで)"
-               if decision.get("capacity") is not None else ""),
-            f"{rows:,} 件のうち {summary['acting']:,} 件を回す",
+            + (f" (回せるのは {decision['capacity']} 件まで)。"
+               if decision.get("capacity") is not None else "。"),
+            f"{rows:,} 件のうち {summary['acting']:,} 件を回す。",
             f"その前提での見込みの損は {amount_text(summary['expected_cost'])}"
-            ", " + ", ".join(
+            "、" + "、".join(
                 f"{name}なら {amount_text(value)}"
                 for name, value in summary["baselines"].items()
             ) + tail,
@@ -1518,7 +1518,7 @@ def decide(
         decision, bundle, list(prediction.columns), with_current=False
     )
     if errors:
-        raise ValueError("意思決定の決め方のエラー: " + " / ".join(errors))
+        raise ValueError("意思決定の決め方のエラー: " + "".join(errors))
 
     # 予測し, 損得の値が揃った行だけを決める
     kind = decision["type"]
@@ -1630,7 +1630,7 @@ def acted_flags(column: pd.Series) -> np.ndarray:
     if column.isna().any():
         raise ValueError(
             f"今のやり方の列 {name} に欠損値があります"
-            " (行動したかを全ての行に書いてください)"
+            " (行動したかを全ての行に書いてください)。"
         )
     if pd.api.types.is_bool_dtype(column):
         flags = column.to_numpy(bool)
@@ -1645,9 +1645,9 @@ def acted_flags(column: pd.Series) -> np.ndarray:
     unknown = sorted(set(text[~known]))
     if unknown:
         raise ValueError(
-            f"今のやり方の列 {name} に, 行動したかとして読めない値が"
-            f"あります: {', '.join(unknown[:5])} (yes と no, はい と"
-            " いいえ, 1 と 0 などで書いてください)"
+            f"今のやり方の列 {name} に、行動したかとして読めない値が"
+            f"あります: {'、'.join(unknown[:5])} (yes と no、はい と"
+            " いいえ、1 と 0 などで書いてください)。"
         )
     flags = yes.to_numpy(bool)
 
@@ -1696,7 +1696,7 @@ def policies_of(
                 raise ValueError(
                     f"今のやり方の列 {current[0]} に欠損値か"
                     "数でない値があります (足した量を全ての行に書いて"
-                    "ください)"
+                    "ください)。"
                 )
             # 決まりの値は置いた後の量 (今ある量が多ければ足さない)
             flags["今のやり方"] = np.maximum(values, stock) if current[1] else (
@@ -1869,7 +1869,7 @@ def group_labels(
         group = times[0]
     if np.ndim(group) == 0:
         if group not in part.columns:
-            raise ValueError(f"まとまりの列 {group} がありません")
+            raise ValueError(f"まとまりの列 {group} がありません。")
         values, name, way = part[group].to_numpy(), str(group), (
             f"{group} ごと"
         )
@@ -1877,8 +1877,8 @@ def group_labels(
         given = np.asarray(group)
         if given.ndim != 1 or len(given) != size:
             raise ValueError(
-                f"まとまりの並びの数 ({len(given):,}) が, 渡したデータの"
-                f"行の数 ({size:,}) と違います"
+                f"まとまりの並びの数 ({len(given):,}) が、渡したデータの"
+                f"行の数 ({size:,}) と違います。"
             )
         values, name, way = given[rows], "渡したまとまり", (
             "渡したまとまりごと"
@@ -1886,8 +1886,8 @@ def group_labels(
     codes = group_codes(values)
     count = int(codes.max(initial=-1)) + 1
     if count < MIN_GROUPS:
-        result = (None, name, f"{way}ではまとまりが {count} しか無いので,"
-                  " 行ごとに選び直した")
+        result = (None, name, f"{way}ではまとまりが {count} しか無いので、"
+                  "行ごとに選び直した")
         return result
     result = (codes, name, f"{way}に選び直した")
 
@@ -1940,7 +1940,7 @@ def current_column(
     if not isinstance(current, dict):
         if current not in table.columns:
             raise ValueError(f"今のやり方の列 {current} が過去のデータに"
-                             "ありません")
+                             "ありません。")
         result = (table, (str(current), False), dropped)
         return result
 
@@ -1987,27 +1987,27 @@ def check_guard(guard: Optional[dict], kind: str) -> list[str]:
     if guard is None:
         return []
     if not isinstance(guard, dict):
-        return ["ガードレール指標は辞書で書いてください"]
+        return ["ガードレール指標は辞書で書いてください。"]
     errors = []
     name = guard.get("name")
     if not isinstance(name, str) or not name.strip():
-        errors.append("ガードレール指標の name を書いてください")
+        errors.append("ガードレール指標の name を書いてください。")
     counted = guard.get("counted")
     counts = GUARD_COUNTS.get(kind, {})
     if counted is not None and (
         not isinstance(counted, str) or counted not in counts
     ):
         errors.append(
-            f"ガードレール指標の counted は {', '.join(counts)} のどれかか, "
-            "None にしてください"
+            f"ガードレール指標の counted は {'、'.join(counts)} のどれかか、"
+            "None にしてください。"
         )
     if guard.get("better") not in (None, *GUARD_BETTER):
-        errors.append("ガードレール指標の better は lower か higher にしてください")
+        errors.append("ガードレール指標の better は lower か higher にしてください。")
     line = guard.get("line")
     if line is not None and (
         not is_number(line) or not np.isfinite(float(line))
     ):
-        errors.append("ガードレール指標の line は有限の数にしてください")
+        errors.append("ガードレール指標の line は有限の数にしてください。")
 
     return errors
 
@@ -2098,7 +2098,7 @@ def guard_result(
             "per_period": False}
     if counted is None:
         item["note"] = GUARD_UNCOUNTED
-        return item, f"ガードレール指標「{name}」は, {GUARD_UNCOUNTED}"
+        return item, f"ガードレール指標「{name}」は、{GUARD_UNCOUNTED}"
 
     # 向きは守る指標の答え (無ければ量の向き). 線があれば守れたか
     count = GUARD_COUNTS[kind][counted]
@@ -2108,8 +2108,8 @@ def guard_result(
                 better=better)
     if value is None:
         item["note"] = "数える行が無い"
-        return item, (f"ガードレール指標「{name}」({count['description']}) は, "
-                      "数える行が無いので数えなかった")
+        return item, (f"ガードレール指標「{name}」({count['description']}) は、"
+                      "数える行が無いので数えなかった。")
     # 割合 (0 から 1) は値も線も % で書く
     scale, mark = (100, " %") if counted.endswith("_rate") else (1, "")
     text = f"{amount_text(scale * value)}{mark}" + (
@@ -2123,20 +2123,20 @@ def guard_result(
     if item["per_period"]:
         item["note"] = GUARD_PER_PERIOD
         return item, (
-            f"ガードレール指標「{name}」({count['description']}) は, 渡した"
-            f"データの全体で {amount_text(value)}. {GUARD_PER_PERIOD}"
+            f"ガードレール指標「{name}」({count['description']}) は、渡した"
+            f"データの全体で {amount_text(value)}。{GUARD_PER_PERIOD}"
         )
     if line is None:
-        return item, (f"ガードレール指標「{name}」({count['description']}) は, "
-                      f"この方針で {text} (守る線は無い)")
+        return item, (f"ガードレール指標「{name}」({count['description']}) は、"
+                      f"この方針で {text} (守る線は無い)。")
     item["kept"] = bool(value <= line if better == "lower" else
                         value >= line)
     side = "以下" if better == "lower" else "以上"
     verdict = "守れた" if item["kept"] else "守れなかった"
     sentence = (
-        f"ガードレール指標「{name}」({count['description']}) は, この方針で "
-        f"{text} (守る線は {amount_text(scale * line)}{mark} {side}. "
-        f"{verdict})"
+        f"ガードレール指標「{name}」({count['description']}) は、この方針で "
+        f"{text} (守る線は {amount_text(scale * line)}{mark} {side}、"
+        f"{verdict})。"
     )
 
     return item, sentence
@@ -2195,9 +2195,9 @@ def backtest(
     # (行動しなかった場合の結果が分からない)
     if is_uplift(decision):
         raise ValueError(
-            "効果を確率の差 (uplift) で渡した対象を選ぶ型は, バックテストでき"
-            "ません. 効果のモデルは, 行動を無作為に割り当てた記録で確認"
-            "してください"
+            "効果を確率の差 (uplift) で渡した対象を選ぶ型は、バックテストでき"
+            "ません。効果のモデルは、行動を無作為に割り当てた記録で確認"
+            "してください。"
         )
 
     # 全ての行で予測し (過去の値の列のため), 数える行だけで方針を決める
@@ -2207,28 +2207,28 @@ def backtest(
     bundle.require_column("バックテスト")
     errors = check_decision(decision, bundle, with_current=False)
     if errors:
-        raise ValueError("意思決定の決め方のエラー: " + " / ".join(errors))
+        raise ValueError("意思決定の決め方のエラー: " + "".join(errors))
     errors = check_guard(guard, str(decision["type"]))
     if errors:
-        raise ValueError("ガードレール指標のエラー: " + " / ".join(errors))
+        raise ValueError("ガードレール指標のエラー: " + "".join(errors))
     table = predict(bundle, source, options)
     target = bundle.dataset.info.get("target")
     if target not in table.columns:
-        raise ValueError(f"バックテストするには目的変数の列 {target} が必要です")
+        raise ValueError(f"バックテストするには目的変数の列 {target} が必要です。")
     keep = np.array(
         (table["status"] == "ok") & table[target].notna(), dtype=bool
     )
     if count is not None:
         keep &= np.asarray(count, dtype=bool)
     if not keep.any():
-        raise ValueError("バックテストできる行 (予測し, 目的の値が分かる行) が"
-                         "ありません")
+        raise ValueError("バックテストできる行 (予測し、目的の値が分かる行) が"
+                         "ありません。")
     table, current, dropped = current_column(
         bundle, table, decision.get("current"), keep, decision["type"]
     )
     keep &= ~dropped
     if not keep.any():
-        raise ValueError("今のやり方の値のある, バックテストできる行がありません")
+        raise ValueError("今のやり方の値のある、バックテストできる行がありません。")
     decided = decide(bundle, table[keep].reset_index(drop=True), decision)
     frame, decision = decided["frame"], decided["decision"]
     acted = frame["action"].notna().to_numpy()
@@ -2260,11 +2260,11 @@ def backtest(
     word = "得" if kind == "select" else "損"
     sign = 1 if kind == "select" else -1
     sentences = [
-        f"過去の {len(part):,} 行でバックテストすると, 実際の{word}はこの方針で "
-        f"{amount_text(sign * policies['この方針'])}, " + ", ".join(
+        f"過去の {len(part):,} 行でバックテストすると、実際の{word}はこの方針で "
+        f"{amount_text(sign * policies['この方針'])}、" + "、".join(
             f"{name}なら {amount_text(sign * value)}"
             for name, value in policies.items() if name != "この方針"
-        ),
+        ) + "。",
     ]
     for name, item in gaps.items():
         # 改善 (得の増え方, 損の減り方) と, 選び直した 90 % の幅
@@ -2275,17 +2275,17 @@ def backtest(
             "この方針が悪い" if high < 0 else "差は選び直しの揺れの範囲"
         )
         sentences.append(
-            f"{name}と比べて, この方針は{word}が "
+            f"{name}と比べて、この方針は{word}が "
             f"{amount_text(abs(item['gap']))} "
             f"{better if item['gap'] >= 0 else worse} (改善の 90 % の幅 "
-            f"{amount_text(low)} から {amount_text(high)}"
-            + (f". {group_note}" if group_note else "")
-            + f". {verdict})"
+            f"{amount_text(low)} から {amount_text(high)})。"
+            + (f"{group_note}。" if group_note else "")
+            + f"{verdict}。"
         )
     if kind == "select":
         sentences.append(
             "得は行動の効果の仮定のもとでの値 (行動しなかった過去の結果"
-            "しか分からないため)"
+            "しか分からないため)。"
         )
     guarded = None
     if guard is not None:
@@ -2296,10 +2296,10 @@ def backtest(
     rule = decision.get("current")
     if isinstance(rule, dict) and current is not None and current[1]:
         sentences.append(
-            f"今のやり方は, 決まり ({baseline_text(rule)}) から作った"
-            + (f". 今のやり方の値が無い {int(dropped.sum()):,} 行 (前の期の"
-               "値が無い始めの行, 列の空欄など) は, どの方針でも数えない"
-               if dropped.any() else "")
+            f"今のやり方は、決まり ({baseline_text(rule)}) から作った"
+            + (f"。今のやり方の値が無い {int(dropped.sum()):,} 行 (前の期の"
+               "値が無い始めの行、列の空欄など) は、どの方針でも数えない。"
+               if dropped.any() else "。")
         )
     result = {
         "rows": int(len(part)),

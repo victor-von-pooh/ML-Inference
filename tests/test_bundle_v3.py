@@ -391,7 +391,7 @@ def test_vector_bundle_and_artifacts(
     # 結論は件数だけ. 決め方と意思決定は使えない
     out = infer(bundle, frame)
     assert out["summary"] == {"rows": 60, "predicted": 59, "skipped": 1}
-    assert out["sentences"] == ["60 件のうち 59 件を推論 (1 件は推論できず)"]
+    assert out["sentences"] == ["60 件のうち 59 件を推論 (1 件は推論できず)。"]
     with pytest.raises(ValueError, match="vector"):
         infer(bundle, frame, rules={"min_confidence": 0.5})
     with pytest.raises(ValueError, match="vector"):

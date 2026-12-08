@@ -220,7 +220,7 @@ def test_noise_bundle_result_and_description(tmp_path: Path) -> None:
     # 結論は件数だけで, 入力は件数と種の文
     path = diffusion_bundle(tmp_path, "ddim")
     result = infer(path, {"count": 4, "seed": 0})
-    assert result["source"] == "件数 4, 種 0"
+    assert result["source"] == "件数 4、種 0"
     assert result["summary"]["rows"] == 4
     with pytest.raises(ValueError, match="使えません"):
         infer(path, {"count": 4}, rules={"min_confidence": 0.5})
@@ -229,7 +229,7 @@ def test_noise_bundle_result_and_description(tmp_path: Path) -> None:
     place = tmp_path / "result"
     write_result(result, place)
     back = read_result(place)
-    assert back["source"] == "件数 4, 種 0"
+    assert back["source"] == "件数 4、種 0"
     assert len(list((place / "artifacts").glob("*.npy"))) == 4
 
     # 説明はデータセットの欄が空で, 種類は noise

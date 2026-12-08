@@ -46,8 +46,8 @@ def check_header(path: Path) -> None:
         header = next(csv.reader(file), [])
     if tuple(header) != REVIEW_COLUMNS:
         raise ValueError(
-            f"{path} の列は {', '.join(REVIEW_COLUMNS)} にしてください (今は"
-            f" {', '.join(header) or '無し'})"
+            f"{path} の列は {'、'.join(REVIEW_COLUMNS)} にしてください (今は"
+            f" {'、'.join(header) or '無し'})。"
         )
 
 
@@ -79,14 +79,14 @@ def review_time(reviewed_at: Any) -> str:
             reviewed_at = dt.datetime.fromisoformat(reviewed_at)
         except ValueError as error:
             raise ValueError(
-                f"reviewed_at {reviewed_at} は ISO 8601 の日時にしてください"
+                f"reviewed_at {reviewed_at} は ISO 8601 の日時にしてください。"
             ) from error
     if not isinstance(reviewed_at, dt.datetime):
-        raise ValueError("reviewed_at は日時か ISO 8601 の文字にしてください")
+        raise ValueError("reviewed_at は日時か ISO 8601 の文字にしてください。")
     if reviewed_at.utcoffset() is None:
         raise ValueError(
-            "reviewed_at は時差の付いた日時にしてください (時差が無いと, "
-            "どこの時刻か決められない)"
+            "reviewed_at は時差の付いた日時にしてください (時差が無いと、"
+            "どこの時刻か決められない)。"
         )
     text = reviewed_at.isoformat()
 
@@ -119,7 +119,7 @@ def row_key(result: Path, row: Any) -> str:
     # 異常の度合いの結果の summary の id の列
     meta_file = result / "result.yaml"
     if not meta_file.is_file():
-        raise FileNotFoundError(f"{result} に result.yaml がありません")
+        raise FileNotFoundError(f"{result} に result.yaml がありません。")
     meta = yaml.safe_load(meta_file.read_text(encoding="utf-8"))
     summary = (meta or {}).get("summary") if isinstance(meta, dict) else None
     if not isinstance(summary, dict) or not all(
@@ -127,7 +127,7 @@ def row_key(result: Path, row: Any) -> str:
     ):
         raise ValueError(
             f"{result} は異常スコアの結果ではありません (summary に id と "
-            "score がありません)"
+            "score がありません)。"
         )
 
     # 文字で比べる id の列の値 (列の無い結果は行の位置)
@@ -139,15 +139,15 @@ def row_key(result: Path, row: Any) -> str:
         ) or not 0 <= int(row) < len(frame):
             raise ValueError(
                 f"行の位置 {row} は 0 から {len(frame) - 1} の整数にして"
-                "ください (行の id の列の無い結果)"
+                "ください (行の id の列の無い結果)。"
             )
         key = str(int(row))
         return key
     if column not in frame.columns:
-        raise ValueError(f"予測の表に行の id の列 {column} がありません")
+        raise ValueError(f"予測の表に行の id の列 {column} がありません。")
     key = str(row)
     if key not in set(frame[column].dropna().astype(str)):
-        raise ValueError(f"予測の表に行の id {key} の行がありません")
+        raise ValueError(f"予測の表に行の id {key} の行がありません。")
 
     return key
 
@@ -219,12 +219,12 @@ def record_review(
     if judgment not in JUDGMENTS:
         raise ValueError(
             f"judgment は {' か '.join(JUDGMENTS)} にしてください (今は "
-            f"{judgment})"
+            f"{judgment})。"
         )
     if not isinstance(reviewer, str) or not reviewer.strip() or any(
         mark in reviewer for mark in ("\n", "\r")
     ):
-        raise ValueError("reviewer は空でなく改行の無い名前にしてください")
+        raise ValueError("reviewer は空でなく改行の無い名前にしてください。")
     when = review_time(reviewed_at)
     key = row_key(root, row)
 

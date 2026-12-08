@@ -66,7 +66,10 @@ def assert_same(
     """
     # 状態と理由と行動 (box は float32 の形と値) の一致
     assert result["status"] == expected["status"]
-    assert result["reasons"] == expected["reasons"]
+    # ML-Found の理由は「。」で閉じていないので, 閉じる前の文で比べる
+    assert [r.removesuffix("。") for r in result["reasons"]] == [
+        r.removesuffix("。") for r in expected["reasons"]
+    ]
     action = expected["action"]
     if isinstance(action, dict):
         assert isinstance(result["action"], np.ndarray)
@@ -285,7 +288,7 @@ def test_model_error_falls_back(tmp_path: Path) -> None:
     result = policy.act([0.0, 0.0, 0.0, 0.0])
     assert result == {
         "action": None, "status": "handover",
-        "reasons": ["モデルの計算の失敗 (RuntimeError: 壊れた)"]
+        "reasons": ["モデルの計算の失敗 (RuntimeError: 壊れた)。"]
     }
     assert policy.act("abc")["status"] == "handover"
 

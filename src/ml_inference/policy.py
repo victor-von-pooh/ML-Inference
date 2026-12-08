@@ -17,6 +17,7 @@ from ml_modelcontrol import build_model, load_spec
 from torch import nn
 
 from ml_inference.bundle import inside
+from ml_inference.sentences import inner
 from ml_inference.units import check_units
 
 # 読める方策の推論パッケージ (policy.json) の形のバージョン
@@ -100,7 +101,7 @@ def bounds_from_json(
         return bounds
     if not isinstance(items, list) or len(items) != size:
         raise ValueError(
-            f"{name} は要素が {size} 個のリストにしてください: {items!r}"
+            f"{name} は要素が {size} 個のリストにしてください: {items!r}。"
         )
 
     # 要素は有限の数か None だけ (nan, 無限大, 真偽値, 文字はエラー)
@@ -110,7 +111,7 @@ def bounds_from_json(
         )
         if value is not None and not (is_number and math.isfinite(value)):
             raise ValueError(
-                f"{name} の要素は有限の数か null にしてください: {value!r}"
+                f"{name} の要素は有限の数か null にしてください: {value!r}。"
             )
     bounds = np.array(
         [fill if value is None else float(value) for value in items],
@@ -160,31 +161,31 @@ def check_space(space: Any) -> None:
     """
     # 辞書であることと, 種類ごとに書ける項目だけであることの確認
     if not isinstance(space, dict):
-        raise ValueError(f"空間は辞書にしてください: {space!r}")
+        raise ValueError(f"空間は辞書にしてください: {space!r}。")
     if space.get("type") not in SPACE_KEYS:
-        raise ValueError(f"空間の type は discrete か box にしてください: {space}")
+        raise ValueError(f"空間の type は discrete か box にしてください: {space}。")
     unknown = sorted(set(space) - SPACE_KEYS[space["type"]])
     if unknown:
-        raise ValueError(f"空間に知らない項目 {unknown} があります: {space}")
+        raise ValueError(f"空間に知らない項目 {unknown} があります: {space}。")
 
     # 種類ごとに要る項目の確認 (discrete の start は省略で 0)
     if space["type"] == "discrete":
         if not is_int(space.get("n")) or space["n"] < 1:
-            raise ValueError(f"discrete の n は 1 以上の整数にしてください: {space}")
+            raise ValueError(f"discrete の n は 1 以上の整数にしてください: {space}。")
         space.setdefault("start", 0)
         if not is_int(space["start"]):
-            raise ValueError(f"discrete の start は整数にしてください: {space}")
+            raise ValueError(f"discrete の start は整数にしてください: {space}。")
         return
     shape = space.get("shape")
     if not isinstance(shape, list) or not all(
         is_int(size) and size >= 1 for size in shape
     ):
-        raise ValueError(f"box の shape は正の整数のリストにしてください: {space}")
+        raise ValueError(f"box の shape は正の整数のリストにしてください: {space}。")
     size = space_size(space)
     low = bounds_from_json(space.get("low"), size, -math.inf, "low")
     high = bounds_from_json(space.get("high"), size, math.inf, "high")
     if np.any(low > high):
-        raise ValueError(f"box の low が high より大きい要素があります: {space}")
+        raise ValueError(f"box の low が high より大きい要素があります: {space}。")
 
 
 def action_limits(
@@ -295,20 +296,20 @@ def check_guards(guards: Any, obs_space: dict, act_space: dict) -> None:
     """
     # 守りと外れたときの動きは辞書で, 書ける項目だけ
     if not isinstance(guards, dict):
-        raise ValueError(f"guards は辞書にしてください: {guards!r}")
+        raise ValueError(f"guards は辞書にしてください: {guards!r}。")
     unknown = sorted(set(guards) - GUARD_KEYS)
     if unknown:
-        raise ValueError(f"guards に知らない項目 {unknown} があります")
+        raise ValueError(f"guards に知らない項目 {unknown} があります。")
     fallback = guards.get("fallback")
     if not isinstance(fallback, dict):
-        raise ValueError(f"guards の fallback は辞書にしてください: {fallback!r}")
+        raise ValueError(f"guards の fallback は辞書にしてください: {fallback!r}。")
     unknown = sorted(set(fallback) - FALLBACK_KEYS)
     if unknown:
-        raise ValueError(f"fallback に知らない項目 {unknown} があります")
+        raise ValueError(f"fallback に知らない項目 {unknown} があります。")
 
     # 観測は box に限り, 止める条件の要素の数と向きを確認
     if obs_space["type"] != "box":
-        raise ValueError("観測の空間は box にしてください")
+        raise ValueError("観測の空間は box にしてください。")
     size = space_size(obs_space)
     low = bounds_from_json(
         guards.get("observation_low"), size, -math.inf, "observation_low"
@@ -317,7 +318,7 @@ def check_guards(guards: Any, obs_space: dict, act_space: dict) -> None:
         guards.get("observation_high"), size, math.inf, "observation_high"
     )
     if np.any(low > high):
-        raise ValueError("observation_low が observation_high より大きい要素があります")
+        raise ValueError("observation_low が observation_high より大きい要素があります。")
 
     # 行動の範囲は空間の中で, 空間の種類に合うものだけ
     if act_space["type"] == "discrete":
@@ -329,7 +330,7 @@ def check_guards(guards: Any, obs_space: dict, act_space: dict) -> None:
     if fallback.get("kind") not in FALLBACK_KINDS:
         raise ValueError(
             f"fallback は {sorted(FALLBACK_KINDS)} のどれかにしてください: "
-            f"{fallback.get('kind')!r}"
+            f"{fallback.get('kind')!r}。"
         )
 
 
@@ -357,7 +358,7 @@ def check_discrete_guards(guards: dict, act_space: dict) -> None:
     if guards.get("action_low") is not None or (
         guards.get("action_high") is not None
     ):
-        raise ValueError("discrete の行動には action_low と action_high を書けません")
+        raise ValueError("discrete の行動には action_low と action_high を書けません。")
     start = act_space["start"]
     valid = set(range(start, start + act_space["n"]))
     allowed = guards.get("allowed_actions")
@@ -368,7 +369,7 @@ def check_discrete_guards(guards: dict, act_space: dict) -> None:
     ):
         raise ValueError(
             f"allowed_actions は {sorted(valid)} の中から 1 つ以上にしてください: "
-            f"{allowed}"
+            f"{allowed}。"
         )
     fallback = guards["fallback"]
     if fallback.get("kind") == "action":
@@ -376,7 +377,7 @@ def check_discrete_guards(guards: dict, act_space: dict) -> None:
         usable = valid if allowed is None else set(allowed)
         if not is_int(action) or action not in usable:
             raise ValueError(
-                f"fallback の行動 {action!r} は選んでよい行動にしてください"
+                f"fallback の行動 {action!r} は選んでよい行動にしてください。"
             )
 
 
@@ -402,10 +403,10 @@ def check_box_guards(guards: dict, act_space: dict) -> None:
     """
     # 選んでよい行動は書けず, 範囲は空間の範囲の中
     if guards.get("allowed_actions") is not None:
-        raise ValueError("box の行動には allowed_actions を書けません")
+        raise ValueError("box の行動には allowed_actions を書けません。")
     low, high = action_limits(guards, act_space)
     if np.any(low > high):
-        raise ValueError("action_low が action_high より大きい要素があります")
+        raise ValueError("action_low が action_high より大きい要素があります。")
 
     # 決めた行動は範囲の中で, float32 でも範囲の中に表せること
     fallback = guards["fallback"]
@@ -414,18 +415,18 @@ def check_box_guards(guards: dict, act_space: dict) -> None:
     action = fallback.get("action")
     if not isinstance(action, list) or len(action) != low.size:
         raise ValueError(
-            f"fallback の行動は要素が {low.size} 個のリストにしてください"
+            f"fallback の行動は要素が {low.size} 個のリストにしてください。"
         )
     values = bounds_from_json(action, low.size, math.nan, "fallback")
     if not np.all(np.isfinite(values)) or np.any(
         (values < low) | (values > high)
     ):
         raise ValueError(
-            f"fallback の行動 {action} は行動の範囲の中にしてください"
+            f"fallback の行動 {action} は行動の範囲の中にしてください。"
         )
     if float32_inside(values, low, high) is None:
         raise ValueError(
-            f"fallback の行動 {action} は float32 で行動の範囲の中に表せません"
+            f"fallback の行動 {action} は float32 で行動の範囲の中に表せません。"
         )
 
 
@@ -449,21 +450,21 @@ def check_policy_spec(spec: Any) -> None:
     """
     # バージョンが無いものと新しいバージョンは, 守りを読み違えないように停止
     if not isinstance(spec, dict):
-        raise ValueError("policy.json は辞書にしてください")
+        raise ValueError("policy.json は辞書にしてください。")
     version = spec.get("format_version")
     if not is_int(version) or version < 1:
         raise ValueError(
-            "policy.json に format_version (1 以上の整数) がありません"
+            "policy.json に format_version (1 以上の整数) がありません。"
         )
     if version > POLICY_FORMAT_VERSION:
         raise ValueError(
             f"policy.json のバージョン {version} はこの ML-Inference が読めるバージョン "
-            f"{POLICY_FORMAT_VERSION} より新しいです. ML-Inference を新しく"
-            "してください (安全上の制約を読み違えないように止めます)"
+            f"{POLICY_FORMAT_VERSION} より新しいです。ML-Inference を新しく"
+            "してください (安全上の制約を読み違えないように止めます)。"
         )
     if spec.get("kind") != "policy":
         raise ValueError(
-            f"policy.json の kind は policy にしてください: {spec.get('kind')!r}"
+            f"policy.json の kind は policy にしてください: {spec.get('kind')!r}。"
         )
 
     # 出力の読み方と行動の空間の組み合わせ, 空間と守り
@@ -477,7 +478,7 @@ def check_policy_spec(spec: Any) -> None:
     if spec.get("head") != expected:
         raise ValueError(
             f"{act_space['type']} の行動の head は {expected} にしてください: "
-            f"{spec.get('head')!r}"
+            f"{spec.get('head')!r}。"
         )
     check_guards(spec.get("guards"), obs_space, act_space)
 
@@ -485,7 +486,7 @@ def check_policy_spec(spec: Any) -> None:
     if spec.get("weights") != WEIGHTS_FILE:
         raise ValueError(
             f"policy.json の weights は {WEIGHTS_FILE} にしてください: "
-            f"{spec.get('weights')!r}"
+            f"{spec.get('weights')!r}。"
         )
     digest = spec.get("weights_sha256")
     if not isinstance(digest, str) or len(digest) != 64 or not all(
@@ -493,7 +494,7 @@ def check_policy_spec(spec: Any) -> None:
     ):
         raise ValueError(
             "policy.json の weights_sha256 は 16 進の小文字 64 文字に"
-            f"してください: {digest!r}"
+            f"してください: {digest!r}。"
         )
 
 
@@ -517,7 +518,7 @@ def reject_constant(name: str) -> Any:
         常に (守りの範囲を黙って外さないため)
     """
     # 守りの範囲を黙って外さないための停止
-    raise ValueError(f"policy.json に {name} は書けません (制限なしは null)")
+    raise ValueError(f"policy.json に {name} は書けません (制限なしは null)。")
 
 
 def read_policy_spec(path: Union[str, Path]) -> dict[str, Any]:
@@ -575,14 +576,14 @@ def check_observation(spec: dict, observation: Any) -> list[str]:
         obs = raw.astype(np.float64)
     except (TypeError, ValueError, OverflowError) as exc:
         # 桁の大きな整数は float にできず OverflowError
-        reasons = [f"観測を数の配列にできない ({exc})"]
+        reasons = [f"観測を数の配列にできない ({inner(exc)})。"]
         return reasons
     if raw.dtype.kind not in NUMERIC_KINDS:
-        reasons = [f"観測が数の配列でない ({raw.dtype})"]
+        reasons = [f"観測が数の配列でない ({raw.dtype})。"]
         return reasons
     if obs.shape not in (tuple(obs_space["shape"]), (size,)):
         reasons = [
-            f"観測の形 {obs.shape} が {tuple(obs_space['shape'])} と違う"
+            f"観測の形 {obs.shape} が {tuple(obs_space['shape'])} と違う。"
         ]
         return reasons
 
@@ -592,7 +593,7 @@ def check_observation(spec: dict, observation: Any) -> list[str]:
     with np.errstate(over="ignore"):
         obs32 = obs.astype(np.float32)
     if not np.all(np.isfinite(obs)) or not np.all(np.isfinite(obs32)):
-        reasons = ["観測に有限でない値がある (float32 での丸めも含む)"]
+        reasons = ["観測に有限でない値がある (float32 での丸めも含む)。"]
         return reasons
 
     # 止める条件の範囲の外の要素 (範囲は元の値で比べる)
@@ -605,7 +606,7 @@ def check_observation(spec: dict, observation: Any) -> list[str]:
     )
     outside = np.nonzero((obs < low) | (obs > high))[0]
     reasons = [
-        f"観測の要素 {int(index)} が範囲の外 ({obs[index]:.6g})"
+        f"観測の要素 {int(index)} が範囲の外 ({obs[index]:.6g})。"
         for index in outside
     ]
 
@@ -638,7 +639,7 @@ def to_action(spec: dict, value: Any) -> Union[int, np.ndarray]:
         np.asarray(value, dtype=np.float64), low, high
     )
     if inside_values is None:
-        raise ValueError(f"行動 {value} は float32 で範囲の中に表せません")
+        raise ValueError(f"行動 {value} は float32 で範囲の中に表せません。")
     action = inside_values.reshape(act_space["shape"])
 
     return action
@@ -694,7 +695,7 @@ def guard_discrete(spec: dict, scores: np.ndarray) -> dict[str, Any]:
     if scores.size != act_space["n"]:
         result = fallback_result(
             spec,
-            [f"モデルの出力の大きさ {scores.size} が {act_space['n']} と違う"]
+            [f"モデルの出力の大きさ {scores.size} が {act_space['n']} と違う。"]
         )
         return result
 
@@ -711,7 +712,7 @@ def guard_discrete(spec: dict, scores: np.ndarray) -> dict[str, Any]:
     action = int(np.argmax(masked)) + start
     result = {
         "action": action, "status": "clipped",
-        "reasons": [f"行動 {best} は選んでよい行動でない"]
+        "reasons": [f"行動 {best} は選んでよい行動でない。"]
     }
 
     return result
@@ -738,7 +739,7 @@ def guard_box(spec: dict, values: np.ndarray) -> dict[str, Any]:
     low, high = action_limits(spec["guards"], act_space)
     if values.size != low.size:
         result = fallback_result(
-            spec, [f"モデルの出力の大きさ {values.size} が {low.size} と違う"]
+            spec, [f"モデルの出力の大きさ {values.size} が {low.size} と違う。"]
         )
         return result
 
@@ -747,13 +748,13 @@ def guard_box(spec: dict, values: np.ndarray) -> dict[str, Any]:
     inside_values = float32_inside(clipped, low, high)
     if inside_values is None:
         result = fallback_result(
-            spec, ["clip した行動が float32 で有限な範囲の中に表せない"]
+            spec, ["clip した行動が float32 で有限な範囲の中に表せない。"]
         )
         return result
     changed = np.nonzero(clipped != values)[0]
     reasons = [
         f"行動の要素 {int(index)} を {values[index]:.6g} から "
-        f"{clipped[index]:.6g} に clip"
+        f"{clipped[index]:.6g} に clip。"
         for index in changed
     ]
     result = {
@@ -796,10 +797,10 @@ def apply_guards(
     try:
         values = np.asarray(output, dtype=np.float64).reshape(-1)
     except (TypeError, ValueError, OverflowError) as exc:
-        result = fallback_result(spec, [f"モデルの出力を数にできない ({exc})"])
+        result = fallback_result(spec, [f"モデルの出力を数にできない ({inner(exc)})。"])
         return result
     if not np.all(np.isfinite(values)):
-        result = fallback_result(spec, ["モデルの出力に有限でない値がある"])
+        result = fallback_result(spec, ["モデルの出力に有限でない値がある。"])
         return result
 
     # 空間の種類ごとに, 行動の範囲を当てて決める
@@ -853,7 +854,7 @@ class GuardedPolicy:
                 output = self.model(obs.unsqueeze(0))[0]
         except Exception as exc:
             result = fallback_result(
-                self.spec, [f"モデルの計算の失敗 ({type(exc).__name__}: {exc})"]
+                self.spec, [f"モデルの計算の失敗 ({type(exc).__name__}: {inner(exc)})。"]
             )
             return result
         result = apply_guards(
@@ -917,14 +918,14 @@ def policy_model(directory: Path, spec: dict) -> nn.Module:
     if not isinstance(relative, str) or not relative:
         raise ValueError(
             "policy.json の metadata.model.spec (方策パッケージにコピーしたモデルの定義の"
-            "場所) がありません. 書き出したときと同じ組み立てのモデルを "
+            "場所) がありません。書き出したときと同じ組み立てのモデルを "
             "model に渡してください (クラスの名前からはコードを読み込み"
-            "ません)"
+            "ません)。"
         )
     location = inside(directory, relative)
     if not location.is_file():
         raise ValueError(
-            f"metadata.model.spec の {relative} はファイルではありません"
+            f"metadata.model.spec の {relative} はファイルではありません。"
         )
     definition = load_spec(location)
 
@@ -934,7 +935,7 @@ def policy_model(directory: Path, spec: dict) -> nn.Module:
     if len(inputs) != 1 or len(outputs) != 1:
         raise ValueError(
             f"方策のモデルの定義は入力と出力を 1 つずつにしてください "
-            f"(入力 {len(inputs)} つ, 出力 {len(outputs)} つ)"
+            f"(入力 {len(inputs)} つ、出力 {len(outputs)} つ)。"
         )
     check_units(definition)
     model = build_model(definition, seed=0, load_weights=False)
@@ -978,7 +979,7 @@ def load_policy(
     if file_sha256(weights) != spec["weights_sha256"]:
         raise ValueError(
             f"{spec['weights']} の sha256 が policy.json と違います "
-            "(書き出した後に重みが変わっています)"
+            "(書き出した後に重みが変わっています)。"
         )
     state = torch.load(weights, map_location="cpu", weights_only=True)
 
@@ -991,14 +992,14 @@ def load_policy(
         loaded = model.load_state_dict(state, strict=False)
     except RuntimeError as error:
         raise ValueError(
-            f"{spec['weights']} の重みの形がモデルと合いません ({error}). "
-            "書き出したときと同じ組み立てのモデルを使ってください"
+            f"{spec['weights']} の重みの形がモデルと合いません ({inner(error)})。"
+            "書き出したときと同じ組み立てのモデルを使ってください。"
         ) from error
     if loaded.missing_keys:
         raise ValueError(
             f"{spec['weights']} にモデルの重み "
-            f"{', '.join(loaded.missing_keys)} がありません. 書き出した"
-            "ときと同じ組み立てのモデルを使ってください"
+            f"{'、'.join(loaded.missing_keys)} がありません。書き出した"
+            "ときと同じ組み立てのモデルを使ってください。"
         )
     policy = GuardedPolicy(model, spec, sorted(loaded.unexpected_keys))
 

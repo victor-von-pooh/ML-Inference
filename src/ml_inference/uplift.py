@@ -24,6 +24,7 @@ from ml_inference.bundle import (
 )
 from ml_inference.conclude import NO_PREDICTION, is_number, plain
 from ml_inference.grouping import read_table
+from ml_inference.sentences import inner
 from ml_inference.units import check_units
 
 # 実験の中の成果物 (ML-Quest の効果の見積もりの骨組みが書く名前)
@@ -89,7 +90,7 @@ UPLIFT_FRAME_COLUMNS = ("status", "reason", "effect", "treated", "control",
                         "rank")
 
 # 効果が数でない行の理由
-NOT_FINITE = "効果が数ではありません"
+NOT_FINITE = "効果が数ではありません。"
 
 # 結論に並べる効果の高い行の数
 TOP_ROWS = 10
@@ -138,7 +139,7 @@ def check_scale(outcome: Any, scale: Any) -> list[str]:
     # 0 と 1 は null, 量は有限の mean と正の std
     if outcome == "binary":
         errors = [] if scale is None else [
-            "結果が 0 と 1 の scale は null にしてください"
+            "結果が 0 と 1 の scale は null にしてください。"
         ]
         return errors
     good = isinstance(scale, dict) and all(
@@ -146,7 +147,7 @@ def check_scale(outcome: Any, scale: Any) -> list[str]:
         for key in ("mean", "std")
     ) and scale["std"] > 0
     errors = [] if good else [
-        "量の結果の scale は有限の mean と 0 より大きい std にしてください"
+        "量の結果の scale は有限の mean と 0 より大きい std にしてください。"
     ]
 
     return errors
@@ -168,39 +169,39 @@ def check_estimator(estimator: Any) -> list[str]:
     """
     # バージョン, 鍵, 決め方, 結果の種類
     if not isinstance(estimator, dict):
-        return ["効果の決め方が辞書ではありません"]
+        return ["効果の決め方が辞書ではありません。"]
     version = estimator.get("format_version")
     if version != ESTIMATOR_VERSION:
         return [f"効果の決め方のバージョン {version} は読めません (バージョン "
-                f"{ESTIMATOR_VERSION} だけ)"]
-    errors = [f"効果の決め方に {key} がありません"
+                f"{ESTIMATOR_VERSION} だけ)。"]
+    errors = [f"効果の決め方に {key} がありません。"
               for key in ESTIMATOR_KEYS if key not in estimator]
     if errors:
         return errors
     if estimator["learner"] not in LEARNERS:
-        errors.append(f"learner は {', '.join(LEARNERS)} にしてください")
+        errors.append(f"learner は {'、'.join(LEARNERS)} にしてください。")
     outcome = estimator["outcome"]
     if not isinstance(outcome, str) or outcome not in OUTCOME_LINKS:
-        errors.append(f"outcome は {', '.join(OUTCOME_LINKS)} のどちらか"
-                      "にしてください")
+        errors.append(f"outcome は {'、'.join(OUTCOME_LINKS)} のどちらか"
+                      "にしてください。")
 
     # 列, 行の id と処置の列, ファイルの名前, 配る数の上限と K
     features = estimator["features"]
     if not isinstance(features, list) or not features or not all(
         isinstance(name, str) and name for name in features
     ) or len(set(features)) != len(features):
-        errors.append("features は重ならない列の名前の並びにしてください")
+        errors.append("features は重ならない列の名前の並びにしてください。")
     for key in ("id", "treatment"):
         if not isinstance(estimator[key], str) or not estimator[key]:
-            errors.append(f"{key} は列の名前にしてください")
+            errors.append(f"{key} は列の名前にしてください。")
     for key in ("recipe", "effects"):
         if not isinstance(estimator[key], str) or not estimator[key]:
-            errors.append(f"{key} はファイルの名前にしてください")
+            errors.append(f"{key} はファイルの名前にしてください。")
     budget = estimator["budget"]
     if budget is not None and not is_whole(budget, 1):
-        errors.append("budget は null か 1 以上の整数にしてください")
+        errors.append("budget は null か 1 以上の整数にしてください。")
     if not is_share(estimator["k"]):
-        errors.append("k は 0 より大きく 1 以下の数にしてください")
+        errors.append("k は 0 より大きく 1 以下の数にしてください。")
 
     # モデルの名前 (効果の決め方ごと) と結果の予測にする決まり, 標準化,
     # 学習用の行の分布
@@ -211,14 +212,14 @@ def check_estimator(estimator: Any) -> list[str]:
         isinstance(model.get(key), str) and model[key] for key in keys
     )):
         errors.append(f"learner が {learner} の model は "
-                      f"{', '.join(keys)} の名前にしてください")
+                      f"{'、'.join(keys)} の名前にしてください。")
     elif isinstance(model, dict) and isinstance(outcome, str) and (
         outcome in OUTCOME_LINKS
     ) and (
         model.get("link") != OUTCOME_LINKS[outcome]
     ):
         errors.append(f"結果の種類 {outcome} の model.link は "
-                      f"{OUTCOME_LINKS[outcome]} にしてください")
+                      f"{OUTCOME_LINKS[outcome]} にしてください。")
     if isinstance(outcome, str) and outcome in OUTCOME_LINKS:
         errors.extend(check_scale(outcome, estimator["scale"]))
     train = estimator["train"]
@@ -226,8 +227,8 @@ def check_estimator(estimator: Any) -> list[str]:
         is_number(train.get(key)) and math.isfinite(train[key])
         for key in TRAIN_KEYS
     ):
-        errors.append(f"train は {', '.join(TRAIN_KEYS)} の数にして"
-                      "ください")
+        errors.append(f"train は {'、'.join(TRAIN_KEYS)} の数にして"
+                      "ください。")
 
     return errors
 
@@ -255,15 +256,15 @@ def read_estimator(path: Path) -> dict:
     """
     # JSON の外の NaN と Infinity もエラー
     if not path.is_file():
-        raise FileNotFoundError(f"効果の決め方 {path} がありません")
+        raise FileNotFoundError(f"効果の決め方 {path} がありません。")
     try:
         estimator = json.loads(path.read_text(encoding="utf-8"),
                                parse_constant=refuse_constant)
     except ValueError as error:
-        raise ValueError(f"{path} を読めません ({error})") from error
+        raise ValueError(f"{path} を読めません ({inner(error)})。") from error
     errors = check_estimator(estimator)
     if errors:
-        raise ValueError(f"{path} のエラー: " + " / ".join(errors))
+        raise ValueError(f"{path} のエラー: " + "".join(errors))
 
     return estimator
 
@@ -291,14 +292,14 @@ def read_recipe(path: Path) -> dict:
     """
     # 手順の並びを持つ, task が uplift のレシピ
     if not path.is_file():
-        raise FileNotFoundError(f"前処理のレシピ {path} がありません")
+        raise FileNotFoundError(f"前処理のレシピ {path} がありません。")
     recipe = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(recipe, dict) or recipe.get("task") != "uplift" or (
         not isinstance(recipe.get("steps"), list)
     ):
         raise ValueError(
             f"{path} は介入の記録の表のレシピ (task: uplift と steps) では"
-            "ありません"
+            "ありません。"
         )
 
     return recipe
@@ -330,18 +331,18 @@ def read_effects(path: Path, key: str) -> pd.DataFrame:
     """
     # 行の id は文字 (先頭の 0 などを残すため)
     if not path.is_file():
-        raise FileNotFoundError(f"行ごとの効果の表 {path} がありません")
+        raise FileNotFoundError(f"行ごとの効果の表 {path} がありません。")
     effects = pd.read_csv(path, dtype={key: str}, keep_default_na=False,
                           na_values=[""])
     expected = [key, *EFFECTS_COLUMNS]
     if list(effects.columns) != expected:
         raise ValueError(
-            f"{path} の列は {', '.join(expected)} にしてください (今は "
-            f"{', '.join(map(str, effects.columns))})"
+            f"{path} の列は {'、'.join(expected)} にしてください (今は "
+            f"{'、'.join(map(str, effects.columns))})。"
         )
     values = pd.to_numeric(effects["effect"], errors="coerce")
     if not np.isfinite(values.to_numpy(dtype=np.float64)).all():
-        raise ValueError(f"{path} の effect に数でない値があります")
+        raise ValueError(f"{path} の effect に数でない値があります。")
     effects["effect"] = values.astype(np.float64)
 
     return effects
@@ -371,7 +372,7 @@ def read_json(path: Path) -> Any:
         table = json.loads(path.read_text(encoding="utf-8"),
                            parse_constant=refuse_constant)
     except ValueError as error:
-        raise ValueError(f"{path} を読めません ({error})") from error
+        raise ValueError(f"{path} を読めません ({inner(error)})。") from error
 
     return table
 
@@ -476,7 +477,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     # 効果の決め方, レシピ, 行ごとの効果, 評価
     root = Path(run).expanduser().resolve()
     if not root.is_dir():
-        raise ValueError(f"実験のディレクトリ {root} がありません")
+        raise ValueError(f"実験のディレクトリ {root} がありません。")
     estimator = read_estimator(root / ESTIMATOR_FILE)
     recipe_file = inside(root, estimator["recipe"])
     recipe = read_recipe(recipe_file)
@@ -486,13 +487,13 @@ def run_sources(run: Union[str, Path]) -> dict:
     # 効果のモデルの重みと定義 (仮のモデルで学習した実験は定義無し)
     weights = root / "final_model.pt"
     if not weights.is_file():
-        raise ValueError(f"重み {weights} がありません")
+        raise ValueError(f"重み {weights} がありません。")
     spec = root / "model_spec.yaml"
     if not spec.is_file():
         raise ValueError(
             f"モデルの定義 {spec} がありません (仮のモデル "
-            "PlaceholderModel で学習した実験は推論パッケージにできません. 定義を"
-            "置いて学習し直してください)"
+            "PlaceholderModel で学習した実験は推論パッケージにできません)。定義を"
+            "置いて学習し直してください。"
         )
     sources = {
         "root": root, "estimator": estimator, "recipe_file": recipe_file,
@@ -545,36 +546,36 @@ def check_uplift_info(info: dict) -> list[str]:
                    if value == version)
     uplift = info.get("uplift")
     if not isinstance(uplift, dict):
-        return [f"バージョン {version} の推論パッケージには uplift が必要です"]
+        return [f"バージョン {version} の推論パッケージには uplift が必要です。"]
     keys = uplift_keys(learner)
-    errors = [f"uplift に {key} がありません"
+    errors = [f"uplift に {key} がありません。"
               for key in keys if key not in uplift]
     unknown = [str(key) for key in uplift if key not in keys]
     if unknown:
         errors.append(f"uplift に知らない項目があります: "
-                      f"{', '.join(unknown)}")
+                      f"{'、'.join(unknown)}。")
     if info.get("role") != "effect":
         errors.append(f"バージョン {version} の推論パッケージの役割は effect (効果を"
-                      "見積もる) にしてください")
+                      "見積もる) にしてください。")
     if errors:
         return errors
     if uplift["learner"] != learner:
         errors.append(f"バージョン {version} の推論パッケージの uplift.learner は {learner} "
-                      "にしてください")
+                      "にしてください。")
 
     # 結果の種類, ファイルの名前, 配る数の上限と K
     if not isinstance(uplift["outcome"], str) or uplift["outcome"] not in (
         OUTCOME_LINKS
     ):
-        errors.append(f"uplift.outcome は {', '.join(OUTCOME_LINKS)} の"
-                      "どちらかにしてください")
+        errors.append(f"uplift.outcome は {'、'.join(OUTCOME_LINKS)} の"
+                      "どちらかにしてください。")
     for key in ("estimator", "recipe"):
         if not isinstance(uplift[key], str) or not uplift[key]:
-            errors.append(f"uplift.{key} はファイルの名前にしてください")
+            errors.append(f"uplift.{key} はファイルの名前にしてください。")
     if uplift["budget"] is not None and not is_whole(uplift["budget"], 1):
-        errors.append("uplift.budget は null か 1 以上の整数にしてください")
+        errors.append("uplift.budget は null か 1 以上の整数にしてください。")
     if not is_share(uplift["k"]):
-        errors.append("uplift.k は 0 より大きく 1 以下の数にしてください")
+        errors.append("uplift.k は 0 より大きく 1 以下の数にしてください。")
 
     return errors
 
@@ -629,7 +630,7 @@ def check_uplift_spec(spec: dict, estimator: dict) -> None:
     if not isinstance(inputs, dict) or list(inputs) != [names["input"]]:
         raise ValueError(
             f"効果のモデルの入力は {names['input']} の 1 つにしてください "
-            f"(今は {', '.join(map(str, inputs)) or '無し'})"
+            f"(今は {'、'.join(map(str, inputs)) or '無し'})。"
         )
     item = inputs[names["input"]]
     shape = item.get("shape") if isinstance(item, dict) else None
@@ -640,8 +641,8 @@ def check_uplift_spec(spec: dict, estimator: dict) -> None:
         what = ("見積もりに使う列の数と処置の列の 1 の和"
                 if estimator["learner"] == SINGLE else "見積もりに使う列の数")
         raise ValueError(
-            f"効果のモデルの入力 {names['input']} の幅 {shape[-1]} が, "
-            f"{what} {width} と違います"
+            f"効果のモデルの入力 {names['input']} の幅 {shape[-1]} が、"
+            f"{what} {width} と違います。"
         )
 
     # 出力に処置したときとしないときの予測 (s_learner は結果の予測)
@@ -650,8 +651,8 @@ def check_uplift_spec(spec: dict, estimator: dict) -> None:
             if names[key] not in outputs]
     if lost:
         raise ValueError(
-            f"効果のモデルの出力に {', '.join(lost)} がありません (出力: "
-            f"{', '.join(map(str, outputs)) or '無し'})"
+            f"効果のモデルの出力に {'、'.join(lost)} がありません (出力: "
+            f"{'、'.join(map(str, outputs)) or '無し'})。"
         )
 
 
@@ -718,7 +719,7 @@ def chunk_outputs(model: Any, chunk: torch.Tensor, estimator: dict) -> dict:
     if estimator["learner"] != SINGLE:
         outputs = model(**{names["input"]: chunk})
         if not isinstance(outputs, dict):
-            raise ValueError("効果のモデルの出力が名前の辞書ではありません")
+            raise ValueError("効果のモデルの出力が名前の辞書ではありません。")
         found = {key: (names[key], outputs[names[key]])
                  for key in ("treated", "control")}
         return found
@@ -788,7 +789,7 @@ def raw_outputs(
                         raise ValueError(
                             f"予測 {label} の形 {tuple(value.shape)} "
                             f"が ({len(chunk)},) か ({len(chunk)}, 1) では"
-                            "ありません"
+                            "ありません。"
                         )
                     pairs[key].append(value.reshape(-1).cpu())
     finally:
@@ -982,7 +983,7 @@ def effect_check(
     key = id_column(bundle, prediction)
     if key is None:
         note = (f"元の表に行の id の列 {bundle.info['uplift']['id']} が"
-                "無いので, 推論パッケージの効果を実験の効果と比べません")
+                "無いので、推論パッケージの効果を実験の効果と比べません。")
         found = (None, [note])
         return found
     expected = sources["effects"]
@@ -993,8 +994,8 @@ def effect_check(
     ids = ok[key].astype(str)
     matched = ids.isin(known.index).to_numpy()
     if not matched.any():
-        note = ("元の表の行の id が実験の行ごとの効果の表に無いので, 推論パッケージ"
-                "の効果を実験の効果と比べません")
+        note = ("元の表の行の id が実験の行ごとの効果の表に無いので、推論パッケージ"
+                "の効果を実験の効果と比べません。")
         found = (None, [note])
         return found
 
@@ -1009,15 +1010,15 @@ def effect_check(
     notes = []
     if agreement < AGREEMENT:
         notes.append(
-            f"元の表を推論パッケージで出した効果が, 実験の効果と "
+            f"元の表を推論パッケージで出した効果が、実験の効果と "
             f"{agreement * 100:.1f} % の行でしか同じになりません (前処理の"
-            "レシピか重みが学習と違う可能性があります)"
+            "レシピか重みが学習と違う可能性があります)。"
         )
     if check["rows"] < len(expected):
         notes.append(
-            f"実験の行ごとの効果の {len(expected):,} 行のうち, 比べたのは"
-            f" {check['rows']:,} 行です (元の表に無い行か, 効果を出せない"
-            "行があります)"
+            f"実験の行ごとの効果の {len(expected):,} 行のうち、比べたのは"
+            f" {check['rows']:,} 行です (元の表に無い行か、効果を出せない"
+            "行があります)。"
         )
     found = (check, notes)
 
@@ -1052,7 +1053,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
         bundle.cache["uplift_estimator"], batch_size, "cpu"
     )
     if not (np.isfinite(treated).all() and np.isfinite(control).all()):
-        raise ValueError("0 の行の 2 つの予測が数ではありません")
+        raise ValueError("0 の行の 2 つの予測が数ではありません。")
 
 
 def section_names(estimator: dict) -> dict:
@@ -1173,11 +1174,11 @@ def make_uplift_bundle(
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
-            raise FileExistsError(f"{final} は既にあります")
+            raise FileExistsError(f"{final} は既にあります。")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません。")
     if batch_size < 1:
-        raise ValueError("batch_size は 1 以上にしてください")
+        raise ValueError("batch_size は 1 以上にしてください。")
 
     # 実験の成果物と, モデルの入力と出力の約束
     sources = run_sources(run)
@@ -1296,8 +1297,8 @@ def check_uplift_bundle(bundle: Bundle) -> None:
                 if uplift[key] != value]
     if mismatch:
         raise ValueError(
-            f"uplift の {', '.join(mismatch)} が効果の決め方 "
-            f"{uplift['estimator']} と違います"
+            f"uplift の {'、'.join(mismatch)} が効果の決め方 "
+            f"{uplift['estimator']} と違います。"
         )
     bundle.cache["uplift_estimator"] = estimator
     bundle.cache["uplift_dataset"] = uplift_dataset(bundle.path, recipe,
@@ -1657,8 +1658,8 @@ def measure(
     effects = ok["effect"].to_numpy(dtype=np.float64)[use]
     t, y = t[use], y[use]
     if not (t == 1).any() or not (t == 0).any():
-        found = (None, "渡した表の処置と結果では, 処置群か対照群の行が"
-                 "無いので, 効果の見積もりの評価を数え直さない")
+        found = (None, "渡した表の処置と結果では、処置群か対照群の行が"
+                 "無いので、効果の見積もりの評価を数え直さない。")
         return found
     k = float(bundle.info["uplift"]["k"])
     lift = uplift_at_k(effects, t, y, k)
@@ -1717,14 +1718,14 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     """
     # 評価の無い実験の, 分布と上位の行を見る文
     if not evaluations:
-        sentences = ["実験の評価が無いので, 効果の分布と上位の行を見て"
-                     "確認する"]
+        sentences = ["実験の評価が無いので、効果の分布と上位の行を見て"
+                     "確認する。"]
         return sentences
     sentences = [
-        f"{SPLIT_NAMES.get(split, split)}の Qini の係数 {row['qini']:.3f}, "
+        f"{SPLIT_NAMES.get(split, split)}の Qini の係数 {row['qini']:.3f}、"
         f"{lift_text(row['uplift_at_k'], row['k'])} (分割の全ての行の結果の"
-        f"差 {row['effect']:.3g}. 処置 {row['treated']} 行 / 対照 "
-        f"{row['control']} 行)"
+        f"差 {row['effect']:.3g}、処置 {row['treated']} 行 / 対照 "
+        f"{row['control']} 行)。"
         for split, row in evaluations.items()
     ]
 
@@ -1771,34 +1772,34 @@ def conclude_uplift(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
     # 件数, 分布, 上位 K 割, 実験の評価, 数え直しの文
     head = (f"{summary['rows']:,} 行のうち {summary['predicted']:,} 行の"
-            "効果 (処置したときの結果 − しないときの結果. "
+            "効果 (処置したときの結果 − しないときの結果、"
             f"{EFFECT_NAMES[uplift['outcome']]}) を見積もった")
     if summary["skipped"]:
         head += f" ({summary['skipped']:,} 行は出せず)"
-    sentences = [head]
+    sentences = [f"{head}。"]
     found = summary["distribution"]
     if found is not None:
         positive = int((effects > 0).sum())
         sentences.append(
-            f"効果の中央 {found['p50']:.3g}, 10 % 点 {found['p10']:.3g}, "
-            f"90 % 点 {found['p90']:.3g}, 平均 {found['mean']:.3g}. 効果が"
+            f"効果の中央 {found['p50']:.3g}、10 % 点 {found['p10']:.3g}、"
+            f"90 % 点 {found['p90']:.3g}、平均 {found['mean']:.3g}。効果が"
             f" 0 より大きい行は {positive:,} 行 "
-            f"({found['positive'] * 100:.1f} %)"
+            f"({found['positive'] * 100:.1f} %)。"
         )
     top = summary["top_k"]
     if top is not None:
         sentences.append(
             f"効果の高い上位 {top['k'] * 100:g} % ({top['rows']:,} 行) の"
-            f"効果の平均 {top['mean']:.3g}, 最も低い効果 "
-            f"{top['lowest']:.3g}"
+            f"効果の平均 {top['mean']:.3g}、最も低い効果 "
+            f"{top['lowest']:.3g}。"
         )
     sentences.extend(evaluation_sentences(uplift["evaluations"]))
     if measured is not None:
         sentences.append(
             f"渡した表の処置と結果で数えた Qini の係数 {measured['qini']:.3f}"
-            f", {lift_text(measured['uplift_at_k'], measured['k'])} (処置 "
-            f"{measured['treated']:,} 行 / 対照 {measured['control']:,} 行. "
-            "配る相手を無作為に分けた記録でだけ効果の確認になる)"
+            f"、{lift_text(measured['uplift_at_k'], measured['k'])} (処置 "
+            f"{measured['treated']:,} 行 / 対照 {measured['control']:,} 行)。"
+            "配る相手を無作為に分けた記録でだけ効果の確認になる。"
         )
     elif unmeasured is not None:
         sentences.append(unmeasured)
@@ -1824,14 +1825,14 @@ def check_uplift_decision(decision: dict) -> list[str]:
     """
     # 配る判断の型と書ける項目 (type, budget)
     if decision.get("type") != "treat":
-        return ["効果の推論パッケージの意思決定は配る判断 (type: treat) だけです"]
+        return ["効果の推論パッケージの意思決定は配る判断 (type: treat) だけです。"]
     errors = [
         f"効果の推論パッケージの配る判断に書けない項目です: {key} (書けるのは type "
-        "と budget だけ. 効果の高い順に上限まで配るので損の値は使わない)"
+        "と budget だけ)。効果の高い順に上限まで配るので損の値は使わない。"
         for key in decision if key not in TREAT_KEYS
     ]
     if not is_whole(decision.get("budget"), 1):
-        errors.append("budget (配る数の上限) は 1 以上の整数にしてください")
+        errors.append("budget (配る数の上限) は 1 以上の整数にしてください。")
 
     return errors
 
@@ -1869,9 +1870,9 @@ def decide_uplift(
     missing = [c for c in ("status", "effect")
                if c not in prediction.columns]
     if missing:
-        errors.append(f"予測の表に {', '.join(missing)} の列がありません")
+        errors.append(f"予測の表に {'、'.join(missing)} の列がありません。")
     if errors:
-        raise ValueError("意思決定の決め方のエラー: " + " / ".join(errors))
+        raise ValueError("意思決定の決め方のエラー: " + "".join(errors))
 
     # 予測した行の効果の高い順 (同じ効果は前の行が先) の, 上限までの効果
     # が正の行
@@ -1901,26 +1902,26 @@ def decide_uplift(
     # 前提, 配る件数と効果の下限と和, 上限で配らない行と効果が 0 以下の
     # 行の文 (前提は notes にも)
     notes = [
-        "効果は処置したときとしないときの 2 つの予測の差の見積もりで, 処置を"
+        "効果は処置したときとしないときの 2 つの予測の差の見積もりで、処置を"
         "無作為に配った記録を前提にしている (配る相手を選んだ記録から学ぶと"
-        "偏る)",
-        "配った効果は, 配る相手を無作為に分けた試験で確認する (機械学習の"
-        "結果は判断の材料)",
-        "配る数は損得のしきい値でなく, 配る数の上限で決めた",
+        "偏る)。",
+        "配った効果は、配る相手を無作為に分けた試験で確認する (機械学習の"
+        "結果は判断の材料)。",
+        "配る数は損得のしきい値でなく、配る数の上限で決めた。",
     ]
     sentence = (f"効果の高い順に {summary['acted']:,} 件に配る (配る数の"
                 f"上限 {budget:,} 件)")
     if summary["lowest"] is not None:
-        sentence += (f". 配る行の効果は {summary['lowest']:.3g} 以上で, 効果"
+        sentence += (f"。配る行の効果は {summary['lowest']:.3g} 以上で、効果"
                      f"の和は {summary['gain']:.3g} (見積もりで増える結果)")
-    sentences = [*notes, sentence]
+    sentences = [*notes, f"{sentence}。"]
     if summary["left_positive"]:
         sentences.append(f"効果が正なのに上限で配らない行が "
-                         f"{summary['left_positive']:,} 行ある")
+                         f"{summary['left_positive']:,} 行ある。")
     if summary["nonpositive"]:
         sentences.append(f"効果が 0 以下の {summary['nonpositive']:,} 行は"
                          "上限の中でも配らない (見積もりでは配っても結果が"
-                         "増えない)")
+                         "増えない)。")
     result = {"frame": frame, "summary": summary, "sentences": sentences,
               "notes": notes, "decision": decision}
 

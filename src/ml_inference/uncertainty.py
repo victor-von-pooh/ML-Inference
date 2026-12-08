@@ -343,7 +343,7 @@ def fit_column_calibration(
         frames["valid"]
     ) == 0:
         raise ValueError(
-            "確率の補正には, 目的変数の列のある検証用の分割 (valid) が必要です"
+            "確率の補正には、目的変数の列のある検証用の分割 (valid) が必要です。"
         )
     rows = min(len(dataset.arrays("valid")[1]), UNCERTAINTY_ROWS)
     columns, answers = split_outputs(bundle, dataset, "valid", rows)

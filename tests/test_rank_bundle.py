@@ -10,7 +10,7 @@ import yaml
 from ml_modelcontrol import build_model, load_example
 
 import ml_inference.bundle as bundle_module
-from ml_inference.ranking import top_of
+from ml_inference.ranking import NOTHING_LEFT, OLD_NOTHING_LEFT, top_of
 from ml_inference import (
     describe_bundle, infer, load_bundle, make_bundle, make_rank_bundle,
     predict, rank_metrics, read_result, write_result
@@ -203,7 +203,7 @@ def test_predict_rank(tmp_path: Path, rank_run: Path) -> None:
     skipped = frame[frame["status"] == "skipped"]
     assert len(skipped) == 2
     assert "番号の表に無い" in skipped["reason"].iloc[0]
-    assert skipped["reason"].iloc[1] == "利用者が空です"
+    assert skipped["reason"].iloc[1] == "利用者が空です。"
     assert skipped["rank"].isna().all() and skipped["score"].isna().all()
     assert list(frame.columns) == ["user", "status", "reason", "rank",
                                    "item", "score"]
@@ -283,7 +283,7 @@ def test_infer_and_result(tmp_path: Path, rank_run: Path) -> None:
     assert result["source"] == "利用者 3 人"
     assert result["summary"] == {"rows": 3, "predicted": 2, "skipped": 1,
                                  "k": 2, "excluded": True}
-    assert "前に反応したアイテムは除いて並べた" in result["sentences"]
+    assert "前に反応したアイテムは除いて並べた。" in result["sentences"]
     assert list(result["frame"]["decision"]) == ["", "", "", "",
                                                  "予測なし"]
 
@@ -567,6 +567,13 @@ def test_metrics_match_skeleton(tmp_path: Path, rank_run: Path) -> None:
     alone = rank_metrics(tmp_path / "bundle", frame[frame["user"] == 103],
                          pd.DataFrame({"user": [103], "item": ["i0"]}))
     assert alone == {"users": 1, "k": 3, "recall_at_k": 0.0, "ndcg": 0.0}
+
+    # 句読点をそろえる前に保存した結果 (古い理由の文) でも同じに数える
+    old = frame[frame["user"] == 103].copy()
+    assert (old["reason"] == NOTHING_LEFT).all()
+    old["reason"] = OLD_NOTHING_LEFT
+    assert rank_metrics(tmp_path / "bundle", old, pd.DataFrame(
+        {"user": [103], "item": ["i0"]})) == alone
 
     # 書き出して読み直した表は attrs が無いので, 最大の順位が K
     root = write_result(infer(tmp_path / "bundle", USERS, k=2),

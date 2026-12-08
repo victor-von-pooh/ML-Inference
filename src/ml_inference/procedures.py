@@ -166,10 +166,10 @@ def ddim(
     """
     # 線形の雑音の予定と, 間引いた時刻 (大きい順)
     if not isinstance(train_steps, int) or isinstance(train_steps, bool):
-        raise ValueError("ddim の train_steps は整数にしてください")
+        raise ValueError("ddim の train_steps は整数にしてください。")
     if not 1 <= steps <= train_steps:
         raise ValueError(
-            f"ddim の回数は 1 から train_steps ({train_steps}) にしてください"
+            f"ddim の回数は 1 から train_steps ({train_steps}) にしてください。"
         )
     betas = torch.linspace(
         beta_start, beta_end, train_steps, dtype=torch.float64
@@ -228,7 +228,7 @@ def euler(
     """
     # 等しい刻みでの速度の足し合わせ
     if steps < 1:
-        raise ValueError("euler の回数は 1 以上にしてください")
+        raise ValueError("euler の回数は 1 以上にしてください。")
     x = state
     width = (t_end - t_start) / steps
     for index in range(steps):
@@ -261,7 +261,7 @@ def last_logits(logits: torch.Tensor) -> torch.Tensor:
     else:
         raise ValueError(
             "文のモデルの出力は (件数, 長さ, 語彙) か (件数, 語彙) にして"
-            f"ください (今は {tuple(logits.shape)})"
+            f"ください (今は {tuple(logits.shape)})。"
         )
 
     return last
@@ -328,7 +328,7 @@ def greedy(
     """
     # 最も大きい logits の番号
     if steps < 1:
-        raise ValueError("greedy の回数は 1 以上にしてください")
+        raise ValueError("greedy の回数は 1 以上にしてください。")
     done = torch.zeros(len(state), dtype=torch.bool, device=state.device)
     for _ in range(steps):
         chosen = last_logits(model(state)).argmax(dim=-1)
@@ -368,9 +368,9 @@ def sample(
     """
     # 確率は cpu で求めて引く (デバイスに依らず同じ値)
     if steps < 1:
-        raise ValueError("sample の回数は 1 以上にしてください")
+        raise ValueError("sample の回数は 1 以上にしてください。")
     if not temperature > 0:
-        raise ValueError("sample の temperature は 0 より大きくしてください")
+        raise ValueError("sample の temperature は 0 より大きくしてください。")
     done = torch.zeros(len(state), dtype=torch.bool, device=state.device)
     for _ in range(steps):
         logits = last_logits(model(state)).detach().double().cpu()
@@ -439,12 +439,12 @@ def register_procedure(
     """
     # 組み込みの手順の置き換えの禁止
     if not name:
-        raise ValueError("手順の名前が空です")
+        raise ValueError("手順の名前が空です。")
     if start not in STARTS:
-        raise ValueError(f"start は {', '.join(STARTS)} のどちらかにしてください")
+        raise ValueError(f"start は {'、'.join(STARTS)} のどちらかにしてください。")
     known = PROCEDURES.get(name)
     if known is not None and (known.builtin or not overwrite):
-        raise ValueError(f"手順 {name} は既にあります")
+        raise ValueError(f"手順 {name} は既にあります。")
     procedure = Procedure(name, description, function, start, bool(time))
     PROCEDURES[name] = procedure
 
@@ -474,7 +474,7 @@ def get_procedure(name: str) -> Procedure:
     if name not in PROCEDURES:
         raise KeyError(
             f"手順 {name} は登録簿にありません (今の手順: "
-            f"{', '.join(sorted(PROCEDURES))})"
+            f"{'、'.join(sorted(PROCEDURES))})。"
         )
     procedure = PROCEDURES[name]
 

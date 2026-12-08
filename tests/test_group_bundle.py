@@ -543,10 +543,10 @@ def test_group_summary(tmp_path: Path, group_run: Path) -> None:
     assert summary["groups"] == rows
     assert summary["stability"]["ari"] == 0.97
     assert result["sentences"][0] == (
-        "40 行のうち 39 行を 3 個のグループに割り当てた (1 行は割り当てられず)"
+        "40 行のうち 39 行を 3 個のグループに割り当てた (1 行は割り当てられず)。"
     )
     assert result["sentences"][1].startswith("グループ 0 19 行 (48.7 %)")
-    assert "種を変えて作り直す, 5 回" in result["sentences"][2]
+    assert "種を変えて作り直す、5 回" in result["sentences"][2]
     assert BASELINE in result["sentences"][2]
     assert list(result["frame"]["decision"][-2:]) == ["", "予測なし"]
 
@@ -980,12 +980,12 @@ def test_far_rows(tmp_path: Path, group_run: Path) -> None:
     )
     assert result["sentences"][2] == (
         "1 行はグループの中心から学習のときより遠い (グループごとの学習の行の距離の "
-        f"99 % 点を超える. グループ {big} 1 行)"
+        f"99 % 点を超える、グループ {big} 1 行)。"
     )
     assert group_far(root, result["frame"]) == summary
     assert infer(root, frame)["sentences"][2] == (
         "グループの中心から学習のときより遠い行は無い (グループごとの学習の行の距離の "
-        "99 % 点まで)"
+        "99 % 点まで)。"
     )
 
     # 書き出して読んだ表の同じ目印と件数

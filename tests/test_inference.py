@@ -530,7 +530,7 @@ def test_conclusion_rules(
     assert summary["rows"] == summary["predicted"] == 60
     assert sum(d["count"] for d in summary["decisions"]) == 60
     assert {g["group"] for g in summary["groups"]} == {"赤", "青"}
-    assert result["sentences"][0] == "60 件のうち 60 件を予測"
+    assert result["sentences"][0] == "60 件のうち 60 件を予測。"
 
     # 2 クラスの陽性のしきい値
     prediction = pd.DataFrame({
@@ -946,9 +946,9 @@ def test_dropped_reason() -> None:
     """
     # 決めた文, ML-EDA の説明から作る文, 知らない手順の文
     assert dropped_reason("drop_missing") == (
-        "欠損のある行なので、前処理で除きます (学習でも使わない行)"
+        "欠損のある行なので、前処理で除きます (学習でも使わない行)。"
     )
     assert "drop_missing" not in dropped_reason("drop_missing")
     assert dropped_reason("unknown_op") == (
-        "前処理で除く行です (学習でも使わない行)"
+        "前処理で除く行です (学習でも使わない行)。"
     )

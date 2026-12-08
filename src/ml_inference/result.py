@@ -119,7 +119,7 @@ def source_text(bundle: Bundle, source: Any) -> Optional[str]:
     # 雑音だけの推論パッケージは件数と種, ランキングの推論パッケージは利用者の人数
     if bundle.from_noise:
         count, seed = noise_request(bundle, source)
-        text: Optional[str] = f"件数 {count}, 種 {seed}"
+        text: Optional[str] = f"件数 {count}、種 {seed}"
         return text
     if bundle.from_rank:
         text = f"利用者 {len(request_users(bundle, source)):,} 人"
@@ -218,7 +218,7 @@ def infer(
     # 群分けの推論パッケージは群の要約も)
     if not bundle.column_output:
         if given or decision or forecast:
-            bundle.require_column("結論の決め方, 意思決定, 何段も先の予測")
+            bundle.require_column("結論の決め方、意思決定、何段も先の予測")
         prediction = predict(bundle, source, options, batch_size, device,
                              k=k, seen=seen)
         result = {
@@ -234,8 +234,8 @@ def infer(
         return result
     if k is not None or seen is not None:
         raise ValueError(
-            "並べる件数 (k) と前に反応したアイテムの表 (seen) は, ランキングの推論パッケージ"
-            "だけに渡せます"
+            "並べる件数 (k) と前に反応したアイテムの表 (seen) は、ランキングの推論パッケージ"
+            "だけに渡せます。"
         )
 
     # 予測 (何段も先の予測は先の行だけ) と結論
@@ -245,8 +245,8 @@ def infer(
         ahead = prediction.attrs.get("ahead")
         if ahead is None or not ahead.any():
             raise ValueError(
-                "先の行 (系列ごとに最後の分かる値より後の, 目的変数の列が空の行)"
-                "がありません. 予測したい行の目的変数の列を空にして渡してください"
+                "先の行 (系列ごとに最後の分かる値より後の、目的変数の列が空の行)"
+                "がありません。予測したい行の目的変数の列を空にして渡してください。"
             )
         prediction = prediction[ahead].reset_index(drop=True)
     else:
@@ -327,7 +327,7 @@ def infer_search(
     wanted = decision.get("k") if isinstance(decision, dict) else None
     if decision and k is not None and wanted != k:
         raise ValueError(
-            f"返す件数 k ({k}) が検索の判断の k ({wanted}) と違います"
+            f"返す件数 k ({k}) が検索の判断の k ({wanted}) と違います。"
         )
     if decision and k is None and isinstance(wanted, int) and not (
         isinstance(wanted, bool)
@@ -512,8 +512,8 @@ def clear_artifacts(root: Path) -> None:
         meta = yaml.safe_load(file.read_text(encoding="utf-8")) or {}
     if not isinstance(meta, dict) or not meta.get("artifacts"):
         raise FileExistsError(
-            f"{folder} は前の結果の artifacts/ ではないので消しません. "
-            "別の書き出し先を選んでください"
+            f"{folder} は前の結果の artifacts/ ではないので消しません。"
+            "別の書き出し先を選んでください。"
         )
     shutil.rmtree(folder)
 
@@ -557,8 +557,8 @@ def place_artifacts(
         return frame, artifacts
     if ARTIFACT_COLUMN not in frame.columns or source is None:
         raise ValueError(
-            "配列の出力の結果に output の列も, 読んだ結果の artifact の列も"
-            "ありません"
+            "配列の出力の結果に output の列も、読んだ結果の artifact の列も"
+            "ありません。"
         )
 
     # 別の書き出し先には, 表が指す配列を写す (同じ場所はそのまま)
@@ -1003,14 +1003,14 @@ def given_types(types: Optional[dict], name: str) -> dict[str, Any]:
     if types is None:
         return {}
     if not isinstance(types, dict):
-        raise ValueError(f"{name} は列の名前から型への辞書で渡してください")
+        raise ValueError(f"{name} は列の名前から型への辞書で渡してください。")
     dtypes = {}
     for column, kind in types.items():
         if not isinstance(kind, str) or kind not in COLUMN_DTYPES:
-            known = ", ".join(COLUMN_DTYPES)
+            known = "、".join(COLUMN_DTYPES)
             raise ValueError(
                 f"{name} の列 {column} の型 {kind!r} は使えません "
-                f"({known} のどれか)"
+                f"({known} のどれか)。"
             )
         dtypes[str(column)] = COLUMN_DTYPES[kind]
 
@@ -1138,13 +1138,13 @@ def read_result(
     root = Path(path).expanduser()
     file = root / "result.yaml"
     if not file.is_file():
-        raise FileNotFoundError(f"{root} に result.yaml がありません")
+        raise FileNotFoundError(f"{root} に result.yaml がありません。")
     meta = yaml.safe_load(file.read_text(encoding="utf-8")) or {}
     version = meta.get("format_version")
     if not isinstance(version, int) or version > RESULT_FORMAT_VERSION:
         raise ValueError(
-            f"format_version {version} の結果は, このライブラリ (バージョン "
-            f"{RESULT_FORMAT_VERSION} まで) では読めません"
+            f"format_version {version} の結果は、このライブラリ (バージョン "
+            f"{RESULT_FORMAT_VERSION} まで) では読めません。"
         )
     types = meta.get(COLUMN_TYPES_KEY)
     frame = read_predictions(

@@ -22,7 +22,7 @@ ROW_EFFECT_PREFIX = "effect:"
 REASON_COLUMNS = 3
 
 # 時刻の列を並べ替えない理由
-TIME_REASON = "過去の値の前後関係を決める時刻の列は並べ替えない"
+TIME_REASON = "過去の値の前後関係を決める時刻の列は並べ替えない。"
 
 
 def sample_rows(
@@ -311,8 +311,8 @@ def explain(
     bundle.require_column("列の重要度")
     if bundle.kind not in TABLE_KINDS:
         raise ValueError(
-            f"{bundle.kind} の推論パッケージは, 1 件の中身が列ではないので列の重要度を"
-            "求めません"
+            f"{bundle.kind} の推論パッケージは、1 件の中身が列ではないので列の重要度を"
+            "求めません。"
         )
     refuse_preprocessed(source, "列の重要度")
     rng = np.random.default_rng(seed)
@@ -325,7 +325,7 @@ def explain(
     # 並べ替える前の予測
     base = predict(bundle, frame, None, batch_size, device)
     if not (base["status"] == "ok").any():
-        raise ValueError("予測できる行が無いので, 列の重要度を求められません")
+        raise ValueError("予測できる行が無いので、列の重要度を求められません。")
     chosen = base["prediction"].to_numpy()
     reference = measure_of(bundle, base, chosen)
 
@@ -452,7 +452,7 @@ def reason_text(names: list[str], values: np.ndarray) -> Optional[str]:
     ][:REASON_COLUMNS]
     if not order:
         return None
-    text = ", ".join(
+    text = "、".join(
         f"{names[i]} ({'+' if values[i] > 0 else '-'}"
         f"{amount_text(abs(float(values[i])))})"
         for i in order
@@ -510,11 +510,11 @@ def explain_rows(
     if not isinstance(repeats, int) or isinstance(repeats, bool) or (
         repeats < 1
     ):
-        raise ValueError("repeats は 1 以上の整数にしてください")
+        raise ValueError("repeats は 1 以上の整数にしてください。")
     if bundle.kind not in TABLE_KINDS:
         raise ValueError(
-            f"{bundle.kind} の推論パッケージは, 1 件の中身が列ではないので行ごとの"
-            "理由を求めません"
+            f"{bundle.kind} の推論パッケージは、1 件の中身が列ではないので行ごとの"
+            "理由を求めません。"
         )
     refuse_preprocessed(source, "行ごとの予測の理由")
     rng = np.random.default_rng(seed)
@@ -525,7 +525,7 @@ def explain_rows(
     # 並べ替える前の予測
     base = predict(bundle, frame, None, batch_size, device)
     if not (base["status"] == "ok").any():
-        raise ValueError("予測できる行が無いので, 行ごとの理由を求められません")
+        raise ValueError("予測できる行が無いので、行ごとの理由を求められません。")
     chosen = base["prediction"].to_numpy()
     reference = measure_of(bundle, base, chosen)
 
