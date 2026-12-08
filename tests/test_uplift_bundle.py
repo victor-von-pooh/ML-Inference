@@ -639,7 +639,7 @@ def test_uplift_sources(
     for change, words in (({"format_version": 2}, "バージョン 2"),
                           ({"outcome": ["binary"]}, "outcome"),
                           ({"learner": "x_learner"}, "learner"),
-                          ({"learner": "s_learner"}, "input, outcome の"),
+                          ({"learner": "s_learner"}, "input、outcome の"),
                           ({"budget": 0}, "budget"),
                           ({"k": 1.5}, "k は"),
                           ({"k": True}, "k は"),
@@ -676,7 +676,7 @@ def test_uplift_sources(
     spec["inputs"]["x"]["shape"] = [8, len(FEATURES) + 1]
     (run / "model_spec.yaml").write_text(yaml.safe_dump(spec),
                                          encoding="utf-8")
-    with pytest.raises(ValueError, match="幅 3 が, 見積もりに使う列の数 2"):
+    with pytest.raises(ValueError, match="幅 3 が、見積もりに使う列の数 2"):
         make_uplift_bundle(tmp_path / "y", run)
     spec = uplift_spec()
     spec["outputs"].pop("control")
@@ -819,7 +819,7 @@ def test_s_learner_refusals(tmp_path: Path) -> None:
                    "control": "control", "link": "sigmoid"}):
         path.write_text(json.dumps({**estimator, "model": model}),
                         encoding="utf-8")
-        with pytest.raises(ValueError, match="input, outcome の名前"):
+        with pytest.raises(ValueError, match="input、outcome の名前"):
             make_uplift_bundle(tmp_path / "x", run)
     path.write_text(json.dumps(estimator), encoding="utf-8")
 
@@ -835,6 +835,6 @@ def test_s_learner_refusals(tmp_path: Path) -> None:
     (run / "model_spec.yaml").write_text(yaml.safe_dump(spec),
                                          encoding="utf-8")
     with pytest.raises(ValueError,
-                       match="幅 2 が, 見積もりに使う列の数と処置の列の 1"):
+                       match="幅 2 が、見積もりに使う列の数と処置の列の 1"):
         make_uplift_bundle(tmp_path / "x", run)
     assert not (tmp_path / "x").exists()

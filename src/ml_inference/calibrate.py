@@ -240,8 +240,8 @@ def fit_calibration(
                if not (answers == i).any()]
     if missing:
         raise ValueError(
-            f"検証用の分割にクラス {', '.join(missing)} の行が無いので, 確率"
-            "を補正できません (全てのクラスの行が必要です)"
+            f"検証用の分割にクラス {'、'.join(missing)} の行が無いので、確率"
+            "を補正できません (全てのクラスの行が必要です)。"
         )
 
     # 補正するクラスの番号
@@ -255,10 +255,10 @@ def fit_calibration(
                if method == "platt" and params["a"] <= 0]
     if flipped:
         raise ValueError(
-            f"クラス {', '.join(flipped)} の Platt 法の傾き a が 0 以下に"
-            "なりました (補正すると確率の高い順が逆になる). モデルの確率が"
-            "当たりと逆向きか, 検証用の分割の行が少なすぎます. 補正せずに"
-            "作るか, isotonic 回帰 (calibrate=\"isotonic\") を選んでください"
+            f"クラス {'、'.join(flipped)} の Platt 法の傾き a が 0 以下に"
+            "なりました (補正すると確率の高い順が逆になる)。モデルの確率が"
+            "当たりと逆向きか、検証用の分割の行が少なすぎます。補正せずに"
+            "作るか、isotonic 回帰 (calibrate=\"isotonic\") を選んでください。"
         )
 
     return fitted
@@ -326,21 +326,21 @@ def check_calibrate(calibrate: Any, classes: Optional[list]) -> list[str]:
     """
     # 欄の名前, 選び方, 補正するクラス
     if not isinstance(calibrate, dict):
-        return ["calibrate は辞書にしてください"]
+        return ["calibrate は辞書にしてください。"]
     errors = []
     unknown = [str(k) for k in calibrate if k not in CALIBRATE_KEYS]
     if unknown:
         errors.append(
-            f"calibrate に知らない欄があります: {', '.join(unknown)}"
+            f"calibrate に知らない欄があります: {'、'.join(unknown)}。"
         )
     method = calibrate.get("method")
     if method not in CALIBRATE_METHODS:
         errors.append(
-            f"calibrate.method は {', '.join(CALIBRATE_METHODS)} のどれか"
-            "にしてください"
+            f"calibrate.method は {'、'.join(CALIBRATE_METHODS)} のどれか"
+            "にしてください。"
         )
     if not classes:
-        errors.append("確率の補正 (calibrate) は分類の推論パッケージだけに使えます")
+        errors.append("確率の補正 (calibrate) は分類の推論パッケージだけに使えます。")
         return errors
     fitted = calibrate.get("classes")
     names = [str(classes[1])] if len(classes) == 2 else [
@@ -350,8 +350,8 @@ def check_calibrate(calibrate: Any, classes: Optional[list]) -> list[str]:
         names
     ):
         errors.append(
-            f"calibrate.classes はクラス {', '.join(names)} ごとの値にして"
-            "ください"
+            f"calibrate.classes はクラス {'、'.join(names)} ごとの値にして"
+            "ください。"
         )
         return errors
     wanted = {"platt": ("a", "b"), "isotonic": ("x", "y")}.get(method)
@@ -361,8 +361,8 @@ def check_calibrate(calibrate: Any, classes: Optional[list]) -> list[str]:
         if not isinstance(params, dict) or any(k not in params
                                                for k in wanted):
             errors.append(
-                f"calibrate.classes.{name} には {', '.join(wanted)} が必要"
-                "です"
+                f"calibrate.classes.{name} には {'、'.join(wanted)} が必要"
+                "です。"
             )
         elif method == "isotonic" and not (
             isinstance(params["x"], list) and isinstance(params["y"], list)
@@ -370,7 +370,7 @@ def check_calibrate(calibrate: Any, classes: Optional[list]) -> list[str]:
         ):
             errors.append(
                 f"calibrate.classes.{name} の x と y は同じ長さの並びにして"
-                "ください"
+                "ください。"
             )
 
     return errors

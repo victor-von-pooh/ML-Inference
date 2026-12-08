@@ -655,7 +655,7 @@ def test_embedding_bundle_checks(
     changed = {**info, "output": {"form": "vector", "shape": [4]}}
     file.write_text(yaml.safe_dump(changed, allow_unicode=True),
                     encoding="utf-8")
-    with pytest.raises(ValueError, match="幅 3 が, 推論パッケージの埋め込みの幅 4"):
+    with pytest.raises(ValueError, match="幅 3 が、推論パッケージの埋め込みの幅 4"):
         load_bundle(embedding_bundle).model()
 
 

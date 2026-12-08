@@ -192,7 +192,7 @@ def test_remeasure_groups(tmp_path: Path) -> None:
     prediction = made["frame"]["prediction"].to_numpy(float)
     assert level[0] < prediction[0] * 1.1 < level[1]
     assert level[2] == level[3] and level[0] < level[2] < level[1]
-    assert any("store ごとに測ったものを当てた (2 行. 記録に無い store と"
+    assert any("store ごとに測ったものを当てた (2 行。記録に無い store と"
                "欠損値の 2 行" in note for note in made["notes"])
     assert not any("粗い" in note and "store" in note
                    for note in made["notes"])

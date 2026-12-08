@@ -203,7 +203,7 @@ def test_predict_rank(tmp_path: Path, rank_run: Path) -> None:
     skipped = frame[frame["status"] == "skipped"]
     assert len(skipped) == 2
     assert "番号の表に無い" in skipped["reason"].iloc[0]
-    assert skipped["reason"].iloc[1] == "利用者が空です"
+    assert skipped["reason"].iloc[1] == "利用者が空です。"
     assert skipped["rank"].isna().all() and skipped["score"].isna().all()
     assert list(frame.columns) == ["user", "status", "reason", "rank",
                                    "item", "score"]
@@ -283,7 +283,7 @@ def test_infer_and_result(tmp_path: Path, rank_run: Path) -> None:
     assert result["source"] == "利用者 3 人"
     assert result["summary"] == {"rows": 3, "predicted": 2, "skipped": 1,
                                  "k": 2, "excluded": True}
-    assert "前に反応したアイテムは除いて並べた" in result["sentences"]
+    assert "前に反応したアイテムは除いて並べた。" in result["sentences"]
     assert list(result["frame"]["decision"]) == ["", "", "", "",
                                                  "予測なし"]
 

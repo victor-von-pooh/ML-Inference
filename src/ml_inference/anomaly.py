@@ -20,6 +20,7 @@ from ml_inference.bundle import (
 )
 from ml_inference.conclude import NO_PREDICTION, is_number, plain
 from ml_inference.grouping import read_table
+from ml_inference.sentences import inner
 from ml_inference.units import check_units
 
 # 実験の中の成果物 (ML-Quest の異常の検知の骨組みが書く名前)
@@ -76,7 +77,7 @@ OK = "ok"
 SKIPPED = "skipped"
 
 # 度合いが数でない行の理由
-NOT_FINITE = "異常スコアが数ではありません"
+NOT_FINITE = "異常スコアが数ではありません。"
 
 # 振り分けで書ける項目と, 足す列
 TRIAGE_KEYS = ("type", "capacity")
@@ -153,65 +154,65 @@ def check_scorer(scorer: Any) -> list[str]:
     """
     # バージョンと決め方
     if not isinstance(scorer, dict):
-        return ["異常スコアの決め方が辞書ではありません"]
+        return ["異常スコアの決め方が辞書ではありません。"]
     version = scorer.get("format_version")
     if version != SCORER_VERSION:
         return [f"異常スコアの決め方のバージョン {version} は読めません (バージョン "
-                f"{SCORER_VERSION} だけ)"]
-    errors = [f"異常スコアの決め方に {key} がありません"
+                f"{SCORER_VERSION} だけ)。"]
+    errors = [f"異常スコアの決め方に {key} がありません。"
               for key in SCORER_KEYS if key not in scorer]
     if errors:
         return errors
     score = scorer["score"]
     if not isinstance(score, str) or score not in SCORE_NAMES:
-        errors.append(f"score は {', '.join(SCORE_NAMES)} のどちらかにして"
-                      "ください")
+        errors.append(f"score は {'、'.join(SCORE_NAMES)} のどちらかにして"
+                      "ください。")
 
     # 列, 行の id, 件数の上限と K, 正常の行の分布
     features = scorer["features"]
     if not isinstance(features, list) or not features or not all(
         isinstance(name, str) and name for name in features
     ) or len(set(features)) != len(features):
-        errors.append("features は重ならない列の名前の並びにしてください")
+        errors.append("features は重ならない列の名前の並びにしてください。")
         features = []
     if not isinstance(scorer["id"], str) or not scorer["id"]:
-        errors.append("id は行の id の列の名前にしてください")
+        errors.append("id は行の id の列の名前にしてください。")
     for key in ("capacity", "k"):
         if not is_whole(scorer[key], 1):
-            errors.append(f"{key} は 1 以上の整数にしてください")
+            errors.append(f"{key} は 1 以上の整数にしてください。")
     for key in ("recipe", "scores"):
         if not isinstance(scorer[key], str) or not scorer[key]:
-            errors.append(f"{key} はファイルの名前にしてください")
+            errors.append(f"{key} はファイルの名前にしてください。")
     normal = scorer["normal"]
     if not isinstance(normal, dict) or not all(
         is_number(normal.get(key)) and math.isfinite(normal[key])
         for key in NORMAL_KEYS
     ):
-        errors.append(f"normal は {', '.join(NORMAL_KEYS)} の数にして"
-                      "ください")
+        errors.append(f"normal は {'、'.join(NORMAL_KEYS)} の数にして"
+                      "ください。")
 
     # 決め方ごとのモデルの入力と出力か, 距離の中心と精度行列
     model, distance = scorer["model"], scorer["distance"]
     if score == "autoencoder":
         if distance is not None:
-            errors.append("オートエンコーダーの distance は null にしてください")
+            errors.append("オートエンコーダーの distance は null にしてください。")
         if not isinstance(model, dict) or not all(
             isinstance(model.get(key), str) and model[key]
             for key in ("input", "output")
         ):
             errors.append("オートエンコーダーの model は input と output の名前"
-                          "にしてください")
+                          "にしてください。")
     elif score == "distance":
         if model is not None:
             errors.append("距離に基づく異常スコアの model は null にして"
-                          "ください")
+                          "ください。")
         width = len(features)
         if not isinstance(distance, dict) or not finite_matrix(
             distance.get("center"), (width,)
         ) or not finite_matrix(distance.get("precision"), (width, width)):
             errors.append(
-                f"distance は列の数 ({width}) の center と, 列の数 × 列の"
-                "数の precision の有限の数にしてください"
+                f"distance は列の数 ({width}) の center と、列の数 × 列の"
+                "数の precision の有限の数にしてください。"
             )
 
     return errors
@@ -236,7 +237,7 @@ def refuse_constant(value: str) -> None:
         いつも
     """
     # json.loads の parse_constant に渡す関数
-    raise ValueError(f"{value} は数にできません")
+    raise ValueError(f"{value} は数にできません。")
 
 
 def read_scorer(path: Path) -> dict:
@@ -262,15 +263,15 @@ def read_scorer(path: Path) -> dict:
     """
     # JSON の外の NaN と Infinity もエラー
     if not path.is_file():
-        raise FileNotFoundError(f"異常スコアの決め方 {path} がありません")
+        raise FileNotFoundError(f"異常スコアの決め方 {path} がありません。")
     try:
         scorer = json.loads(path.read_text(encoding="utf-8"),
                             parse_constant=refuse_constant)
     except ValueError as error:
-        raise ValueError(f"{path} を読めません ({error})") from error
+        raise ValueError(f"{path} を読めません ({inner(error)})。") from error
     errors = check_scorer(scorer)
     if errors:
-        raise ValueError(f"{path} のエラー: " + " / ".join(errors))
+        raise ValueError(f"{path} のエラー: " + "".join(errors))
 
     return scorer
 
@@ -298,14 +299,14 @@ def read_recipe(path: Path) -> dict:
     """
     # 手順の並びを持つ, task が anomaly のレシピ
     if not path.is_file():
-        raise FileNotFoundError(f"前処理のレシピ {path} がありません")
+        raise FileNotFoundError(f"前処理のレシピ {path} がありません。")
     recipe = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(recipe, dict) or recipe.get("task") != "anomaly" or (
         not isinstance(recipe.get("steps"), list)
     ):
         raise ValueError(
             f"{path} は異常の検知のレシピ (task: anomaly と steps) では"
-            "ありません"
+            "ありません。"
         )
 
     return recipe
@@ -336,18 +337,18 @@ def read_scores(path: Path, key: str) -> pd.DataFrame:
     """
     # 行の id は文字 (先頭の 0 などを残すため)
     if not path.is_file():
-        raise FileNotFoundError(f"行ごとの異常スコアの表 {path} がありません")
+        raise FileNotFoundError(f"行ごとの異常スコアの表 {path} がありません。")
     scores = pd.read_csv(path, dtype={key: str}, keep_default_na=False,
                          na_values=[""])
     expected = [key, *SCORES_COLUMNS]
     if list(scores.columns) != expected:
         raise ValueError(
-            f"{path} の列は {', '.join(expected)} にしてください (今は "
-            f"{', '.join(map(str, scores.columns))})"
+            f"{path} の列は {'、'.join(expected)} にしてください (今は "
+            f"{'、'.join(map(str, scores.columns))})。"
         )
     values = pd.to_numeric(scores["score"], errors="coerce")
     if not np.isfinite(values.to_numpy(dtype=np.float64)).all():
-        raise ValueError(f"{path} の score に数でない値があります")
+        raise ValueError(f"{path} の score に数でない値があります。")
     scores["score"] = values.astype(np.float64)
 
     return scores
@@ -412,7 +413,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     # 度合いの決め方, レシピ, 行ごとの度合い, 評価
     root = Path(run).expanduser().resolve()
     if not root.is_dir():
-        raise ValueError(f"実験のディレクトリ {root} がありません")
+        raise ValueError(f"実験のディレクトリ {root} がありません。")
     scorer = read_scorer(root / SCORER_FILE)
     recipe_file = inside(root, scorer["recipe"])
     recipe = read_recipe(recipe_file)
@@ -423,13 +424,13 @@ def run_sources(run: Union[str, Path]) -> dict:
     if scorer["score"] == "autoencoder":
         weights = root / "final_model.pt"
         if not weights.is_file():
-            raise ValueError(f"重み {weights} がありません")
+            raise ValueError(f"重み {weights} がありません。")
         spec = root / "model_spec.yaml"
         if not spec.is_file():
             raise ValueError(
                 f"モデルの定義 {spec} がありません (仮のモデル "
-                "PlaceholderModel で学習した実験は推論パッケージにできません. 定義を"
-                "置いて学習し直してください)"
+                "PlaceholderModel で学習した実験は推論パッケージにできません。定義を"
+                "置いて学習し直してください)。"
             )
     sources = {
         "root": root, "scorer": scorer, "recipe_file": recipe_file,
@@ -458,18 +459,18 @@ def check_anomaly_info(info: dict) -> list[str]:
     # 欄と出力の形
     anomaly = info.get("anomaly")
     if not isinstance(anomaly, dict):
-        return [f"バージョン {ANOMALY_BUNDLE_VERSION} の推論パッケージには anomaly が必要です"]
-    errors = [f"anomaly に {key} がありません"
+        return [f"バージョン {ANOMALY_BUNDLE_VERSION} の推論パッケージには anomaly が必要です。"]
+    errors = [f"anomaly に {key} がありません。"
               for key in ANOMALY_KEYS if key not in anomaly]
     unknown = [str(key) for key in anomaly if key not in ANOMALY_KEYS]
     if unknown:
         errors.append(f"anomaly に知らない項目があります: "
-                      f"{', '.join(unknown)}")
+                      f"{'、'.join(unknown)}。")
     output = info.get("output") if isinstance(info.get("output"),
                                               dict) else {}
     if output.get("form") != "value":
         errors.append(f"バージョン {ANOMALY_BUNDLE_VERSION} の推論パッケージの出力の形は "
-                      "value (行ごとの異常スコア) にしてください")
+                      "value (行ごとの異常スコア) にしてください。")
     if errors:
         return errors
 
@@ -477,19 +478,19 @@ def check_anomaly_info(info: dict) -> list[str]:
     score = anomaly["score"]
     model = info.get("model")
     if not isinstance(score, str) or score not in SCORE_NAMES:
-        errors.append(f"anomaly.score は {', '.join(SCORE_NAMES)} の"
-                      "どちらかにしてください")
+        errors.append(f"anomaly.score は {'、'.join(SCORE_NAMES)} の"
+                      "どちらかにしてください。")
     elif score == "autoencoder" and not isinstance(model, dict):
-        errors.append("オートエンコーダーの推論パッケージには model が必要です")
+        errors.append("オートエンコーダーの推論パッケージには model が必要です。")
     elif score == "distance" and model is not None:
         errors.append("距離に基づく異常スコアの推論パッケージの model は null にして"
-                      "ください")
+                      "ください。")
     for key in ("scorer", "recipe"):
         if not isinstance(anomaly[key], str) or not anomaly[key]:
-            errors.append(f"anomaly.{key} はファイルの名前にしてください")
+            errors.append(f"anomaly.{key} はファイルの名前にしてください。")
     for key in ("capacity", "k"):
         if not is_whole(anomaly[key], 1):
-            errors.append(f"anomaly.{key} は 1 以上の整数にしてください")
+            errors.append(f"anomaly.{key} は 1 以上の整数にしてください。")
 
     return errors
 
@@ -520,13 +521,13 @@ def check_anomaly_spec(spec: dict, names: dict) -> None:
     if inputs != [names["input"]]:
         raise ValueError(
             f"オートエンコーダーの入力は {names['input']} の 1 つにしてください "
-            f"(今は {', '.join(inputs) or '無し'})"
+            f"(今は {'、'.join(inputs) or '無し'})。"
         )
     outputs = spec.get("outputs") or {}
     if names["output"] not in outputs:
         raise ValueError(
             f"オートエンコーダーの出力に {names['output']} がありません (出力: "
-            f"{', '.join(map(str, outputs)) or '無し'})"
+            f"{'、'.join(map(str, outputs)) or '無し'})。"
         )
 
 
@@ -624,7 +625,7 @@ def autoencoder_parts(
                 if tuple(recon.shape) != tuple(chunk.shape):
                     raise ValueError(
                         f"再構成の形 {tuple(recon.shape)} が入力の形 "
-                        f"{tuple(chunk.shape)} と違います"
+                        f"{tuple(chunk.shape)} と違います。"
                     )
                 chunks.append(((recon - chunk) ** 2).cpu())
     finally:
@@ -758,7 +759,7 @@ def row_features(
         lost = [name for name, value in zip(numbers.columns, x[row])
                 if not np.isfinite(value)]
         if lost:
-            reasons[row] = ("前処理の後に欠損: " + ", ".join(lost[:5])
+            reasons[row] = ("前処理の後に欠損: " + "、".join(lost[:5])
                             + (" など" if len(lost) > 5 else ""))
     found = (x, reasons)
 
@@ -897,7 +898,7 @@ def score_check(
     key = id_column(bundle, prediction)
     if key is None:
         note = (f"元の表に行の id の列 {bundle.info['anomaly']['id']} が"
-                "無いので, 推論パッケージの異常スコアを実験の異常スコアと比べません")
+                "無いので、推論パッケージの異常スコアを実験の異常スコアと比べません。")
         found = (None, [note])
         return found
     expected = sources["scores"]
@@ -908,8 +909,8 @@ def score_check(
     ids = ok[key].astype(str)
     matched = ids.isin(known.index).to_numpy()
     if not matched.any():
-        note = ("元の表の行の id が実験の行ごとの異常スコアの表に無いので, 推論パッケージ"
-                "の異常スコアを実験の異常スコアと比べません")
+        note = ("元の表の行の id が実験の行ごとの異常スコアの表に無いので、推論パッケージ"
+                "の異常スコアを実験の異常スコアと比べません。")
         found = (None, [note])
         return found
 
@@ -924,15 +925,15 @@ def score_check(
     notes = []
     if agreement < AGREEMENT:
         notes.append(
-            f"元の表を推論パッケージで出した異常スコアが, 実験の異常スコアと "
+            f"元の表を推論パッケージで出した異常スコアが、実験の異常スコアと "
             f"{agreement * 100:.1f} % の行でしか同じになりません (前処理の"
-            "レシピか重みが学習と違う可能性があります)"
+            "レシピか重みが学習と違う可能性があります)。"
         )
     if check["rows"] < len(expected):
         notes.append(
-            f"実験の行ごとの異常スコアの {len(expected):,} 行のうち, 比べたのは"
-            f" {check['rows']:,} 行です (元の表に無い行か, 異常スコアを出せない"
-            "行があります)"
+            f"実験の行ごとの異常スコアの {len(expected):,} 行のうち、比べたのは"
+            f" {check['rows']:,} 行です (元の表に無い行か、異常スコアを出せない"
+            "行があります)。"
         )
     found = (check, notes)
 
@@ -969,7 +970,7 @@ def probe_autoencoder(bundle: Bundle, width: int, batch_size: int) -> None:
     if parts.shape != (PROBE_ROWS, width) or not np.isfinite(parts).all():
         raise ValueError(
             f"0 の行の再構成が (件数, 列の数 {width}) の数の配列では"
-            "ありません"
+            "ありません。"
         )
 
 
@@ -1062,11 +1063,11 @@ def make_anomaly_bundle(
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
-            raise FileExistsError(f"{final} は既にあります")
+            raise FileExistsError(f"{final} は既にあります。")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません。")
     if batch_size < 1:
-        raise ValueError("batch_size は 1 以上にしてください")
+        raise ValueError("batch_size は 1 以上にしてください。")
 
     # 実験の成果物と, 自己符号化器の入力と出力の約束
     sources = run_sources(run)
@@ -1074,7 +1075,7 @@ def make_anomaly_bundle(
     autoencoder = scorer["score"] == "autoencoder"
     if not autoencoder and pretrained is not None:
         raise ValueError("距離に基づく異常スコアの推論パッケージには pretrained を渡せ"
-                         "ません (モデルが無い)")
+                         "ません (モデルが無い)。")
     spec_dict: dict = {}
     records: list = []
     kept = None
@@ -1196,8 +1197,8 @@ def check_anomaly_bundle(bundle: Bundle) -> None:
     ]
     if mismatch:
         raise ValueError(
-            f"anomaly の {', '.join(mismatch)} が異常スコアの決め方 "
-            f"{anomaly['scorer']} と違います"
+            f"anomaly の {'、'.join(mismatch)} が異常スコアの決め方 "
+            f"{anomaly['scorer']} と違います。"
         )
     bundle.cache["anomaly_scorer"] = scorer
     bundle.cache["anomaly_dataset"] = anomaly_dataset(
@@ -1313,13 +1314,13 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     """
     # 正解の無い実験の, 分布と上位の行を人が見る文
     if not evaluations:
-        sentences = ["異常の正解の無い実験なので, 異常スコアの分布と上位の行を"
-                     "人が見て確認する"]
+        sentences = ["異常の正解の無い実験なので、異常スコアの分布と上位の行を"
+                     "人が見て確認する。"]
         return sentences
     sentences = [
         f"{SPLIT_NAMES.get(split, split)}の上位 {row['k']} 件の適合率 "
-        f"{row['precision_at_k']:.3f}, PR-AUC {row['average_precision']:.3f}"
-        f" (異常 {row['anomalies']} 行 / {row['rows']} 行)"
+        f"{row['precision_at_k']:.3f}、PR-AUC {row['average_precision']:.3f}"
+        f" (異常 {row['anomalies']} 行 / {row['rows']} 行)。"
         for split, row in evaluations.items()
     ]
 
@@ -1368,15 +1369,15 @@ def conclude_anomaly(bundle: Bundle, prediction: pd.DataFrame) -> dict:
             f"異常スコア ({SCORE_NAMES[anomaly['score']]}) を出した")
     if summary["skipped"]:
         head += f" ({summary['skipped']:,} 行は出せず)"
-    sentences = [head]
+    sentences = [f"{head}。"]
     found = summary["distribution"]
     if found is not None:
         share = summary["beyond_normal"] / summary["predicted"] * 100
         sentences.append(
-            f"異常スコアの中央値 {found['p50']:.3g}, 90 % 点 {found['p90']:.3g}, "
-            f"99 % 点 {found['p99']:.3g}, 最大 {found['max']:.3g}. 学習用の"
+            f"異常スコアの中央値 {found['p50']:.3g}、90 % 点 {found['p90']:.3g}、"
+            f"99 % 点 {found['p99']:.3g}、最大 {found['max']:.3g}。学習用の"
             f"正常の行の 99 % 点 {normal['p99']:.3g} を超えた行は "
-            f"{summary['beyond_normal']:,} 行 ({share:.1f} %)"
+            f"{summary['beyond_normal']:,} 行 ({share:.1f} %)。"
         )
     sentences.extend(evaluation_sentences(anomaly["evaluations"]))
     conclusion = {"frame": frame, "summary": summary,
@@ -1402,15 +1403,15 @@ def check_anomaly_decision(decision: dict) -> list[str]:
     # 振り分けの型と書ける項目 (type, capacity)
     if decision.get("type") != "triage":
         return ["異常スコアの推論パッケージの意思決定は振り分け (type: triage) "
-                "だけです"]
+                "だけです。"]
     errors = [
         f"異常スコアの推論パッケージの振り分けに書けない項目です: {key} (書けるの"
-        "は type と capacity だけ. 異常スコアは確率でないので損の値は使わない)"
+        "は type と capacity だけ。異常スコアは確率でないので損の値は使わない)。"
         for key in decision if key not in TRIAGE_KEYS
     ]
     if not is_whole(decision.get("capacity"), 1):
         errors.append("capacity (人が 1 回に確認する件数の上限) は 1 以上の"
-                      "整数にしてください")
+                      "整数にしてください。")
 
     return errors
 
@@ -1447,9 +1448,9 @@ def decide_anomaly(
     errors = check_anomaly_decision(decision)
     missing = [c for c in ("status", "score") if c not in prediction.columns]
     if missing:
-        errors.append(f"予測の表に {', '.join(missing)} の列がありません")
+        errors.append(f"予測の表に {'、'.join(missing)} の列がありません。")
     if errors:
-        raise ValueError("意思決定の決め方のエラー: " + " / ".join(errors))
+        raise ValueError("意思決定の決め方のエラー: " + "".join(errors))
 
     # 予測した行の度合いの高い順 (同じ度合いは前の行が先) の上限までの選び方
     capacity = int(decision["capacity"])
@@ -1479,18 +1480,18 @@ def decide_anomaly(
     sentence = (f"異常スコアの高い順に {summary['acted']:,} 件を人の確認に回す "
                 f"(人が 1 回に確認する件数の上限 {capacity:,} 件)")
     if summary["lowest"] is not None:
-        sentence += f". 回す行の異常スコアは {summary['lowest']:.3g} 以上"
-    sentences = [sentence]
+        sentence += f"。回す行の異常スコアは {summary['lowest']:.3g} 以上"
+    sentences = [f"{sentence}。"]
     if summary["left_beyond"]:
         sentences.append(
             f"学習用の正常の行の 99 % 点 ({p99:.3g}) を超えたのに上限で回さ"
-            f"ない行が {summary['left_beyond']:,} 行ある"
+            f"ない行が {summary['left_beyond']:,} 行ある。"
         )
     notes = [
-        "異常スコアは確率ではないので, 回す件数は損得のしきい値でなく人手の上限"
-        "で決めた",
-        "学習用の正常の行の分布から外れた異常スコアは異常の目安で, 異常かは人の"
-        "確認で決める (機械学習の結果は判断の材料)",
+        "異常スコアは確率ではないので、回す件数は損得のしきい値でなく人手の上限"
+        "で決めた。",
+        "学習用の正常の行の分布から外れた異常スコアは異常の目安で、異常かは人の"
+        "確認で決める (機械学習の結果は判断の材料)。",
     ]
     result = {"frame": frame, "summary": summary, "sentences": sentences,
               "notes": notes, "decision": decision}

@@ -237,7 +237,7 @@ def test_predict_ready_group(ready_group: dict, tmp_path: Path) -> None:
     result = infer(bundle, ready_group["photos"])
     assert result["summary"]["predicted"] == 6
     assert result["sentences"][0] == "7 行のうち 6 行を 2 個のグループに割り当てた"\
-        " (1 行は割り当てられず)"
+        " (1 行は割り当てられず)。"
     out = tmp_path / "result"
     write_result(result, out)
     again = read_result(out)["frame"]

@@ -69,7 +69,7 @@ def test_forecast_steps_per_series(tmp_path: Path) -> None:
     # infer では先の行だけの結論
     concluded = infer(tmp_path / "bundle", given, forecast=True)
     assert len(concluded["frame"]) == 5
-    assert concluded["sentences"][0] == "5 件のうち 5 件を予測"
+    assert concluded["sentences"][0] == "5 件のうち 5 件を予測。"
 
 
 def test_forecast_edge_cases(tmp_path: Path) -> None:
@@ -254,6 +254,6 @@ def test_history_reasons_by_rows() -> None:
               "gap": 2}]
     lost = "前処理の後に欠損: y_mean3"
     reasons = history_reasons(steps, frame, [lost] * 4 + ["", "条件"])
-    assert reasons[0].endswith("この行の前の 4 行も一緒に渡してください")
+    assert reasons[0].endswith("この行の前の 4 行も一緒に渡してください。")
     assert reasons[3] == reasons[0]
     assert reasons[4:] == ["", "条件"]

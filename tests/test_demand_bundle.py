@@ -538,7 +538,7 @@ def test_order_decision(tmp_path: Path) -> None:
     broken.loc[broken.groupby("product_id").tail(1).index[0], "stock"] = -1
     found = infer(bundle, broken)
     assert found["frame"].loc[0, "reason"] == (
-        "在庫の数が 0 以上の数ではありません"
+        "在庫の数が 0 以上の数ではありません。"
     )
     assert found["frame"].loc[0, "decision"] == "予測なし"
     assert found["decision"]["summary"]["rows"] == PRODUCTS - 1

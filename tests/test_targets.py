@@ -88,7 +88,7 @@ def test_multi_target_predict(tmp_path: Path) -> None:
 
     # 結論は最初の列で出す
     concluded = infer(path, pd.DataFrame({"x": [1.0, 4.0]}))
-    assert concluded["sentences"][0] == "2 件のうち 2 件を予測"
+    assert concluded["sentences"][0] == "2 件のうち 2 件を予測。"
     described = describe_bundle(path)
     assert described["forecastable"] is False
     assert described["targets"] == ["a", "b"]

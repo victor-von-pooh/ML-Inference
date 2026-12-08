@@ -5,6 +5,7 @@ from typing import Any, Optional
 import torch
 from ml_modelcontrol import get_unit
 
+from ml_inference.sentences import inner
 from ml_inference.units import SUBGRAPH_PREFIX
 
 # 学習済みの重みの置き方 (推論パッケージの重み, 出どころ)
@@ -181,12 +182,12 @@ def lookup_pretrained(
         ]
         if broken:
             raise ValueError(
-                f"pretrained の {', '.join(broken)} の情報が辞書ではありません"
+                f"pretrained の {'、'.join(broken)} の情報が辞書ではありません。"
             )
         if unknown:
             raise ValueError(
-                f"pretrained の {', '.join(unknown)} はモデルの定義のノードに"
-                "ありません"
+                f"pretrained の {'、'.join(unknown)} はモデルの定義のノードに"
+                "ありません。"
             )
         check_shared(nodes, given)
         infos = {
@@ -202,8 +203,8 @@ def lookup_pretrained(
     except ImportError:
         notes = [
             "入っている ML-ModelControl は学習済みの重みのライセンスを"
-            "読めない (pretrained_info が無い) ので, 重みは全て推論パッケージに"
-            "コピーしました"
+            "読めない (pretrained_info が無い) ので、重みは全て推論パッケージに"
+            "コピーしました。"
         ]
         infos = {}
         return infos, notes
@@ -217,7 +218,7 @@ def lookup_pretrained(
         except Exception as error:
             info = {
                 "unit": unit, "status": "unknown", "redistributable": False,
-                "source": f"読めなかった ({type(error).__name__}: {error})",
+                "source": f"読めなかった ({type(error).__name__}: {inner(error)})",
             }
         if info is not None:
             infos[node] = info
@@ -258,9 +259,9 @@ def check_shared(nodes: dict, given: dict) -> None:
         if first[1] != given[node]:
             raise ValueError(
                 f"pretrained の {first[0]} と {node} は同じ部分モデルの同じ"
-                "ノードですが, 違う情報が渡されました. 部分モデルの定義は"
-                "使うノードで共有する (リビジョンの固定も全てに当たる) ので, 同じ"
-                "情報を渡してください"
+                "ノードですが、違う情報が渡されました。部分モデルの定義は"
+                "使うノードで共有する (リビジョンの固定も全てに当たる) ので、同じ"
+                "情報を渡してください。"
             )
 
 
@@ -290,7 +291,7 @@ def unchecked_notes(
         注意の文 (部分モデルの中と外部の重みで 1 文ずつ. 無ければ空)
     """
     # 本体と, 本体から辿れる部分モデルのノード (中は「外のノード.ノード」)
-    inner = []
+    nested = []
     external = []
     for node, (item, _) in node_items(spec).items():
         weights = item.get("weights")
@@ -301,22 +302,22 @@ def unchecked_notes(
         if looked is not None and "." in node and node not in looked and (
             inner_pretrained(item)
         ):
-            inner.append(node)
+            nested.append(node)
 
     # 確かめていない重みのノードを挙げた注意
     notes = []
-    if inner:
+    if nested:
         notes.append(
-            f"部分モデルの中のノード {', '.join(inner)} の学習済みの重みは"
-            "情報を渡されなかったので, ライセンスを確認せずに推論パッケージの重みに"
-            "含めました. 元の重みのライセンスを確認してから推論パッケージを渡して"
-            "ください"
+            f"部分モデルの中のノード {'、'.join(nested)} の学習済みの重みは"
+            "情報を渡されなかったので、ライセンスを確認せずに推論パッケージの重みに"
+            "含めました。元の重みのライセンスを確認してから推論パッケージを渡して"
+            "ください。"
         )
     if external:
         notes.append(
-            f"ノード {', '.join(external)} が weights の hub か unit から"
-            "読んだ外部の重みはライセンスを確認せずに推論パッケージの重みに含めました."
-            " 元の重みのライセンスを確認してから推論パッケージを渡してください"
+            f"ノード {'、'.join(external)} が weights の hub か unit から"
+            "読んだ外部の重みはライセンスを確認せずに推論パッケージの重みに含めました。"
+            "元の重みのライセンスを確認してから推論パッケージを渡してください。"
         )
 
     return notes
@@ -433,31 +434,31 @@ def placement_notes(
     name = info.get("hub_id") or info.get("model") or info.get("unit")
     if place == "source":
         notes.append(
-            f"ノード {node} の学習済みの重み ({status}, "
-            f"{info.get('license')}) は再配布できないので推論パッケージにコピーせず, "
+            f"ノード {node} の学習済みの重み ({status}、"
+            f"{info.get('license')}) は再配布できないので推論パッケージにコピーせず、"
             f"出どころ {name} のリビジョン {info.get('pinned_revision')} から読み"
-            "ます (読んだ重みは hash で確認します)"
+            "ます (読んだ重みは hash で確認します)。"
         )
     elif layered:
         notes.append(
             f"ノード {node} の学習済みの重み ({status}) は再配布できるか"
-            "分からないか, できませんが, 定義で外部の重み (weights) を"
-            "重ねたので出どころの重みと違い, 推論パッケージの重みに含めました. 元の"
-            "重みのライセンスを確認してから推論パッケージを渡してください"
+            "分からないか、できませんが、定義で外部の重み (weights) を"
+            "重ねたので出どころの重みと違い、推論パッケージの重みに含めました。元の"
+            "重みのライセンスを確認してから推論パッケージを渡してください。"
         )
     elif not readable:
         notes.append(
-            f"ノード {node} の学習済みの重みは, ライセンスかバージョンを読めなかった"
-            f"ので ({info.get('source')}) 出どころから読み込み直せるか分からず, "
-            "推論パッケージの重みに含めました. 元の重みのライセンスを確認してから推論パッケージ"
-            "を渡してください"
+            f"ノード {node} の学習済みの重みは、ライセンスかバージョンを読めなかった"
+            f"ので ({info.get('source')}) 出どころから読み込み直せるか分からず、"
+            "推論パッケージの重みに含めました。元の重みのライセンスを確認してから推論パッケージ"
+            "を渡してください。"
         )
     elif not unchanged:
         notes.append(
             f"ノード {node} の学習済みの重み ({status}) は再配布できるか"
-            "分からないか, できませんが, 学習で変わったので推論パッケージの重みに"
-            "含めました. 元の重みのライセンスを確認してから推論パッケージを渡して"
-            "ください"
+            "分からないか、できませんが、学習で変わったので推論パッケージの重みに"
+            "含めました。元の重みのライセンスを確認してから推論パッケージを渡して"
+            "ください。"
         )
 
     return notes

@@ -86,51 +86,51 @@ def check_rules(
     if not rules:
         return []
     if not isinstance(rules, dict):
-        return ["結論の決め方は辞書にしてください"]
+        return ["結論の決め方は辞書にしてください。"]
     errors = [
-        f"知らない項目です: {key}" for key in rules if key not in RULE_KEYS
+        f"知らない項目です: {key}。" for key in rules if key not in RULE_KEYS
     ]
     classify = task == "classification"
 
     # 分類だけの決め方
     floor = rules.get("min_confidence")
     if floor is not None and (not is_number(floor) or not 0 <= floor <= 1):
-        errors.append("min_confidence は 0 から 1 の数にしてください")
+        errors.append("min_confidence は 0 から 1 の数にしてください。")
     positive, threshold = rules.get("positive"), rules.get("threshold")
     if (floor is not None or positive is not None) and not classify:
-        errors.append("min_confidence と positive は分類にだけ使えます")
+        errors.append("min_confidence と positive は分類にだけ使えます。")
     if positive is not None and classify:
         if len(classes) != 2:
-            errors.append("positive は 2 クラスの分類にだけ使えます")
+            errors.append("positive は 2 クラスの分類にだけ使えます。")
         elif str(positive) not in classes:
             errors.append(
                 f"positive のクラス {positive} がありません "
-                f"(クラス: {', '.join(classes)})"
+                f"(クラス: {'、'.join(classes)})。"
             )
         if not is_number(threshold) or not 0 <= threshold <= 1:
-            errors.append("threshold は 0 から 1 の数にしてください")
+            errors.append("threshold は 0 から 1 の数にしてください。")
     elif threshold is not None:
-        errors.append("threshold は positive と一緒に書いてください")
+        errors.append("threshold は positive と一緒に書いてください。")
     if positive is not None and floor is not None:
         errors.append(
             "positive と min_confidence は一緒に使えません (しきい値で決めた"
-            "陽性を, 信頼度の下限で保留にしてしまうため)"
+            "陽性を、信頼度の下限で保留にしてしまうため)。"
         )
 
     # 回帰と予測だけの値の区分 (上限の小さい順, 最後は上限無し)
     bands = rules.get("bands")
     if bands is not None:
         if classify:
-            errors.append("bands は回帰と予測にだけ使えます")
+            errors.append("bands は回帰と予測にだけ使えます。")
         errors.extend(check_bands(bands))
 
     # まとめる列
     group = rules.get("group_by")
     if group is not None:
         if not isinstance(group, str) or not group:
-            errors.append("group_by は列の名前にしてください")
+            errors.append("group_by は列の名前にしてください。")
         elif columns is not None and group not in columns:
-            errors.append(f"group_by の列 {group} が予測の表にありません")
+            errors.append(f"group_by の列 {group} が予測の表にありません。")
 
     return errors
 
@@ -151,29 +151,29 @@ def check_bands(bands: Any) -> list[str]:
     """
     # 名前と上限, 上限の順
     if not isinstance(bands, list) or not bands:
-        return ["bands は {label, upper} の並びにしてください"]
+        return ["bands は {label, upper} の並びにしてください。"]
     errors = []
     previous = None
     labels = []
     for index, band in enumerate(bands):
         last = index == len(bands) - 1
         if not isinstance(band, dict) or not str(band.get("label", "")):
-            errors.append(f"bands の {index + 1} つ目に label がありません")
+            errors.append(f"bands の {index + 1} つ目に label がありません。")
             continue
         labels.append(str(band["label"]))
         upper = band.get("upper")
         if last:
             if upper is not None:
-                errors.append("bands の最後は上限 (upper) 無しにしてください")
+                errors.append("bands の最後は上限 (upper) 無しにしてください。")
             continue
         if not is_number(upper):
-            errors.append(f"bands の {band['label']} の upper が数ではありません")
+            errors.append(f"bands の {band['label']} の upper が数ではありません。")
         elif previous is not None and upper <= previous:
-            errors.append("bands は upper の小さい順に並べてください")
+            errors.append("bands は upper の小さい順に並べてください。")
         else:
             previous = upper
     if len(set(labels)) != len(labels):
-        errors.append("bands の label が重なっています")
+        errors.append("bands の label が重なっています。")
 
     return errors
 
@@ -349,26 +349,26 @@ def summary_sentences(summary: dict, task: str) -> list[str]:
     head = f"{summary['rows']:,} 件のうち {summary['predicted']:,} 件を予測"
     if summary["skipped"]:
         head += f" ({summary['skipped']:,} 件は予測できず)"
-    sentences = [head]
+    sentences = [f"{head}。"]
     if summary["decisions"]:
-        sentences.append(", ".join(
+        sentences.append("、".join(
             f"{item['decision']} {item['count']:,} 件 "
             f"({item['share'] * 100:.1f} %)"
             for item in summary["decisions"]
-        ))
+        ) + "。")
     values = summary.get("values")
     if task != "classification" and values and values["mean"] is not None:
         sentences.append(
-            f"予測の合計 {number_text(values['sum'])}, 平均 "
+            f"予測の合計 {number_text(values['sum'])}、平均 "
             f"{number_text(values['mean'])} (最小 "
-            f"{number_text(values['min'])}, 最大 "
-            f"{number_text(values['max'])})"
+            f"{number_text(values['min'])}、最大 "
+            f"{number_text(values['max'])})。"
         )
 
     # グループごと (多い場合は先頭の 10 個)
     for item in summary.get("groups", [])[:10]:
         if task == "classification":
-            detail = ", ".join(
+            detail = "、".join(
                 f"{d['decision']} {d['count']:,} 件"
                 for d in item["decisions"]
             )
@@ -377,7 +377,7 @@ def summary_sentences(summary: dict, task: str) -> list[str]:
                 f"合計 {number_text(item['values']['sum'])}"
                 if item["values"]["mean"] is not None else "予測なし"
             )
-        sentences.append(f"{item['group']}: {detail or '予測なし'}")
+        sentences.append(f"{item['group']}: {detail or '予測なし'}。")
 
     return sentences
 
@@ -415,16 +415,16 @@ def conclude(
     # 列の出力でない予測 (prediction の無い表) は結論の決め方を使えない
     if "prediction" not in prediction.columns:
         raise ValueError(
-            "予測の表に prediction の列がありません. 出力の形が列 (class, "
-            "value, distribution) でない推論パッケージの予測には conclude を使えず, "
-            "結論は件数だけ (conclude_outputs) です"
+            "予測の表に prediction の列がありません。出力の形が列 (class、"
+            "value、distribution) でない推論パッケージの予測には conclude を使えず、"
+            "結論は件数だけ (conclude_outputs) です。"
         )
 
     # 決め方の確認 (numpy の数は Python の数に. 書き出せるように)
     rules = plain(dict(rules or {}))
     errors = check_rules(rules, task, classes, list(prediction.columns))
     if errors:
-        raise ValueError("結論の決め方のエラー: " + " / ".join(errors))
+        raise ValueError("結論の決め方のエラー: " + "".join(errors))
 
     # 判断, まとめ, 文
     frame = prediction.copy()
@@ -473,7 +473,7 @@ def conclude_outputs(prediction: pd.DataFrame) -> dict:
     conclusion = {
         "frame": frame,
         "summary": summary,
-        "sentences": [head],
+        "sentences": [f"{head}。"],
         "rules": {},
     }
 
@@ -501,8 +501,8 @@ def origin_sentence(target: Optional[dict]) -> Optional[str]:
         return sentence
     name = origin.get("name") or "今の処理"
     sentence = (
-        f"正解は {name} の出力なので, 予測はその処理との一致までしか分からず, "
-        "その処理を超えられません"
+        f"正解は {name} の出力なので、予測はその処理との一致までしか分からず、"
+        "その処理を超えられません。"
     )
 
     return sentence

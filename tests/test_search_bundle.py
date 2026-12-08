@@ -241,8 +241,8 @@ def test_infer_and_decide_search(search: dict, tmp_path: Path) -> None:
     assert summary["over_latency"] == 0
     assert summary["latency"]["max"] >= summary["latency"]["median"] > 0
     assert result["sentences"][0] == (
-        "クエリの写真 3 枚のうち 2 枚に, 索引の写真 6 枚から近い順に上位 2 件"
-        "を並べた (1 枚は並べられず)"
+        "クエリの写真 3 枚のうち 2 枚に、索引の写真 6 枚から近い順に上位 2 件"
+        "を並べた (1 枚は並べられず)。"
     )
     assert any("Recall@K 0.750" in s and BASELINE in s
                for s in result["sentences"])

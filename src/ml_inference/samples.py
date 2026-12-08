@@ -48,7 +48,7 @@ def sample_spec(dataset: Dataset, outputs: int) -> dict[str, Any]:
              if step["op"] == "vocabulary"), None
         )
         if vocabulary is None:
-            raise ValueError("文の見本は, 1 件ごとの前処理に vocabulary が必要です")
+            raise ValueError("文の見本は、1 件ごとの前処理に vocabulary が必要です。")
         nodes: dict[str, Any] = {
             "bag": {"unit": "nn.EmbeddingBag",
                     "params": {"num_embeddings": vocabulary,
@@ -78,8 +78,8 @@ def sample_spec(dataset: Dataset, outputs: int) -> dict[str, Any]:
         inputs = {"x": {"shape": [2, width]}}
     else:
         raise ValueError(
-            f"見本の推論パッケージは表, 時系列, 文のデータだけで作れます (このデータは"
-            f" {kind})"
+            f"見本の推論パッケージは表、時系列、文のデータだけで作れます (このデータは"
+            f" {kind})。"
         )
     spec = {"format_version": 1, "name": "sample", "inputs": inputs,
             "nodes": nodes, "outputs": {"y": "head"}}
@@ -127,8 +127,8 @@ def train_sample(
         scale = {"center": y.mean().item(), "scale": y.std().item()}
         if not scale["scale"] > 0:
             raise ValueError(
-                "目的の値が一定か, 学習用の行が 1 行なので, 見本のモデルを"
-                "学習できません"
+                "目的の値が一定か、学習用の行が 1 行なので、見本のモデルを"
+                "学習できません。"
             )
         y = ((y - scale["center"]) / scale["scale"]).unsqueeze(1)
         loss_fn = nn.MSELoss()
@@ -200,7 +200,7 @@ def make_sample_bundle(
     # 学習の前の, 置き換えの確認
     final = Path(path).expanduser()
     if final.exists() and not overwrite:
-        raise FileExistsError(f"{final} は既にあります")
+        raise FileExistsError(f"{final} は既にあります。")
 
     # データセットと重みの一時の保存場所 (推論パッケージは写したデータセットの説明と
     # レシピと重みだけで読める)

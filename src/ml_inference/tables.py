@@ -5,6 +5,8 @@ from typing import Any, Union
 
 import numpy as np
 
+from ml_inference.sentences import inner
+
 # 列の型と, 型ごとの欄 (name と type の他)
 COLUMN_TYPES = {
     "number": ("mean", "std", "integer"),
@@ -67,14 +69,14 @@ def check_table_columns(columns: Any) -> list[str]:
         isinstance(c, dict) for c in columns
     ):
         return ["output.columns は列のエンコード (辞書) の 1 つ以上の並びに"
-                "してください"]
+                "してください。"]
     errors = []
     names = [c.get("name") for c in columns]
     if not all(isinstance(n, str) and n for n in names):
-        errors.append("output.columns の name は空でない文字にしてください")
+        errors.append("output.columns の name は空でない文字にしてください。")
         return errors
     if len(set(names)) != len(names):
-        errors.append("output.columns の name が重なっています")
+        errors.append("output.columns の name が重なっています。")
     reserved = [
         n for n in names
         if n in RESERVED_COLUMNS or n.startswith(RESERVED_PREFIXES)
@@ -82,10 +84,10 @@ def check_table_columns(columns: Any) -> list[str]:
     ]
     if reserved:
         errors.append(
-            f"output.columns の {', '.join(reserved)} は予測の表の列の名前"
-            f"と重なります ({', '.join(RESERVED_COLUMNS)} と "
-            f"{', '.join(RESERVED_PREFIXES)} で始まる名前は使えません. "
-            "データセットの列の名前を変えてください)"
+            f"output.columns の {'、'.join(reserved)} は予測の表の列の名前"
+            f"と重なります ({'、'.join(RESERVED_COLUMNS)} と "
+            f"{'、'.join(RESERVED_PREFIXES)} で始まる名前は使えません。"
+            "データセットの列の名前を変えてください)。"
         )
 
     # 型ごとの欄
@@ -94,15 +96,15 @@ def check_table_columns(columns: Any) -> list[str]:
         if kind not in COLUMN_TYPES:
             errors.append(
                 f"output.columns の {name} の type は "
-                f"{', '.join(COLUMN_TYPES)} のどれかにしてください"
+                f"{'、'.join(COLUMN_TYPES)} のどれかにしてください。"
             )
             continue
         extra = [k for k in column
                  if k not in ("name", "type", *COLUMN_TYPES[kind])]
         if extra:
             errors.append(
-                f"output.columns の {name} の {', '.join(map(str, extra))} "
-                "は知らない欄です"
+                f"output.columns の {name} の {'、'.join(map(str, extra))} "
+                "は知らない欄です。"
             )
         if kind == "number":
             std = column.get("std")
@@ -111,12 +113,12 @@ def check_table_columns(columns: Any) -> list[str]:
             ):
                 errors.append(
                     f"output.columns の {name} は mean (数) と std (正の数) "
-                    "が必要です"
+                    "が必要です。"
                 )
             if not isinstance(column.get("integer"), bool):
                 errors.append(
                     f"output.columns の {name} の integer は真偽値にして"
-                    "ください"
+                    "ください。"
                 )
             continue
         categories = column.get("categories")
@@ -124,13 +126,13 @@ def check_table_columns(columns: Any) -> list[str]:
             isinstance(v, CATEGORY_TYPES) for v in categories
         ):
             errors.append(
-                f"output.columns の {name} の categories は種類の値 (文字, "
-                "数, 真偽値) の 1 つ以上の並びにしてください"
+                f"output.columns の {name} の categories は種類の値 (文字、"
+                "数、真偽値) の 1 つ以上の並びにしてください。"
             )
         elif len({str(v) for v in categories}) != len(categories):
             errors.append(
                 f"output.columns の {name} の categories が (文字にして) "
-                "重なっています"
+                "重なっています。"
             )
 
     return errors
@@ -181,12 +183,12 @@ def read_table_columns(value: Union[str, Path, list, dict]) -> list:
     if isinstance(value, (str, Path)):
         path = Path(value).expanduser()
         if not path.is_file():
-            raise ValueError(f"列のエンコードのファイル {path} がありません")
+            raise ValueError(f"列のエンコードのファイル {path} がありません。")
         try:
             value = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as error:
             raise ValueError(
-                f"列のエンコードのファイル {path} を JSON で読めません ({error})"
+                f"列のエンコードのファイル {path} を JSON で読めません ({inner(error)})。"
             ) from error
 
     # columns を持つ辞書は中の並び
@@ -224,7 +226,7 @@ def decode_table_rows(columns: list[dict], outputs: np.ndarray) -> dict:
     if outputs.ndim != 2 or outputs.shape[1] != width:
         raise ValueError(
             f"table の出力は (件数, {width}) にしてください (今は "
-            f"{tuple(outputs.shape)})"
+            f"{tuple(outputs.shape)})。"
         )
 
     # 列の順に区間を切り出して戻す

@@ -17,10 +17,10 @@ MAX_UNIT_DEPTH = 10
 
 # 登録されていない部品の足し方の案内
 UNIT_HINT = (
-    "自作の部品なら, 部品を宣言したモジュールの名前を起動の設定に足して"
-    "起動し直すか, 推論パッケージを読む前に register_units([\"モジュールの名前\"]) "
+    "自作の部品なら、部品を宣言したモジュールの名前を起動の設定に足して"
+    "起動し直すか、推論パッケージを読む前に register_units([\"モジュールの名前\"]) "
     "を呼んでください (推論パッケージやモデルの定義に書かれた名前からは何も読み込み"
-    "ません)"
+    "ません)。"
 )
 
 
@@ -85,8 +85,8 @@ def register_units(module_names: list[str]) -> dict[str, list[str]]:
     except ImportError as error:
         raise ImportError(
             "入っている ML-ModelControl はモジュールから部品を登録できません "
-            "(register_units_from が無い). ML-ModelControl を新しくして"
-            "ください"
+            "(register_units_from が無い)。ML-ModelControl を新しくして"
+            "ください。"
         ) from error
     loaded = register_units_from(module_names)
 
@@ -234,10 +234,10 @@ def unit_message(units: list[str], nodes: list[str]) -> str:
     message: str
         部品の名前, ノード, 足し方の案内
     """
-    names = ", ".join(repr(unit) for unit in units)
+    names = "、".join(repr(unit) for unit in units)
     message = (
         f"この部品 ({names}) は登録されていません (モデルの定義のノード "
-        f"{', '.join(nodes)}). {UNIT_HINT}"
+        f"{'、'.join(nodes)})。{UNIT_HINT}"
     )
 
     return message

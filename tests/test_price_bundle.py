@@ -380,8 +380,8 @@ def test_price_bundle(tmp_path: Path, product: bool) -> None:
     ]
     assert "price (入力)" in frame.columns and "price" not in frame.columns
     assert "前処理の後に欠損: weekday" in frame.loc[1, "reason"]
-    assert frame.loc[2, "reason"] == "値段が 0 より大きい数ではありません"
-    assert frame.loc[3, "reason"] == "原価が 0 以上の数ではありません"
+    assert frame.loc[2, "reason"] == "値段が 0 より大きい数ではありません。"
+    assert frame.loc[3, "reason"] == "原価が 0 以上の数ではありません。"
     ok = frame[frame["status"] == "ok"]
     assert len(ok) == ROWS - 3
     np.testing.assert_allclose(ok["current_price"], ok["price (入力)"]

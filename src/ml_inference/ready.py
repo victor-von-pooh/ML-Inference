@@ -7,6 +7,8 @@ import torch
 from ml_eda import load_data
 from torch import nn
 
+from ml_inference.sentences import inner
+
 # 既製のモデルの推論パッケージの入力の項目の種類と, 出力の形 (class は種類の予測,
 # vector は分類の最後の層の手前の出力の埋め込み)
 READY_INPUTS = ("image",)
@@ -75,8 +77,8 @@ def ready_license(info: dict) -> dict:
     if license["alert"] and not license["message"]:
         license["message"] = (
             f"ライセンス: {license['license'] or '不明'} "
-            f"({STATUS_TEXT[license['status']]}). 配布元のページで条件を"
-            "確認する"
+            f"({STATUS_TEXT[license['status']]})。配布元のページで条件を"
+            "確認する。"
         )
 
     return license
@@ -113,18 +115,18 @@ def torchvision_weights(model: str, weights: str) -> dict:
     except ImportError as error:
         raise ImportError(
             "torchvision の既製のモデルには torchvision が必要です "
-            "(ML-ModelControl の追加の依存 torchvision を入れる)"
+            "(ML-ModelControl の追加の依存 torchvision を入れる)。"
         ) from error
     try:
         choices = models.get_model_weights(model)
     except Exception as error:
         raise ValueError(
-            f"torchvision に重みのあるモデル {model} がありません"
+            f"torchvision に重みのあるモデル {model} がありません。"
         ) from error
     if weights not in choices.__members__:
         raise ValueError(
             f"{model} の重みに {weights} がありません (重み: "
-            f"{', '.join(choices.__members__)})"
+            f"{'、'.join(choices.__members__)})。"
         )
     chosen = choices[weights]
     method = getattr(getattr(chosen.transforms(), "interpolation", None),
@@ -132,7 +134,7 @@ def torchvision_weights(model: str, weights: str) -> dict:
     if method not in INTERPOLATIONS:
         raise ValueError(
             f"{model} の {chosen.name} の前処理の補い方 {method} は扱えません"
-            f" (扱えるもの: {', '.join(INTERPOLATIONS)})"
+            f" (扱えるもの: {'、'.join(INTERPOLATIONS)})。"
         )
 
     # 画像の分類の前処理 (大きさ, 切り出し, 正規化) と種類の名前
@@ -143,7 +145,7 @@ def torchvision_weights(model: str, weights: str) -> dict:
     ):
         raise ValueError(
             f"{model} の {chosen.name} は画像の分類の重みではありません "
-            "(既製のモデルの推論パッケージは今は画像の分類だけ)"
+            "(既製のモデルの推論パッケージは今は画像の分類だけ)。"
         )
     found = {
         "unit": "tv.Model",
@@ -186,31 +188,31 @@ def check_ready(ready: Any) -> list[str]:
     """
     # 出どころの名前, 入力の項目の種類, 前処理
     if not isinstance(ready, dict):
-        return ["ready が辞書ではありません"]
+        return ["ready が辞書ではありません。"]
     errors = []
     unknown = [str(k) for k in ready if k not in READY_KEYS]
     if unknown:
-        errors.append(f"ready に知らない欄があります: {', '.join(unknown)}")
+        errors.append(f"ready に知らない欄があります: {'、'.join(unknown)}。")
     for key in ("library", "model", "weights"):
         if not isinstance(ready.get(key), str) or not ready.get(key):
-            errors.append(f"ready.{key} に名前の文字が必要です")
+            errors.append(f"ready.{key} に名前の文字が必要です。")
     if isinstance(ready.get("library"), str) and (
         ready["library"] not in READY_LIBRARIES
     ):
         errors.append(
             f"ready.library の {ready['library']} は既製のモデルの出どころ"
-            f"にありません (出どころ: {', '.join(READY_LIBRARIES)})"
+            f"にありません (出どころ: {'、'.join(READY_LIBRARIES)})。"
         )
     errors.extend(check_file(ready))
     if ready.get("input") not in READY_INPUTS:
         errors.append(
-            f"ready.input は {', '.join(READY_INPUTS)} にしてください"
+            f"ready.input は {'、'.join(READY_INPUTS)} にしてください。"
         )
     errors.extend(check_preprocess(ready.get("preprocess")))
     if ready.get("license") is not None and not isinstance(
         ready["license"], dict
     ):
-        errors.append("ready.license が辞書ではありません")
+        errors.append("ready.license が辞書ではありません。")
 
     return errors
 
@@ -233,14 +235,14 @@ def check_file(ready: dict) -> list[str]:
     errors = []
     url = ready.get("url")
     if url is not None and not isinstance(url, str):
-        errors.append("ready.url は文字にしてください")
+        errors.append("ready.url は文字にしてください。")
     file = ready.get("file")
     if file is not None and (
         not isinstance(file, str) or not file or file in (".", "..")
         or "/" in file or "\\" in file or Path(file).name != file
     ):
         errors.append(
-            "ready.file は区切りと .. を含まないファイルの名前にしてください"
+            "ready.file は区切りと .. を含まないファイルの名前にしてください。"
         )
 
     return errors
@@ -262,23 +264,23 @@ def check_preprocess(preprocess: Any) -> list[str]:
     """
     # 大きさは正の整数, 補い方は決まった名前, 正規化は 3 つの数
     if not isinstance(preprocess, dict):
-        return ["ready.preprocess が辞書ではありません"]
+        return ["ready.preprocess が辞書ではありません。"]
     errors = []
     unknown = [str(k) for k in preprocess if k not in PREPROCESS_KEYS]
     if unknown:
         errors.append(
-            f"ready.preprocess に知らない欄があります: {', '.join(unknown)}"
+            f"ready.preprocess に知らない欄があります: {'、'.join(unknown)}。"
         )
     for key in ("resize", "crop"):
         value = preprocess.get(key)
         if not isinstance(value, int) or isinstance(value, bool) or (
             value < 1
         ):
-            errors.append(f"ready.preprocess.{key} は正の整数にしてください")
+            errors.append(f"ready.preprocess.{key} は正の整数にしてください。")
     if preprocess.get("interpolation") not in INTERPOLATIONS:
         errors.append(
             "ready.preprocess.interpolation は "
-            f"{', '.join(INTERPOLATIONS)} のどれかにしてください"
+            f"{'、'.join(INTERPOLATIONS)} のどれかにしてください。"
         )
     for key in ("mean", "std"):
         values = preprocess.get(key)
@@ -288,13 +290,13 @@ def check_preprocess(preprocess: Any) -> list[str]:
         ):
             errors.append(
                 f"ready.preprocess.{key} は 3 つの数 (チャンネルごと) に"
-                "してください"
+                "してください。"
             )
         elif key == "std" and not all(v > 0 for v in values):
-            errors.append("ready.preprocess.std は正の数にしてください")
+            errors.append("ready.preprocess.std は正の数にしてください。")
     if not errors and preprocess["crop"] > preprocess["resize"]:
         errors.append(
-            "ready.preprocess.crop は resize 以下にしてください"
+            "ready.preprocess.crop は resize 以下にしてください。"
         )
 
     return errors
@@ -326,7 +328,7 @@ def rgb_of(image: np.ndarray) -> np.ndarray:
         array = array[:, :, None]
     if array.ndim != 3 or array.shape[2] not in (1, 3, 4):
         raise ValueError(
-            f"画像の形 {tuple(np.shape(image))} を RGB にできません"
+            f"画像の形 {tuple(np.shape(image))} を RGB にできません。"
         )
     if array.shape[2] == 1:
         array = np.repeat(array, 3, axis=2)
@@ -413,13 +415,13 @@ def read_images(
     if not isinstance(source, (str, Path)):
         raise ValueError(
             "既製のモデルの推論パッケージには画像のファイルかディレクトリの場所を渡して"
-            "ください"
+            "ください。"
         )
     path = Path(source).expanduser()
     try:
         data = load_data(path, loader=IMAGE_LOADER)
     except Exception as error:
-        raise ValueError(f"{path.name} を読めません ({error})") from error
+        raise ValueError(f"{path.name} を読めません ({inner(error)})。") from error
 
     # 1 枚ずつの前処理と, 読めない画像の理由
     frame = data.frame.reset_index(drop=True)
@@ -430,7 +432,7 @@ def read_images(
         try:
             images[index] = prepare_ready(data.load_item(index), preprocess)
         except Exception as error:
-            reasons[index] = f"画像を読めません ({error})"
+            reasons[index] = f"画像を読めません ({inner(error)})。"
     found = (frame, images, reasons)
 
     return found
@@ -483,8 +485,8 @@ def last_linear(model: nn.Module) -> nn.Linear:
     heads = [m for m in model.modules() if isinstance(m, nn.Linear)]
     if not heads:
         raise ValueError(
-            "モデルに分類の最後の全結合の層が無いので, 埋め込みを取り出せ"
-            "ません"
+            "モデルに分類の最後の全結合の層が無いので、埋め込みを取り出せ"
+            "ません。"
         )
     head = heads[-1]
 
@@ -502,8 +504,8 @@ class ReadyEmbedding(nn.Module):
         self.head = last_linear(model)
         if width is not None and self.head.in_features != width:
             raise ValueError(
-                f"分類の最後の層の入力の幅 {self.head.in_features} が, 推論パッケージの"
-                f"埋め込みの幅 {width} と違います"
+                f"分類の最後の層の入力の幅 {self.head.in_features} が、推論パッケージの"
+                f"埋め込みの幅 {width} と違います。"
             )
         self.found: list = []
         self.handle = self.head.register_forward_hook(self.keep)
@@ -569,12 +571,12 @@ class ReadyEmbedding(nn.Module):
         if len(found) != 1:
             raise ValueError(
                 f"分類の最後の層を {len(found)} 回通りました (1 回だけ通る"
-                "モデルの埋め込みだけを取り出せます)"
+                "モデルの埋め込みだけを取り出せます)。"
             )
         if found[0].ndim != 2:
             raise ValueError(
                 f"分類の最後の層の入力の形 {tuple(found[0].shape)} が "
-                "(件数, 幅) ではありません"
+                "(件数, 幅) ではありません。"
             )
         pair = (found[0], output)
 
@@ -633,8 +635,8 @@ def check_head(embedder: ReadyEmbedding, crop: int) -> int:
             output = next(iter(output.values()))
         if not isinstance(output, torch.Tensor):
             raise ValueError(
-                "既製のモデルの出力が 1 つのテンソルではないので, 埋め込みを"
-                "確認できません"
+                "既製のモデルの出力が 1 つのテンソルではないので、埋め込みを"
+                "確認できません。"
             )
         again = embedder.head(embedding)
     scale = float(output.abs().max()) if output.numel() else 0.0
@@ -644,7 +646,7 @@ def check_head(embedder: ReadyEmbedding, crop: int) -> int:
     ):
         raise ValueError(
             "最後の全結合の層の出力がモデルの出力と違います (分類の最後の層"
-            "の後にも処理があるモデルの埋め込みは取り出せません)"
+            "の後にも処理があるモデルの埋め込みは取り出せません)。"
         )
     width = int(embedding.shape[1])
 

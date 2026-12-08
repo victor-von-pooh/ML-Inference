@@ -8,8 +8,8 @@ from ml_eda import STEPS
 
 # 行を落とす手順ごとの理由 (利用者に分かる言い方. 予測の表の理由に出る)
 DROP_REASONS = {
-    "drop_missing": "欠損のある行なので、前処理で除きます (学習でも使わない行)",
-    "filter_rows": "前処理の条件に合わない行なので除きます (学習でも使わない行)",
+    "drop_missing": "欠損のある行なので、前処理で除きます (学習でも使わない行)。",
+    "filter_rows": "前処理の条件に合わない行なので除きます (学習でも使わない行)。",
 }
 
 # 前処理の後に欠損の残る行の理由の書き出し
@@ -38,9 +38,9 @@ def dropped_reason(op: str) -> str:
     step = STEPS.get(op)
     if step is not None and step.description:
         reason = (f"前処理 ({step.description}) で除く行です "
-                  "(学習でも使わない行)")
+                  "(学習でも使わない行)。")
         return reason
-    reason = "前処理で除く行です (学習でも使わない行)"
+    reason = "前処理で除く行です (学習でも使わない行)。"
 
     return reason
 
@@ -197,7 +197,7 @@ def history_reasons(
         else:
             amount = f"{need} 行"
         text = (f"この行より前の行が足りず、過去の値の列を作れません。この行"
-                f"の前の {amount}も一緒に渡してください")
+                f"の前の {amount}も一緒に渡してください。")
         for row, flag in enumerate(short.to_numpy()):
             if flag and missing_reason(reasons[row]):
                 reasons[row] = text

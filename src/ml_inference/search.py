@@ -23,6 +23,7 @@ from ml_inference.grouping import is_whole, read_evaluation
 from ml_inference.ready import (
     READY_LIBRARIES, ReadyEmbedding, check_head, check_ready, read_images
 )
+from ml_inference.sentences import inner
 
 # 成果物と推論パッケージのファイルの名前 (ML-Quest の似た写真を探す骨組みと同じ)
 INDEX_FILE = "search_index.json"
@@ -48,8 +49,8 @@ SEARCH_FRAME_COLUMNS = ("status", "reason", "rank", "item", "label",
 # 行の状態と, 並べられない理由
 OK = "ok"
 SKIPPED = "skipped"
-NOT_FINITE = "埋め込みに数でない値があります"
-NOTHING_LEFT = "中身が同じ写真を除くと, 並べる写真が残りません"
+NOT_FINITE = "埋め込みに数でない値があります。"
+NOTHING_LEFT = "中身が同じ写真を除くと、並べる写真が残りません。"
 
 # 検索の判断の項目
 SEARCH_DECISION_KEYS = ("type", "k")
@@ -120,32 +121,32 @@ def check_items(items: Any) -> list[str]:
     if not isinstance(items, list) or not items or not all(
         isinstance(item, dict) for item in items
     ):
-        return ["items は 1 枚以上の写真の辞書の並びにしてください"]
+        return ["items は 1 枚以上の写真の辞書の並びにしてください。"]
     errors = []
     for index, item in enumerate(items):
         unknown = [key for key in item if key not in ITEM_KEYS]
         if unknown:
             errors.append(
                 f"items の {index} 番目に知らない項目です: "
-                f"{', '.join(map(str, unknown))}"
+                f"{'、'.join(map(str, unknown))}。"
             )
         if not isinstance(item.get("path"), str) or not item["path"]:
             errors.append(f"items の {index} 番目の path は空でない文字に"
-                          "してください")
+                          "してください。")
         label = item.get("label")
         if label is not None and (not isinstance(label, str) or not label):
             errors.append(f"items の {index} 番目の label は空でない文字か "
-                          "null にしてください")
+                          "null にしてください。")
         if not is_hash(item.get("sha256")):
             errors.append(f"items の {index} 番目の sha256 は 64 文字の小文字"
-                          "の 16 進にしてください")
+                          "の 16 進にしてください。")
     paths = [item.get("path") for item in items]
     if len(set(map(str, paths))) != len(paths):
-        errors.append("items の path が重なっています")
+        errors.append("items の path が重なっています。")
     labeled = {item.get("label") is not None for item in items}
     if len(labeled) > 1:
-        errors.append("items の label は全ての写真に書くか, 全ての写真で "
-                      "null にしてください")
+        errors.append("items の label は全ての写真に書くか、全ての写真で "
+                      "null にしてください。")
 
     return errors
 
@@ -166,13 +167,13 @@ def check_index(index: Any) -> list[str]:
     """
     # 項目と, 埋め込みを作った既製のモデル
     if not isinstance(index, dict):
-        return [f"{INDEX_FILE} は辞書にしてください"]
+        return [f"{INDEX_FILE} は辞書にしてください。"]
     errors = [
-        f"{INDEX_FILE} に知らない項目です: {key}"
+        f"{INDEX_FILE} に知らない項目です: {key}。"
         for key in index if key not in INDEX_KEYS
     ]
     errors.extend(
-        f"{INDEX_FILE} に {key} がありません"
+        f"{INDEX_FILE} に {key} がありません。"
         for key in INDEX_KEYS if key not in index
     )
     ready = index.get("ready")
@@ -180,30 +181,30 @@ def check_index(index: Any) -> list[str]:
         INDEX_READY_KEYS
     ):
         errors.append(
-            f"{INDEX_FILE} の ready は {', '.join(INDEX_READY_KEYS)} の辞書"
-            "にしてください"
+            f"{INDEX_FILE} の ready は {'、'.join(INDEX_READY_KEYS)} の辞書"
+            "にしてください。"
         )
     else:
         if not all(isinstance(ready[key], str) and ready[key]
                    for key in ("library", "model", "weights")):
-            errors.append(f"{INDEX_FILE} の ready の library, model, weights"
-                          " は空でない文字にしてください")
+            errors.append(f"{INDEX_FILE} の ready の library、model、weights"
+                          " は空でない文字にしてください。")
         if not is_hash(ready["sha256"]):
             errors.append(f"{INDEX_FILE} の ready の sha256 は 64 文字の"
-                          "小文字の 16 進にしてください")
+                          "小文字の 16 進にしてください。")
 
     # 幅, 件数, 上限, 写真のディレクトリ, 写真の並び
     if "width" in index and not is_whole(index["width"], 1):
-        errors.append(f"{INDEX_FILE} の width は 1 以上の整数にしてください")
+        errors.append(f"{INDEX_FILE} の width は 1 以上の整数にしてください。")
     if "k" in index and not is_whole(index["k"], 1):
-        errors.append(f"{INDEX_FILE} の k は 1 以上の整数にしてください")
+        errors.append(f"{INDEX_FILE} の k は 1 以上の整数にしてください。")
     if not is_limit(index.get("max_latency_ms")):
         errors.append(f"{INDEX_FILE} の max_latency_ms は正の数か null に"
-                      "してください")
+                      "してください。")
     root = index.get("root")
     if root is not None and (not isinstance(root, str) or not root):
         errors.append(f"{INDEX_FILE} の root は空でない文字か null にして"
-                      "ください")
+                      "ください。")
     if "items" in index:
         errors.extend(check_items(index["items"]))
 
@@ -233,15 +234,15 @@ def read_index(path: Path) -> dict:
     """
     # JSON の外の NaN と Infinity の拒否
     if not path.is_file():
-        raise FileNotFoundError(f"索引の説明 {path} がありません")
+        raise FileNotFoundError(f"索引の説明 {path} がありません。")
     try:
         index = json.loads(path.read_text(encoding="utf-8"),
                            parse_constant=reject_constant)
     except ValueError as error:
-        raise ValueError(f"{path.name} を読めません ({error})") from error
+        raise ValueError(f"{path.name} を読めません ({inner(error)})。") from error
     errors = check_index(index)
     if errors:
-        raise ValueError(f"{path.name} のエラー: " + " / ".join(errors))
+        raise ValueError(f"{path.name} のエラー: " + "".join(errors))
 
     return index
 
@@ -265,7 +266,7 @@ def reject_constant(name: str) -> Any:
         いつも
     """
     # json.loads の parse_constant に渡す関数
-    raise ValueError(f"JSON の外の値 {name} があります")
+    raise ValueError(f"JSON の外の値 {name} があります。")
 
 
 def read_embeddings(path: Path, items: int, width: int) -> np.ndarray:
@@ -295,23 +296,23 @@ def read_embeddings(path: Path, items: int, width: int) -> np.ndarray:
     """
     # pickle の任意のコードの読み込みの禁止
     if not path.is_file():
-        raise FileNotFoundError(f"索引の埋め込み {path} がありません")
+        raise FileNotFoundError(f"索引の埋め込み {path} がありません。")
     try:
         found = np.load(path, allow_pickle=False)
     except Exception as error:
-        raise ValueError(f"{path.name} を読めません ({error})") from error
+        raise ValueError(f"{path.name} を読めません ({inner(error)})。") from error
     if found.shape != (items, width) or not np.issubdtype(
         found.dtype, np.number
     ):
         raise ValueError(
-            f"{path.name} の形 {found.shape} が, 索引の写真の数と幅 "
-            f"({items}, {width}) の数の配列ではありません"
+            f"{path.name} の形 {found.shape} が、索引の写真の数と幅 "
+            f"({items}, {width}) の数の配列ではありません。"
         )
     embeddings = found.astype(np.float64)
     if not np.isfinite(embeddings).all():
-        raise ValueError(f"{path.name} に数でない値があります")
+        raise ValueError(f"{path.name} に数でない値があります。")
     if (np.linalg.norm(embeddings, axis=1) == 0).any():
-        raise ValueError(f"{path.name} に長さが 0 の埋め込みがあります")
+        raise ValueError(f"{path.name} に長さが 0 の埋め込みがあります。")
 
     return embeddings
 
@@ -343,7 +344,7 @@ def evaluation_of(path: Path, k: int) -> dict:
     found = read_evaluation(path)
     rows = found["rows"]
     if len(rows) != 1:
-        raise ValueError(f"{path.name} の rows は 1 行にしてください")
+        raise ValueError(f"{path.name} の rows は 1 行にしてください。")
     row = rows[0]
     names = [f"{name}{tail}" for name in EVALUATION_METRICS
              for tail in ("", "_baseline", "_diff")]
@@ -355,12 +356,12 @@ def evaluation_of(path: Path, k: int) -> dict:
     ]
     if bad:
         raise ValueError(
-            f"{path.name} の行の {', '.join(bad)} を数にしてください"
+            f"{path.name} の行の {'、'.join(bad)} を数にしてください。"
         )
     if not is_whole(row.get("queries"), 1) or row.get("k") != k:
         raise ValueError(
-            f"{path.name} の行の queries は 1 以上の整数, k は索引の k ({k})"
-            " にしてください"
+            f"{path.name} の行の queries は 1 以上の整数、k は索引の k ({k})"
+            " にしてください。"
         )
     baseline = found.get("baseline")
     evaluation = {
@@ -398,7 +399,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     # 索引の説明と埋め込み
     root = Path(run).expanduser().resolve()
     if not root.is_dir():
-        raise ValueError(f"成果物のディレクトリ {root} がありません")
+        raise ValueError(f"成果物のディレクトリ {root} がありません。")
     index = read_index(root / INDEX_FILE)
     embeddings = read_embeddings(root / EMBEDDINGS_FILE,
                                  len(index["items"]), int(index["width"]))
@@ -411,7 +412,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     elif evaluation_path.exists():
         raise ValueError(
             f"種類の無い索引に評価 {EVALUATION_FILE} があります (正解が無い"
-            "ので評価は書きません)"
+            "ので評価は書きません)。"
         )
     else:
         evaluation = None
@@ -495,9 +496,9 @@ def make_search_bundle(
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
-            raise FileExistsError(f"{final} は既にあります")
+            raise FileExistsError(f"{final} は既にあります。")
         if not (final / "inference.yaml").is_file():
-            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません")
+            raise FileExistsError(f"{final} は推論パッケージではないので上書きしません。")
     sources = run_sources(run)
 
     # 出どころの重みの説明, 1 つのノードの定義, 出どころの重みの hash
@@ -506,7 +507,7 @@ def make_search_bundle(
     if library not in READY_LIBRARIES:
         raise ValueError(
             f"既製のモデルの出どころ {library} はありません (出どころ: "
-            f"{', '.join(READY_LIBRARIES)})"
+            f"{'、'.join(READY_LIBRARIES)})。"
         )
     found = READY_LIBRARIES[library](model, wanted["weights"])
     spec = ready_spec(found, model)
@@ -515,14 +516,14 @@ def make_search_bundle(
     if record["sha256"] != wanted["sha256"]:
         raise ValueError(
             f"{library} の {model} の重み {record['pinned_revision']} の hash "
-            f"({record['sha256'][:12]}…) が, 索引を作った重みの hash "
-            f"({wanted['sha256'][:12]}…) と違います"
+            f"({record['sha256'][:12]}…) が、索引を作った重みの hash "
+            f"({wanted['sha256'][:12]}…) と違います。"
         )
     if ready["weights"] != wanted["weights"]:
         raise ValueError(
-            f"重みの名前 {ready['weights']} が, 索引を作った重みの名前 "
+            f"重みの名前 {ready['weights']} が、索引を作った重みの名前 "
             f"{wanted['weights']} と違います (バージョンの決まった名前を書いて"
-            "ください)"
+            "ください)。"
         )
 
     # 分類の最後の層の手前の出力の幅と, 索引の幅
@@ -531,8 +532,8 @@ def make_search_bundle(
                              int(ready["preprocess"]["crop"]))
     if found_width != width:
         raise ValueError(
-            f"既製のモデルの埋め込みの幅 {found_width} が, 索引の幅 {width} "
-            "と違います"
+            f"既製のモデルの埋め込みの幅 {found_width} が、索引の幅 {width} "
+            "と違います。"
         )
 
     # 隣の一時ディレクトリでの作成と, 確かめた後の入れ替え (重みは空)
@@ -607,48 +608,48 @@ def check_search_info(info: dict) -> list[str]:
     errors = []
     if info.get("ready") is None:
         errors.append(f"バージョン {SEARCH_BUNDLE_VERSION} の推論パッケージには ready (既製の"
-                      "モデルの出どころと前処理) が必要です")
+                      "モデルの出どころと前処理) が必要です。")
     else:
         errors.extend(check_ready(info["ready"]))
     model = info.get("model") if isinstance(info.get("model"), dict) else {}
     errors.extend(check_sourced(model))
     if info.get("role") != "rank":
-        errors.append("検索の推論パッケージの role は rank にしてください")
+        errors.append("検索の推論パッケージの role は rank にしてください。")
     if info.get("rank") is not None:
-        errors.append("検索の推論パッケージは rank を持てません")
+        errors.append("検索の推論パッケージは rank を持てません。")
 
     # search の項目と値
     search = info.get("search")
     if not isinstance(search, dict):
         errors.append(f"バージョン {SEARCH_BUNDLE_VERSION} の推論パッケージには search が"
-                      "必要です")
+                      "必要です。")
         return errors
-    errors.extend(f"search に知らない項目です: {key}"
+    errors.extend(f"search に知らない項目です: {key}。"
                   for key in search if key not in SEARCH_KEYS)
-    errors.extend(f"search に {key} がありません"
+    errors.extend(f"search に {key} がありません。"
                   for key in SEARCH_KEYS if key not in search)
     for key in ("index", "embeddings"):
         if not isinstance(search.get(key), str) or not search[key]:
             errors.append(f"search.{key} は推論パッケージの中のファイルの名前にして"
-                          "ください")
+                          "ください。")
     for key in ("items", "width", "k"):
         if not is_whole(search.get(key), 1):
-            errors.append(f"search.{key} は 1 以上の整数にしてください")
+            errors.append(f"search.{key} は 1 以上の整数にしてください。")
     if not is_limit(search.get("max_latency_ms")):
-        errors.append("search.max_latency_ms は正の数か null にしてください")
+        errors.append("search.max_latency_ms は正の数か null にしてください。")
     if not isinstance(search.get("labeled"), bool):
-        errors.append("search.labeled は真偽値にしてください")
+        errors.append("search.labeled は真偽値にしてください。")
     root = search.get("root")
     if root is not None and (not isinstance(root, str) or not root):
-        errors.append("search.root は空でない文字か null にしてください")
+        errors.append("search.root は空でない文字か null にしてください。")
     evaluation = search.get("evaluation")
     if evaluation is not None and not isinstance(evaluation, dict):
-        errors.append("search.evaluation は辞書か null にしてください")
+        errors.append("search.evaluation は辞書か null にしてください。")
     if isinstance(search.get("labeled"), bool) and (
         evaluation is None
     ) == search["labeled"]:
         errors.append("search.evaluation は種類のある索引 (labeled が真) "
-                      "だけに書いてください")
+                      "だけに書いてください。")
     decision = info.get("decision")
     if decision is not None:
         errors.extend(check_search_decision(decision))
@@ -683,7 +684,7 @@ def check_search_bundle(bundle: Bundle) -> None:
     if (len(index["items"]), index["width"]) != (search["items"],
                                                  search["width"]):
         raise ValueError(
-            f"{search['index']} の写真の数と幅が search の欄と違います"
+            f"{search['index']} の写真の数と幅が search の欄と違います。"
         )
     ready = bundle.info["ready"]
     wanted = index["ready"]
@@ -692,14 +693,14 @@ def check_search_bundle(bundle: Bundle) -> None:
         ready["library"], ready["model"], ready["weights"]
     ) or hashes != {wanted["sha256"]}:
         raise ValueError(
-            f"{search['index']} の索引を作った既製のモデルか重みの hash が, "
-            "推論パッケージの ready と model.pretrained と違います"
+            f"{search['index']} の索引を作った既製のモデルか重みの hash が、"
+            "推論パッケージの ready と model.pretrained と違います。"
         )
     labeled = index["items"][0].get("label") is not None
     if labeled != search["labeled"]:
         raise ValueError(
             f"{search['index']} の写真の種類の有無が search.labeled と"
-            "違います"
+            "違います。"
         )
 
     # 長さで割った索引の埋め込み (余弦の近さは内積)
@@ -736,7 +737,7 @@ def search_k(bundle: Bundle, k: Any) -> int:
     if k is None:
         return int(bundle.info["search"]["k"])
     if not is_whole(k, 1):
-        raise ValueError("k は 1 以上の整数にしてください")
+        raise ValueError("k は 1 以上の整数にしてください。")
     k = int(k)
 
     return k
@@ -972,18 +973,18 @@ def evaluation_sentence(evaluation: Optional[dict]) -> str:
     """
     # 種類の無い索引は正解が無い
     if evaluation is None:
-        sentence = ("索引の写真に種類が無いので評価は無い. 並べた写真と近さを"
-                    "見て確認する")
+        sentence = ("索引の写真に種類が無いので評価は無い。並べた写真と近さを"
+                    "見て確認する。")
         return sentence
     name = evaluation.get("baseline") or "比べる相手"
     sentence = (
-        f"雛形の評価 (検証用のクエリ {evaluation['queries']:,} 枚, 上位 "
-        f"{evaluation['k']} 件): Recall@K {evaluation['recall_at_k']:.3f}, "
-        f"NDCG@K {evaluation['ndcg_at_k']:.3f}. {name}は "
+        f"雛形の評価 (検証用のクエリ {evaluation['queries']:,} 枚、上位 "
+        f"{evaluation['k']} 件): Recall@K {evaluation['recall_at_k']:.3f}、"
+        f"NDCG@K {evaluation['ndcg_at_k']:.3f}。{name}は "
         f"{evaluation['recall_at_k_baseline']:.3f}, "
         f"{evaluation['ndcg_at_k_baseline']:.3f} (差 "
         f"{evaluation['recall_at_k_diff']:+.3f}, "
-        f"{evaluation['ndcg_at_k_diff']:+.3f})"
+        f"{evaluation['ndcg_at_k_diff']:+.3f})。"
     )
 
     return sentence
@@ -1026,26 +1027,26 @@ def conclude_search(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     }
 
     # 件数, 待ち時間, 上限, 索引の少なさ, 骨組みの評価の文
-    head = (f"クエリの写真 {summary['rows']:,} 枚のうち {predicted:,} 枚に, "
+    head = (f"クエリの写真 {summary['rows']:,} 枚のうち {predicted:,} 枚に、"
             f"索引の写真 {summary['items']:,} 枚から近い順に上位 {k} 件を"
             "並べた")
     if skipped:
         head += f" ({skipped:,} 枚は並べられず)"
-    sentences = [head]
+    sentences = [f"{head}。"]
     if latency is not None:
         sentences.append(
-            f"1 件のクエリの待ち時間は中央値 {latency['median']:.1f} ms, "
-            f"最大 {latency['max']:.1f} ms"
+            f"1 件のクエリの待ち時間は中央値 {latency['median']:.1f} ms、"
+            f"最大 {latency['max']:.1f} ms。"
         )
     if over is not None:
         sentences.append(
             f"待ち時間の上限 {search['max_latency_ms']:g} ms を超えたクエリは "
-            f"{over:,} 枚"
+            f"{over:,} 枚。"
         )
     if summary["items"] < k:
         sentences.append(
-            f"索引の写真が {summary['items']:,} 枚なので, クエリごとに "
-            f"{summary['items']:,} 件まで並べた"
+            f"索引の写真が {summary['items']:,} 枚なので、クエリごとに "
+            f"{summary['items']:,} 件まで並べた。"
         )
     sentences.append(evaluation_sentence(search["evaluation"]))
     conclusion = {"frame": frame, "summary": summary,
@@ -1070,14 +1071,14 @@ def check_search_decision(decision: Any) -> list[str]:
     """
     # 検索の判断の型と書ける項目 (type, k)
     if not isinstance(decision, dict) or decision.get("type") != "search":
-        return ["検索の推論パッケージの意思決定は検索の判断 (type: search) だけです"]
+        return ["検索の推論パッケージの意思決定は検索の判断 (type: search) だけです。"]
     errors = [
-        f"検索の推論パッケージの検索の判断に書けない項目です: {key} (書けるのは type,"
-        " k だけ)"
+        f"検索の推論パッケージの検索の判断に書けない項目です: {key} (書けるのは type、"
+        "k だけ)。"
         for key in decision if key not in SEARCH_DECISION_KEYS
     ]
     if not is_whole(decision.get("k"), 1):
-        errors.append("検索の判断の k は 1 以上の整数にしてください")
+        errors.append("検索の判断の k は 1 以上の整数にしてください。")
 
     return errors
 
@@ -1100,9 +1101,9 @@ def decision_notes(bundle: Bundle) -> list[str]:
     ready = bundle.info["ready"]
     notes = [
         f"近さは既製のモデル ({ready['library']} の {ready['model']}) の埋め"
-        "込みのコサイン類似度で, 見た目が近いことを表し, 同じ商品であることは"
-        "保証しない",
-        "待ち時間はこの場所で測った値なので, 本番の場所では確認し直す",
+        "込みのコサイン類似度で、見た目が近いことを表し、同じ商品であることは"
+        "保証しない。",
+        "待ち時間はこの場所で測った値なので、本番の場所では確認し直す。",
     ]
 
     return notes
@@ -1142,16 +1143,16 @@ def decide_search(
     missing = [c for c in ("status", "rank", "latency_ms")
                if c not in prediction.columns]
     if missing:
-        errors.append(f"予測の表に {', '.join(missing)} の列がありません")
+        errors.append(f"予測の表に {'、'.join(missing)} の列がありません。")
     listed = prediction.attrs.get("k")
     if not errors and listed is not None and decision["k"] > listed:
         errors.append(
-            f"検索の判断の k ({decision['k']}) が, 予測の表で並べた件数 "
+            f"検索の判断の k ({decision['k']}) が、予測の表で並べた件数 "
             f"({listed}) より大きいので決められません (k を渡して並べ直して"
-            "ください)"
+            "ください)。"
         )
     if errors:
-        raise ValueError("意思決定の決め方のエラー: " + " / ".join(errors))
+        raise ValueError("意思決定の決め方のエラー: " + "".join(errors))
 
     # 上位 K 件の行を返す (並べられない問いの行は空)
     k = int(decision["k"])
@@ -1174,18 +1175,18 @@ def decide_search(
     notes = decision_notes(bundle)
     sentences = [
         *notes,
-        f"クエリの写真 {summary['queries']:,} 枚それぞれに, 近い順に {k} 件を"
-        f"返す (返す行 {summary['returned']:,} 行)",
+        f"クエリの写真 {summary['queries']:,} 枚それぞれに、近い順に {k} 件を"
+        f"返す (返す行 {summary['returned']:,} 行)。",
     ]
     if over is not None:
         sentences.append(
             f"待ち時間の上限 {search['max_latency_ms']:g} ms (ガードレール指標) を"
-            f"超えたクエリは {over:,} 枚"
+            f"超えたクエリは {over:,} 枚。"
         )
         if over:
             sentences.append(
-                "上限を超えたクエリがあるので, 写真の大きさ, 索引の数, 動かす"
-                "場所を確認する"
+                "上限を超えたクエリがあるので、写真の大きさ、索引の数、動かす"
+                "場所を確認する。"
             )
     result = {"frame": frame, "summary": summary, "sentences": sentences,
               "notes": notes, "decision": decision}

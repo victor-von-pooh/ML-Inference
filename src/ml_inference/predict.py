@@ -30,6 +30,7 @@ from ml_inference.price import predict_price, price_of_bundle
 from ml_inference.ranking import predict_rank, rank_of_bundle
 from ml_inference.ready import read_images, weights_file
 from ml_inference.search import predict_search, search_of_bundle
+from ml_inference.sentences import inner
 from ml_inference.tables import decode_table_rows, table_width
 from ml_inference.texts import ids_to_text, text_vocabulary
 from ml_inference.uplift import predict_uplift, uplift_of_bundle
@@ -38,12 +39,12 @@ from ml_inference.uplift import predict_uplift, uplift_of_bundle
 OK, SKIPPED = "ok", "skipped"
 
 # 予測の値が数でない行の理由
-NOT_FINITE = "予測の値が数ではありません (入力に無限大などが無いか)"
+NOT_FINITE = "予測の値が数ではありません (入力に無限大などが無いか)。"
 
 # 表の出力で, 予測の値を表に戻せない行の理由
 NOT_DECODED = (
-    "予測の値を表に戻せません (数でない値か, 整数の列の値が Int64 の範囲"
-    "の外)"
+    "予測の値を表に戻せません (数でない値か、整数の列の値が Int64 の範囲"
+    "の外)。"
 )
 
 # 表として前処理をかける種類
@@ -289,11 +290,11 @@ def read_source(
         column = bundle.dataset.info.get("text_column")
         if kind != "text" or not column:
             raise ValueError(
-                f"{kind} のデータは表では渡せません. ファイルかディレクトリの"
-                "場所を渡してください"
+                f"{kind} のデータは表では渡せません。ファイルかディレクトリの"
+                "場所を渡してください。"
             )
         if column not in frame.columns:
-            raise ValueError(f"文の列 {column} がありません")
+            raise ValueError(f"文の列 {column} がありません。")
         # 欠損の文は空の文 (ML-EDA の読み込みと同じ. 空の文は予測しない)
         texts = frame[column].fillna("").astype(str)
         return Data(
@@ -305,11 +306,11 @@ def read_source(
     # (学習は csv で, 推論は parquet など)
     path = Path(source).expanduser()
     if not path.exists():
-        raise ValueError(f"{path} がありません")
+        raise ValueError(f"{path} がありません。")
     if path.is_dir() and kind in TABLE_KINDS:
         raise ValueError(
-            f"{path} はディレクトリです. {kind} の推論パッケージにはファイルを選んで"
-            "ください"
+            f"{path} はディレクトリです。{kind} の推論パッケージにはファイルを選んで"
+            "ください。"
         )
     recorded = bundle.dataset.info.get("source") or {}
     merged = {**(recorded.get("options") or {}), **(options or {})}
@@ -320,7 +321,7 @@ def read_source(
             data = load_data(path, **merged)
         except Exception:
             raise ValueError(
-                f"{path.name} を読めません ({first})"
+                f"{path.name} を読めません ({inner(first)})。"
             ) from first
 
     return data
@@ -396,15 +397,15 @@ def split_request(source: dict) -> tuple[Path, str]:
     unknown = [str(k) for k in source if k not in SPLIT_KEYS]
     if unknown:
         raise ValueError(
-            f"{', '.join(unknown)} は知らない項目です (dataset と split "
-            "だけ)"
+            f"{'、'.join(unknown)} は知らない項目です (dataset と split "
+            "だけ)。"
         )
     place, name = source.get("dataset"), source.get("split")
     if not isinstance(place, (str, Path)) or not str(place).strip():
         raise ValueError("dataset (データセットのディレクトリ) を書いて"
-                         "ください")
+                         "ください。")
     if not isinstance(name, str) or not name.strip():
-        raise ValueError("split (分割の名前) を書いてください")
+        raise ValueError("split (分割の名前) を書いてください。")
     root = Path(place).expanduser().resolve()
 
     return root, name
@@ -460,8 +461,8 @@ def require_split_bundle(bundle: Bundle) -> None:
     )
     if special or bundle.kind not in TABLE_KINDS:
         raise ValueError(
-            "書き出したデータセットの分割は, 表と時系列のバージョン 1 のデータ"
-            "セットの推論パッケージだけに渡せます"
+            "書き出したデータセットの分割は、表と時系列のバージョン 1 のデータ"
+            "セットの推論パッケージだけに渡せます。"
         )
 
 
@@ -496,8 +497,8 @@ def read_split(
     require_split_bundle(bundle)
     if options:
         raise ValueError(
-            "書き出したデータセットの分割には, 読み込みの設定 (options) は"
-            "使えません"
+            "書き出したデータセットの分割には、読み込みの設定 (options) は"
+            "使えません。"
         )
     root, name = split_request(source)
 
@@ -508,12 +509,12 @@ def read_split(
         dataset = load_dataset(root)
     except Exception as error:
         raise ValueError(
-            f"{root} を読めません ({type(error).__name__}: {error})"
+            f"{root} を読めません ({type(error).__name__}: {inner(error)})。"
         ) from error
     if name not in dataset.frames:
-        names = ", ".join(dataset.frames) or "無し"
+        names = "、".join(dataset.frames) or "無し"
         raise ValueError(
-            f"{root} に {name} の分割はありません (分割: {names})"
+            f"{root} に {name} の分割はありません (分割: {names})。"
         )
 
     # 推論パッケージのデータセットのコピーと, 説明の項目とレシピが同じもの (欠損の値
@@ -523,8 +524,8 @@ def read_split(
     if different:
         raise ValueError(
             f"{root} は推論パッケージを作ったデータセットと違います "
-            f"({', '.join(different)} が違う). 前処理を済ませた分割は, 同じ"
-            "前処理のデータセットだけを推論できます"
+            f"({'、'.join(different)} が違う)。前処理を済ませた分割は、同じ"
+            "前処理のデータセットだけを推論できます。"
         )
 
     # 目的の列は元の値 (分類はクラスの名前, 数はレシピの変換を戻した値)
@@ -652,8 +653,8 @@ def check_preprocessed(bundle: Bundle, data: Data) -> None:
     # 前処理を飛ばすので, 同じ前処理のデータセットの値だけ
     if data.source.get(FINGERPRINT) != fingerprint(bundle.dataset):
         raise ValueError(
-            "前処理を済ませた分割は, この推論パッケージを作ったデータセットと説明か"
-            "レシピが違います. この推論パッケージで分割を読み込み直してください"
+            "前処理を済ませた分割は、この推論パッケージを作ったデータセットと説明か"
+            "レシピが違います。この推論パッケージで分割を読み込み直してください。"
         )
 
 
@@ -680,8 +681,8 @@ def refuse_preprocessed(source: Any, what: str) -> None:
     # 前処理の前の列から作り直す処理の拒否 (分割の列では動かないため)
     if is_preprocessed(source):
         raise ValueError(
-            f"{what}は前処理の前の行が必要なので, 書き出したデータセットの"
-            "分割には使えません"
+            f"{what}は前処理の前の行が必要なので、書き出したデータセットの"
+            "分割には使えません。"
         )
 
 
@@ -713,7 +714,7 @@ def features_of(
         if lost:
             raise ValueError(
                 "前処理を済ませた分割に学習に使う列がありません: "
-                + ", ".join(map(str, lost[:5]))
+                + "、".join(map(str, lost[:5]))
             )
         frame = data.frame[bundle.dataset.features]
         failed = [""] * len(frame)
@@ -723,16 +724,16 @@ def features_of(
         x = frame.to_numpy(dtype=np.float32, na_value=np.nan)
     except (TypeError, ValueError) as error:
         raise ValueError(
-            f"前処理の後に数でない列があります ({error}). レシピで数に"
-            "してください"
+            f"前処理の後に数でない列があります ({inner(error)})。レシピで数に"
+            "してください。"
         ) from error
     reasons = []
     for row in frame.itertuples(index=False):
         lost = [name for name, value in zip(frame.columns, row)
                 if pd.isna(value)]
         reasons.append(
-            MISSING_PREFIX + ", ".join(lost[:5])
-            + (" など" if len(lost) > 5 else "") if lost else ""
+            MISSING_PREFIX + "、".join(lost[:5])
+            + (" など。" if len(lost) > 5 else "。") if lost else ""
         )
     reasons = [a or b for a, b in zip(failed, reasons)]
     # 前の行が足りずに過去の値の列を作れない行は, 足す行の長さを書く
@@ -775,7 +776,7 @@ def transformed(
             failed[int(row)] = dropped_reason(str(op))
     except ValueError as error:
         steps = [s["op"] for s in bundle.dataset.recipe.get("steps", [])]
-        if "lag" in steps or "前処理の後に, 学習に使う列が足りません" in str(
+        if "lag" in steps or "前処理の後に、学習に使う列が足りません" in str(
             error
         ) or "にかける列がありません" in str(error):
             raise
@@ -817,7 +818,7 @@ def transform_rows(
                 [[np.nan] * len(columns)], columns=columns,
                 index=frame.index[[index]]
             )
-            failed.append(f"前処理できません ({error})")
+            failed.append(f"前処理できません ({inner(error)})。")
         parts.append(part)
     result = pd.concat(parts) if parts else pd.DataFrame(columns=columns)
 
@@ -914,7 +915,7 @@ def items_of(
             item = data.load_item(index)
             if isinstance(item, str) and not item.strip():
                 arrays.append(None)
-                reasons.append("文が空です")
+                reasons.append("文が空です。")
                 continue
             # 手順の前に学習のチャンネル数へそろえる処理 (カラーや透明度の
             # ある PNG を飛ばさないため)
@@ -923,14 +924,14 @@ def items_of(
             array = bundle.dataset.transform_item(item)
         except Exception as error:
             arrays.append(None)
-            reasons.append(f"中身を読めません ({error})")
+            reasons.append(f"中身を読めません ({inner(error)})。")
             continue
         if shape is not None and array.shape != shape:
             arrays.append(None)
             reasons.append(
-                f"形が {array.shape} で, 学習の {shape} と違います"
+                f"形が {array.shape} で、学習の {shape} と違います。"
                 if trained is not None else
-                f"形が {array.shape} で, 他の件の {shape} と違います"
+                f"形が {array.shape} で、他の件の {shape} と違います。"
             )
             continue
         shape = array.shape
@@ -987,7 +988,7 @@ def shape_inputs(
         if item["source"] not in sources:
             raise ValueError(
                 f"入力 {name} の {item['source']} が {bundle.kind} のデータに"
-                "ありません"
+                "ありません。"
             )
         array = np.asarray(sources[item["source"]])
         integer = item["source"] == "items" and bundle.kind == "text"
@@ -997,7 +998,7 @@ def shape_inputs(
         if item["prepend"]:
             if not integer:
                 raise ValueError(
-                    f"入力 {name} の prepend は文の番号の並びにだけ使えます"
+                    f"入力 {name} の prepend は文の番号の並びにだけ使えます。"
                 )
             head = torch.tensor(item["prepend"], dtype=torch.long)
             tensor = torch.cat([head.expand(len(tensor), -1), tensor], dim=1)
@@ -1050,7 +1051,7 @@ def step_placeholder(
     # 文の手順は渡した番号の並びから
     if "items" not in sources:
         raise ValueError(
-            f"手順 {procedure['name']} は始まりの番号の並び (items) が必要です"
+            f"手順 {procedure['name']} は始まりの番号の並び (items) が必要です。"
         )
     tensor = torch.from_numpy(np.array(sources["items"], dtype=np.int64))
     if item["prepend"]:
@@ -1086,12 +1087,12 @@ def pick_output(out: Any, chosen: Optional[str]) -> torch.Tensor:
         return out
     if chosen is None and len(out) != 1:
         raise ValueError(
-            f"モデルの出力が {', '.join(out)} の {len(out)} つ "
-            "あります. 使う出力を model.output に書いてください"
+            f"モデルの出力が {'、'.join(out)} の {len(out)} つ "
+            "あります。使う出力を model.output に書いてください。"
         )
     if chosen is not None and chosen not in out:
         raise ValueError(
-            f"出力 {chosen} がありません (出力: {', '.join(out)})"
+            f"出力 {chosen} がありません (出力: {'、'.join(out)})。"
         )
     tensor = out[chosen] if chosen is not None else next(iter(out.values()))
 
@@ -1484,7 +1485,7 @@ def decode_value(bundle: Bundle, outputs: np.ndarray) -> dict:
         if outputs.ndim != 2 or outputs.shape[1] != len(names):
             raise ValueError(
                 f"{bundle.task} の出力は (件数, {len(names)}) にしてください "
-                f"(正解の列が {len(names)} 個. 今は {tuple(outputs.shape)})"
+                f"(正解の列が {len(names)} 個。今は {tuple(outputs.shape)})。"
             )
         values = scale_back(bundle, outputs)
         columns = {"prediction": values[:, 0]}
@@ -1498,7 +1499,7 @@ def decode_value(bundle: Bundle, outputs: np.ndarray) -> dict:
     if outputs.ndim != 1:
         raise ValueError(
             f"{bundle.task} の出力は (件数,) か (件数, 1) にしてください "
-            f"(今は {tuple(outputs.shape)})"
+            f"(今は {tuple(outputs.shape)})。"
         )
     columns = {"prediction": scale_back(bundle, outputs)}
 
@@ -1531,7 +1532,7 @@ def decode_distribution(bundle: Bundle, outputs: np.ndarray) -> dict:
     if outputs.ndim != 2 or outputs.shape[1] != len(levels):
         raise ValueError(
             f"分布の出力は (件数, {len(levels)}) にしてください "
-            f"(今は {tuple(outputs.shape)})"
+            f"(今は {tuple(outputs.shape)})。"
         )
     values = np.sort(scale_back(bundle, outputs), axis=1)
     columns: dict = {"prediction": median_of(levels, values)}
@@ -1600,7 +1601,7 @@ def decode_mask(bundle: Bundle, outputs: np.ndarray) -> dict:
     else:
         raise ValueError(
             "領域の出力は (件数, クラスの数, 高さ, 幅) か (件数, 高さ, 幅) "
-            f"にしてください (今は {tuple(outputs.shape)})"
+            f"にしてください (今は {tuple(outputs.shape)})。"
         )
     # バージョン 2 のデータセットの推論パッケージは, クラスの番号を領域の値に
     values = getattr(bundle, "mask_values", None)
@@ -1641,7 +1642,7 @@ def decode_array(bundle: Bundle, outputs: np.ndarray) -> dict:
         )
         raise ValueError(
             f"{bundle.form} の出力は {expected} にしてください "
-            f"(今は {tuple(outputs.shape)})"
+            f"(今は {tuple(outputs.shape)})。"
         )
     columns = {"output": [np.asarray(o, dtype=np.float32) for o in outputs]}
 
@@ -1735,7 +1736,7 @@ def decode_text(bundle: Bundle, outputs: np.ndarray) -> dict:
     if outputs.ndim != 2:
         raise ValueError(
             "文の出力は (件数, 長さ, 語彙) か (件数, 長さ) にしてください "
-            f"(今は {tuple(outputs.shape)})"
+            f"(今は {tuple(outputs.shape)})。"
         )
     rows = [[int(v) for v in row] for row in outputs]
     tokens = [" ".join(str(v) for v in row) for row in rows]
@@ -1791,7 +1792,7 @@ def decode_class(bundle: Bundle, outputs: np.ndarray) -> dict:
     else:
         raise ValueError(
             f"分類の出力の形 {tuple(outputs.shape)} がクラスの数 "
-            f"{len(classes)} と合いません"
+            f"{len(classes)} と合いません。"
         )
     # 推論パッケージの確率の補正 (予測したクラスも補正した確率から)
     if bundle.info.get("calibrate"):
@@ -1878,7 +1879,7 @@ def predict(
     # データの読み込みと, 種類に合わせた中身 (バージョン 2 のデータセットの推論パッケージは
     # 1 件の扱いで)
     if batch_size < 1:
-        raise ValueError("batch_size は 1 以上にしてください")
+        raise ValueError("batch_size は 1 以上にしてください。")
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
     if is_preprocessed(source):
@@ -1887,29 +1888,29 @@ def predict(
             check_preprocessed(bundle, source)
         if options:
             raise ValueError(
-                "書き出したデータセットの分割には, 読み込みの設定 (options)"
-                " は使えません"
+                "書き出したデータセットの分割には、読み込みの設定 (options)"
+                " は使えません。"
             )
     if bundle.from_rank:
         if options:
             raise ValueError(
-                "ランキングの推論パッケージは利用者の値を受け取るので, 読み込みの設定 "
-                "(options) は使えません"
+                "ランキングの推論パッケージは利用者の値を受け取るので、読み込みの設定 "
+                "(options) は使えません。"
             )
         result = predict_rank(bundle, source, k, seen, batch_size, device)
         return result
     if bundle.from_search:
         if options or seen is not None:
             raise ValueError(
-                "検索の推論パッケージはクエリの写真を推論パッケージの前処理で読むので, 読み込みの"
-                "設定 (options) と前に反応したアイテムの表 (seen) は使えません"
+                "検索の推論パッケージはクエリの写真を推論パッケージの前処理で読むので、読み込みの"
+                "設定 (options) と前に反応したアイテムの表 (seen) は使えません。"
             )
         result = predict_search(bundle, source, k, device)
         return result
     if k is not None or seen is not None:
         raise ValueError(
-            "並べる件数 (k) と前に反応したアイテムの表 (seen) は, ランキングの推論パッケージ"
-            "と検索の推論パッケージ (k だけ) だけに渡せます"
+            "並べる件数 (k) と前に反応したアイテムの表 (seen) は、ランキングの推論パッケージ"
+            "と検索の推論パッケージ (k だけ) だけに渡せます。"
         )
     if bundle.from_group:
         result = predict_group(bundle, source, options, batch_size, device)
@@ -1933,23 +1934,23 @@ def predict(
     if bundle.from_ready:
         if options:
             raise ValueError(
-                "既製のモデルの推論パッケージは画像を推論パッケージの前処理で読むので, 読み込み"
-                "の設定 (options) は使えません"
+                "既製のモデルの推論パッケージは画像を推論パッケージの前処理で読むので、読み込み"
+                "の設定 (options) は使えません。"
             )
         result = predict_ready(bundle, source, batch_size, device)
         return result
     if bundle.from_noise:
         if options:
             raise ValueError(
-                "ノイズだけの推論パッケージはデータを読まないので, 読み込みの設定 "
-                "(options) は使えません"
+                "ノイズだけの推論パッケージはデータを読まないので、読み込みの設定 "
+                "(options) は使えません。"
             )
         result = predict_noise(bundle, source, batch_size, device)
         return result
     if isinstance(source, dict) and not is_split(source):
         raise ValueError(
-            "件数と種 (count, seed) はノイズだけの推論パッケージ (データセットが無い"
-            "推論パッケージ) だけに渡せます. この推論パッケージにはデータを渡してください"
+            "件数と種 (count、seed) はノイズだけの推論パッケージ (データセットが無い"
+            "推論パッケージ) だけに渡せます。この推論パッケージにはデータを渡してください。"
         )
     data = read_source(bundle, source, options)
     count = len(data.frame)
@@ -2143,25 +2144,25 @@ def noise_request(bundle: Bundle, source: Any) -> tuple[int, int]:
     # 件数と種だけの辞書
     if not isinstance(source, dict):
         raise ValueError(
-            "ノイズだけの推論パッケージには, データの代わりに件数と種の辞書 "
-            '{"count": 件数, "seed": 種} を渡してください'
+            "ノイズだけの推論パッケージには、データの代わりに件数と種の辞書 "
+            '{"count": 件数, "seed": 種} を渡してください。'
         )
     unknown = [str(k) for k in source if k not in ("count", "seed")]
     if unknown:
         raise ValueError(
-            f"{', '.join(unknown)} は知らない項目です (count と seed だけ)"
+            f"{'、'.join(unknown)} は知らない項目です (count と seed だけ)。"
         )
 
     # 件数は 1 以上の整数, 種は整数 (省くと推論パッケージの手順の種)
     count = source.get("count")
     if not is_integer(count) or int(count) < 1:
-        raise ValueError("count (作る件数) は 1 以上の整数にしてください")
+        raise ValueError("count (作る件数) は 1 以上の整数にしてください。")
     seed = source.get("seed")
     if seed is None:
         seed = (bundle.procedure or {})["seed"]
     if not is_integer(seed) or not -(2 ** 63) <= int(seed) < 2 ** 64:
         raise ValueError(
-            "seed (乱数の種) は整数 (-2^63 以上 2^64 未満) にしてください"
+            "seed (乱数の種) は整数 (-2^63 以上 2^64 未満) にしてください。"
         )
 
     return int(count), int(seed)
@@ -2716,12 +2717,12 @@ def item_rows(
     # 場所だけ (表と ML-EDA の Data は 1 件の扱いを決められない)
     if not isinstance(source, (str, Path)):
         raise ValueError(
-            "バージョン 2 のデータセットの推論パッケージには, バージョン 2 のデータセットか元の"
-            "ファイルの場所を渡してください"
+            "バージョン 2 のデータセットの推論パッケージには、バージョン 2 のデータセットか元の"
+            "ファイルの場所を渡してください。"
         )
     path = Path(source).expanduser()
     if not path.exists():
-        raise ValueError(f"{path} がありません")
+        raise ValueError(f"{path} がありません。")
     if (path / "dataset.yaml").is_file():
         rows = dataset_rows(bundle, path)
         return rows
@@ -2762,15 +2763,15 @@ def dataset_rows(
     found = (dataset.entries.get(name) or {}).get("kind")
     if found != expected:
         raise ValueError(
-            f"データセットに入力の項目 {name} (種類 {expected}) がありません"
+            f"データセットに入力の項目 {name} (種類 {expected}) がありません。"
         )
 
     # 件は書き出しで手順をかけた後なので, 推論パッケージと同じ手順のものだけ
     steps = bundle.dataset.info["entries"][name].get("steps") or []
     if (dataset.entries[name].get("steps") or []) != steps:
         raise ValueError(
-            f"データセットの項目 {name} の 1 件ごとの前処理が推論パッケージと違います. 元の"
-            "ファイルを渡すと, 推論パッケージと同じ手順をかけて推論します"
+            f"データセットの項目 {name} の 1 件ごとの前処理が推論パッケージと違います。元の"
+            "ファイルを渡すと、推論パッケージと同じ手順をかけて推論します。"
         )
     frame = dataset.items.reset_index(drop=True)
     part = ItemSplit(root=dataset.path, entries={name: dataset.entries[name]},
@@ -2784,7 +2785,7 @@ def dataset_rows(
         ) or [])
         if len(columns) != 3 or any(c not in frame for c in columns):
             raise ValueError("データセットの表に正規化の平行移動の列が"
-                             "ありません")
+                             "ありません。")
         shifts = frame[columns].to_numpy(dtype=np.float64)
     arrays, reasons = [], []
     for index in range(len(frame)):
@@ -2824,7 +2825,7 @@ def prepared(
             content = content[items["input"]]
         array, _ = prepare_item(items, content, index)
     except Exception as error:
-        result = (None, f"中身を読めません ({error})")
+        result = (None, f"中身を読めません ({inner(error)})。")
         return result
     shape = bundle.dataset.info["entries"][items["input"]].get("shape")
     channels = shape[2] if isinstance(shape, list) and len(shape) == 3 else (
@@ -2833,8 +2834,8 @@ def prepared(
     if items["prepare"] == "image" and isinstance(channels, int) and (
         array.shape[0] != channels
     ):
-        result = (None, f"画像のチャンネルの数が {array.shape[0]} で, 学習の"
-                        f" {channels} と違います")
+        result = (None, f"画像のチャンネルの数が {array.shape[0]} で、学習の"
+                        f" {channels} と違います。")
         return result
     result = (array, "")
 
@@ -2871,7 +2872,7 @@ def raw_rows(
     try:
         data = load_data(path, loader=ITEM_LOADERS[kind])
     except Exception as error:
-        raise ValueError(f"{path.name} を読めません ({error})") from error
+        raise ValueError(f"{path.name} を読めません ({inner(error)})。") from error
     frame = data.frame.reset_index(drop=True)
     if kind != "capture":
         arrays, reasons = [], []
@@ -2900,7 +2901,7 @@ def raw_rows(
                 )
             except Exception as error:
                 arrays.append(None)
-                reasons.append(f"撮影を読めません ({error})")
+                reasons.append(f"撮影を読めません ({inner(error)})。")
                 continue
             shifts[index] = shift
             array, reason = prepared(bundle, {index: capture}, index)

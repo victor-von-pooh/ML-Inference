@@ -145,5 +145,5 @@ def test_sample_needs_table_or_text() -> None:
     """
     # 画像のデータセット (説明だけ)
     dataset = SimpleNamespace(info={"kind": "image"})
-    with pytest.raises(ValueError, match="表, 時系列, 文"):
+    with pytest.raises(ValueError, match="表、時系列、文"):
         sample_spec(dataset, 2)
