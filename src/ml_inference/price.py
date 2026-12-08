@@ -500,8 +500,8 @@ def run_sources(run: Union[str, Path]) -> dict:
     if not spec.is_file():
         raise ValueError(
             f"モデルの定義 {spec} がありません (仮のモデル "
-            "PlaceholderModel で学習した実験は推論パッケージにできません。定義を"
-            "置いて学習し直してください)。"
+            "PlaceholderModel で学習した実験は推論パッケージにできません)。定義を"
+            "置いて学習し直してください。"
         )
     sources = {
         "root": root, "estimator": estimator, "recipe_file": recipe_file,
@@ -1019,7 +1019,7 @@ def profit_lift(
     elif not (np.isfinite(cost).all() and (cost >= 0).all()):
         errors.append("原価は 0 以上の有限の数にしてください。")
     if errors:
-        raise ValueError("見込みの利益の比べのエラー: " + "".join(errors))
+        raise ValueError("見込みの利益の比較のエラー: " + "".join(errors))
 
     # 候補ごとの見込みの利益と, 選んだ候補
     changes = [float(c) for c in candidates]
@@ -1722,7 +1722,7 @@ def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
         sentences.append(
             f"渡した表の販売数で数えた平均絶対誤差 {measured['mae']:.4g}、"
             f"二乗平均平方根誤差 {measured['rmse']:.4g} "
-            f"({measured['rows']:,} 行。記録の値段での予測の誤差)。"
+            f"({measured['rows']:,} 行、記録の値段での予測の誤差)。"
         )
     conclusion = {"frame": frame, "summary": summary,
                   "sentences": sentences, "rules": {}}
@@ -1749,7 +1749,7 @@ def check_price_decision(decision: dict) -> list[str]:
         return ["値段の推論パッケージの意思決定は値段の判断 (type: price) だけです。"]
     errors = [
         f"値段の推論パッケージの値段の判断に書けない項目です: {key} (書けるのは type、"
-        "candidates、max_change だけ。原価は表の原価の列から読む)。"
+        "candidates、max_change だけ)。原価は表の原価の列から読む。"
         for key in decision if key not in PRICE_DECISION_KEYS
     ]
     errors.extend(check_candidates(decision.get("candidates"),
@@ -1807,10 +1807,10 @@ def decision_sentences(summary: dict) -> list[str]:
     sentences = [
         f"{summary['rows']:,} 行のうち {summary['changed']:,} 行の値段を変え"
         f"る (上げる {summary['raised']:,} 行、下げる "
-        f"{summary['lowered']:,} 行。候補 [{candidates}]、変える幅の上限 "
+        f"{summary['lowered']:,} 行、候補 [{candidates}]、変える幅の上限 "
         f"{summary['max_change']:g})。見込みの利益の和は "
         f"{summary['total']:.4g} (今の値段のままなら "
-        f"{summary['current_total']:.4g}。差 {summary['gain']:.4g}、{ratio})。"
+        f"{summary['current_total']:.4g}、差 {summary['gain']:.4g}、{ratio})。"
     ]
     if summary["limited"]:
         sentences.append(

@@ -570,8 +570,8 @@ def run_sources(run: Union[str, Path]) -> dict:
     if not spec.is_file():
         raise ValueError(
             f"モデルの定義 {spec} がありません (仮のモデル "
-            "PlaceholderModel で学習した実験は推論パッケージにできません。定義を"
-            "置いて学習し直してください)。"
+            "PlaceholderModel で学習した実験は推論パッケージにできません)。定義を"
+            "置いて学習し直してください。"
         )
     sources = {
         "root": root, "estimator": estimator, "recipe_file": recipe_file,
@@ -1801,7 +1801,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
             f"{SPLIT_NAMES.get(split, split)}の需要の 0.5 の分位点の平均絶対"
             f"誤差 {row['mae']:.4g}、分位点の損失 {row['pinball_loss']:.4g}、"
             f"発注の数の損 {row['order_cost']:.4g} (前の期間と同じ数の発注"
-            f"なら {row['baseline_cost']:.4g}。差 "
+            f"なら {row['baseline_cost']:.4g}、差 "
             f"{row['order_cost_saving']:.4g}、{ratio})。"
         )
 
@@ -1941,8 +1941,8 @@ def check_order_decision(decision: dict) -> list[str]:
         return ["需要の推論パッケージの意思決定は発注の判断 (type: order) だけです。"]
     errors = [
         f"需要の推論パッケージの発注の判断に書けない項目です: {key} (書けるのは type、"
-        "shortage_cost、holding_cost、max_order だけ。在庫の数は表の在庫の"
-        "数の列から読む)。"
+        "shortage_cost、holding_cost、max_order だけ)。在庫の数は表の在庫の"
+        "数の列から読む。"
         for key in decision if key not in ORDER_DECISION_KEYS
     ]
     errors.extend(check_order_values(decision, ""))
@@ -1977,7 +1977,7 @@ def decision_notes(
     horizon = bundle.info["demand"]["horizon"]
     notes = [
         f"書いた損 (品切れ {decision['shortage_cost']:g}、売れ残り "
-        f"{decision['holding_cost']:g}。商品 1 つあたり) と、先の {horizon} "
+        f"{decision['holding_cost']:g}、商品 1 つあたり) と、先の {horizon} "
         "日の需要の分位点の予測が正しいとすれば、見込みの損が最も小さいのは"
         f"水準 τ = {float(tau):.4g} の分位点から在庫を引いた数で、発注の数は"
         f"整数にして 0 から上限 {decision['max_order']:g} (ガードレール指標) に"
@@ -1999,7 +1999,7 @@ def decision_notes(
     if stock is not None:
         notes.append(stock.replace("数える", "発注の数を決めた"))
     notes.append(
-        "見込みの損と前の期間と同じ数の発注との比べは同じ予測の分布から数え"
+        "見込みの損と前の期間と同じ数の発注との比較は同じ予測の分布から数え"
         "たもので、必ずこの決め方が良く出る。実際の損は発注の後の販売数で"
         "確認する (機械学習の結果は判断の材料)。"
     )
@@ -2025,7 +2025,7 @@ def decision_sentences(summary: dict) -> list[str]:
     # 発注する行の数と見込みの損
     sentences = [
         f"{summary['rows']:,} 商品のうち {summary['ordered']:,} 商品で発注"
-        f"する (発注の数の和 {summary['total']:,.0f}。水準 "
+        f"する (発注の数の和 {summary['total']:,.0f}、水準 "
         f"{summary['level']:.4g}、上限 {summary['max_order']:g})。見込みの"
         f"損の和は {summary['expected_cost']:.4g}。"
     ]
@@ -2037,13 +2037,13 @@ def decision_sentences(summary: dict) -> list[str]:
         sentences.append(
             f"前の期間と同じ数を発注すると、見込みの損は "
             f"{summary['baseline_cost']:.4g} (この決め方なら "
-            f"{summary['compared_cost']:.4g}。{summary['compared']:,} 商品。"
+            f"{summary['compared_cost']:.4g}、{summary['compared']:,} 商品、"
             f"差 {summary['saving']:.4g}、{ratio})。"
         )
     if summary["capped"]:
         sentences.append(
             f"上限で切った商品が {summary['capped']:,} 商品ある (τ の分位点"
-            "から在庫を引いた数が上限を超える。上限はガードレール指標なので超えない)。"
+            "から在庫を引いた数が上限を超える)。上限はガードレール指標なので超えない。"
         )
     if summary["undecided"]:
         sentences.append(f"分位点を予測できない {summary['undecided']:,} 商品"

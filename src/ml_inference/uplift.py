@@ -492,8 +492,8 @@ def run_sources(run: Union[str, Path]) -> dict:
     if not spec.is_file():
         raise ValueError(
             f"モデルの定義 {spec} がありません (仮のモデル "
-            "PlaceholderModel で学習した実験は推論パッケージにできません。定義を"
-            "置いて学習し直してください)。"
+            "PlaceholderModel で学習した実験は推論パッケージにできません)。定義を"
+            "置いて学習し直してください。"
         )
     sources = {
         "root": root, "estimator": estimator, "recipe_file": recipe_file,
@@ -1724,7 +1724,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     sentences = [
         f"{SPLIT_NAMES.get(split, split)}の Qini の係数 {row['qini']:.3f}、"
         f"{lift_text(row['uplift_at_k'], row['k'])} (分割の全ての行の結果の"
-        f"差 {row['effect']:.3g}。処置 {row['treated']} 行 / 対照 "
+        f"差 {row['effect']:.3g}、処置 {row['treated']} 行 / 対照 "
         f"{row['control']} 行)。"
         for split, row in evaluations.items()
     ]
@@ -1772,7 +1772,7 @@ def conclude_uplift(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
     # 件数, 分布, 上位 K 割, 実験の評価, 数え直しの文
     head = (f"{summary['rows']:,} 行のうち {summary['predicted']:,} 行の"
-            "効果 (処置したときの結果 − しないときの結果。"
+            "効果 (処置したときの結果 − しないときの結果、"
             f"{EFFECT_NAMES[uplift['outcome']]}) を見積もった")
     if summary["skipped"]:
         head += f" ({summary['skipped']:,} 行は出せず)"
@@ -1798,8 +1798,8 @@ def conclude_uplift(bundle: Bundle, prediction: pd.DataFrame) -> dict:
         sentences.append(
             f"渡した表の処置と結果で数えた Qini の係数 {measured['qini']:.3f}"
             f"、{lift_text(measured['uplift_at_k'], measured['k'])} (処置 "
-            f"{measured['treated']:,} 行 / 対照 {measured['control']:,} 行。"
-            "配る相手を無作為に分けた記録でだけ効果の確認になる)。"
+            f"{measured['treated']:,} 行 / 対照 {measured['control']:,} 行)。"
+            "配る相手を無作為に分けた記録でだけ効果の確認になる。"
         )
     elif unmeasured is not None:
         sentences.append(unmeasured)
@@ -1828,7 +1828,7 @@ def check_uplift_decision(decision: dict) -> list[str]:
         return ["効果の推論パッケージの意思決定は配る判断 (type: treat) だけです。"]
     errors = [
         f"効果の推論パッケージの配る判断に書けない項目です: {key} (書けるのは type "
-        "と budget だけ。効果の高い順に上限まで配るので損の値は使わない)。"
+        "と budget だけ)。効果の高い順に上限まで配るので損の値は使わない。"
         for key in decision if key not in TREAT_KEYS
     ]
     if not is_whole(decision.get("budget"), 1):

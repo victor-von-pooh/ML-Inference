@@ -92,22 +92,31 @@ def test_no_english_period_in_screen_sentences() -> None:
 
 def test_raised_messages_end_with_period() -> None:
     """
-    例外の文が「。」で閉じていることを確かめる関数
+    例外と一覧に足す文が「。」で閉じていることを確かめる関数
 
     Returns
     ----------
     None
     """
-    # raise の引数の末尾の文字列は「。」で終わる (空の文字列は除く)
+    # raise の引数と, errors と notes と sentences に足す文の末尾は
+    # 「。」で終わる (空の文字列は除く)
     found = []
     for path in sorted(SOURCE.glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
-            if not isinstance(node, ast.Raise) or not isinstance(
+            if isinstance(node, ast.Raise) and isinstance(
                 node.exc, ast.Call
-            ) or not node.exc.args:
+            ) and node.exc.args:
+                root = node.exc.args[0]
+            elif isinstance(node, ast.Call) and isinstance(
+                node.func, ast.Attribute
+            ) and node.func.attr == "append" and node.args and isinstance(
+                node.func.value, ast.Name
+            ) and node.func.value.id in ("errors", "notes", "sentences"):
+                root = node.args[0]
+            else:
                 continue
-            for leaf in tails(node.exc.args[0]):
+            for leaf in tails(root):
                 parts = [leaf] if isinstance(leaf, ast.Constant) else (
                     leaf.values
                 )

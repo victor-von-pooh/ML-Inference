@@ -429,8 +429,8 @@ def run_sources(run: Union[str, Path]) -> dict:
         if not spec.is_file():
             raise ValueError(
                 f"モデルの定義 {spec} がありません (仮のモデル "
-                "PlaceholderModel で学習した実験は推論パッケージにできません。定義を"
-                "置いて学習し直してください)。"
+                "PlaceholderModel で学習した実験は推論パッケージにできません)。定義を"
+                "置いて学習し直してください。"
             )
     sources = {
         "root": root, "scorer": scorer, "recipe_file": recipe_file,
@@ -1406,7 +1406,7 @@ def check_anomaly_decision(decision: dict) -> list[str]:
                 "だけです。"]
     errors = [
         f"異常スコアの推論パッケージの振り分けに書けない項目です: {key} (書けるの"
-        "は type と capacity だけ。異常スコアは確率でないので損の値は使わない)。"
+        "は type と capacity だけ)。異常スコアは確率でないので損の値は使わない。"
         for key in decision if key not in TRIAGE_KEYS
     ]
     if not is_whole(decision.get("capacity"), 1):

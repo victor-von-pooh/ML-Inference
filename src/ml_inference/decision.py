@@ -1263,8 +1263,8 @@ def caveats(
     if kind == "quantity":
         notes.append(
             "量は次の 1 期間の需要に対するもの (届くまでの日数、発注の周期、"
-            "余りの持ち越しは考えていない。持ち越す場合の余る損は保管の"
-            "費用などで、1 期間の答えは目安)。"
+            "余りの持ち越しは考えていない)。持ち越す場合の余る損は保管の"
+            "費用などで、1 期間の答えは目安。"
         )
         below = uncertainty.get("test_below")
         if summary.get("kind") == "quantiles":
@@ -1274,7 +1274,7 @@ def caveats(
                 "量は、モデルが出した分位点 (水準 "
                 + ", ".join(f"{level:g}" for level in levels)
                 + ") の間を直線で補った水準 τ の点で決めた (τ が学んだ水準の"
-                "外なら端の分位点。予測誤差の記録は使わない)。"
+                "外なら端の分位点)。予測誤差の記録は使わない。"
             )
         elif below and summary["tau_min"] is not None:
             level = int(np.clip(round(summary["tau_min"] * 100), 1, 99))
@@ -1284,7 +1284,7 @@ def caveats(
                 f"の分割で測った。{level}"
                 f" % の点を、テスト用の分割の実際の値が下回ったのは "
                 f"{below[level - 1] * 100:.0f} %"
-                + (" (予測誤差を小さく見積もっている。量は少なめ)。"
+                + (" (予測誤差を小さく見積もっている)。量は少なめ。"
                    if below[level - 1] < level / 100 - 0.05 else "。")
             )
         elif uncertainty.get("split") == "recent":
@@ -1316,8 +1316,8 @@ def caveats(
                 + ")。"
                 if summary.get("by_step") else
                 "2 段目より先の予測にも 1 つ先の予測誤差を当てている (先の段"
-                "ほど予測誤差は大きく、量は少なめ。実績で段ごとの予測誤差を"
-                "測り直せる)。"
+                "ほど予測誤差は大きく、量は少なめ)。実績で段ごとの予測誤差を"
+                "測り直せる。"
             )
         return notes
 
@@ -1327,8 +1327,8 @@ def caveats(
     if ece is not None:
         notes.append(
             f"確率と実際に当たった割合のずれは平均 {ece * 100:.1f} ポイント"
-            + ((" (大きい。uplift の得は確率を使わず、比べの順にだけ"
-                "使う)" if is_uplift(decision)
+            + ((" (大きい)。uplift の得は確率を使わず、比較の順にだけ"
+                "使う" if is_uplift(decision)
                 else " (大きいので、確率を額面どおりに使う判断は粗い)")
                if ece > 0.05 else "")
             + (f"。渡した実績の {uncertainty.get('rows', 0):,} 行で測り"
@@ -1365,8 +1365,8 @@ def caveats(
         notes.append(
             f"行動で当たりの損を防げる割合 ({decision['effect']}) と、その"
             "効果が当たりの確率に比例することは仮定 (確率の高い行ほど防げ"
-            "るとは限らない。確認するには、行動した組としない組を比べる"
-            "試験が必要)。"
+            "るとは限らない)。確認するには、行動した組としない組を比較する"
+            "試験が必要。"
         )
     notes.append(
         "人の判断を補う材料で、自動で決めるものではない (重い判断では、"
@@ -1406,13 +1406,13 @@ def sentences_of(
                      "行が必要)。"]
         return sentences
     tail = (
-        " (同じ前提から計算した比べなので、この方針は必ず同じか良く出る。"
-        "実際の差は過去のデータでバックテストして確認する)。"
+        "。同じ前提から計算した比較なので、この方針は必ず同じか良く出る。"
+        "実際の差は過去のデータでバックテストして確認する。"
     )
     if is_uplift(decision):
         tail = (
-            " (同じ見積もりから計算した比べなので、この方針は必ず同じか良く"
-            "出る。実際の差は、行動を無作為に割り当てた試験で確認する)。"
+            "。同じ見積もりから計算した比較なので、この方針は必ず同じか良く"
+            "出る。実際の差は、行動を無作為に割り当てた試験で確認する。"
         )
     if kind == "quantity":
         tau = range_text(summary["tau_min"], summary["tau_max"], True)
@@ -2135,7 +2135,7 @@ def guard_result(
     verdict = "守れた" if item["kept"] else "守れなかった"
     sentence = (
         f"ガードレール指標「{name}」({count['description']}) は、この方針で "
-        f"{text} (守る線は {amount_text(scale * line)}{mark} {side}。"
+        f"{text} (守る線は {amount_text(scale * line)}{mark} {side}、"
         f"{verdict})。"
     )
 
@@ -2278,9 +2278,9 @@ def backtest(
             f"{name}と比べて、この方針は{word}が "
             f"{amount_text(abs(item['gap']))} "
             f"{better if item['gap'] >= 0 else worse} (改善の 90 % の幅 "
-            f"{amount_text(low)} から {amount_text(high)}"
-            + (f"。{group_note}" if group_note else "")
-            + f"。{verdict})。"
+            f"{amount_text(low)} から {amount_text(high)})。"
+            + (f"{group_note}。" if group_note else "")
+            + f"{verdict}。"
         )
     if kind == "select":
         sentences.append(

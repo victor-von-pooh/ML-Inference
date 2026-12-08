@@ -1485,7 +1485,7 @@ def decode_value(bundle: Bundle, outputs: np.ndarray) -> dict:
         if outputs.ndim != 2 or outputs.shape[1] != len(names):
             raise ValueError(
                 f"{bundle.task} の出力は (件数, {len(names)}) にしてください "
-                f"(正解の列が {len(names)} 個。今は {tuple(outputs.shape)})。"
+                f"(正解の列が {len(names)} 個、今は {tuple(outputs.shape)})。"
             )
         values = scale_back(bundle, outputs)
         columns = {"prediction": values[:, 0]}

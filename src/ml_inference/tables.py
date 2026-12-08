@@ -86,8 +86,8 @@ def check_table_columns(columns: Any) -> list[str]:
         errors.append(
             f"output.columns の {'、'.join(reserved)} は予測の表の列の名前"
             f"と重なります ({'、'.join(RESERVED_COLUMNS)} と "
-            f"{'、'.join(RESERVED_PREFIXES)} で始まる名前は使えません。"
-            "データセットの列の名前を変えてください)。"
+            f"{'、'.join(RESERVED_PREFIXES)} で始まる名前は使えません)。"
+            "データセットの列の名前を変えてください。"
         )
 
     # 型ごとの欄

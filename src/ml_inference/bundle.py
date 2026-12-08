@@ -1128,7 +1128,7 @@ def check_info(info: Any) -> list[str]:
     if info.get("group") is not None and version not in GROUP_VERSIONS:
         errors.append(
             f"group がある推論パッケージはバージョン {GROUP_BUNDLE_VERSION} (既製の埋め込みは"
-            f"バージョン {READY_GROUP_BUNDLE_VERSION}。遠さの上限を持てばバージョン "
+            f"バージョン {READY_GROUP_BUNDLE_VERSION}、遠さの上限を持てばバージョン "
             f"{FAR_GROUP_BUNDLE_VERSION} と {READY_FAR_GROUP_BUNDLE_VERSION})"
             " にしてください。"
         )

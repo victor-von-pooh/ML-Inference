@@ -209,7 +209,7 @@ def test_backtest_guard_quantity(tmp_path: Path) -> None:
                      guard=dict(higher, line=rate + 0.01))
     assert above["guard"]["better"] == "higher"
     assert above["guard"]["kept"] is False
-    assert any("以上。守れなかった" in text for text in above["sentences"])
+    assert any("以上、守れなかった" in text for text in above["sentences"])
 
     # 1 日あたりの線は, データの全体で数えた量と比べない (割合は比べる)
     daily = backtest(path, frame, decision, guard=dict(

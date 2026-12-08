@@ -59,6 +59,9 @@ UNKNOWN_USER = (
 EMPTY_USER = "利用者が空です。"
 NOTHING_LEFT = "前に反応したアイテムを除くと、並べるアイテムが残りません。"
 
+# 句読点をそろえる前に保存した結果の理由 (読み直した結果でも同じに数える)
+OLD_NOTHING_LEFT = "前に反応したアイテムを除くと, 並べるアイテムが残りません"
+
 # 結論の判断 (conclude の NO_PREDICTION と同じ値)
 NOT_RANKED = "予測なし"
 
@@ -537,7 +540,7 @@ def rank_sources(
         if not spec.is_file():
             raise ValueError(
                 f"モデルの定義 {spec} がありません (仮のモデルで学習した実験"
-                "は推論パッケージにできません。定義を置いて学習し直してください)。"
+                "は推論パッケージにできません)。定義を置いて学習し直してください。"
             )
     sources = (source, spec, Path(index).expanduser(), run)
 
@@ -1144,7 +1147,7 @@ def rank_metrics(
     users = {str(v): n for n, v in enumerate(index["users"])}
     items = {str(v): n for n, v in enumerate(index["items"])}
     counted = prediction[(prediction["status"] == OK) | (
-        prediction["reason"] == NOTHING_LEFT
+        prediction["reason"].isin((NOTHING_LEFT, OLD_NOTHING_LEFT))
     )]
     top: dict = {}
     current = None

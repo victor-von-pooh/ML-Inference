@@ -1204,7 +1204,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     if spec is not None and not spec.is_file():
         raise ValueError(
             f"モデルの定義 {spec} がありません (仮のモデルで学習した実験"
-            "は推論パッケージにできません。定義を置いて学習し直してください)。"
+            "は推論パッケージにできません)。定義を置いて学習し直してください。"
         )
 
     # 列の符号化 (か既製のモデル) と群の中心, 割り当て, 群の安定性と
@@ -2119,7 +2119,7 @@ def far_sentence(far: dict) -> str:
     counts = "、".join(f"グループ {row['group']} {row['rows']:,} 行"
                        for row in far["groups"] if row["rows"])
     sentence = (f"{far['rows']:,} 行はグループの中心から学習のときより遠い (グループごと"
-                f"の学習の行の距離の {point}を超える。{counts})。")
+                f"の学習の行の距離の {point}を超える、{counts})。")
 
     return sentence
 

@@ -980,7 +980,7 @@ def test_far_rows(tmp_path: Path, group_run: Path) -> None:
     )
     assert result["sentences"][2] == (
         "1 行はグループの中心から学習のときより遠い (グループごとの学習の行の距離の "
-        f"99 % 点を超える。グループ {big} 1 行)。"
+        f"99 % 点を超える、グループ {big} 1 行)。"
     )
     assert group_far(root, result["frame"]) == summary
     assert infer(root, frame)["sentences"][2] == (
