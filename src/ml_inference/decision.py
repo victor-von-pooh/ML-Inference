@@ -1327,8 +1327,8 @@ def caveats(
     if ece is not None:
         notes.append(
             f"確率と実際に当たった割合のずれは平均 {ece * 100:.1f} ポイント"
-            + ((" (大きい)。uplift の得は確率を使わず、比較の順にだけ"
-                "使う" if is_uplift(decision)
+            + ((" (大きい)。uplift の得は確率を使わず、uplift の高い順に"
+                "並べるときだけ使う" if is_uplift(decision)
                 else " (大きいので、確率を額面どおりに使う判断は粗い)")
                if ece > 0.05 else "")
             + (f"。渡した実績の {uncertainty.get('rows', 0):,} 行で測り"
@@ -2264,7 +2264,7 @@ def backtest(
         f"{amount_text(sign * policies['この方針'])}、" + "、".join(
             f"{name}なら {amount_text(sign * value)}"
             for name, value in policies.items() if name != "この方針"
-        ),
+        ) + "。",
     ]
     for name, item in gaps.items():
         # 改善 (得の増え方, 損の減り方) と, 選び直した 90 % の幅

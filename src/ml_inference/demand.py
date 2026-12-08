@@ -1976,8 +1976,8 @@ def decision_notes(
     levels = bundle.output_info["quantiles"]
     horizon = bundle.info["demand"]["horizon"]
     notes = [
-        f"書いた損 (品切れ {decision['shortage_cost']:g}、売れ残り "
-        f"{decision['holding_cost']:g}、商品 1 つあたり) と、先の {horizon} "
+        f"書いた損 (商品 1 つあたりの品切れ {decision['shortage_cost']:g}、"
+        f"売れ残り {decision['holding_cost']:g}) と、先の {horizon} "
         "日の需要の分位点の予測が正しいとすれば、見込みの損が最も小さいのは"
         f"水準 τ = {float(tau):.4g} の分位点から在庫を引いた数で、発注の数は"
         f"整数にして 0 から上限 {decision['max_order']:g} (ガードレール指標) に"

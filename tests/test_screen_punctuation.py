@@ -104,6 +104,7 @@ def test_raised_messages_end_with_period() -> None:
     for path in sorted(SOURCE.glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
+            roots = None
             if isinstance(node, ast.Raise) and isinstance(
                 node.exc, ast.Call
             ) and node.exc.args:
@@ -114,9 +115,17 @@ def test_raised_messages_end_with_period() -> None:
                 node.func.value, ast.Name
             ) and node.func.value.id in ("errors", "notes", "sentences"):
                 root = node.args[0]
+            elif isinstance(node, ast.Assign) and isinstance(
+                node.value, ast.List
+            ) and any(isinstance(t, ast.Name) and t.id in (
+                "errors", "notes", "sentences"
+            ) for t in node.targets):
+                roots = node.value.elts
             else:
                 continue
-            for leaf in tails(root):
+            for leaf in (
+                [x for r in roots for x in tails(r)] if roots else tails(root)
+            ):
                 parts = [leaf] if isinstance(leaf, ast.Constant) else (
                     leaf.values
                 )

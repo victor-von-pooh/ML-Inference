@@ -146,6 +146,9 @@ def test_backtest_quantity(tmp_path: Path) -> None:
     few = backtest(path, block, decision, group=np.zeros(300))
     assert few["group"] is None
     assert "1 しか無いので、行ごとに" in few["sentences"][1]
+    # 先頭の文も次の文とつながらないよう「。」で閉じる
+    assert few["sentences"][0].startswith("過去の 300 行でバックテストすると")
+    assert few["sentences"][0].endswith("。")
     holes = np.repeat(np.arange(30), 10).astype(float)
     holes[:10] = np.nan
     missing = backtest(path, block, decision, group=holes)
