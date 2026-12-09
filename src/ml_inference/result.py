@@ -122,7 +122,7 @@ def source_text(bundle: Bundle, source: Any) -> Optional[str]:
         text: Optional[str] = f"件数 {count}、種 {seed}"
         return text
     if bundle.from_rank:
-        text = f"利用者 {len(request_users(bundle, source)):,} 人"
+        text = f"ユーザー {len(request_users(bundle, source)):,} 人"
         return text
     text = str(source) if isinstance(source, (str, Path)) else None
 

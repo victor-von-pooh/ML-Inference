@@ -54,9 +54,9 @@ SKIPPED = "skipped"
 
 # 並べられない利用者の理由
 UNKNOWN_USER = (
-    "番号の表に無い利用者です (学習用の反応に無い利用者は並べられません)。"
+    "番号の表に無いユーザーです (学習用の反応に無いユーザーは並べられません)。"
 )
-EMPTY_USER = "利用者が空です。"
+EMPTY_USER = "ユーザーが空です。"
 NOTHING_LEFT = "前に反応したアイテムを除くと、並べるアイテムが残りません。"
 
 # 句読点をそろえる前に保存した結果の理由 (読み直した結果でも同じに数える)
@@ -466,13 +466,13 @@ def score_scale(
     score = found[SCORE_OUTPUT]
     if score.shape != (len(users), len(items)):
         raise ValueError(
-            f"{SCORE_OUTPUT} の形 {tuple(score.shape)} が (利用者の件数, "
+            f"{SCORE_OUTPUT} の形 {tuple(score.shape)} が (ユーザーの件数, "
             f"アイテムの件数) = ({len(users)}, {len(items)}) ではありません。"
         )
     if not np.allclose(found[ITEM_EMBEDDING], chosen,
                        rtol=SCALE_TOLERANCE, atol=SCALE_TOLERANCE):
         raise ValueError(
-            f"{ITEM_EMBEDDING} が一緒に渡した利用者で変わります (アイテムの塔"
+            f"{ITEM_EMBEDDING} が一緒に渡したユーザーで変わります (アイテムの塔"
             "がアイテムの入力だけから埋め込みを作るモデルにしてください)。"
         )
     inner = found[USER_EMBEDDING] @ chosen.T
@@ -485,7 +485,7 @@ def score_scale(
         score, scale * inner, rtol=SCALE_TOLERANCE, atol=limit
     ):
         raise ValueError(
-            f"点数 ({SCORE_OUTPUT}) が、利用者とアイテムの埋め込みの内積の正の"
+            f"点数 ({SCORE_OUTPUT}) が、ユーザーとアイテムの埋め込みの内積の正の"
             "定数倍になっていません (ランキングの推論パッケージはアイテムの埋め込みの内積で"
             "並べるため)。"
         )
@@ -733,7 +733,7 @@ def check_rank_bundle(bundle: Bundle) -> None:
     sizes = (len(found["users"]), len(found["items"]))
     if sizes != (rank["users"], rank["items"]):
         raise ValueError(
-            f"番号の表の利用者とアイテムの数 {sizes} が rank の users と items "
+            f"番号の表のユーザーとアイテムの数 {sizes} が rank の users と items "
             f"({rank['users']}, {rank['items']}) と違います。"
         )
     check_rank_spec(bundle.spec, *sizes)
@@ -783,7 +783,7 @@ def request_users(bundle: Bundle, source: Any) -> list:
     if isinstance(source, pd.DataFrame):
         if column not in source.columns:
             raise ValueError(
-                f"表に利用者の列 {column} がありません (列: "
+                f"表にユーザーの列 {column} がありません (列: "
                 f"{'、'.join(map(str, source.columns))})。"
             )
         users = source[column].tolist()
@@ -792,7 +792,7 @@ def request_users(bundle: Bundle, source: Any) -> list:
         source, (list, tuple, np.ndarray, pd.Series)
     ):
         raise ValueError(
-            "ランキングの推論パッケージには、利用者の値の並びか、利用者の列 "
+            "ランキングの推論パッケージには、ユーザーの値の並びか、ユーザーの列 "
             f"({column}) がある表を渡してください。"
         )
     users = list(source.tolist() if hasattr(source, "tolist") else source)
@@ -1078,7 +1078,7 @@ def conclude_ranking(prediction: pd.DataFrame) -> dict:
     excluded = bool(prediction.attrs.get("excluded"))
     summary = {"rows": rows, "predicted": predicted,
                "skipped": rows - predicted, "k": k, "excluded": excluded}
-    head = (f"利用者 {rows:,} 人のうち {predicted:,} 人に、上位 {k} 件の"
+    head = (f"ユーザー {rows:,} 人のうち {predicted:,} 人に、上位 {k} 件の"
             "アイテムを並べた")
     if summary["skipped"]:
         head += f" ({summary['skipped']:,} 人は並べられず)"

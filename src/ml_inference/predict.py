@@ -1894,7 +1894,7 @@ def predict(
     if bundle.from_rank:
         if options:
             raise ValueError(
-                "ランキングの推論パッケージは利用者の値を受け取るので、読み込みの設定 "
+                "ランキングの推論パッケージはユーザーの値を受け取るので、読み込みの設定 "
                 "(options) は使えません。"
             )
         result = predict_rank(bundle, source, k, seen, batch_size, device)
