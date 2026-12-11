@@ -356,7 +356,7 @@ def read_scores(path: Path, key: str) -> pd.DataFrame:
 
 def read_evaluations(root: Path) -> dict:
     """
-    実験の上位 K 件の適合率と PR-AUC の評価を読む関数
+    実験の上位 K 件の precision と PR-AUC の評価を読む関数
 
     Parameters
     ----------
@@ -1309,7 +1309,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        分割ごとの上位 K 件の適合率と PR-AUC の文 (無ければ, 人が見て
+        分割ごとの上位 K 件の precision と PR-AUC の文 (無ければ, 人が見て
         確かめる文)
     """
     # 正解の無い実験の, 分布と上位の行を人が見る文
@@ -1318,7 +1318,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
                      "人が見て確認する。"]
         return sentences
     sentences = [
-        f"{SPLIT_NAMES.get(split, split)}の上位 {row['k']} 件の適合率 "
+        f"{SPLIT_NAMES.get(split, split)}の上位 {row['k']} 件の precision "
         f"{row['precision_at_k']:.3f}、PR-AUC {row['average_precision']:.3f}"
         f" (異常 {row['anomalies']} 行 / {row['rows']} 行)。"
         for split, row in evaluations.items()

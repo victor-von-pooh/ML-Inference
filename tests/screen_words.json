@@ -66,5 +66,29 @@
   {
     "pattern": "段に依らな",
     "instead": "段に関係のない"
+  },
+  {
+    "pattern": "損失",
+    "instead": "loss"
+  },
+  {
+    "pattern": "正解率",
+    "instead": "accuracy"
+  },
+  {
+    "pattern": "適合率",
+    "instead": "precision"
+  },
+  {
+    "pattern": "再現率",
+    "instead": "recall"
+  },
+  {
+    "pattern": "F1 値",
+    "instead": "F1"
+  },
+  {
+    "pattern": "平均絶対誤差",
+    "instead": "MAE"
   }
 ]

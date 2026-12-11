@@ -821,7 +821,7 @@ def test_check_against_run(tmp_path: Path, table_dataset: Path) -> None:
     ----------
     None
     """
-    # 検証用の分割の正解率を手で求める
+    # 検証用の分割の accuracy を手で求める
     dataset = load_dataset(table_dataset)
     spec = linear_spec(len(dataset.features), 3)
     run = tmp_path / "run"

@@ -323,7 +323,7 @@ def test_anomaly_bundle(tmp_path: Path, raw: Path, score: str) -> None:
     assert len(summary["top"]) == CAPACITY
     assert summary["top"][0]["row"] == int(ok["rank"].idxmin())
     assert "異常スコア" in result["sentences"][0]
-    assert "検証用の上位 3 件の適合率" in result["sentences"][-1]
+    assert "検証用の上位 3 件の precision" in result["sentences"][-1]
     acted = result["frame"]["action"]
     assert int(acted.sum()) == CAPACITY
     assert pd.isna(acted.iloc[1])
@@ -690,5 +690,5 @@ def test_evaluation_sentences_split() -> None:
     row = {"k": 3, "precision_at_k": 0.5, "average_precision": 0.25,
            "anomalies": 2, "rows": 10}
     sentences = evaluation_sentences({"valid": row, "unlabeled": row})
-    assert sentences[0].startswith("検証用の上位 3 件の適合率 0.500")
-    assert sentences[1].startswith("正解なしの上位 3 件の適合率 0.500")
+    assert sentences[0].startswith("検証用の上位 3 件の precision 0.500")
+    assert sentences[1].startswith("正解なしの上位 3 件の precision 0.500")
