@@ -142,5 +142,5 @@ def test_target_time(tmp_path: Path) -> None:
 
     # 何段も先の予測は使えない
     assert not describe_bundle(bundle)["forecastable"]
-    with pytest.raises(ValueError, match="何段も先の予測は使えません"):
+    with pytest.raises(ValueError, match="「目的変数を先へずらす」の手順がある.*何段も先の予測は使えません"):
         forecast(bundle, given)

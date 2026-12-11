@@ -147,3 +147,13 @@ def test_sample_needs_table_or_text() -> None:
     dataset = SimpleNamespace(info={"kind": "image"})
     with pytest.raises(ValueError, match="表、時系列、文"):
         sample_spec(dataset, 2)
+
+    # 語彙の手順が無い文のデータセット (画面と同じ手順の名前で案内)
+    text = SimpleNamespace(
+        info={"kind": "text", "splits": {"train": {"shape": [2, 5]}}},
+        recipe={"item_steps": []},
+    )
+    with pytest.raises(
+        ValueError, match="「語彙の作成とトークン化」の手順が必要です"
+    ):
+        sample_spec(text, 2)

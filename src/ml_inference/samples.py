@@ -48,7 +48,10 @@ def sample_spec(dataset: Dataset, outputs: int) -> dict[str, Any]:
              if step["op"] == "vocabulary"), None
         )
         if vocabulary is None:
-            raise ValueError("文の見本は、1 件ごとの前処理に vocabulary が必要です。")
+            raise ValueError(
+                "文の見本には、1 件ごとの前処理の「語彙の作成とトークン化」"
+                "の手順が必要です。"
+            )
         nodes: dict[str, Any] = {
             "bag": {"unit": "nn.EmbeddingBag",
                     "params": {"num_embeddings": vocabulary,
