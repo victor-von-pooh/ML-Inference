@@ -262,7 +262,7 @@ def check_estimator(estimator: Any) -> list[str]:
     if not is_number(step) or float(step) != ELASTICITY_STEP:
         errors.append(f"elasticity_step は {ELASTICITY_STEP} にしてください。")
 
-    # モデルの名前と出力の決まり, 損失で割った値, 学習用の分割の要約
+    # モデルの名前と出力の決まり, loss で割った値, 学習用の分割の要約
     model = estimator["model"]
     if not isinstance(model, dict) or not all(
         isinstance(model.get(key), str) and model[key]
@@ -1321,7 +1321,7 @@ def price_section(sources: dict) -> dict:
     price: dict
         price の欄 (check は None)
     """
-    # 成果物のコピー (損失で割った値と出力の決まりは price_estimator.json
+    # 成果物のコピー (loss で割った値と出力の決まりは price_estimator.json
     # の中だけ)
     estimator = sources["estimator"]
     model = estimator["model"]
@@ -1614,7 +1614,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
             lift += (f"。値段を変える商品 {row['changed']} / "
                      f"{row['products']})")
         sentences.append(
-            f"{SPLIT_NAMES.get(split, split)}の販売数の平均絶対誤差 "
+            f"{SPLIT_NAMES.get(split, split)}の販売数の MAE "
             f"{row['mae']:.4g}、{elasticity}、{lift}。"
         )
 
@@ -1720,8 +1720,8 @@ def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     measured = summary["measured"]
     if measured is not None:
         sentences.append(
-            f"渡した表の販売数で数えた平均絶対誤差 {measured['mae']:.4g}、"
-            f"二乗平均平方根誤差 {measured['rmse']:.4g} "
+            f"渡した表の販売数で数えた MAE {measured['mae']:.4g}、"
+            f"RMSE {measured['rmse']:.4g} "
             f"({measured['rows']:,} 行、記録の値段での予測の誤差)。"
         )
     conclusion = {"frame": frame, "summary": summary,

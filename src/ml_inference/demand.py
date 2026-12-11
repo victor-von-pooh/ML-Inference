@@ -1213,7 +1213,7 @@ def tau_of(shortage: Any, holding: Any) -> tuple[float, Decimal]:
 
 def pinball_loss(actual: Any, quantiles: Any, levels: Any) -> dict:
     """
-    需要の予測と発注の分位点の損失を数える関数
+    需要の予測と発注の pinball loss を数える関数
 
     Parameters
     ----------
@@ -1227,8 +1227,8 @@ def pinball_loss(actual: Any, quantiles: Any, levels: Any) -> dict:
     Returns
     ----------
     found: dict
-        levels (列 level, loss の水準ごとの損失の平均), mean (全ての行と
-        水準の損失の平均)
+        levels (列 level と loss. 水準ごとの loss の平均), mean (全ての行と
+        水準の loss の平均)
 
     Raises
     ----------
@@ -1786,7 +1786,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        分割ごとの誤差, 分位点の損失, 見込みの損の比べの文 (無ければ,
+        分割ごとの誤差, pinball loss, 見込みの損の比べの文 (無ければ,
         分位点の予測を見て確かめる文)
     """
     # 評価の無い実験の, 分位点の予測を見る文
@@ -1798,8 +1798,8 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
         ratio = ("比は無し" if row["order_cost_ratio"] is None
                  else f"比 {row['order_cost_ratio']:.4g}")
         sentences.append(
-            f"{SPLIT_NAMES.get(split, split)}の需要の 0.5 の分位点の平均絶対"
-            f"誤差 {row['mae']:.4g}、分位点の損失 {row['pinball_loss']:.4g}、"
+            f"{SPLIT_NAMES.get(split, split)}の需要の 0.5 の分位点の MAE "
+            f"{row['mae']:.4g}、pinball loss {row['pinball_loss']:.4g}、"
             f"発注の数の損 {row['order_cost']:.4g} (前の期間と同じ数の発注"
             f"なら {row['baseline_cost']:.4g}、差 "
             f"{row['order_cost_saving']:.4g}、{ratio})。"

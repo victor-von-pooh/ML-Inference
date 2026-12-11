@@ -105,7 +105,7 @@ def test_make_sample_bundle(tmp_path: Path) -> None:
         assert (result["frame"]["status"] == "ok").sum() > 0
 
         # 学習した小さなモデルの当たり具合 (回帰と予測は元の単位に戻した
-        # 平均絶対誤差)
+        # MAE)
         check = info["check"]
         if recipe["task"] == "classification":
             assert check["value"] > 0.9

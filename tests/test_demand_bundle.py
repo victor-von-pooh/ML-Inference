@@ -41,8 +41,8 @@ SKELETON_OUTPUT = Path(__file__).parent / "demand_skeleton"
 FEATURES = ["category", "units_lag1", "units_lag7", "units_mean7",
             "date_weekday"]
 
-# ML-Found の docs/DESIGN.md の分位点の損失の照合の見本 (実際の値, 予測,
-# 水準, 水準ごとの損失, 平均)
+# ML-Found の docs/DESIGN.md の pinball loss の照合の見本 (実際の値, 予測,
+# 水準, 水準ごとの loss, 平均)
 PINBALL_SAMPLES = [
     ([10, 4, 7], [[8], [6], [7]], [0.5], [2 / 3], 2 / 3),
     ([10, 4, 0], [[6, 9, 13], [2, 5, 4], [-1, 0, 2]], [0.1, 0.5, 0.9],
@@ -417,7 +417,7 @@ def test_demand_bundle(tmp_path: Path, stock: bool) -> None:
         frame["prediction"].sum()
     )
     assert "先の 7 日の需要の分位点を予測した" in result["sentences"][0]
-    assert any("検証用の需要の 0.5 の分位点の平均絶対誤差 4.5" in s
+    assert any("検証用の需要の 0.5 の分位点の MAE 4.5" in s
                for s in result["sentences"])
     assert any("在庫の数の列が無い" in s for s in result["sentences"]) == (
         not stock
@@ -640,7 +640,7 @@ def test_best_orders() -> None:
 
 def test_demand_metrics() -> None:
     """
-    分位点の損失と見込みの損が ML-Found の見本と同じ値になることを確かめる
+    pinball loss と見込みの損が ML-Found の見本と同じ値になることを確かめる
     関数
 
     Parameters
@@ -651,7 +651,7 @@ def test_demand_metrics() -> None:
     ----------
     None
     """
-    # 分位点の損失の見本
+    # pinball loss の見本
     for actual, quantiles, levels, loss, mean in PINBALL_SAMPLES:
         found = pinball_loss(actual, quantiles, levels)
         assert found["levels"]["level"] == levels
