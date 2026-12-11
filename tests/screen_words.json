@@ -1,0 +1,70 @@
+[
+  {
+    "pattern": "利用者",
+    "instead": "ユーザー"
+  },
+  {
+    "pattern": "(?<!お)知らせ(?=[のがをはもと])",
+    "instead": "通知"
+  },
+  {
+    "pattern": "確かめ(?=[のがをはもと]|なし)",
+    "instead": "確認"
+  },
+  {
+    "pattern": "誤り(?!率)",
+    "instead": "エラー"
+  },
+  {
+    "pattern": "札",
+    "instead": "バッジ"
+  },
+  {
+    "pattern": "窓(?!口)",
+    "instead": "ダイアログ"
+  },
+  {
+    "pattern": "つなぐ先",
+    "instead": "接続先"
+  },
+  {
+    "pattern": "経路",
+    "instead": "パス, エンドポイント"
+  },
+  {
+    "pattern": "見回り",
+    "instead": "定期チェック"
+  },
+  {
+    "pattern": "起こし直|流し直",
+    "instead": "再実行"
+  },
+  {
+    "pattern": "待ちきれ",
+    "instead": "タイムアウト"
+  },
+  {
+    "pattern": "機械の負荷",
+    "instead": "PC の負荷"
+  },
+  {
+    "pattern": "一式",
+    "instead": "推論パッケージ"
+  },
+  {
+    "pattern": "殻",
+    "instead": "ML-Studio"
+  },
+  {
+    "pattern": "(?<!出)版",
+    "instead": "バージョン"
+  },
+  {
+    "pattern": "答え残し",
+    "instead": "答えていない問い"
+  },
+  {
+    "pattern": "段に依らな",
+    "instead": "段に関係のない"
+  }
+]
