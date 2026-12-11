@@ -520,7 +520,7 @@ def test_anomaly_sources(
     assert info["anomaly"]["check"] is None
     assert any("比べません" in note for note in info["notes"])
 
-    # 一部の行だけの元の表の, 比べた行の数の知らせ
+    # 一部の行だけの元の表の, 比べた行の数の通知
     info = make_anomaly_bundle(tmp_path / "bundle", run,
                                data=pd.read_csv(raw).head(10),
                                overwrite=True)

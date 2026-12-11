@@ -452,7 +452,7 @@ def test_mixed_columns_round_trip(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 数にできない値の混ざる額, 数に見える文字の混ざる利用者, 整数と小数,
+    # 数にできない値の混ざる額, 数に見える文字の混ざるユーザー, 整数と小数,
     # 空の文字と整数, 欠けに見える文字と大きな整数
     frame = pd.DataFrame({
         "spend": pd.Series([962.8, "abc", 12, None, "1.5", 1e20, ""],

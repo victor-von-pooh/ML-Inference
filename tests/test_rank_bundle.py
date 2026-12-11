@@ -16,19 +16,19 @@ from ml_inference import (
     predict, rank_metrics, read_result, write_result
 )
 
-# 番号の表の利用者と品物 (文字と数を混ぜる)
+# 番号の表のユーザーと品物 (文字と数を混ぜる)
 USERS = ["u0", "u1", "u2", 103, "u4"]
 ITEMS = [f"i{n}" for n in range(7)]
 
 
 def two_tower_spec(users: int, items: int) -> dict:
     """
-    利用者と品物の数に合わせた 2 塔のモデルの定義を返す関数
+    ユーザーと品物の数に合わせた 2 塔のモデルの定義を返す関数
 
     Parameters
     ----------
     users: int
-        利用者の数
+        ユーザーの数
     items: int
         品物の数
 
@@ -85,7 +85,7 @@ def write_run(root: Path, spec: dict, seed: int = 0) -> Path:
 
 def expected_scores(run: Path) -> np.ndarray:
     """
-    実験の重みのモデルの, 全ての利用者と品物の点数を返す関数
+    実験の重みのモデルの, 全てのユーザーと品物の点数を返す関数
 
     Parameters
     ----------
@@ -95,9 +95,9 @@ def expected_scores(run: Path) -> np.ndarray:
     Returns
     ----------
     scores: np.ndarray
-        (利用者の数, 品物の数) の score の出力
+        (ユーザーの数, 品物の数) の score の出力
     """
-    # 全ての利用者と全ての品物のワンホットを一度に渡す
+    # 全てのユーザーと全ての品物のワンホットを一度に渡す
     spec = yaml.safe_load((run / "model_spec.yaml").read_text())
     model = build_model(spec, seed=0, load_weights=False)
     model.load_state_dict(torch.load(run / "final_model.pt"))
@@ -124,7 +124,7 @@ def rank_run(tmp_path: Path) -> Path:
     run: Path
         実験のディレクトリ
     """
-    # 利用者 5 人と品物 7 つの 2 塔
+    # ユーザー 5 人と品物 7 つの 2 塔
     run = write_run(tmp_path / "run", two_tower_spec(len(USERS), len(ITEMS)))
 
     return run
@@ -174,7 +174,7 @@ def test_make_rank_bundle(tmp_path: Path, rank_run: Path) -> None:
 
 def test_predict_rank(tmp_path: Path, rank_run: Path) -> None:
     """
-    利用者ごとの上位 K 件と点数がモデルの点数の順と同じで, 知らない利用者
+    ユーザーごとの上位 K 件と点数がモデルの点数の順と同じで, 知らないユーザー
     を理由付きで断ることを確かめる関数
 
     Parameters
@@ -188,7 +188,7 @@ def test_predict_rank(tmp_path: Path, rank_run: Path) -> None:
     ----------
     None
     """
-    # 知っている利用者 (数の利用者は文字でも引ける), 知らない利用者, 空
+    # 知っているユーザー (数のユーザーは文字でも引ける), 知らないユーザー, 空
     make_rank_bundle(tmp_path / "bundle", rank_run, k=3)
     frame = predict(tmp_path / "bundle", ["u2", "103", "x", None],
                     batch_size=1)
@@ -261,7 +261,7 @@ def test_exclude_seen(tmp_path: Path, rank_run: Path) -> None:
 
 def test_infer_and_result(tmp_path: Path, rank_run: Path) -> None:
     """
-    ランキングの結論が利用者の人数を数え, 結果のバージョン 1 で書いて読めることを
+    ランキングの結論がユーザーの人数を数え, 結果のバージョン 1 で書いて読めることを
     確かめる関数
 
     Parameters
@@ -287,7 +287,7 @@ def test_infer_and_result(tmp_path: Path, rank_run: Path) -> None:
     assert list(result["frame"]["decision"]) == ["", "", "", "",
                                                  "予測なし"]
 
-    # 書き出しは表だけで, 並べられない利用者の順位の欠けの型を残すバージョン 3.
+    # 書き出しは表だけで, 並べられないユーザーの順位の欠けの型を残すバージョン 3.
     # 読み直した順位は欠損を持てる整数
     root = write_result(result, tmp_path / "result")
     meta = yaml.safe_load((root / "result.yaml").read_text())
@@ -338,7 +338,7 @@ def test_rank_metrics(tmp_path: Path, rank_run: Path) -> None:
     metrics = rank_metrics(tmp_path / "bundle", frame, truth, seen=seen)
     assert metrics["recall_at_k"] == 1.0
 
-    # 数える利用者がいなければ None
+    # 数えるユーザーがいなければ None
     empty = rank_metrics(tmp_path / "bundle", frame,
                          pd.DataFrame({"user": ["u1"], "item": ["x"]}))
     assert empty == {"users": 0, "k": 2, "recall_at_k": 0.0, "ndcg": 0.0}
@@ -482,9 +482,9 @@ def skeleton_metrics(top: list[list[int]], target: dict, k: int) -> dict:
     Parameters
     ----------
     top: list[list[int]]
-        利用者ごとの上位の品物の番号 (target の users の順)
+        ユーザーごとの上位の品物の番号 (target の users の順)
     target: dict
-        users と relevant (利用者ごとの正解の品物の番号の集合)
+        users と relevant (ユーザーごとの正解の品物の番号の集合)
     k: int
         上位の件数
 
@@ -563,7 +563,7 @@ def test_metrics_match_skeleton(tmp_path: Path, rank_run: Path) -> None:
     assert found["recall_at_k"] == pytest.approx(expected["recall_at_k"])
     assert found["ndcg"] == pytest.approx(expected["ndcg"])
 
-    # 除くと残りが無い利用者は, 正解があれば空の上位として 0 で数える
+    # 除くと残りが無いユーザーは, 正解があれば空の上位として 0 で数える
     alone = rank_metrics(tmp_path / "bundle", frame[frame["user"] == 103],
                          pd.DataFrame({"user": [103], "item": ["i0"]}))
     assert alone == {"users": 1, "k": 3, "recall_at_k": 0.0, "ndcg": 0.0}

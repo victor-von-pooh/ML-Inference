@@ -1840,7 +1840,7 @@ def predict(
         推論の推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict, list]
         推論するデータ (雑音だけの推論パッケージは件数と種の辞書 {"count": n,
-        "seed": s}. ランキングの推論パッケージは利用者の値の並びか利用者の列を持つ表.
+        "seed": s}. ランキングの推論パッケージはユーザーの値の並びかユーザーの列を持つ表.
         書き出したデータセットの分割は {"dataset": 場所, "split": 名前}
         で, 前処理をかけずに推論する)
     options: Optional[dict] = None
@@ -1850,7 +1850,7 @@ def predict(
     device: str = "cpu"
         使うデバイス
     k: Optional[int] = None
-        ランキングの推論パッケージの, 利用者ごとに並べる件数 (省くと推論パッケージの rank.k). 検索
+        ランキングの推論パッケージの, ユーザーごとに並べる件数 (省くと推論パッケージの rank.k). 検索
         の推論パッケージの, 問いごとに返す件数 (省くと推論パッケージの search.k)
     seen: Union[str, Path, pd.DataFrame, None] = None
         ランキングの推論パッケージの, 前に反応した品物の表 (渡すと除いて並べる)
@@ -1860,7 +1860,7 @@ def predict(
     result: pd.DataFrame
         元の列 (雑音だけの推論パッケージは sample と seed) と, status, reason,
         prediction (分類は confidence と p:<クラス> も) か output の列
-        (表の出力は列の符号化の列. ランキングの推論パッケージは利用者と順位ごとの user,
+        (表の出力は列の符号化の列. ランキングの推論パッケージはユーザーと順位ごとの user,
         status, reason, rank, item, score. 群分けの推論パッケージは元の列と status,
         reason, group, distance. 異常の度合いの推論パッケージは元の列と status,
         reason, score, rank, column, column_share. 効果の推論パッケージは元の列と

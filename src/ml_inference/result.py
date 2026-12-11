@@ -114,9 +114,9 @@ def source_text(bundle: Bundle, source: Any) -> Optional[str]:
     ----------
     text: Optional[str]
         パスはそのまま, 雑音だけの推論パッケージは「件数 n, 種 s」, ランキングの推論パッケージは
-        「利用者 n 人」, 他は None
+        「ユーザー n 人」, 他は None
     """
-    # 雑音だけの推論パッケージは件数と種, ランキングの推論パッケージは利用者の人数
+    # 雑音だけの推論パッケージは件数と種, ランキングの推論パッケージはユーザーの人数
     if bundle.from_noise:
         count, seed = noise_request(bundle, source)
         text: Optional[str] = f"件数 {count}、種 {seed}"
@@ -146,7 +146,7 @@ def infer(
         推論の推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict, list]
         推論するデータ (雑音だけの推論パッケージは件数と種の辞書. ランキングの推論パッケージは
-        利用者の値の並びか利用者の列を持つ表. 書き出したデータセットの
+        ユーザーの値の並びかユーザーの列を持つ表. 書き出したデータセットの
         分割は {"dataset": 場所, "split": 名前})
     rules: Optional[dict] = None
         結論の決め方 (推論パッケージの既定値に上書きする. 値を None にすると消す)
@@ -163,7 +163,7 @@ def infer(
         意思決定の決め方 (渡すと, 行ごとの行動と見込みも出す. 省略すると
         推論パッケージの既定値. 空の辞書で意思決定しない)
     k: Optional[int] = None
-        ランキングの推論パッケージの, 利用者ごとに並べる件数 (省くと推論パッケージの rank.k). 検索
+        ランキングの推論パッケージの, ユーザーごとに並べる件数 (省くと推論パッケージの rank.k). 検索
         の推論パッケージの, 問いごとに返す件数 (省くと検索の判断の k か推論パッケージの
         search.k. 渡すと推論パッケージの既定の判断の k も同じ値)
     seen: Union[str, Path, pd.DataFrame, None] = None
@@ -214,7 +214,7 @@ def infer(
                               device, forecast, decision)
         return result
 
-    # 列の出力でない推論パッケージは, 推論と件数だけ (ランキングの推論パッケージは利用者の人数,
+    # 列の出力でない推論パッケージは, 推論と件数だけ (ランキングの推論パッケージはユーザーの人数,
     # 群分けの推論パッケージは群の要約も)
     if not bundle.column_output:
         if given or decision or forecast:
@@ -502,7 +502,7 @@ def clear_artifacts(root: Path) -> None:
         artifacts/ があり, 前の結果 (artifacts を記録した result.yaml)
         のものでない場合
     """
-    # 結果のものと確かめられない artifacts/ は利用者のデータとして残す
+    # 結果のものと確かめられない artifacts/ はユーザーのデータとして残す
     folder = root / ARTIFACTS_DIR
     if not folder.exists():
         return

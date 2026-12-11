@@ -6,7 +6,7 @@ from typing import Optional
 import pandas as pd
 from ml_eda import STEPS
 
-# 行を落とす手順ごとの理由 (利用者に分かる言い方. 予測の表の理由に出る)
+# 行を落とす手順ごとの理由 (ユーザーに分かる言い方. 予測の表の理由に出る)
 DROP_REASONS = {
     "drop_missing": "欠損のある行なので、前処理で除きます (学習でも使わない行)。",
     "filter_rows": "前処理の条件に合わない行なので除きます (学習でも使わない行)。",
@@ -20,7 +20,7 @@ def dropped_reason(op: str) -> str:
     """
     前処理の手順で落ちた行の理由の文を返す関数
 
-    手順の名前 (レシピの op) は利用者に通じないので, 手順の働きで言う
+    手順の名前 (レシピの op) はユーザーに通じないので, 手順の働きで言う
 
     Parameters
     ----------
