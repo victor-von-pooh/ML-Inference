@@ -145,8 +145,8 @@ def forecast(
     refuse_preprocessed(source, "何段も先の予測")
     if lead_step(bundle) is not None:
         raise ValueError(
-            "正解を先へずらしたデータセット (lead) の推論パッケージでは、何段も"
-            "先の予測は使えません。予測は既に決める時点から "
+            "手順「目的変数を先へずらす」で作ったデータセットの推論パッケージ"
+            "では、何段も先の予測は使えません。予測は既に決める時点から "
             f"{lead_step(bundle)['horizon']} 期先の値です。"
         )
     data = read_source(bundle, source, options)
