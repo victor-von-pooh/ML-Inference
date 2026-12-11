@@ -1721,7 +1721,7 @@ def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     if measured is not None:
         sentences.append(
             f"渡した表の販売数で数えた MAE {measured['mae']:.4g}、"
-            f"二乗平均平方根誤差 {measured['rmse']:.4g} "
+            f"RMSE {measured['rmse']:.4g} "
             f"({measured['rows']:,} 行、記録の値段での予測の誤差)。"
         )
     conclusion = {"frame": frame, "summary": summary,
