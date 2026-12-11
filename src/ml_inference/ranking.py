@@ -28,7 +28,7 @@ USER_EMBEDDING = "user_embedding"
 ITEM_EMBEDDING = "item_embedding"
 RANK_OUTPUTS = (SCORE_OUTPUT, USER_EMBEDDING, ITEM_EMBEDDING)
 
-# 実験と推論パッケージの中の, 利用者と品物の番号の表と品物の埋め込みの索引
+# 実験と推論パッケージの中の, ユーザーと品物の番号の表と品物の埋め込みの索引
 INDEX_FILE = "rank_index.json"
 EMBEDDINGS_FILE = "item_embeddings.npy"
 
@@ -39,7 +39,7 @@ RANK_COLUMNS = {"user": "user", "item": "item", "reaction": None}
 RANK_KEYS = ("index", "embeddings", "users", "items", "width", "scale", "k",
              "columns")
 
-# 点数と内積の定数倍を確かめる見本の利用者と品物の, 先頭と等間隔の
+# 点数と内積の定数倍を確かめる見本のユーザーと品物の, 先頭と等間隔の
 # それぞれの数, 合うとみなす差
 SCALE_USERS = 8
 SCALE_ITEMS = 256
@@ -52,7 +52,7 @@ RANK_FRAME_COLUMNS = ("user", "status", "reason", "rank", "item", "score")
 OK = "ok"
 SKIPPED = "skipped"
 
-# 並べられない利用者の理由
+# 並べられないユーザーの理由
 UNKNOWN_USER = (
     "番号の表に無いユーザーです (学習用の反応に無いユーザーは並べられません)。"
 )
@@ -102,7 +102,7 @@ def check_columns(columns: Any) -> list[str]:
     errors: list[str]
         エラーの一覧 (無ければ空)
     """
-    # 利用者と品物は要る. 反応の強さは任意. 同じ列は使えない
+    # ユーザーと品物は要る. 反応の強さは任意. 同じ列は使えない
     if not isinstance(columns, dict):
         return ["rank.columns は user、item、reaction の辞書にしてください。"]
     errors = []
@@ -195,7 +195,7 @@ def check_rank_spec(spec: dict, users: int, items: int) -> None:
     spec: dict
         モデルの定義
     users: int
-        利用者の数 (番号の表の長さ)
+        ユーザーの数 (番号の表の長さ)
     items: int
         品物の数
 
@@ -238,7 +238,7 @@ def check_rank_spec(spec: dict, users: int, items: int) -> None:
 
 def read_index(path: Path) -> dict:
     """
-    利用者と品物の番号の表 (rank_index.json) を読んで確かめる関数
+    ユーザーと品物の番号の表 (rank_index.json) を読んで確かめる関数
 
     Parameters
     ----------
@@ -309,7 +309,7 @@ def tower_outputs(
     sizes: tuple, device: str
 ) -> dict:
     """
-    利用者と品物の番号をワンホットにしてモデルに渡し, 出力を返す関数
+    ユーザーと品物の番号をワンホットにしてモデルに渡し, 出力を返す関数
 
     Parameters
     ----------
@@ -318,11 +318,11 @@ def tower_outputs(
     spec: dict
         モデルの定義 (入力の順)
     users: np.ndarray
-        利用者の番号
+        ユーザーの番号
     items: np.ndarray
         品物の番号
     sizes: tuple
-        (利用者の数, 品物の数)
+        (ユーザーの数, 品物の数)
     device: str
         使うデバイス
 
@@ -366,7 +366,7 @@ def item_index(
     spec: dict
         モデルの定義
     sizes: tuple
-        (利用者の数, 品物の数)
+        (ユーザーの数, 品物の数)
     batch_size: int
         1 回に渡す品物の数
     device: str
@@ -382,7 +382,7 @@ def item_index(
     ValueError
         埋め込みが (件数, 幅) でない場合と, 数でない値がある場合
     """
-    # 利用者は 1 人 (番号 0) だけ渡し, 品物の塔の出力を集める
+    # ユーザーは 1 人 (番号 0) だけ渡し, 品物の塔の出力を集める
     user = np.zeros(1, dtype=np.int64)
     parts = []
     for start in range(0, sizes[1], batch_size):
@@ -440,7 +440,7 @@ def score_scale(
     spec: dict
         モデルの定義
     sizes: tuple
-        (利用者の数, 品物の数)
+        (ユーザーの数, 品物の数)
     embeddings: np.ndarray
         品物の埋め込みの索引
     device: str
@@ -454,10 +454,10 @@ def score_scale(
     Raises
     ----------
     ValueError
-        点数の形が違う場合, 品物の埋め込みが利用者に依る場合, 点数が内積の
+        点数の形が違う場合, 品物の埋め込みがユーザーに依る場合, 点数が内積の
         正の定数倍でない場合
     """
-    # 見本 (先頭と等間隔の利用者と品物) の全ての組の点数と, 埋め込みの
+    # 見本 (先頭と等間隔のユーザーと品物) の全ての組の点数と, 埋め込みの
     # 内積
     users = sample_numbers(sizes[0], SCALE_USERS)
     items = sample_numbers(sizes[1], SCALE_ITEMS)
@@ -556,7 +556,7 @@ def make_rank_bundle(
     pretrained: Optional[dict] = None, batch_size: int = 256
 ) -> dict:
     """
-    利用者ごとに上位 K 件の品物を並べる推論パッケージを, 品物の埋め込みの索引ととも
+    ユーザーごとに上位 K 件の品物を並べる推論パッケージを, 品物の埋め込みの索引ととも
     に作る関数
 
     Parameters
@@ -569,9 +569,9 @@ def make_rank_bundle(
     spec: Union[str, Path, dict, None] = None
         モデルの定義 (ML-ModelControl の形. 省くと実験の model_spec.yaml)
     index: Union[str, Path, None] = None
-        利用者と品物の番号の表 (省くと実験の rank_index.json)
+        ユーザーと品物の番号の表 (省くと実験の rank_index.json)
     k: int = 10
-        利用者ごとに並べる件数の既定 (問題の設定の rank.k)
+        ユーザーごとに並べる件数の既定 (問題の設定の rank.k)
     columns: Optional[dict] = None
         前に反応した品物の表の列の名前 (user, item, reaction. 問題の設定の
         rank の列. 省くと user と item)
@@ -758,27 +758,27 @@ def check_rank_bundle(bundle: Bundle) -> None:
 
 def request_users(bundle: Bundle, source: Any) -> list:
     """
-    並べる利用者の並びを返す関数
+    並べるユーザーの並びを返す関数
 
     Parameters
     ----------
     bundle: Bundle
         ランキングの推論パッケージ
     source: Any
-        利用者の値の並び (list, tuple, numpy の配列, pandas の Series) か,
-        利用者の列を持つ表
+        ユーザーの値の並び (list, tuple, numpy の配列, pandas の Series) か,
+        ユーザーの列を持つ表
 
     Returns
     ----------
     users: list
-        渡した順の利用者の値
+        渡した順のユーザーの値
 
     Raises
     ----------
     ValueError
-        並びでも表でもない場合と, 表に利用者の列が無い場合
+        並びでも表でもない場合と, 表にユーザーの列が無い場合
     """
-    # 表は利用者の列 (問題の設定の rank.user と同じ名前)
+    # 表はユーザーの列 (問題の設定の rank.user と同じ名前)
     column = bundle.info["rank"]["columns"]["user"]
     if isinstance(source, pd.DataFrame):
         if column not in source.columns:
@@ -828,7 +828,7 @@ def reaction_pairs(
     bundle: Bundle, table: Union[str, Path, pd.DataFrame], what: str
 ) -> dict:
     """
-    反応の表から, 利用者の番号ごとの品物の番号の集合を作る関数
+    反応の表から, ユーザーの番号ごとの品物の番号の集合を作る関数
 
     Parameters
     ----------
@@ -842,7 +842,7 @@ def reaction_pairs(
     Returns
     ----------
     pairs: dict
-        利用者の番号から品物の番号の集合 (番号の表に無い利用者と品物の行
+        ユーザーの番号から品物の番号の集合 (番号の表に無いユーザーと品物の行
         と, 反応の強さが 0 以下か数でない行は除く)
 
     Raises
@@ -887,25 +887,25 @@ def user_vectors(
     bundle: Bundle, numbers: np.ndarray, batch_size: int, device: str
 ) -> np.ndarray:
     """
-    利用者の番号から利用者の埋め込みを求める関数
+    ユーザーの番号からユーザーの埋め込みを求める関数
 
     Parameters
     ----------
     bundle: Bundle
         ランキングの推論パッケージ
     numbers: np.ndarray
-        利用者の番号
+        ユーザーの番号
     batch_size: int
-        1 回に渡す利用者の数
+        1 回に渡すユーザーの数
     device: str
         使うデバイス
 
     Returns
     ----------
     vectors: np.ndarray
-        (利用者の件数, 幅) の float64
+        (ユーザーの件数, 幅) の float64
     """
-    # 品物は 1 つ (番号 0) だけ渡し, 利用者の塔の出力を集める
+    # 品物は 1 つ (番号 0) だけ渡し, ユーザーの塔の出力を集める
     rank = bundle.info["rank"]
     sizes = (rank["users"], rank["items"])
     model = bundle.model().to(device)
@@ -928,19 +928,19 @@ def top_of(
     scores: np.ndarray, k: int
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    利用者ごとに点数の高い順に K 件の品物を選ぶ関数
+    ユーザーごとに点数の高い順に K 件の品物を選ぶ関数
 
     Parameters
     ----------
     scores: np.ndarray
-        (利用者の件数, 品物の数) の点数 (除く品物は -inf)
+        (ユーザーの件数, 品物の数) の点数 (除く品物は -inf)
     k: int
         並べる件数
 
     Returns
     ----------
     picked: tuple[np.ndarray, np.ndarray]
-        (利用者の件数, K) の品物の番号と点数 (同じ点数なら番号の小さい
+        (ユーザーの件数, K) の品物の番号と点数 (同じ点数なら番号の小さい
         品物が先. 除いた品物は点数が -inf)
     """
     # 全ての品物は並べ替えず, K 番目の点数以上の品物 (同じ点数の品物は
@@ -965,34 +965,34 @@ def predict_rank(
     batch_size: int = 256, device: str = "cpu"
 ) -> pd.DataFrame:
     """
-    利用者ごとに, 品物の埋め込みの索引から上位 K 件の品物と点数を返す関数
+    ユーザーごとに, 品物の埋め込みの索引から上位 K 件の品物と点数を返す関数
 
     Parameters
     ----------
     bundle: Bundle
         ランキングの推論パッケージ
     source: Any
-        利用者の値の並びか, 利用者の列を持つ表
+        ユーザーの値の並びか, ユーザーの列を持つ表
     k: Optional[int] = None
         並べる件数 (省くと推論パッケージの rank.k)
     seen: Union[str, Path, pd.DataFrame, None] = None
-        前に反応した品物の表 (渡すと, 利用者ごとに表の品物を除いて並べる.
+        前に反応した品物の表 (渡すと, ユーザーごとに表の品物を除いて並べる.
         省くと除かない)
     batch_size: int = 256
-        1 回に点数を求める利用者の数
+        1 回に点数を求めるユーザーの数
     device: str = "cpu"
         使うデバイス
 
     Returns
     ----------
     result: pd.DataFrame
-        利用者と順位ごとの user, status, reason, rank (1 から), item,
-        score の表 (並べられない利用者は 1 行で, status が skipped)
+        ユーザーと順位ごとの user, status, reason, rank (1 から), item,
+        score の表 (並べられないユーザーは 1 行で, status が skipped)
 
     Raises
     ----------
     ValueError
-        利用者の並びか表でない場合, k が 1 以上の整数でない場合, 前に
+        ユーザーの並びか表でない場合, k が 1 以上の整数でない場合, 前に
         反応した品物の表に列が無い場合
     """
     # 並べる件数と, 前に反応した品物
@@ -1005,7 +1005,7 @@ def predict_rank(
         seen is not None
     ) else {}
 
-    # 知っている利用者の番号 (文字にして引く)
+    # 知っているユーザーの番号 (文字にして引く)
     numbers = {str(v): n for n, v in enumerate(bundle.cache["rank_index"][
         "users"
     ])}
@@ -1013,7 +1013,7 @@ def predict_rank(
     known = np.array(sorted({n for n in keys if n is not None}),
                      dtype=np.int64)
 
-    # 利用者のまとまりごとに内積の点数を求め, 上位 K 件だけを残す
+    # ユーザーのまとまりごとに内積の点数を求め, 上位 K 件だけを残す
     items = bundle.cache["rank_index"]["items"]
     embeddings = bundle.cache["rank_embeddings"].astype(np.float64)
     picked: dict = {}
@@ -1029,7 +1029,7 @@ def predict_rank(
             kept = np.isfinite(values[row])
             picked[int(user)] = (order[row][kept], values[row][kept])
 
-    # 渡した順の利用者ごとに行を並べる
+    # 渡した順のユーザーごとに行を並べる
     rows = []
     for user, number in zip(users, keys):
         reason = EMPTY_USER if is_missing(user) else UNKNOWN_USER
@@ -1053,7 +1053,7 @@ def predict_rank(
 
 def conclude_ranking(prediction: pd.DataFrame) -> dict:
     """
-    ランキングの予測から, 利用者の人数だけの結論を出す関数
+    ランキングの予測から, ユーザーの人数だけの結論を出す関数
 
     Parameters
     ----------
@@ -1064,10 +1064,10 @@ def conclude_ranking(prediction: pd.DataFrame) -> dict:
     ----------
     conclusion: dict
         frame (decision を足した表. 並べた行は空, 並べられない行は予測
-        なし), summary (rows (渡した利用者の数), predicted (並べた利用者
+        なし), summary (rows (渡したユーザーの数), predicted (並べたユーザー
         の数), skipped, k, excluded), sentences, rules (空)
     """
-    # 利用者ごとに 1 度だけ数える (並べた利用者は K 行, 他は 1 行)
+    # ユーザーごとに 1 度だけ数える (並べたユーザーは K 行, 他は 1 行)
     frame = prediction.copy()
     ok = frame["status"] == OK
     frame["decision"] = np.where(ok, "", NOT_RANKED)
@@ -1117,7 +1117,7 @@ def rank_metrics(
     Returns
     ----------
     metrics: dict
-        users (数えた利用者の数), k, recall_at_k, ndcg (数える利用者が
+        users (数えたユーザーの数), k, recall_at_k, ndcg (数えるユーザーが
         いなければ 0.0)
     """
     # 正解は, 番号の表にある品物のうち前に反応していないもの
@@ -1140,9 +1140,9 @@ def rank_metrics(
         relevant = {u: items - before.get(u, set())
                     for u, items in relevant.items()}
 
-    # 並べた利用者ごとの上位 K 件 (表の順は利用者ごとの順位の順. 同じ
-    # 利用者を 2 度渡した表は初めの並びだけ). 前に反応した品物を除くと
-    # 残りが無い利用者は, 空の上位として数える (ML-Quest の骨組みと同じ)
+    # 並べたユーザーごとの上位 K 件 (表の順はユーザーごとの順位の順. 同じ
+    # ユーザーを 2 度渡した表は初めの並びだけ). 前に反応した品物を除くと
+    # 残りが無いユーザーは, 空の上位として数える (ML-Quest の骨組みと同じ)
     index = bundle.cache["rank_index"]
     users = {str(v): n for n, v in enumerate(index["users"])}
     items = {str(v): n for n, v in enumerate(index["items"])}
@@ -1173,7 +1173,7 @@ def rank_metrics(
         ideal = sum(1 / math.log2(r + 1)
                     for r in range(1, min(k, len(wanted)) + 1))
         gains.append(sum(1 / math.log2(r + 1) for r in hits) / ideal)
-    # 数える利用者がいなければ 0 (ML-Quest の骨組みと同じ)
+    # 数えるユーザーがいなければ 0 (ML-Quest の骨組みと同じ)
     count = max(len(recalls), 1)
     metrics = {
         "users": len(recalls),

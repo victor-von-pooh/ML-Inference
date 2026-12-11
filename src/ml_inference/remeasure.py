@@ -304,7 +304,7 @@ def history_length(bundle: Bundle) -> int:
     Returns
     ----------
     count: int
-        過去の値の手順の最も長いずらしと窓 (と移動平均の始まりの gap) の
+        過去の値の手順の最も長いずらしとウィンドウ (と移動平均の始まりの gap) の
         和の 2 倍と 2 (日の抜けなどへの余裕)
     """
     # lag の手順の lags と windows の最大 (移動平均を gap つ前から始める
