@@ -97,3 +97,51 @@ def test_newest_lag(tmp_path: Path) -> None:
                 "gap": 2, "time": "date", "freq": "1D"}
     path = weather_bundle(tmp_path / "b", [averaged], ["date"], 1)
     assert newest_lag(load_bundle(path)) == 2
+
+
+def test_extend_rows(tmp_path: Path) -> None:
+    """
+    手元の値で出せる一番先の答えまで, 先の行を足して推論することを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 1 日前と 2 日前の値で 3 日先を当てる (足せる行は 1 つ)
+    lagged = {"op": "lag", "columns": ["y", "h"], "lags": [1, 2],
+              "time": "date", "freq": "1D"}
+    path = weather_bundle(tmp_path, [lagged], ["date"], 4)
+    given = pd.read_csv(tmp_path / "w.csv")
+    plain = infer(path, given, decision={})
+    result = infer(path, given, decision={}, extend=True)
+    assert plain["added_rows"] == 0
+    assert result["added_rows"] == 1
+
+    # 足した行は 11/30 の次の日で, 11/30 までの値から 12/4 の答えを出す
+    # (予測する他の列 h が空でも, 欠損の行として落とさない)
+    frame = result["frame"]
+    assert len(frame) == 31
+    last = frame.iloc[-1]
+    assert last["date"] == "2026-12-01"
+    assert str(last["target_time"])[:10] == "2026-12-04"
+    assert last["status"] == "ok"
+    assert pd.isna(last["y"]) and pd.isna(last["h"])
+    # (前の行は足さないときと同じ答え)
+    assert np.allclose(frame["prediction"].iloc[:30].dropna(),
+                       plain["frame"]["prediction"].dropna())
+    # 0.5 × (29 + 58 + 28 + 56)
+    assert np.isclose(last["prediction"], 85.5)
+
+    # 何段も先の予測とは一緒に使えない
+    try:
+        infer(path, given, forecast=True, extend=True)
+    except ValueError as error:
+        assert "一緒に使えません" in str(error)
+    else:
+        raise AssertionError("エラーにならない")

@@ -1,3 +1,4 @@
+from dataclasses import replace
 import datetime as dt
 import math
 from pathlib import Path
@@ -15,10 +16,12 @@ from ml_inference.bundle import Bundle, inside, load_bundle
 from ml_inference.conclude import conclude, conclude_outputs, origin_sentence
 from ml_inference.decision import decide
 from ml_inference.forecast import forecast as forecast_rows
-from ml_inference.future import newest_lag
+from ml_inference.future import (
+    blank_future, future_rows, newest_lag, time_keys, time_lag
+)
 from ml_inference.predict import (
     ARRAY_FORMS, OK, is_preprocessed, lead_step, noise_request, predict,
-    split_record, target_of
+    read_source, split_record, target_of
 )
 from ml_inference.demand import conclude_demand
 from ml_inference.grouping import conclude_groups
@@ -136,7 +139,8 @@ def infer(
     rules: Optional[dict] = None, options: Optional[dict] = None,
     batch_size: int = 256, device: str = "cpu", forecast: bool = False,
     decision: Optional[dict] = None, k: Optional[int] = None,
-    seen: Union[str, Path, pd.DataFrame, None] = None
+    seen: Union[str, Path, pd.DataFrame, None] = None,
+    extend: bool = False
 ) -> dict:
     """
     新しいデータを推論し, 結論まで出す関数
@@ -180,8 +184,8 @@ def infer(
         (summary, sentences, notes, decision. 表には action などの列).
         列の出力の推論パッケージでは, unused_columns (推論に使わない入力の
         列. 求められなければ None) と horizon (正解を先へずらした期の数.
-        無ければ None) と newest_lag (モデルが読む値のうち最も新しい値が
-        何期前か. newest_lag の値) も
+        無ければ None), newest_lag (モデルが読む値のうち最も新しい値が
+        何期前か. newest_lag の値), added_rows (extend で足した行の数) も
     """
     # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     if not isinstance(bundle, Bundle):
@@ -241,6 +245,11 @@ def infer(
         )
 
     # 予測 (何段も先の予測は先の行だけ) と結論
+    if forecast and extend:
+        raise ValueError(
+            "先の行を足す推論 (extend) と何段も先の予測 (forecast) は、"
+            "一緒に使えません。"
+        )
     if forecast:
         prediction = forecast_rows(bundle, source, options, batch_size,
                                    device)
@@ -252,7 +261,9 @@ def infer(
             )
         prediction = prediction[ahead].reset_index(drop=True)
     else:
-        prediction = predict(bundle, source, options, batch_size, device)
+        prediction, added = extended_predict(
+            bundle, source, options, batch_size, device, extend
+        )
     unused = prediction.attrs.get("unused_columns")
     conclusion = conclude(prediction, bundle.task, bundle.classes, merged)
     sentence = origin_sentence(target_of(bundle))
@@ -272,9 +283,62 @@ def infer(
         "unused_columns": unused,
         "horizon": (lead_step(bundle) or {}).get("horizon"),
         "newest_lag": newest_lag(bundle),
+        "added_rows": 0 if forecast else added,
     }
 
     return result
+
+
+def extended_predict(
+    bundle: Bundle, source: Any, options: Optional[dict], batch_size: int,
+    device: str, extend: bool
+) -> tuple[pd.DataFrame, int]:
+    """
+    先の行を足すなら足して予測し, 足した行の埋めた入力を空に戻す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        列の出力の推論パッケージ
+    source: Any
+        推論するデータ
+    options: Optional[dict]
+        読み込みの設定
+    batch_size: int
+        1 回に渡す件数
+    device: str
+        使うデバイス
+    extend: bool
+        先の行を足すか
+
+    Returns
+    ----------
+    prediction: pd.DataFrame
+        予測の表 (足した行は後ろ)
+    added: int
+        足した行の数
+    """
+    # 足す行の数は newest_lag (足した行でモデルが読む値は手元の行の値だけ
+    # なので, 埋めた値は答えに効かない)
+    count = newest_lag(bundle) if extend else None
+    if not count or time_lag(bundle) is None:
+        prediction = predict(bundle, source, options, batch_size, device)
+        return prediction, 0
+    data = read_source(bundle, source, options)
+    if is_preprocessed(data):
+        # (前処理を済ませた分割は, 時刻の後ろに行を足せない)
+        prediction = predict(bundle, data, options, batch_size, device)
+        return prediction, 0
+    rows = len(data.frame)
+    longer = replace(data, frame=future_rows(bundle, data.frame, count))
+    prediction = predict(bundle, longer, options, batch_size, device)
+    prediction = blank_future(
+        prediction, rows, [str(c) for c in data.frame.columns],
+        time_keys(bundle)
+    )
+    added = len(longer.frame) - rows
+
+    return prediction, added
 
 
 def infer_search(
