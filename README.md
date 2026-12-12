@@ -26,7 +26,7 @@
 
 | 相手 | 使うもの |
 | --- | --- |
-| ML-Provide (推論) | 推論パッケージの作成と確認 (種類ごとの関数は, ランキングが `make_rank_bundle` と `rank_metrics`, グループ分けが `make_group_bundle`, `group_summary`, `group_representatives`, `group_far`, 異常スコアが `make_anomaly_bundle`, 効果が `make_uplift_bundle`, 値段が `make_price_bundle`, 需要が `make_demand_bundle`). 人の確認の記録 (`record_review`, `read_reviews`). バージョン 2 のデータセットの説明 (`describe_items`). 予測と同じ方法でのデータの読み込み (`read_source`). 正解の種類と出どころ (`target_of`, `origin_sentence`). 結論 (決め方の項目 `RULE_KEYS`, 件数だけの結論 `conclude_outputs`, 要約から作る文 `summary_sentences`). 撮影の深度から点への変換 (`backproject`). 意思決定. 先の予測と列の重要度. 方策パッケージ. 自作の繰り返しの手順 (`register_procedure`, `PROCEDURES`) と自作の部品 (`register_units`) の登録. 問題の設定 (ML-Quest) で決めた損得と今のやり方は, 画面が引数で渡す |
+| ML-Provide (推論) | 推論パッケージの作成と確認 (種類ごとの関数は, ランキングが `make_rank_bundle` と `rank_metrics`, グループ分けが `make_group_bundle`, `group_summary`, `group_representatives`, `group_far`, 異常スコアが `make_anomaly_bundle`, 効果が `make_uplift_bundle`, 値段が `make_price_bundle`, 需要が `make_demand_bundle`). 人の確認の記録 (`record_review`, `read_reviews`). バージョン 2 のデータセットの説明 (`describe_items`). 予測と同じ方法でのデータの読み込み (`read_source`). 正解の種類と出どころ (`target_of`, `origin_sentence`). 答えに使った最も新しい値が何期前か (`newest_lag`). 結論 (決め方の項目 `RULE_KEYS`, 件数だけの結論 `conclude_outputs`, 要約から作る文 `summary_sentences`). 撮影の深度から点への変換 (`backproject`). 意思決定. 先の予測と列の重要度. 方策パッケージ. 自作の繰り返しの手順 (`register_procedure`, `PROCEDURES`) と自作の部品 (`register_units`) の登録. 問題の設定 (ML-Quest) で決めた損得と今のやり方は, 画面が引数で渡す |
 | ML-Found の学習スクリプト (ML-Quest の雛形を含む) | 学習の後に `make_bundle` で, 実験のディレクトリの中に推論パッケージを作る |
 
 ## 導入

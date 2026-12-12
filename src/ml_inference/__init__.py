@@ -19,6 +19,7 @@ from ml_inference.decision import (
 from ml_inference.demand import make_demand_bundle
 from ml_inference.explain import explain, explain_rows
 from ml_inference.forecast import forecast
+from ml_inference.future import newest_lag
 from ml_inference.grouping import (
     group_far, group_representatives, group_summary, make_group_bundle
 )
@@ -108,6 +109,7 @@ __all__ = [
     "make_sample_bundle",
     "make_search_bundle",
     "make_uplift_bundle",
+    "newest_lag",
     "origin_sentence",
     "predict",
     "procedure_options",
