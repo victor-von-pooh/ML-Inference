@@ -14,7 +14,7 @@ def weather_bundle(
     tmp_path: Path, steps: list, drop: list, width: int
 ) -> Path:
     """
-    日ごとの 2 つの値 (y と h) を 3 日先まで当てる推論パッケージを作る
+    日ごとの 2 つの値 (y と h) を 3 日先を当てる推論パッケージを作る
     関数
 
     Parameters
@@ -33,13 +33,14 @@ def weather_bundle(
     bundle: Path
         推論パッケージのディレクトリ
     """
-    # 30 日分の値 (y は 1 ずつ, h は 2 ずつ増える)
+    # 30 日分の値 (y は 1 ずつ, h は 2 ずつ, 予測しない c は 3 ずつ増える)
     frame = pd.DataFrame({
         "date": pd.date_range("2026-11-01", periods=30).strftime(
             "%Y-%m-%d"
         ),
         "y": np.arange(30, dtype=float),
         "h": np.arange(30, dtype=float) * 2,
+        "c": np.arange(30, dtype=float) * 3,
     })
     tmp_path.mkdir(parents=True, exist_ok=True)
     source = tmp_path / "w.csv"
@@ -82,10 +83,10 @@ def test_newest_lag(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 前の日の値だけを読むと 1 期前 (前の段から受け取る列は数えない)
+    # 前の日と 3 日前の値を読むと 1 期前 (前の段から受け取る列は数えない)
     lagged = {"op": "lag", "columns": ["y", "h"], "lags": [1, 3],
               "time": "date", "freq": "1D"}
-    path = weather_bundle(tmp_path / "a", [lagged], ["date"], 4)
+    path = weather_bundle(tmp_path / "a", [lagged], ["date", "c"], 4)
     bundle = load_bundle(path)
     assert newest_lag(bundle) == 1
     assert newest_lag(bundle, given=["y"]) == 1
@@ -95,5 +96,13 @@ def test_newest_lag(tmp_path: Path) -> None:
     # 移動平均は gap 期前から
     averaged = {"op": "lag", "columns": ["y"], "lags": [], "windows": [3],
                 "gap": 2, "time": "date", "freq": "1D"}
-    path = weather_bundle(tmp_path / "b", [averaged], ["date"], 1)
+    path = weather_bundle(tmp_path / "b", [averaged], ["date", "c"], 1)
     assert newest_lag(load_bundle(path)) == 2
+
+    # 元の列 (c) を消さずに読むと 0 期前
+    kept = {"op": "lag", "columns": ["y"], "lags": [2], "time": "date",
+            "freq": "1D"}
+    path = weather_bundle(tmp_path / "c", [kept], ["date"], 2)
+    bundle = load_bundle(path)
+    assert "c" in bundle.dataset.features
+    assert newest_lag(bundle) == 0

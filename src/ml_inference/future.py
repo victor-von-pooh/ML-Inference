@@ -5,7 +5,7 @@ from ml_inference.bundle import Bundle
 
 def lag_sources(bundle: Bundle) -> dict[str, tuple[str, int]]:
     """
-    過去の値の手順 (lag) が作る列から, 元の列と何期前の値かを返す関数
+    lag の手順が作る列から, 元の列と何期前の値かを返す関数
 
     Parameters
     ----------
@@ -53,10 +53,10 @@ def newest_lag(
     Returns
     ----------
     lag: Optional[int]
-        学習に使う列ごとに, 過去の値の手順が作る列ならその何期前, 他の
-        列は 0 期前として, 最も小さい値. 表と時系列でない推論パッケージ,
-        学習に使う列が分からない推論パッケージ, 数える列が無い (全て given
-        から作る) 推論パッケージは None
+        学習に使う列ごとに何期前かを数えた中で一番小さい値. lag の手順が
+        作る列はずらした幅か gap, 他の列は 0 と数える. 表と時系列でない
+        推論パッケージ, 学習に使う列が分からない推論パッケージ, 数える列が
+        無い (全て given から作る) 推論パッケージは None
     """
     # 表と時系列の推論パッケージだけ
     dataset = bundle.dataset
@@ -68,7 +68,7 @@ def newest_lag(
     if not features:
         return None
 
-    # 学習に使う列ごとの何期前 (given から作る列は数えない)
+    # 学習に使う列ごとに何期前かを数える (given から作る列は数えない)
     skipped = {str(name) for name in given}
     sources = lag_sources(bundle)
     lags = []
@@ -80,4 +80,3 @@ def newest_lag(
     lag = min(lags) if lags else None
 
     return lag
-

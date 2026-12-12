@@ -180,8 +180,8 @@ def infer(
         (summary, sentences, notes, decision. 表には action などの列).
         列の出力の推論パッケージでは, unused_columns (推論に使わない入力の
         列. 求められなければ None) と horizon (正解を先へずらした期の数.
-        無ければ None) と newest_lag (モデルが読む値のうち最も新しい値が
-        何期前か. newest_lag の値) も
+        無ければ None) と newest_lag (newest_lag() が返す, 最も新しい
+        値が何期前か) も
     """
     # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     if not isinstance(bundle, Bundle):
