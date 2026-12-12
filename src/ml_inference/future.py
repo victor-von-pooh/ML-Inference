@@ -138,7 +138,9 @@ def future_rows(
         渡したデータの後ろに足した行を並べた表 (行の名前は 0 から). 足した
         行の時刻は系列の最後の時刻から freq ずつ進め, 他の列は系列の最後の
         行の値 (blank_future で空に戻す). 時刻でずらす lag が無いか, 時刻の
-        列が無ければ渡したデータのまま
+        列が無ければ渡したデータのまま. 最後の行で, モデルが lag で読む元の
+        列の値が空の系列には足さない (使う人が先の日の行を空のまま書き足して
+        いた場合など. 足した行の答えがその空を読んで出てしまうため)
     """
     # 時刻でずらす lag と, 渡したデータの時刻の列
     extended = frame.reset_index(drop=True)
@@ -166,6 +168,15 @@ def future_rows(
     )
     known = times.notna()
     lasts = times[known].groupby(keys[known]).idxmax()
+    # (モデルが lag で読む元の列が最後の行で空なら, その系列には足さない)
+    features = set(str(name) for name in bundle.dataset.features or [])
+    sources = sorted({
+        origin for name, (origin, _) in lag_sources(bundle).items()
+        if name in features and origin in extended.columns
+    })
+    lasts = lasts[[
+        not extended.loc[row, sources].isna().any() for row in lasts
+    ]] if sources else lasts
 
     # 最後の行を写して時刻を進める. 他の列 (目的変数も) は最後の行の値の
     # まま. count が newest_lag 以下ならモデルはこの値を読まない. 写すのは,

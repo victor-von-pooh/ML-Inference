@@ -202,6 +202,17 @@ def test_extend_cases(tmp_path: Path) -> None:
     assert result["added_rows"] == 1
     assert result["frame"]["date"].iloc[-1] == "2026-11-21"
 
+    # 最後の行でずらす元の列が空の系列 (先の日の行を空のまま書き足した
+    # 系列 a) には足さない. 系列 b には足す
+    blank = frame.copy()
+    blank.loc[19, ["y", "h"]] = None
+    result = infer(path, blank, decision={}, extend=True)
+    assert result["added_rows"] == 1
+    assert list(result["frame"]["s"].iloc[-1:]) == ["b"]
+    # (1 つの系列だけなら, 足さずにそのまま推論する)
+    result = infer(path, blank[blank["s"] == "a"], decision={}, extend=True)
+    assert result["added_rows"] == 0
+
     # その行の自分の値 (c) を読む推論パッケージは足さない
     kept = {"op": "lag", "columns": ["y"], "lags": [2], "time": "date",
             "freq": "1D"}
