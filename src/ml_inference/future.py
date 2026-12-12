@@ -39,6 +39,43 @@ def lag_sources(bundle: Bundle) -> dict[str, tuple[str, int]]:
     return sources
 
 
+def lag_columns(
+    bundle: Bundle, given: Iterable[str] = (),
+    within: Optional[int] = None
+) -> list[str]:
+    """
+    モデルが lag で読む元の列を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    given: Iterable[str] = ()
+        数えない元の列 (段をつないだ推論で, 前の段の予測から受け取る列)
+    within: Optional[int] = None
+        渡すと, ずらす幅 (移動平均は gap) がこの数以下の列だけを返す
+        (count 行を足すとき, 足した行が最後の行の値を読む列)
+
+    Returns
+    ----------
+    columns: list[str]
+        学習に使う列を作る lag の手順の元の列 (名前の順. given は除く).
+        データセットの無い推論パッケージは空
+    """
+    dataset = bundle.dataset
+    if dataset is None:
+        return []
+    features = {str(name) for name in dataset.features or []}
+    skipped = {str(name) for name in given}
+    columns = sorted({
+        origin for name, (origin, lag) in lag_sources(bundle).items()
+        if name in features and origin not in skipped
+        and (within is None or lag <= within)
+    })
+
+    return columns
+
+
 def newest_lag(
     bundle: Bundle, given: Iterable[str] = ()
 ) -> Optional[int]:
@@ -118,7 +155,8 @@ def time_lag(bundle: Bundle) -> Optional[dict]:
 
 
 def future_rows(
-    bundle: Bundle, frame: pd.DataFrame, count: int
+    bundle: Bundle, frame: pd.DataFrame, count: int,
+    columns: Optional[Iterable[str]] = None
 ) -> pd.DataFrame:
     """
     系列ごとに, 最後の時刻の後の行を足す関数
@@ -131,6 +169,10 @@ def future_rows(
         渡したデータ
     count: int
         系列ごとに足す行の数
+    columns: Optional[Iterable[str]] = None
+        最後の行で空でないことを確かめる列 (省くと lag_columns(bundle,
+        within=count). 段をつないだ推論では, 全ての段の lag_columns を
+        合わせて渡す)
 
     Returns
     ----------
@@ -138,7 +180,10 @@ def future_rows(
         渡したデータの後ろに足した行を並べた表 (行の名前は 0 から). 足した
         行の時刻は系列の最後の時刻から freq ずつ進め, 他の列は系列の最後の
         行の値 (blank_future で空に戻す). 時刻でずらす lag が無いか, 時刻の
-        列が無ければ渡したデータのまま
+        列が無ければ渡したデータのまま. 最後の行で, モデルが lag で読む元の
+        列 (columns) の値が空の系列には足さない (使う人が先の日の行を空の
+        まま書き足していた場合など. 足した行の答えがその空を読んで出て
+        しまうため)
     """
     # 時刻でずらす lag と, 渡したデータの時刻の列
     extended = frame.reset_index(drop=True)
@@ -166,6 +211,17 @@ def future_rows(
     )
     known = times.notna()
     lasts = times[known].groupby(keys[known]).idxmax()
+    # (モデルが lag で読む元の列が最後の行で空なら, その系列には足さない)
+    # (空の文字と空白だけの文字も空とみなす)
+    wanted = lag_columns(bundle, within=count) if columns is None else (
+        columns
+    )
+    sources = sorted({
+        str(name) for name in wanted if str(name) in extended.columns
+    })
+    lasts = lasts[[
+        not is_blank(extended.loc[row, sources]) for row in lasts
+    ]] if sources else lasts
 
     # 最後の行を写して時刻を進める. 他の列 (目的変数も) は最後の行の値の
     # まま. count が newest_lag 以下ならモデルはこの値を読まない. 写すのは,
@@ -189,6 +245,27 @@ def future_rows(
         )
 
     return extended
+
+
+def is_blank(values: pd.Series) -> bool:
+    """
+    1 行の値のうち, どれかが空かを返す関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        1 行の値
+
+    Returns
+    ----------
+    blank: bool
+        欠損, 空の文字, 空白だけの文字のどれかがあるか
+    """
+    blank = bool(values.isna().any()) or bool(
+        (values.astype(str).str.strip() == "").any()
+    )
+
+    return blank
 
 
 def blank_future(

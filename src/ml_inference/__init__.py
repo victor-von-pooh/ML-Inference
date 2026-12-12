@@ -20,7 +20,7 @@ from ml_inference.demand import make_demand_bundle
 from ml_inference.explain import explain, explain_rows
 from ml_inference.forecast import forecast
 from ml_inference.future import (
-    blank_future, future_rows, newest_lag, time_keys
+    blank_future, future_rows, lag_columns, newest_lag, time_keys
 )
 from ml_inference.grouping import (
     group_far, group_representatives, group_summary, make_group_bundle
@@ -95,6 +95,7 @@ __all__ = [
     "explain_rows",
     "forecast",
     "future_rows",
+    "lag_columns",
     "get_procedure",
     "group_far",
     "group_representatives",
