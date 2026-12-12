@@ -15,6 +15,7 @@ from ml_inference.bundle import Bundle, inside, load_bundle
 from ml_inference.conclude import conclude, conclude_outputs, origin_sentence
 from ml_inference.decision import decide
 from ml_inference.forecast import forecast as forecast_rows
+from ml_inference.future import newest_lag
 from ml_inference.predict import (
     ARRAY_FORMS, OK, is_preprocessed, lead_step, noise_request, predict,
     split_record, target_of
@@ -179,7 +180,8 @@ def infer(
         (summary, sentences, notes, decision. 表には action などの列).
         列の出力の推論パッケージでは, unused_columns (推論に使わない入力の
         列. 求められなければ None) と horizon (正解を先へずらした期の数.
-        無ければ None) も
+        無ければ None) と newest_lag (モデルが読む値のうち最も新しい値が
+        何期前か. newest_lag の値) も
     """
     # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     if not isinstance(bundle, Bundle):
@@ -269,6 +271,7 @@ def infer(
         **conclusion,
         "unused_columns": unused,
         "horizon": (lead_step(bundle) or {}).get("horizon"),
+        "newest_lag": newest_lag(bundle),
     }
 
     return result
