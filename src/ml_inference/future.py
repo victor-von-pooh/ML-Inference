@@ -1,5 +1,7 @@
 from typing import Iterable, Optional
 
+import pandas as pd
+
 from ml_inference.bundle import Bundle
 
 
@@ -80,3 +82,174 @@ def newest_lag(
     lag = min(lags) if lags else None
 
     return lag
+
+
+
+def time_lag(bundle: Bundle) -> Optional[dict]:
+    """
+    時刻でずらす lag の手順を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+
+    Returns
+    ----------
+    spec: Optional[dict]
+        時刻でずらす最初の lag の手順. 時刻でずらす lag が無い場合, freq
+        の無い lag がある場合, lag どうしで freq が違う場合は None
+    """
+    # 時刻の列と 1 つ分の間隔が要る (行でずらすと先の行の時刻が決まらない)
+    dataset = bundle.dataset
+    steps = dataset.recipe.get("steps", []) if dataset is not None else []
+    timed = [s for s in steps if s.get("op") == "lag" and s.get("time")]
+    if not timed or any(not s.get("freq") for s in timed):
+        return None
+    # (間隔の違う lag が 2 つ以上あると, newest_lag の期の数で行を足すと
+    # 間隔の短い lag が足した行の写した値を読むので, 足さない)
+    try:
+        steps_of = {pd.to_timedelta(s["freq"]) for s in timed}
+    except ValueError:
+        return None
+    spec = timed[0] if len(steps_of) == 1 else None
+
+    return spec
+
+
+def future_rows(
+    bundle: Bundle, frame: pd.DataFrame, count: int
+) -> pd.DataFrame:
+    """
+    系列ごとに, 最後の時刻の後の行を足す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ (時刻でずらす lag の time, freq, by を使う)
+    frame: pd.DataFrame
+        渡したデータ
+    count: int
+        系列ごとに足す行の数
+
+    Returns
+    ----------
+    extended: pd.DataFrame
+        渡したデータの後ろに足した行を並べた表 (行の名前は 0 から). 足した
+        行の時刻は系列の最後の時刻から freq ずつ進め, 他の列は系列の最後の
+        行の値 (blank_future で空に戻す). 時刻でずらす lag が無いか, 時刻の
+        列が無ければ渡したデータのまま
+    """
+    # 時刻でずらす lag と, 渡したデータの時刻の列
+    extended = frame.reset_index(drop=True)
+    spec = time_lag(bundle)
+    if count <= 0 or spec is None or spec["time"] not in extended.columns:
+        return extended
+    try:
+        step = pd.to_timedelta(spec["freq"])
+    except ValueError:
+        return extended
+    column = extended[spec["time"]]
+    stamped = pd.api.types.is_datetime64_any_dtype(column)
+    times = column if stamped else pd.to_datetime(
+        column, errors="coerce", format="mixed"
+    )
+    if times.isna().all():
+        return extended
+
+    # 系列ごとの最後の時刻の行 (系列を分ける列が無ければ 1 つの系列)
+    by = spec.get("by") or []
+    by = [c for c in ([by] if isinstance(by, str) else by)
+          if c in extended.columns]
+    keys = extended[by].astype(str).agg("\u0000".join, axis=1) if by else (
+        pd.Series("", index=extended.index)
+    )
+    known = times.notna()
+    lasts = times[known].groupby(keys[known]).idxmax()
+
+    # 最後の行を写して時刻を進める. 他の列 (目的変数も) は最後の行の値の
+    # まま. count が newest_lag 以下ならモデルはこの値を読まない. 写すのは,
+    # 前処理の欠損を除く手順で行が落ちないようにするため. 時刻の列が文字で,
+    # どの時刻も 0 時ちょうどなら, 足す行の時刻は日付だけで書く
+    daily = bool((times[known] == times[known].dt.normalize()).all())
+    added = []
+    for row in lasts.tolist():
+        for shift in range(1, count + 1):
+            line = extended.loc[row].copy()
+            moment = times[row] + step * shift
+            line[spec["time"]] = moment if stamped else (
+                moment.strftime("%Y-%m-%d") if daily else moment.isoformat(
+                    sep=" "
+                )
+            )
+            added.append(line)
+    if added:
+        extended = pd.concat(
+            [extended, pd.DataFrame(added)], ignore_index=True
+        )
+
+    return extended
+
+
+def blank_future(
+    frame: pd.DataFrame, start: int, columns: Iterable[str],
+    keep: Iterable[str] = ()
+) -> pd.DataFrame:
+    """
+    足した行の, 写した入力の値を空に戻す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        予測の表 (足した行は start 行目から後ろ)
+    start: int
+        最初の足した行の位置
+    columns: Iterable[str]
+        渡したデータの列
+    keep: Iterable[str] = ()
+        空にしない列 (時刻の列と系列を分ける列)
+
+    Returns
+    ----------
+    blanked: pd.DataFrame
+        書き換えた表
+    """
+    # 予測の表にある入力の列だけ (足した行は実際の値がまだ無い)
+    blanked = frame.copy()
+    if start >= len(blanked):
+        return blanked
+    kept = {str(name) for name in keep}
+    for name in columns:
+        if str(name) in kept or name not in blanked.columns:
+            continue
+        # (空を持てない整数や真偽値の列は, 値を変えずに object に)
+        if not pd.api.types.is_object_dtype(blanked[name]) and not (
+            pd.api.types.is_float_dtype(blanked[name])
+        ):
+            blanked[name] = blanked[name].astype(object)
+        blanked.loc[blanked.index[start:], name] = None
+
+    return blanked
+
+
+def time_keys(bundle: Bundle) -> list[str]:
+    """
+    足した行でも空にしない列 (時刻の列と系列を分ける列) を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+
+    Returns
+    ----------
+    keys: list[str]
+        時刻でずらす lag の time と by (lag が無ければ空)
+    """
+    spec = time_lag(bundle) or {}
+    by = spec.get("by") or []
+    keys = [str(c) for c in ([by] if isinstance(by, str) else by)]
+    if spec.get("time"):
+        keys.insert(0, str(spec["time"]))
+
+    return keys
