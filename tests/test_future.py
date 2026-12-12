@@ -291,3 +291,47 @@ def test_future_rows_columns(tmp_path: Path) -> None:
     assert len(future_rows(bundle, frame, 1, columns=["h", "y", "c"])) == 30
     # (表に無い列は見ない)
     assert len(future_rows(bundle, frame, 1, columns=["h", "z"])) == 31
+
+
+def test_lag_columns_within(tmp_path: Path) -> None:
+    """
+    足した行が最後の行の値を読む列だけを見ることと, 空白だけの文字も空と
+    みなすことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # y は前の日, h は 3 日前の値を読む (1 行足すと, 最後の行は y だけ読む)
+    steps = [
+        {"op": "lag", "columns": ["y"], "lags": [1], "time": "date",
+         "freq": "1D"},
+        {"op": "lag", "columns": ["h"], "lags": [3], "time": "date",
+         "freq": "1D"},
+    ]
+    bundle = load_bundle(weather_bundle(tmp_path, steps, ["date", "c"], 2))
+    assert lag_columns(bundle) == ["h", "y"]
+    assert lag_columns(bundle, within=1) == ["y"]
+    assert lag_columns(bundle, within=3) == ["h", "y"]
+
+    # 最後の行の h が空でも, 足した行は読まないので足す
+    frame = pd.read_csv(tmp_path / "w.csv")
+    blank_h = frame.copy()
+    blank_h.loc[29, "h"] = None
+    assert len(future_rows(bundle, blank_h, 1)) == 31
+    # 最後の行の y が空白だけの文字なら足さない
+    blank_y = frame.astype({"y": object})
+    blank_y.loc[29, "y"] = "  "
+    assert len(future_rows(bundle, blank_y, 1)) == 30
+
+    # データセットの無い推論パッケージは見る列が無い
+    class Bare:
+        """データセットを持たない推論パッケージの代わり"""
+        dataset = None
+
+    assert lag_columns(Bare()) == []  # type: ignore[arg-type]
