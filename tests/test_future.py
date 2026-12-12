@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -11,10 +12,11 @@ from ml_inference import infer, load_bundle, make_bundle, newest_lag
 
 
 def weather_bundle(
-    tmp_path: Path, steps: list, drop: list, width: int
+    tmp_path: Path, steps: list, drop: list, width: int,
+    frame: Optional[pd.DataFrame] = None
 ) -> Path:
     """
-    日ごとの 2 つの値 (y と h) を 3 日先まで当てる推論パッケージを作る
+    日ごとの 2 つの値 (y と h) を 3 日先を当てる推論パッケージを作る
     関数
 
     Parameters
@@ -27,19 +29,22 @@ def weather_bundle(
         最後に削除する列
     width: int
         学習に使う列の数
+    frame: Optional[pd.DataFrame] = None
+        学習のデータ (省くと 30 日分の y, h, c)
 
     Returns
     ----------
     bundle: Path
         推論パッケージのディレクトリ
     """
-    # 30 日分の値 (y は 1 ずつ, h は 2 ずつ増える)
-    frame = pd.DataFrame({
+    # 30 日分の値 (y は 1 ずつ, h は 2 ずつ, 予測しない c は 3 ずつ増える)
+    frame = frame if frame is not None else pd.DataFrame({
         "date": pd.date_range("2026-11-01", periods=30).strftime(
             "%Y-%m-%d"
         ),
         "y": np.arange(30, dtype=float),
         "h": np.arange(30, dtype=float) * 2,
+        "c": np.arange(30, dtype=float) * 3,
     })
     tmp_path.mkdir(parents=True, exist_ok=True)
     source = tmp_path / "w.csv"
@@ -82,10 +87,10 @@ def test_newest_lag(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 前の日の値だけを読むと 1 期前 (前の段から受け取る列は数えない)
+    # 前の日と 3 日前の値を読むと 1 期前 (前の段から受け取る列は数えない)
     lagged = {"op": "lag", "columns": ["y", "h"], "lags": [1, 3],
               "time": "date", "freq": "1D"}
-    path = weather_bundle(tmp_path / "a", [lagged], ["date"], 4)
+    path = weather_bundle(tmp_path / "a", [lagged], ["date", "c"], 4)
     bundle = load_bundle(path)
     assert newest_lag(bundle) == 1
     assert newest_lag(bundle, given=["y"]) == 1
@@ -95,8 +100,16 @@ def test_newest_lag(tmp_path: Path) -> None:
     # 移動平均は gap 期前から
     averaged = {"op": "lag", "columns": ["y"], "lags": [], "windows": [3],
                 "gap": 2, "time": "date", "freq": "1D"}
-    path = weather_bundle(tmp_path / "b", [averaged], ["date"], 1)
+    path = weather_bundle(tmp_path / "b", [averaged], ["date", "c"], 1)
     assert newest_lag(load_bundle(path)) == 2
+
+    # 元の列 (c) を消さずに読むと 0 期前
+    kept = {"op": "lag", "columns": ["y"], "lags": [2], "time": "date",
+            "freq": "1D"}
+    path = weather_bundle(tmp_path / "c", [kept], ["date"], 2)
+    bundle = load_bundle(path)
+    assert "c" in bundle.dataset.features
+    assert newest_lag(bundle) == 0
 
 
 def test_extend_rows(tmp_path: Path) -> None:
@@ -116,7 +129,7 @@ def test_extend_rows(tmp_path: Path) -> None:
     # 1 日前と 2 日前の値で 3 日先を当てる (足せる行は 1 つ)
     lagged = {"op": "lag", "columns": ["y", "h"], "lags": [1, 2],
               "time": "date", "freq": "1D"}
-    path = weather_bundle(tmp_path, [lagged], ["date"], 4)
+    path = weather_bundle(tmp_path, [lagged], ["date", "c"], 4)
     given = pd.read_csv(tmp_path / "w.csv")
     plain = infer(path, given, decision={})
     result = infer(path, given, decision={}, extend=True)
@@ -145,3 +158,90 @@ def test_extend_rows(tmp_path: Path) -> None:
         assert "一緒に使えません" in str(error)
     else:
         raise AssertionError("エラーにならない")
+
+
+def test_extend_cases(tmp_path: Path) -> None:
+    """
+    系列が複数ある場合, 日付の間が空いている場合, 足さない場合を確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 2 つの系列 (a と b) を, 系列ごとに前の日の値で当てる
+    days = pd.date_range("2026-11-01", periods=20).strftime("%Y-%m-%d")
+    frame = pd.DataFrame({
+        "s": ["a"] * 20 + ["b"] * 20, "date": [*days, *days],
+        "y": np.r_[np.arange(20), 100 + np.arange(20)].astype(float),
+        "h": np.r_[np.arange(20), np.arange(20)].astype(float),
+    })
+    lagged = {"op": "lag", "columns": ["y", "h"], "lags": [1],
+              "by": ["s"], "time": "date", "freq": "1D"}
+    path = weather_bundle(
+        tmp_path / "a", [lagged], ["date", "s"], 2, frame
+    )
+    result = infer(path, frame, decision={}, extend=True)
+    assert result["added_rows"] == 2
+    tail = result["frame"].iloc[-2:]
+    assert list(tail["s"]) == ["a", "b"]
+    assert list(tail["date"]) == ["2026-11-21", "2026-11-21"]
+    assert (tail["status"] == "ok").all()
+    # 0.5 × (19 + 19) と 0.5 × (119 + 19)
+    assert np.allclose(tail["prediction"], [19.0, 69.0])
+
+    # 日付の間が空いていても, 最後の日付の次の日を足す
+    single = pd.read_csv(tmp_path / "a" / "w.csv")
+    single = single[single["s"] == "a"].drop(index=[5, 6])
+    result = infer(path, single, decision={}, extend=True)
+    assert result["added_rows"] == 1
+    assert result["frame"]["date"].iloc[-1] == "2026-11-21"
+
+    # その行の自分の値 (c) を読む推論パッケージは足さない
+    kept = {"op": "lag", "columns": ["y"], "lags": [2], "time": "date",
+            "freq": "1D"}
+    path = weather_bundle(tmp_path / "b", [kept], ["date"], 2)
+    given = pd.read_csv(tmp_path / "b" / "w.csv")
+    result = infer(path, given, decision={}, extend=True)
+    assert result["added_rows"] == 0
+    assert len(result["frame"]) == 30
+
+
+def test_extend_mixed_freq(tmp_path: Path) -> None:
+    """
+    間隔の違う lag が 2 つある推論パッケージでは, 先の行を足さないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 1 時間ごとのデータで, y は 3 日前, h は 2 時間前の値を読む (期の数
+    # では 2 だが, 2 つ目の足した行の h_lag2 は 1 つ目の足した行を読む)
+    hours = pd.date_range("2026-11-01", periods=24 * 8, freq="1h")
+    frame = pd.DataFrame({
+        "date": hours.strftime("%Y-%m-%d %H:%M:%S"),
+        "y": np.arange(len(hours), dtype=float),
+        "h": np.arange(len(hours), dtype=float) * 2,
+    })
+    steps = [
+        {"op": "lag", "columns": ["y"], "lags": [3], "time": "date",
+         "freq": "1D"},
+        {"op": "lag", "columns": ["h"], "lags": [2], "time": "date",
+         "freq": "1h"},
+    ]
+    path = weather_bundle(tmp_path, steps, ["date"], 2, frame)
+    assert newest_lag(load_bundle(path)) == 2
+    result = infer(path, frame, decision={}, extend=True)
+    assert result["added_rows"] == 0
+    assert len(result["frame"]) == len(frame)

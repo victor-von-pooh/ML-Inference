@@ -7,7 +7,7 @@ from ml_inference.bundle import Bundle
 
 def lag_sources(bundle: Bundle) -> dict[str, tuple[str, int]]:
     """
-    過去の値の手順 (lag) が作る列から, 元の列と何期前の値かを返す関数
+    lag の手順が作る列から, 元の列と何期前の値かを返す関数
 
     Parameters
     ----------
@@ -55,10 +55,10 @@ def newest_lag(
     Returns
     ----------
     lag: Optional[int]
-        学習に使う列ごとに, 過去の値の手順が作る列ならその何期前, 他の
-        列は 0 期前として, 最も小さい値. 表と時系列でない推論パッケージ,
-        学習に使う列が分からない推論パッケージ, 数える列が無い (全て given
-        から作る) 推論パッケージは None
+        学習に使う列ごとに何期前かを数えた中で一番小さい値. lag の手順が
+        作る列はずらした幅か gap, 他の列は 0 と数える. 表と時系列でない
+        推論パッケージ, 学習に使う列が分からない推論パッケージ, 数える列が
+        無い (全て given から作る) 推論パッケージは None
     """
     # 表と時系列の推論パッケージだけ
     dataset = bundle.dataset
@@ -70,7 +70,7 @@ def newest_lag(
     if not features:
         return None
 
-    # 学習に使う列ごとの何期前 (given から作る列は数えない)
+    # 学習に使う列ごとに何期前かを数える (given から作る列は数えない)
     skipped = {str(name) for name in given}
     sources = lag_sources(bundle)
     lags = []
@@ -87,7 +87,7 @@ def newest_lag(
 
 def time_lag(bundle: Bundle) -> Optional[dict]:
     """
-    時刻でずらす過去の値の手順 (lag) を返す関数
+    時刻でずらす lag の手順を返す関数
 
     Parameters
     ----------
@@ -97,15 +97,22 @@ def time_lag(bundle: Bundle) -> Optional[dict]:
     Returns
     ----------
     spec: Optional[dict]
-        time と freq のある最初の lag の手順 (無ければ None)
+        時刻でずらす最初の lag の手順. 時刻でずらす lag が無い場合, freq
+        の無い lag がある場合, lag どうしで freq が違う場合は None
     """
     # 時刻の列と 1 つ分の間隔が要る (行でずらすと先の行の時刻が決まらない)
     dataset = bundle.dataset
     steps = dataset.recipe.get("steps", []) if dataset is not None else []
-    spec = next((
-        s for s in steps
-        if s.get("op") == "lag" and s.get("time") and s.get("freq")
-    ), None)
+    timed = [s for s in steps if s.get("op") == "lag" and s.get("time")]
+    if not timed or any(not s.get("freq") for s in timed):
+        return None
+    # (間隔の違う lag が 2 つ以上あると, newest_lag の期の数で行を足すと
+    # 間隔の短い lag が足した行の写した値を読むので, 足さない)
+    try:
+        steps_of = {pd.to_timedelta(s["freq"]) for s in timed}
+    except ValueError:
+        return None
+    spec = timed[0] if len(steps_of) == 1 else None
 
     return spec
 
@@ -161,8 +168,9 @@ def future_rows(
     lasts = times[known].groupby(keys[known]).idxmax()
 
     # 最後の行を写して時刻を進める. 他の列 (目的変数も) は最後の行の値の
-    # まま (count が newest_lag 以下ならモデルは読まず, 前処理の欠損を
-    # 除く手順で落ちないため). 0 時ちょうどの時刻だけの文字の列は日付だけ
+    # まま. count が newest_lag 以下ならモデルはこの値を読まない. 写すのは,
+    # 前処理の欠損を除く手順で行が落ちないようにするため. 時刻の列が文字で,
+    # どの時刻も 0 時ちょうどなら, 足す行の時刻は日付だけで書く
     daily = bool((times[known] == times[known].dt.normalize()).all())
     added = []
     for row in lasts.tolist():
@@ -188,7 +196,7 @@ def blank_future(
     keep: Iterable[str] = ()
 ) -> pd.DataFrame:
     """
-    足した行の, 埋めた入力の値を空に戻す関数
+    足した行の, 写した入力の値を空に戻す関数
 
     Parameters
     ----------

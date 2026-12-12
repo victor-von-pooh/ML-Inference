@@ -184,8 +184,8 @@ def infer(
         (summary, sentences, notes, decision. 表には action などの列).
         列の出力の推論パッケージでは, unused_columns (推論に使わない入力の
         列. 求められなければ None) と horizon (正解を先へずらした期の数.
-        無ければ None), newest_lag (モデルが読む値のうち最も新しい値が
-        何期前か. newest_lag の値), added_rows (extend で足した行の数) も
+        無ければ None), newest_lag (newest_lag() が返す, 最も新しい値が
+        何期前か), added_rows (extend で足した行の数) も
     """
     # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     if not isinstance(bundle, Bundle):
@@ -294,7 +294,7 @@ def extended_predict(
     device: str, extend: bool
 ) -> tuple[pd.DataFrame, int]:
     """
-    先の行を足すなら足して予測し, 足した行の埋めた入力を空に戻す関数
+    先の行を足すなら足して予測し, 足した行の写した入力を空に戻す関数
 
     Parameters
     ----------
@@ -319,7 +319,7 @@ def extended_predict(
         足した行の数
     """
     # 足す行の数は newest_lag (足した行でモデルが読む値は手元の行の値だけ
-    # なので, 埋めた値は答えに効かない)
+    # なので, 写した値は答えに効かない)
     count = newest_lag(bundle) if extend else None
     if not count or time_lag(bundle) is None:
         prediction = predict(bundle, source, options, batch_size, device)
