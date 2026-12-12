@@ -39,6 +39,37 @@ def lag_sources(bundle: Bundle) -> dict[str, tuple[str, int]]:
     return sources
 
 
+def lag_columns(
+    bundle: Bundle, given: Iterable[str] = ()
+) -> list[str]:
+    """
+    モデルが lag で読む元の列を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    given: Iterable[str] = ()
+        数えない元の列 (段をつないだ推論で, 前の段の予測から受け取る列)
+
+    Returns
+    ----------
+    columns: list[str]
+        学習に使う列を作る lag の手順の元の列 (名前の順. given は除く)
+    """
+    dataset = bundle.dataset
+    features = {str(name) for name in (
+        dataset.features if dataset is not None else None
+    ) or []}
+    skipped = {str(name) for name in given}
+    columns = sorted({
+        origin for name, (origin, _) in lag_sources(bundle).items()
+        if name in features and origin not in skipped
+    })
+
+    return columns
+
+
 def newest_lag(
     bundle: Bundle, given: Iterable[str] = ()
 ) -> Optional[int]:
@@ -118,7 +149,8 @@ def time_lag(bundle: Bundle) -> Optional[dict]:
 
 
 def future_rows(
-    bundle: Bundle, frame: pd.DataFrame, count: int
+    bundle: Bundle, frame: pd.DataFrame, count: int,
+    columns: Optional[Iterable[str]] = None
 ) -> pd.DataFrame:
     """
     系列ごとに, 最後の時刻の後の行を足す関数
@@ -131,6 +163,9 @@ def future_rows(
         渡したデータ
     count: int
         系列ごとに足す行の数
+    columns: Optional[Iterable[str]] = None
+        最後の行で空でないことを確かめる列 (省くと lag_columns(bundle).
+        段をつないだ推論では, 全ての段の lag_columns を合わせて渡す)
 
     Returns
     ----------
@@ -139,7 +174,7 @@ def future_rows(
         行の時刻は系列の最後の時刻から freq ずつ進め, 他の列は系列の最後の
         行の値 (blank_future で空に戻す). 時刻でずらす lag が無いか, 時刻の
         列が無ければ渡したデータのまま. 最後の行で, モデルが lag で読む元の
-        列の値が空の系列には足さない (使う人が先の日の行を空のまま書き足して
+        列 (columns) の値が空の系列には足さない (使う人が先の日の行を空のまま書き足して
         いた場合など. 足した行の答えがその空を読んで出てしまうため)
     """
     # 時刻でずらす lag と, 渡したデータの時刻の列
@@ -169,10 +204,9 @@ def future_rows(
     known = times.notna()
     lasts = times[known].groupby(keys[known]).idxmax()
     # (モデルが lag で読む元の列が最後の行で空なら, その系列には足さない)
-    features = set(str(name) for name in bundle.dataset.features or [])
+    wanted = lag_columns(bundle) if columns is None else columns
     sources = sorted({
-        origin for name, (origin, _) in lag_sources(bundle).items()
-        if name in features and origin in extended.columns
+        str(name) for name in wanted if str(name) in extended.columns
     })
     lasts = lasts[[
         not extended.loc[row, sources].isna().any() for row in lasts

@@ -8,7 +8,9 @@ from conftest import linear_spec
 from ml_eda import export_dataset, load_data
 from ml_modelcontrol import build_model
 
-from ml_inference import infer, load_bundle, make_bundle, newest_lag
+from ml_inference import (
+    future_rows, infer, lag_columns, load_bundle, make_bundle, newest_lag
+)
 
 
 def weather_bundle(
@@ -256,3 +258,36 @@ def test_extend_mixed_freq(tmp_path: Path) -> None:
     result = infer(path, frame, decision={}, extend=True)
     assert result["added_rows"] == 0
     assert len(result["frame"]) == len(frame)
+
+
+def test_future_rows_columns(tmp_path: Path) -> None:
+    """
+    最後の行で空でないことを確かめる列を, 渡した列にできることを確かめる
+    関数 (段をつないだ推論で, 他の段が lag で読む列も見るため)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 前の日の y と h を読む推論パッケージ (c は読まない)
+    lagged = {"op": "lag", "columns": ["y", "h"], "lags": [1],
+              "time": "date", "freq": "1D"}
+    bundle = load_bundle(
+        weather_bundle(tmp_path, [lagged], ["date", "c"], 2)
+    )
+    assert lag_columns(bundle) == ["h", "y"]
+    assert lag_columns(bundle, given=["y"]) == ["h"]
+
+    # 既定では y と h を見るので, c が空でも足す
+    frame = pd.read_csv(tmp_path / "w.csv")
+    frame.loc[29, "c"] = None
+    assert len(future_rows(bundle, frame, 1)) == 31
+    # 他の段が c を lag で読むなら, c も見て足さない
+    assert len(future_rows(bundle, frame, 1, columns=["h", "y", "c"])) == 30
+    # (表に無い列は見ない)
+    assert len(future_rows(bundle, frame, 1, columns=["h", "z"])) == 31
