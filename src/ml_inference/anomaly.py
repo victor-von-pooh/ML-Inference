@@ -20,6 +20,7 @@ from ml_inference.bundle import (
 )
 from ml_inference.conclude import NO_PREDICTION, is_number, plain
 from ml_inference.grouping import read_table
+from ml_inference.names import SPLIT_NAMES
 from ml_inference.sentences import inner
 from ml_inference.units import check_units
 
@@ -50,10 +51,6 @@ SCORES_COLUMNS = ("split", "score", "anomaly")
 EVALUATION_SPLITS = ("valid", "test", "unlabeled")
 EVALUATION_KEYS = ("rows", "anomalies", "k", "precision_at_k",
                    "average_precision")
-
-# 分割の日本語の名前
-SPLIT_NAMES = {"valid": "検証用", "test": "テスト用",
-               "unlabeled": "正解なし"}
 
 # anomaly の欄
 ANOMALY_KEYS = ("scorer", "recipe", "score", "features", "id", "input",

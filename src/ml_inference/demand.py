@@ -22,6 +22,7 @@ from ml_inference.bundle import (
 )
 from ml_inference.conclude import NO_PREDICTION, is_number, plain
 from ml_inference.grouping import read_table
+from ml_inference.names import SPLIT_NAMES
 from ml_inference.price import decimal_of, number_values
 from ml_inference.units import check_units
 from ml_inference.uplift import read_json
@@ -55,9 +56,6 @@ EVALUATION_KEYS = ("rows", "products", "mae", "pinball_loss", "order_cost",
                    "baseline_cost", "order_cost_saving", "order_cost_ratio",
                    "capped")
 NULLABLE_KEYS = ("order_cost_ratio",)
-
-# 分割の日本語の名前
-SPLIT_NAMES = {"valid": "検証用", "test": "テスト用"}
 
 # demand の欄
 DEMAND_KEYS = ("estimator", "recipe", "features", "product", "date",

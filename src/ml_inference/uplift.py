@@ -24,6 +24,7 @@ from ml_inference.bundle import (
 )
 from ml_inference.conclude import NO_PREDICTION, is_number, plain
 from ml_inference.grouping import read_table
+from ml_inference.names import SPLIT_NAMES
 from ml_inference.sentences import inner
 from ml_inference.units import check_units
 
@@ -70,9 +71,6 @@ EVALUATION_KEYS = ("rows", "treated", "control", "k", "qini", "effect",
 
 # Qini の曲線の列 (ML-Found の qini_curve の列)
 CURVE_COLUMNS = ("rows", "fraction", "qini", "random")
-
-# 分割の日本語の名前
-SPLIT_NAMES = {"valid": "検証用", "test": "テスト用"}
 
 # uplift の欄 (モデルの出力の名前の鍵は効果の決め方ごと. s_learner の
 # output は成果物の model.outcome)
