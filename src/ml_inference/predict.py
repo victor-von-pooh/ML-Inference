@@ -150,8 +150,9 @@ def unused_columns(
     Returns
     ----------
     unused: Optional[list[str]]
-        学習のデータに無かった列と, 学習のレシピで削除した列 (目的変数を
-        除く). 表と時系列でないか, 学習のデータの列が分からなければ None
+        学習のデータに無かった列と, 学習のレシピで削除した列 (目的変数と,
+        学習の手順が作った特徴量の列を除く). 表と時系列でないか, 学習の
+        データの列が分からなければ None
     """
     # 学習のデータの元の列 (データセットの説明の source.columns)
     dataset = bundle.dataset
@@ -181,6 +182,13 @@ def unused_columns(
     used = {str(name) for name in known} - {
         str(name) for name in dropped - read
     }
+    # 学習の手順が作った特徴量の列 (時系列の過去の値の列 temp_lag1 など)
+    # もモデルが使う列 (書き出したデータセットの分割には作った後の列が
+    # 入るため)
+    used.update(
+        str(feature["name"]) for feature in dataset.info.get("features") or []
+        if isinstance(feature, dict) and "name" in feature
+    )
     unused = [str(name) for name in columns
               if str(name) != target and str(name) not in used]
 
