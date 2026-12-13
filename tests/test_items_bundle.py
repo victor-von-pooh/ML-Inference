@@ -304,7 +304,7 @@ def test_mask_bundle(tmp_path: Path, masks: dict) -> None:
     assert info["check"]["matches"] is True, info["check"]
     assert info["uncertainty"] is None
     assert sorted(p.name for p in (tmp_path / "bundle" / "dataset")
-                  .iterdir()) == ["dataset.yaml"]
+                  .iterdir()) == ["dataset.yaml", "learned.npz"]
 
     # データセットと元の画像のディレクトリは同じ予測 (領域の値)
     bundle = load_bundle(tmp_path / "bundle")
@@ -330,6 +330,58 @@ def test_mask_bundle(tmp_path: Path, masks: dict) -> None:
                        overwrite=True)
     assert info["check"]["matches"] is False
     assert any("1 件の扱い" in note for note in info["notes"])
+
+
+def test_mask_bundle_learned(tmp_path: Path, masks: dict) -> None:
+    """
+    画像と領域の推論パッケージが, 学習に使った件を入力の元のファイルの中身で
+    見分け, 予測の表の learned の列で知らせることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    masks: dict
+        合成のデータセット
+
+    Returns
+    ----------
+    None
+    """
+    # 件の分割 (学習用と検証用は分割の名前, テスト用と他は空)
+    spec = mask_spec()
+    run = fake_run(tmp_path / "run", spec, "valid/iou",
+                   skeleton_iou(spec, masks["dataset"]))
+    make_bundle(tmp_path / "bundle", spec, masks["dataset"], run)
+    items = load_items(masks["dataset"]).items
+    expected = {
+        str(row["id"]): row["split"] if row["split"] in ("train", "valid")
+        else "" for _, row in items.iterrows()
+    }
+    assert {"train", "valid"} <= set(expected.values())
+
+    # データセットを渡しても, 元の画像のディレクトリを渡しても同じ件が分かる
+    bundle = load_bundle(tmp_path / "bundle")
+    by_dataset = predict(bundle, masks["dataset"])
+    assert dict(zip(by_dataset["id"], by_dataset["learned"])) == expected
+    by_files = predict(bundle, masks["raw"]["images"])
+    names = [Path(name).stem for name in by_files["path"]]
+    assert dict(zip(names, by_files["learned"])) == expected
+
+    # 名前を変えても中身が同じなら学習に使った件. 別の画像は空
+    single = tmp_path / "renamed.png"
+    trained = next(i for i, split in expected.items() if split == "train")
+    single.write_bytes(
+        (masks["raw"]["images"] / f"{trained}.png").read_bytes()
+    )
+    assert list(predict(bundle, single)["learned"]) == ["train"]
+    other = write_image_masks(tmp_path / "other", count=3, seed=7)
+    assert list(predict(bundle, other["images"])["learned"]) == [""] * 3
+
+    # 指紋の無い推論パッケージ (前に作ったもの) は列を足さない
+    (tmp_path / "bundle" / "dataset" / "learned.npz").unlink()
+    old = predict(load_bundle(tmp_path / "bundle"), masks["dataset"])
+    assert "learned" not in old.columns
 
 
 def test_mask_bundle_skips_and_errors(tmp_path: Path, masks: dict) -> None:
@@ -454,6 +506,10 @@ def test_cloud_bundle(tmp_path: Path, clouds: dict) -> None:
     # データセット (正規化した後) と元の撮影 (推論で正規化) は, 元の座標
     # で同じ点群. 正規化した座標の出力から shift を引いたもの
     by_dataset = predict(tmp_path / "bundle", clouds["dataset"])
+    # 撮影は書き出しが正規化して写すので, 元のファイルの中身で比べられず,
+    # 学習に使った件の指紋を持たない (learned の列を足さない)
+    assert not (tmp_path / "bundle" / "dataset" / "learned.npz").exists()
+    assert "learned" not in by_dataset.columns
     by_raw = predict(tmp_path / "bundle", clouds["raw"]["captures"])
     assert (by_raw["status"] == "ok").all() and len(by_raw) == 8
     raw = by_raw.assign(id=[Path(p).name for p in by_raw["path"]])

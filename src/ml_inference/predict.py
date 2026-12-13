@@ -18,7 +18,8 @@ from ml_inference.items import (
     captured, match_channels, prepare_item, restore_size, work_directory
 )
 from ml_inference.learned import (
-    learned_rows, learned_splits, read_learned, read_learned_columns
+    learned_files, learned_rows, learned_splits, original_inputs,
+    read_learned, read_learned_columns
 )
 from ml_inference.procedures import (
     get_procedure, make_generator, run_procedure, start_noise
@@ -63,6 +64,9 @@ ITEM_LOADERS = {
     "image": "image_folder", "capture": "capture",
     "point_cloud": "pointcloud",
 }
+
+# 元のファイルを読んだ表に残す, 表の場所の元のディレクトリの名前 (attrs)
+ROOT_ATTR = "item_root"
 
 # 元の撮影に足した正規化の平行移動の列
 SHIFT_COLUMNS = ("shift_x", "shift_y", "shift_z")
@@ -2889,6 +2893,8 @@ def raw_rows(
     except Exception as error:
         raise ValueError(f"{path.name} を読めません ({inner(error)})。") from error
     frame = data.frame.reset_index(drop=True)
+    # 学習に使った件を元のファイルで比べるため, 表の場所の元のディレクトリ
+    frame.attrs[ROOT_ATTR] = data.source.get("root")
     if kind != "capture":
         arrays, reasons = [], []
         reader = ItemReader(data, bundle.dataset.info, items["input"])
@@ -2978,6 +2984,63 @@ class ItemReader:
         return content
 
 
+def item_places(
+    bundle: Bundle, source: Union[str, Path], frame: pd.DataFrame
+) -> Optional[list[Optional[list[Path]]]]:
+    """
+    推論する件ごとに, 入力の元のファイルの場所を返す関数 (学習に使った件を
+    元のファイルの中身で比べるため)
+
+    Parameters
+    ----------
+    bundle: Bundle
+        バージョン 2 のデータセットの推論パッケージ
+    source: Union[str, Path]
+        バージョン 2 のデータセットか元のファイルの場所
+    frame: pd.DataFrame
+        item_rows が返した件の表
+
+    Returns
+    ----------
+    places: Optional[list[Optional[list[Path]]]]
+        件ごとの入力の項目の場所 (入力の項目の名前の順. 場所を求められ
+        ない件は None). 元のファイルで比べられない推論パッケージか, 渡した
+        データに入力の項目が揃わない場合は None
+    """
+    # 比べる入力の項目 (推論パッケージを作ったときのデータセットと同じ)
+    names = original_inputs(bundle.dataset.info)
+    if names is None:
+        return None
+    path = Path(source).expanduser()
+    if (path / "dataset.yaml").is_file():
+        # データセットは表の場所を ML-EDA の読み方で (外を指す場所は読まない)
+        dataset = load_items(path)
+        if any(name not in dataset.entries for name in names):
+            return None
+        part = ItemSplit(
+            root=dataset.path,
+            entries={name: dataset.entries[name] for name in names},
+            rows=dataset.items.reset_index(drop=True), read=False
+        )
+        places: list[Optional[list[Path]]] = []
+        for index in range(len(part)):
+            try:
+                item = part[index]
+            except ValueError:
+                places.append(None)
+                continue
+            places.append([Path(item[name]) for name in names])
+        return places
+
+    # 元のファイルは 1 つの入力の項目だけ (読み込みの表の path の列)
+    root = frame.attrs.get(ROOT_ATTR)
+    if len(names) != 1 or root is None or "path" not in frame.columns:
+        return None
+    places = [[Path(root) / str(value)] for value in frame["path"]]
+
+    return places
+
+
 def predict_items(
     bundle: Bundle, source: Union[str, Path], batch_size: int, device: str
 ) -> pd.DataFrame:
@@ -3004,6 +3067,13 @@ def predict_items(
     # 読んで扱いをかけ, 扱えた件だけ推論
     frame, arrays, shifts, reasons, sizes = item_rows(bundle, source)
     count = len(frame)
+    # 学習に使った件 (指紋を持つ推論パッケージだけ. 読めない件は比べない)
+    learned = None
+    known = read_learned(bundle.dataset.path)
+    if known is not None:
+        places = item_places(bundle, source, frame)
+        if places is not None and len(places) == count:
+            learned = learned_files(known, places, list(reasons))
     keep = np.array([not r for r in reasons], dtype=bool)
     outputs: list = [None] * count
     if keep.any():
@@ -3038,5 +3108,9 @@ def predict_items(
     result["status"] = np.where(keep, OK, SKIPPED)
     result["reason"] = reasons
     result["output"] = pd.Series(outputs, dtype=object)
+    result.attrs.pop(ROOT_ATTR, None)
+    if learned is not None:
+        result = result.rename(columns={"learned": "learned (入力)"})
+        result["learned"] = learned
 
     return result

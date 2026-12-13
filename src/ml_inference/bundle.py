@@ -20,7 +20,9 @@ from ml_inference.conclude import check_rules, plain
 from ml_inference.items import (
     ITEM_FORMS, PREPARE_KINDS, check_items, check_point_count
 )
-from ml_inference.learned import copy_table_learned, write_learned
+from ml_inference.learned import (
+    copy_table_learned, write_item_learned, write_learned
+)
 from ml_inference.procedures import PROCEDURES, get_procedure, option_names
 from ml_inference.ready import (
     READY_FORMS, READY_LIBRARIES, ReadyEmbedding, check_head, check_ready,
@@ -2315,6 +2317,9 @@ def make_bundle(
                 "table", "timeseries"
             ) and kinds["output"].get("form") != "table":
                 copy_table_learned(data_dir, writing / "dataset")
+        elif data_dir is not None and isinstance(full, ItemDataset):
+            # バージョン 2 のデータセットは, 入力の元のファイルの中身で比べる
+            write_item_learned(full, writing / "dataset")
         if copy_weights and kept is not None:
             torch.save(kept, writing / "final_model.pt")
         elif copy_weights:
