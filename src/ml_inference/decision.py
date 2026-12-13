@@ -13,6 +13,7 @@ from ml_inference.baseline import (
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.conclude import is_number, plain
 from ml_inference.demand import check_order_decision, decide_order
+from ml_inference.names import SPLIT_NAMES
 from ml_inference.predict import lag_settings, predict
 from ml_inference.price import check_price_decision, decide_price
 from ml_inference.search import check_search_decision, decide_search
@@ -50,9 +51,6 @@ DECISION_COLUMNS = (
     "action", "level", "expected_cost", "point_expected_cost",
     "gain_if_acted", "expected_gain"
 )
-
-# 分割の日本語の名前
-SPLIT_NAMES = {"train": "学習用", "valid": "検証用", "test": "テスト用"}
 
 # 確率の補正の選び方の呼び名
 CALIBRATE_NAMES = {"platt": "Platt 法", "isotonic": "isotonic 回帰"}
