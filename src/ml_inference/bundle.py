@@ -20,7 +20,7 @@ from ml_inference.conclude import check_rules, plain
 from ml_inference.items import (
     ITEM_FORMS, PREPARE_KINDS, check_items, check_point_count
 )
-from ml_inference.learned import write_learned
+from ml_inference.learned import copy_table_learned, write_learned
 from ml_inference.procedures import PROCEDURES, get_procedure, option_names
 from ml_inference.ready import (
     READY_FORMS, READY_LIBRARIES, ReadyEmbedding, check_head, check_ready,
@@ -2307,9 +2307,14 @@ def make_bundle(
                                  "名前ではありません。")
             shutil.copy(data_dir / recipe_name,
                         writing / "dataset" / recipe_name)
-            # 画像などは学習に使った件の指紋 (推論で学習に使った件を知らせる
-            # ため)
-            write_learned(full, writing / "dataset")
+            # 学習に使った件の指紋 (推論で学習に使った件を知らせるため).
+            # 画像などは前処理の後の件で, 列を予測する表と時系列は元の行で
+            # 比べる
+            written = write_learned(full, writing / "dataset")
+            if not written and full.info.get("kind") in (
+                "table", "timeseries"
+            ) and kinds["output"].get("form") != "table":
+                copy_table_learned(data_dir, writing / "dataset")
         if copy_weights and kept is not None:
             torch.save(kept, writing / "final_model.pt")
         elif copy_weights:

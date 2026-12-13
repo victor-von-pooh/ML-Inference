@@ -2,10 +2,13 @@
 学習に使った件の指紋 (推論した件が学習に使った件かを見分ける)
 """
 import hashlib
+import shutil
 from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
+import pandas as pd
+from ml_eda import row_digests
 
 # 推論パッケージの dataset の中に置く指紋のファイル
 LEARNED_FILE = "learned.npz"
@@ -15,6 +18,9 @@ LEARNED_SPLITS = ("train", "valid")
 
 # 指紋の長さ (SHA-256 の先頭のバイト数)
 DIGEST_BYTES = 16
+
+# 表の指紋で比べる列の名前を入れる配列の名前
+COLUMNS_KEY = "columns"
 
 
 def item_digest(array: np.ndarray) -> bytes:
@@ -95,8 +101,13 @@ def read_learned(dataset_dir: Path) -> Optional[dict[str, set]]:
     if not path.is_file():
         return None
     with np.load(path, allow_pickle=False) as stored:
+        # numpy の固定長のバイト列は末尾の 0 のバイトを落として返すので,
+        # 指紋の長さまで 0 で埋め戻す (末尾が 0 の指紋も同じ値で比べるため)
         learned = {
-            name: {bytes(value) for value in stored[name]}
+            name: {
+                bytes(value).ljust(DIGEST_BYTES, b"\x00")
+                for value in stored[name]
+            }
             for name in LEARNED_SPLITS if name in stored.files
         }
 
@@ -134,5 +145,103 @@ def learned_splits(
             (name for name in LEARNED_SPLITS
              if digest in learned.get(name, set())), ""
         ))
+
+    return splits
+
+
+
+def copy_table_learned(dataset_dir: Path, directory: Path) -> bool:
+    """
+    表と時系列のデータセットが持つ元の行の指紋を, 推論パッケージに写す
+    関数
+
+    Parameters
+    ----------
+    dataset_dir: Path
+        書き出したデータセットのディレクトリ
+    directory: Path
+        書くディレクトリ (推論パッケージの dataset)
+
+    Returns
+    ----------
+    written: bool
+        写したか (データセットに指紋が無いか, 形が違えば写さない)
+    """
+    # 決まった名前の配列だけを持つファイルか (pickle は読まない)
+    path = dataset_dir / LEARNED_FILE
+    if not path.is_file() or path.is_symlink():
+        return False
+    try:
+        with np.load(path, allow_pickle=False) as stored:
+            names = set(stored.files)
+            columns = stored[COLUMNS_KEY] if COLUMNS_KEY in names else None
+            digests = [stored[name] for name in LEARNED_SPLITS
+                       if name in names]
+    except (OSError, ValueError):
+        return False
+    if columns is None or columns.dtype.kind != "U" or not len(columns):
+        return False
+    if any(array.dtype != np.dtype(f"S{DIGEST_BYTES}") for array in digests):
+        return False
+    shutil.copy(path, directory / LEARNED_FILE)
+
+    return True
+
+
+def read_learned_columns(dataset_dir: Path) -> Optional[list[str]]:
+    """
+    表の指紋で比べる列の名前を読む関数
+
+    Parameters
+    ----------
+    dataset_dir: Path
+        推論パッケージの dataset のディレクトリ
+
+    Returns
+    ----------
+    columns: Optional[list[str]]
+        比べる列 (ファイルが無いか, 元の行で比べる指紋でなければ None)
+    """
+    path = dataset_dir / LEARNED_FILE
+    if not path.is_file():
+        return None
+    with np.load(path, allow_pickle=False) as stored:
+        if COLUMNS_KEY not in stored.files:
+            return None
+        columns = [str(name) for name in stored[COLUMNS_KEY]]
+
+    return columns
+
+
+def learned_rows(
+    learned: dict[str, set], frame: pd.DataFrame, columns: list[str]
+) -> Optional[list[str]]:
+    """
+    推論した元の行ごとに, 学習に使った分割の名前を返す関数
+
+    Parameters
+    ----------
+    learned: dict[str, set]
+        分割の名前ごとの指紋の集合
+    frame: pd.DataFrame
+        推論するデータを学習のときの読み込みで読んだ表 (前処理の前)
+    columns: list[str]
+        比べる列
+
+    Returns
+    ----------
+    splits: Optional[list[str]]
+        行ごとの分割の名前 (学習に使っていない行は空の文字). 比べる列の
+        どれかが無ければ None (比べられないため)
+    """
+    if any(name not in frame.columns for name in columns):
+        return None
+    # 学習用を先に見る (両方にある行は学習用として知らせる). 指紋の作り方は
+    # 書き出し (ML-EDA) と同じ関数
+    splits = [
+        next((name for name in LEARNED_SPLITS
+              if digest in learned.get(name, set())), "")
+        for digest in row_digests(frame, columns)
+    ]
 
     return splits
