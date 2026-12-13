@@ -8,7 +8,10 @@ from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
-from ml_eda import LEARNED_FORMAT_VERSION, distinguishable, row_digests
+from ml_eda import (
+    LEARNED_FORMAT_VERSION, ItemDataset, ItemSplit, distinguishable,
+    row_digests
+)
 
 # 推論パッケージの dataset の中に置く指紋のファイル
 LEARNED_FILE = "learned.npz"
@@ -25,6 +28,9 @@ DIGEST_BYTES = 16
 
 # 表の指紋で比べる列の名前を入れる配列の名前
 COLUMNS_KEY = "columns"
+
+# ファイルを読む大きさ (大きなファイルも少しずつ指紋に足す)
+READ_BYTES = 1 << 20
 
 
 def item_digest(array: np.ndarray) -> bytes:
@@ -152,6 +158,204 @@ def learned_splits(
 
     return splits
 
+
+def original_inputs(info: dict) -> Optional[list[str]]:
+    """
+    バージョン 2 のデータセットで, 元のファイルの中身で比べられる入力の項目を
+    返す関数
+
+    Parameters
+    ----------
+    info: dict
+        データセットの説明 (dataset.yaml の中身)
+
+    Returns
+    ----------
+    names: Optional[list[str]]
+        入力の項目の名前 (名前の順). 書き出しが元のファイルをそのまま
+        写していない項目 (1 件ごとの前処理をかけた項目と, 正規化した撮影)
+        があれば None
+    """
+    # 正解の項目は推論に無いので入力の項目だけ
+    entries = info.get("entries") or {}
+    names = sorted(
+        name for name, spec in entries.items()
+        if isinstance(spec, dict) and spec.get("role") == "input"
+    )
+    if not names:
+        return None
+    for name in names:
+        spec = entries[name]
+        if spec.get("steps") or spec.get("kind") == "capture" or (
+            spec.get("placement") not in ("file", "directory")
+        ):
+            return None
+
+    return names
+
+
+def file_digest(path: Path) -> bytes:
+    """
+    1 つの入力の場所 (ファイルかディレクトリ) の元の中身の指紋を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイルかディレクトリ
+
+    Returns
+    ----------
+    digest: bytes
+        中身の SHA-256 の先頭 16 バイト. ディレクトリは, 中のファイルを
+        相対パスの部品ごとの順に, 相対パス, 大きさ, 中身の順で足したもの
+
+    Raises
+    ----------
+    FileNotFoundError
+        場所が無い場合
+    ValueError
+        中にファイルの無いディレクトリの場合 (空どうしが一致しないように)
+    """
+    # ファイルの名前と置き場所は混ぜない (場所を変えても同じ件と見分けるため)
+    if not path.exists():
+        raise FileNotFoundError(f"{path} がありません。")
+    hasher = hashlib.sha256()
+    files = [(None, path)] if path.is_file() else [
+        (item.relative_to(path).as_posix(), item)
+        for item in sorted(path.rglob("*")) if item.is_file()
+    ]
+    if not files:
+        raise ValueError(f"{path} の中にファイルがありません。")
+    for relative, file in files:
+        if relative is not None:
+            hasher.update(relative.encode("utf-8") + b"\x00")
+            hasher.update(str(file.stat().st_size).encode("ascii") + b"\x00")
+        with file.open("rb") as stream:
+            while chunk := stream.read(READ_BYTES):
+                hasher.update(chunk)
+    digest = hasher.digest()[:DIGEST_BYTES]
+
+    return digest
+
+
+def files_digest(paths: list[Path]) -> bytes:
+    """
+    1 件の入力の場所 (入力の項目の名前の順) から, 1 件の指紋を返す関数
+
+    Parameters
+    ----------
+    paths: list[Path]
+        入力の項目ごとの場所 (original_inputs の順)
+
+    Returns
+    ----------
+    digest: bytes
+        項目ごとの指紋を順につないだものの SHA-256 の先頭 16 バイト.
+        入力の項目が 1 つなら, その項目の指紋のまま
+    """
+    # 項目が 1 つなら元のファイルの指紋と同じ値 (読む側で確かめやすいように)
+    parts = [file_digest(path) for path in paths]
+    if len(parts) == 1:
+        return parts[0]
+    digest = hashlib.sha256(b"".join(parts)).digest()[:DIGEST_BYTES]
+
+    return digest
+
+
+def write_item_learned(dataset: ItemDataset, directory: Path) -> bool:
+    """
+    バージョン 2 のデータセットの学習用と検証用の件の指紋 (入力の元の
+    ファイルの中身) をファイルに書く関数
+
+    Parameters
+    ----------
+    dataset: ItemDataset
+        ML-EDA の load_items で読んだデータセット
+    directory: Path
+        書くディレクトリ (推論パッケージの dataset)
+
+    Returns
+    ----------
+    written: bool
+        書いたか (元のファイルで比べられない項目があるか, 指紋を取れる
+        学習用と検証用の件が無ければ書かない)
+    """
+    # 場所は ML-EDA の読み方で求める (データセットの外を指す場所を読まない)
+    names = original_inputs(dataset.info)
+    if names is None:
+        return False
+    entries = {name: dataset.entries[name] for name in names}
+    arrays = {}
+    for split in LEARNED_SPLITS:
+        rows = dataset.items[dataset.items["split"] == split]
+        if rows.empty:
+            continue
+        part = ItemSplit(
+            root=dataset.path, entries=entries,
+            rows=rows.reset_index(drop=True), read=False,
+            follow_links=dataset.follow_links
+        )
+        digests = set()
+        for index in range(len(part)):
+            # 場所を求められない件, 無い場所, 空のディレクトリは書かない
+            # (読む側の item_places と learned_files と同じ扱い)
+            try:
+                item = part[index]
+                digests.add(
+                    files_digest([Path(item[name]) for name in names])
+                )
+            except (OSError, ValueError):
+                continue
+        if digests:
+            arrays[split] = np.array(
+                sorted(digests), dtype=f"S{DIGEST_BYTES}"
+            )
+    if not arrays:
+        return False
+    np.savez(directory / LEARNED_FILE, **arrays)
+
+    return True
+
+
+def learned_files(
+    learned: dict[str, set], paths: list[Optional[list[Path]]],
+    reasons: list[str]
+) -> list[str]:
+    """
+    推論した件ごとに, 入力の元のファイルの中身で学習に使った分割の名前を
+    返す関数
+
+    Parameters
+    ----------
+    learned: dict[str, set]
+        分割の名前ごとの指紋の集合
+    paths: list[Optional[list[Path]]]
+        件ごとの入力の場所 (入力の項目の名前の順. 分からない件は None)
+    reasons: list[str]
+        件ごとの予測できない理由 (理由のある件は比べない)
+
+    Returns
+    ----------
+    splits: list[str]
+        件ごとの分割の名前 (学習に使っていない件と比べない件は空の文字)
+    """
+    # 学習用を先に見る (両方にある件は学習用として知らせる)
+    splits = []
+    for place, reason in zip(paths, reasons):
+        if reason or place is None:
+            splits.append("")
+            continue
+        try:
+            digest = files_digest(place)
+        except (OSError, ValueError):
+            splits.append("")
+            continue
+        splits.append(next(
+            (name for name in LEARNED_SPLITS
+             if digest in learned.get(name, set())), ""
+        ))
+
+    return splits
 
 
 def copy_table_learned(dataset_dir: Path, directory: Path) -> bool:
