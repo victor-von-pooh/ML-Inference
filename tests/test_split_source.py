@@ -234,7 +234,7 @@ def test_split_errors(
 
 def test_split_refused_for_steps_and_other_bundles(tmp_path: Path) -> None:
     """
-    何段も先の予測と何段も先の予測誤差と, 表と時系列のデータセットの推論パッケージで
+    何期も先の予測と何期も先の予測誤差と, 表と時系列のデータセットの推論パッケージで
     ない推論パッケージに分割を渡すと断ることを確かめる関数
 
     Parameters
@@ -249,9 +249,9 @@ def test_split_refused_for_steps_and_other_bundles(tmp_path: Path) -> None:
     # 回帰の推論パッケージでも前処理の前の行が要る
     path = regression_bundle(tmp_path)
     source = {"dataset": str(tmp_path / "ds"), "split": "test"}
-    with pytest.raises(ValueError, match="何段も先の予測は前処理の前の行"):
+    with pytest.raises(ValueError, match="何期も先の予測は前処理の前の行"):
         forecast(path, source)
-    with pytest.raises(ValueError, match="何段も先の予測誤差は"):
+    with pytest.raises(ValueError, match="何期も先の予測誤差は"):
         remeasure(path, source, write=False, horizon=2)
     with pytest.raises(ValueError, match="options"):
         predict(path, read_source(load_bundle(path), source),
@@ -375,7 +375,7 @@ def test_split_lag_and_transformed_target(
     """
     過去の値の列を作るレシピの分割を, 前処理をかけずに推論すること
     (過去の値の列を作り直さない) と, 目的の列を変換したレシピで測り直し
-    とたどり直しができ, 何段も先の予測を断ることを確かめる関数
+    とたどり直しができ, 何期も先の予測を断ることを確かめる関数
 
     Parameters
     ----------
@@ -419,7 +419,7 @@ def test_split_lag_and_transformed_target(
     result = predict(series / "bundle", source)
     assert (result["status"] == "ok").all()
     assert np.allclose(result["prediction"], result["y"])
-    with pytest.raises(ValueError, match="何段も先の予測は前処理の前の行"):
+    with pytest.raises(ValueError, match="何期も先の予測は前処理の前の行"):
         infer(series / "bundle", source, forecast=True)
 
     # 目的の列を変換したレシピの回帰の推論パッケージで測り直しとたどり直し

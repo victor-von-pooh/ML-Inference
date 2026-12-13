@@ -153,7 +153,7 @@ def test_extend_rows(tmp_path: Path) -> None:
     # 0.5 × (29 + 58 + 28 + 56)
     assert np.isclose(last["prediction"], 85.5)
 
-    # 何段も先の予測とは一緒に使えない
+    # 何期も先の予測とは一緒に使えない
     try:
         infer(path, given, forecast=True, extend=True)
     except ValueError as error:

@@ -22,7 +22,7 @@ from ml_inference.uncertainty import (
 # 測り直すのに要る行の数の下限
 REMEASURE_MIN_ROWS = 20
 
-# 何段も先の予測誤差で, 予測を始める時刻の数の上限 (新しい方から)
+# 何期も先の予測誤差で, 予測を始める時刻の数の上限 (新しい方から)
 MAX_ORIGINS = 30
 
 
@@ -327,7 +327,7 @@ def step_errors(
     time: str
 ) -> pd.DataFrame:
     """
-    予測を始める時刻をずらしながら何段も先まで予測し, 段ごとの予測と実際
+    予測を始める時刻をずらしながら何期も先まで予測し, 期ごとの予測と実際
     の値を集める関数
 
     Parameters
@@ -339,7 +339,7 @@ def step_errors(
     keep: np.ndarray
         測る行の目印 (予測を始める時刻と, 予測誤差を数える行はこの中だけ)
     horizon: int
-        何段先まで
+        何期先まで
     time: str
         時刻の列
 
@@ -394,7 +394,7 @@ def step_time(
     bundle: Bundle, table: pd.DataFrame, horizon: Any, time: Optional[str]
 ) -> str:
     """
-    何段も先の予測誤差を測れるかを確かめ, 時刻の列を返す関数
+    何期も先の予測誤差を測れるかを確かめ, 時刻の列を返す関数
 
     Parameters
     ----------
@@ -403,7 +403,7 @@ def step_time(
     table: pd.DataFrame
         predict の表
     horizon: Any
-        段の数
+        期の数
     time: Optional[str]
         時刻の列 (省略は前処理の時刻でずらす列)
 
@@ -415,14 +415,14 @@ def step_time(
     Raises
     ----------
     ValueError
-        分類の推論パッケージ, 目的の列の過去の値を使わない推論パッケージ, 段の数が 2 より
+        分類の推論パッケージ, 目的の列の過去の値を使わない推論パッケージ, 期の数が 2 より
         小さい場合, 時刻の列が無い場合と日時として読めない場合
     """
-    # 何段も先まで予測できる推論パッケージと, 時刻の列
+    # 何期も先まで予測できる推論パッケージと, 時刻の列
     settings = lag_settings(bundle)
     target = bundle.dataset.info.get("target")
     if bundle.task == "classification" or target not in settings["columns"]:
-        raise ValueError("何段も先の予測誤差は、目的変数の列の過去の値を使う回帰"
+        raise ValueError("何期も先の予測誤差は、目的変数の列の過去の値を使う回帰"
                          "と予測の推論パッケージだけで測れます。")
     if not isinstance(horizon, (int, np.integer)) or horizon < 2:
         raise ValueError("horizon は 2 以上の整数にしてください。")
@@ -447,20 +447,20 @@ def step_time(
 
 def step_quantiles(errors: pd.DataFrame, kind: str) -> dict:
     """
-    段ごとの予測誤差の分位点を求める関数
+    期ごとの予測誤差の分位点を求める関数
 
     Parameters
     ----------
     errors: pd.DataFrame
         step_errors の結果
     kind: str
-        relative か absolute (1 段目の記録と同じ形)
+        relative か absolute (1 期先の記録と同じ形)
 
     Returns
     ----------
     steps: dict
-        段 (文字) ごとの, 1 % から 99 % の分位点 (予測誤差が 20 より少ない段は
-        除く) と, rows (段ごとの予測誤差の数)
+        期 (文字) ごとの, 1 % から 99 % の分位点 (予測誤差が 20 より少ない期は
+        除く) と, rows (期ごとの予測誤差の数)
     """
     # 比の形は, 予測と実際の値が正の行だけ
     usable = errors
@@ -484,7 +484,7 @@ def step_quantiles(errors: pd.DataFrame, kind: str) -> dict:
 
 def step_sentence(uncertainty: dict) -> str:
     """
-    段ごとの予測誤差の 80 % の幅を述べる文を作る関数
+    期ごとの予測誤差の 80 % の幅を述べる文を作る関数
 
     Parameters
     ----------
@@ -496,7 +496,7 @@ def step_sentence(uncertainty: dict) -> str:
     sentence: str
         文
     """
-    # 段ごとの 10 % と 90 % の点
+    # 期ごとの 10 % と 90 % の点
     kind = uncertainty["kind"]
     steps = uncertainty["steps"]
     measured = sorted(int(k) for k in steps if k != "rows")
@@ -504,14 +504,14 @@ def step_sentence(uncertainty: dict) -> str:
     for step in measured:
         lower, upper = steps[str(step)][9], steps[str(step)][89]
         parts.append(
-            f"{step} 段目 {np.exp(lower):.2f} から {np.exp(upper):.2f} 倍"
+            f"{step} 期先 {np.exp(lower):.2f} から {np.exp(upper):.2f} 倍"
             if kind == "relative"
-            else f"{step} 段目 {lower:+.4g} から {upper:+.4g}"
+            else f"{step} 期先 {lower:+.4g} から {upper:+.4g}"
         )
     sentence = (
-        f"何段も先の予測誤差 (予測を始める時刻 {uncertainty['origins']} 個): "
+        f"何期も先の予測誤差 (予測を始める時刻 {uncertainty['origins']} 個): "
         "80 % の幅は " + "、".join(parts) + "。"
-        if parts else "何段も先の予測誤差は、測れる行が少なく測れませんでした。"
+        if parts else "何期も先の予測誤差は、測れる行が少なく測れませんでした。"
     )
 
     return sentence
@@ -644,9 +644,9 @@ def remeasure(
     write: bool = True
         推論パッケージに反映するか
     horizon: Optional[int] = None
-        何段も先の予測誤差も測る場合の段の数 (目的の列の過去の値を使う
+        何期も先の予測誤差も測る場合の期の数 (目的の列の過去の値を使う
         回帰と予測の推論パッケージだけ. 予測を始める時刻を horizon おきにずらし
-        ながら何段も先まで予測し, 段ごとの予測誤差の分位点を steps に残す)
+        ながら何期も先まで予測し, 期ごとの予測誤差の分位点を steps に残す)
     time: Optional[str] = None
         horizon で予測を始める時刻の列 (省略は前処理の時刻でずらす列)
     groups: Optional[str] = None
@@ -675,7 +675,7 @@ def remeasure(
         bundle = load_bundle(bundle)
     bundle.require_column("予測誤差の測り直し")
     if horizon is not None:
-        refuse_preprocessed(source, "何段も先の予測誤差")
+        refuse_preprocessed(source, "何期も先の予測誤差")
     data = read_source(bundle, source, options)
     table = predict(bundle, data)
     keep = counted_rows(bundle, table, count)
@@ -728,7 +728,7 @@ def remeasure(
     if original:
         uncertainty["original"] = original
 
-    # 何段も先の予測誤差 (1 段目の記録と同じ形)
+    # 何期も先の予測誤差 (1 期先の記録と同じ形)
     if horizon is not None:
         time = step_time(bundle, table, horizon, time)
         frame = data.frame.reset_index(drop=True)

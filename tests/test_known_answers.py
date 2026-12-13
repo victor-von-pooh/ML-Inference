@@ -261,8 +261,8 @@ def test_remeasure_recovers_known_spread(tmp_path: Path) -> None:
 
 def test_steps_widen_with_random_walk(tmp_path: Path) -> None:
     """
-    ランダムウォークでは k 段先のエラーの広がりが 1 段先の √k 倍になるので,
-    段ごとの予測誤差の 80 % の幅がその比に (エラーの数の少なさの揺れの範囲
+    ランダムウォークでは k 期先のエラーの広がりが 1 期先の √k 倍になるので,
+    期ごとの予測誤差の 80 % の幅がその比に (エラーの数の少なさの揺れの範囲
     で) 合うことを確かめる関数
 
     Parameters
@@ -274,7 +274,7 @@ def test_steps_widen_with_random_walk(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 後ろ 100 日で 5 段先まで (始める時刻 20 個 × 2 店 = 1 段 40 個のエラー)
+    # 後ろ 100 日で 5 期先まで (始める時刻 20 個 × 2 店 = 1 期 40 個のエラー)
     path, frame = walk_bundle(tmp_path)
     count = (pd.to_datetime(frame["date"]) >= "2025-04-11").to_numpy()
     steps = remeasure(path, frame, count=count, horizon=5,

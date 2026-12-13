@@ -163,7 +163,7 @@ def infer(
         使うデバイス
     forecast: bool = False
         目的の列が空の先の行を順に予測し, 先の行だけの結論を出すか
-        (何段も先の予測)
+        (何期も先の予測)
     decision: Optional[dict] = None
         意思決定の決め方 (渡すと, 行ごとの行動と見込みも出す. 省略すると
         推論パッケージの既定値. 空の辞書で意思決定しない)
@@ -179,7 +179,7 @@ def infer(
     result: dict
         bundle (推論パッケージの名前と場所), source (入力. 分割は空で split に
         dataset と name), created_at, frame
-        (予測と判断の表. 何段も先の予測は先の行だけで step 付き),
+        (予測と判断の表. 何期も先の予測は先の行だけで step 付き),
         summary, sentences, rules, (decision を渡すと) decision
         (summary, sentences, notes, decision. 表には action などの列).
         列の出力の推論パッケージでは, unused_columns (推論に使わない入力の
@@ -224,7 +224,7 @@ def infer(
     # 群分けの推論パッケージは群の要約も)
     if not bundle.column_output:
         if given or decision or forecast:
-            bundle.require_column("結論の決め方、意思決定、何段も先の予測")
+            bundle.require_column("結論の決め方、意思決定、何期も先の予測")
         prediction = predict(bundle, source, options, batch_size, device,
                              k=k, seen=seen)
         result = {
@@ -244,10 +244,10 @@ def infer(
             "だけに渡せます。"
         )
 
-    # 予測 (何段も先の予測は先の行だけ) と結論
+    # 予測 (何期も先の予測は先の行だけ) と結論
     if forecast and extend:
         raise ValueError(
-            "先の行を足す推論 (extend) と何段も先の予測 (forecast) は、"
+            "先の行を足す推論 (extend) と何期も先の予測 (forecast) は、"
             "一緒に使えません。"
         )
     if forecast:
@@ -363,7 +363,7 @@ def infer_search(
     device: str
         使うデバイス
     forecast: bool
-        何段も先の予測 (検索の推論パッケージではエラー)
+        何期も先の予測 (検索の推論パッケージではエラー)
     decision: Optional[dict]
         検索の判断 (省略すると推論パッケージの既定, 空の辞書で決めない)
     k: Optional[int]
@@ -380,13 +380,13 @@ def infer_search(
     Raises
     ----------
     ValueError
-        結論の決め方か何段も先の予測を渡した場合, 判断の k と渡した k が
+        結論の決め方か何期も先の予測を渡した場合, 判断の k と渡した k が
         違う場合, 判断の決め方にエラーがある場合
     """
-    # 結論の決め方と何段も先の予測のエラー. 渡した判断の k で並べ, 推論パッケージの
+    # 結論の決め方と何期も先の予測のエラー. 渡した判断の k で並べ, 推論パッケージの
     # 既定の判断は渡した k に合わせる
     if given or forecast:
-        bundle.require_column("結論の決め方と何段も先の予測")
+        bundle.require_column("結論の決め方と何期も先の予測")
     if decision is None:
         decision = bundle.info.get("decision")
         if decision and k is not None:
@@ -440,7 +440,7 @@ def infer_ranked(
     device: str
         使うデバイス
     forecast: bool
-        何段も先の予測 (使えないので False だけ)
+        何期も先の予測 (使えないので False だけ)
     decision: Optional[dict]
         振り分けか配る判断か値段の判断か発注の判断の決め方 (省略すると
         推論パッケージの既定. 空の辞書で決めない)
@@ -454,12 +454,12 @@ def infer_ranked(
     Raises
     ----------
     ValueError
-        結論の決め方か何段も先の予測を渡した場合と, 判断の決め方にエラーが
+        結論の決め方か何期も先の予測を渡した場合と, 判断の決め方にエラーが
         ある場合
     """
-    # 結論の決め方と何段も先の予測はエラー
+    # 結論の決め方と何期も先の予測はエラー
     if given or forecast:
-        bundle.require_column("結論の決め方と何段も先の予測")
+        bundle.require_column("結論の決め方と何期も先の予測")
     prediction = predict(bundle, source, options, batch_size, device)
     conclusion = conclude_uplift(bundle, prediction) if (
         bundle.from_uplift

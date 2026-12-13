@@ -121,7 +121,7 @@ def bundle_of(path: Path) -> object:
 def test_target_time(tmp_path: Path) -> None:
     """
     正解を先へずらしたデータセットの推論パッケージで, 予測の対象の時刻
-    を表に足し, 何段も先の予測を止めることを確かめる関数
+    を表に足し, 何期も先の予測を止めることを確かめる関数
 
     Parameters
     ----------
@@ -144,7 +144,7 @@ def test_target_time(tmp_path: Path) -> None:
     assert result["target_time (入力)"].tolist() == ["a", "b"]
     assert infer(bundle, given)["horizon"] == 3
 
-    # 何段も先の予測は使えない
+    # 何期も先の予測は使えない
     assert not describe_bundle(bundle)["forecastable"]
-    with pytest.raises(ValueError, match="「目的変数を先へずらす」の手順がある.*何段も先の予測は使えません"):
+    with pytest.raises(ValueError, match="「目的変数を先へずらす」の手順がある.*何期も先の予測は使えません"):
         forecast(bundle, given)
