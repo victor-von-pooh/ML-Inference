@@ -2136,15 +2136,16 @@ def stability_sentence(stability: dict) -> str:
     Returns
     ----------
     sentence: str
-        作り直し方と回数, 調整ランド指数, シルエット係数と比べる相手の値
+        作り直し方と回数, 調整ランド指数 (ARI) の平均と最も低い値, シルエット
+        係数と比べる相手の値
     """
     # 骨組みの数え方の名前 (知らない名前はそのまま)
     method = STABILITY_NAMES.get(str(stability.get("method")),
                                  str(stability.get("method")))
     baseline = stability.get("baseline") or "比べる相手"
     sentence = (
-        f"学習のグループの安定性 ({method}、{stability.get('repeats')} 回): 調整"
-        f"ランド指数 {stability['ari']:.3f} (最も低い "
+        f"学習のグループの安定性 ({method}、{stability.get('repeats')} 回): "
+        f"調整ランド指数 (ARI) の平均 {stability['ari']:.3f} (最も低い値 "
         f"{stability['ari_min']:.3f})、シルエット係数 "
         f"{stability['silhouette']:.3f}。{baseline}は "
         f"{stability['ari_baseline']:.3f} "

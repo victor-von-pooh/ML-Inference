@@ -319,7 +319,7 @@ make_uplift_bundle("bundles/coupons", "outputs/purchased_uplift/run",
 # 効果の上位から 500 件に配る列 action
 result = infer("bundles/coupons", "customers.csv",
                decision={"type": "treat", "budget": 500})
-result["summary"]["evaluations"]  # 実験の Qini の係数と上位 K 割の効果の差
+result["summary"]["evaluations"]  # 実験の Qini 係数と上位 K 割の効果の差
 result["decision"]["sentences"]   # [前提の文, ..., '効果の高い順に 500 件に配る ...', ...]
 describe_bundle("bundles/coupons")["uplift"]["curves"]   # 実験の Qini の曲線 (分割ごとの rows, fraction, qini, random)
 write_result(result, "results/coupons")

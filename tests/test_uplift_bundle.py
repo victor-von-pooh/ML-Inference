@@ -418,7 +418,7 @@ def test_uplift_bundle(tmp_path: Path, outcome: str) -> None:
     assert "効果 (処置したときの結果 − しないときの結果" in result[
         "sentences"
     ][0]
-    assert any("検証用の Qini の係数 0.120" in s
+    assert any("検証用の Qini 係数 0.120" in s
                for s in result["sentences"])
     assert any("上位 30 % の効果の差は無し" in s
                for s in result["sentences"])
@@ -597,7 +597,7 @@ def test_measured(tmp_path: Path) -> None:
     )
     assert measured["effect"] == pytest.approx(y[t == 1].mean()
                                                - y[t == 0].mean())
-    assert any("渡した表の処置と結果で数えた Qini の係数" in s
+    assert any("渡した表の処置と結果で数えた Qini 係数" in s
                for s in result["sentences"])
 
     # 処置の群だけの表は数えず, 文で知らせる

@@ -547,6 +547,9 @@ def test_group_summary(tmp_path: Path, group_run: Path) -> None:
     )
     assert result["sentences"][1].startswith("グループ 0 19 行 (48.7 %)")
     assert "種を変えて作り直す、5 回" in result["sentences"][2]
+    # 指標の名前は ML-Quest の METRIC_NAMES と同じ言い方
+    assert ("調整ランド指数 (ARI) の平均 0.970 (最も低い値 0.950)、"
+            "シルエット係数 0.620。") in result["sentences"][2]
     assert BASELINE in result["sentences"][2]
     assert list(result["frame"]["decision"][-2:]) == ["", "予測なし"]
 

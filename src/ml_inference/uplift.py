@@ -377,7 +377,7 @@ def read_json(path: Path) -> Any:
 
 def read_evaluations(root: Path) -> dict:
     """
-    実験の Qini の係数と上位 K 割の効果の差の評価を読む関数
+    実験の Qini 係数と上位 K 割の効果の差の評価を読む関数
 
     Parameters
     ----------
@@ -1392,7 +1392,7 @@ def qini_coefficient(
     scores: np.ndarray, treatment: np.ndarray, outcome: np.ndarray
 ) -> float:
     """
-    Qini の係数を求める関数
+    Qini 係数を求める関数
 
     ML-Found の qini_coefficient と同じ決まり
 
@@ -1711,7 +1711,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        分割ごとの Qini の係数と上位 K 割の効果の差の文 (無ければ, 分布と
+        分割ごとの Qini 係数と上位 K 割の効果の差の文 (無ければ, 分布と
         上位の行を見て確かめる文)
     """
     # 評価の無い実験の, 分布と上位の行を見る文
@@ -1720,7 +1720,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
                      "確認する。"]
         return sentences
     sentences = [
-        f"{SPLIT_NAMES.get(split, split)}の Qini の係数 {row['qini']:.3f}、"
+        f"{SPLIT_NAMES.get(split, split)}の Qini 係数 {row['qini']:.3f}、"
         f"{lift_text(row['uplift_at_k'], row['k'])} (分割の全ての行の結果の"
         f"差 {row['effect']:.3g}、処置 {row['treated']} 行 / 対照 "
         f"{row['control']} 行)。"
@@ -1794,7 +1794,7 @@ def conclude_uplift(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     sentences.extend(evaluation_sentences(uplift["evaluations"]))
     if measured is not None:
         sentences.append(
-            f"渡した表の処置と結果で数えた Qini の係数 {measured['qini']:.3f}"
+            f"渡した表の処置と結果で数えた Qini 係数 {measured['qini']:.3f}"
             f"、{lift_text(measured['uplift_at_k'], measured['k'])} (処置 "
             f"{measured['treated']:,} 行 / 対照 {measured['control']:,} 行)。"
             "配る相手を無作為に分けた記録でだけ効果の確認になる。"
