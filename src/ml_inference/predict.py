@@ -3020,7 +3020,8 @@ def item_places(
         part = ItemSplit(
             root=dataset.path,
             entries={name: dataset.entries[name] for name in names},
-            rows=dataset.items.reset_index(drop=True), read=False
+            rows=dataset.items.reset_index(drop=True), read=False,
+            follow_links=dataset.follow_links
         )
         places: list[Optional[list[Path]]] = []
         for index in range(len(part)):

@@ -1,7 +1,9 @@
 import json
+import types
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 import torch
 import yaml
@@ -15,7 +17,10 @@ from ml_inference import (
     read_result, write_result
 )
 from ml_inference.items import defined_points, match_channels, restore_size
-from ml_inference.predict import ItemReader
+from ml_inference.learned import (
+    LEARNED_FILE, learned_files, read_learned, write_item_learned
+)
+from ml_inference.predict import ItemReader, item_places
 
 # 画像と深度の読み書き (任意の依存. 無い環境では飛ばす)
 Image = pytest.importorskip("PIL.Image")
@@ -636,6 +641,11 @@ def test_resized_mask_bundle(tmp_path: Path) -> None:
     by_dataset = predict(bundle, dataset)
     by_files = predict(bundle, raw["images"])
     assert (by_files["status"] == "ok").all() and len(by_files) == 12
+    # 手順をかけた項目は元のファイルと中身が違うので, 学習に使った件の
+    # 指紋を持たず, learned の列も足さない
+    assert not (tmp_path / "bundle" / "dataset" / "learned.npz").exists()
+    assert "learned" not in by_dataset.columns
+    assert "learned" not in by_files.columns
     for a, b, name in zip(by_dataset["output"], by_files["output"],
                           by_files["path"]):
         size = Image.open(Path(raw["images"]) / name).size[::-1]
@@ -845,3 +855,103 @@ def test_wide_png_channels(tmp_path: Path) -> None:
     assert image.dtype == np.uint8 and image.ndim == 2
     assert np.array_equal(match_channels(image, 1), image)
     assert match_channels(image, 3).shape == (24, 32, 3)
+
+
+def write_folder_dataset(path: Path, inputs: list[str]) -> Path:
+    """
+    入力の項目がディレクトリのバージョン 2 のデータセットを小さく作る関数
+
+    Parameters
+    ----------
+    path: Path
+        データセットのディレクトリ
+    inputs: list[str]
+        入力の項目の名前 (どれもディレクトリ. 正解は 1 つのファイル)
+
+    Returns
+    ----------
+    path: Path
+        データセットのディレクトリ
+    """
+    # 件 a と b は学習用, c は検証用, d はテスト用. e は場所が無く, f は空
+    entries = {
+        name: {"kind": "image", "role": "input", "placement": "directory"}
+        for name in inputs
+    }
+    entries["label"] = {"kind": "mask", "role": "target", "placement": "file"}
+    splits = {"a": "train", "b": "train", "c": "valid", "d": "test",
+              "e": "train", "f": "valid"}
+    rows = []
+    for index, (item, split) in enumerate(splits.items()):
+        row = {"id": item, "split": split}
+        for name in inputs:
+            place = f"items/{index:06d}/{name}"
+            row[name] = place
+            if item == "e":
+                continue
+            (path / place).mkdir(parents=True)
+            if item != "f":
+                (path / place / "view.bin").write_bytes(
+                    f"{item}-{name}".encode()
+                )
+                (path / place / "sub").mkdir()
+                (path / place / "sub" / "depth.bin").write_bytes(b"0")
+        row["label"] = f"items/{index:06d}/label.png"
+        (path / f"items/{index:06d}").mkdir(parents=True, exist_ok=True)
+        (path / row["label"]).write_bytes(b"label")
+        rows.append(row)
+    pd.DataFrame(rows).to_csv(path / "items.csv", index=False)
+    info = {"format_version": 2, "name": path.name, "role": "predict",
+            "target": {"kind": "mask", "entries": ["label"]},
+            "entries": entries, "items": "items.csv"}
+    (path / "dataset.yaml").write_text(yaml.safe_dump(info),
+                                       encoding="utf-8")
+
+    return path
+
+
+@pytest.mark.parametrize("inputs", [["capture"], ["left", "right"]])
+def test_folder_inputs_learned(tmp_path: Path, inputs: list[str]) -> None:
+    """
+    入力がディレクトリの件と, 入力の項目が複数の件で, 書く側と読む側の指紋が
+    一致し, 場所の無い件と空のディレクトリの件は空になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    inputs: list[str]
+        入力の項目の名前
+
+    Returns
+    ----------
+    None
+    """
+    # 学習用と検証用の指紋を書く (場所の無い件と空の件は書かない)
+    dataset = load_items(write_folder_dataset(tmp_path / "data", inputs))
+    out = tmp_path / "bundle"
+    out.mkdir()
+    assert write_item_learned(dataset, out)
+    assert (out / LEARNED_FILE).is_file()
+    known = read_learned(out)
+    assert known is not None
+    assert len(known["train"]) == 2 and len(known["valid"]) == 1
+
+    # データセットを渡したときと同じ読み方で場所を求めて比べる
+    bundle = types.SimpleNamespace(
+        dataset=types.SimpleNamespace(info=dataset.info)
+    )
+    frame = dataset.items.reset_index(drop=True)
+    places = item_places(bundle, tmp_path / "data", frame)
+    assert places is not None
+    splits = learned_files(known, places, [""] * len(frame))
+    assert dict(zip(frame["id"], splits)) == {
+        "a": "train", "b": "train", "c": "valid", "d": "", "e": "", "f": ""
+    }
+
+    # 中身を変えた件は学習に使っていない件
+    (tmp_path / "data" / "items" / "000000" / inputs[0] / "view.bin"
+     ).write_bytes(b"changed")
+    splits = learned_files(known, places, [""] * len(frame))
+    assert splits[0] == "" and splits[1] == "train"
+

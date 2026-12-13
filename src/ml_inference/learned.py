@@ -207,14 +207,25 @@ def file_digest(path: Path) -> bytes:
     ----------
     digest: bytes
         中身の SHA-256 の先頭 16 バイト. ディレクトリは, 中のファイルを
-        相対パスの順に, 相対パス, 大きさ, 中身の順で足したもの
+        相対パスの部品ごとの順に, 相対パス, 大きさ, 中身の順で足したもの
+
+    Raises
+    ----------
+    FileNotFoundError
+        場所が無い場合
+    ValueError
+        中にファイルの無いディレクトリの場合 (空どうしが一致しないように)
     """
     # ファイルの名前と置き場所は混ぜない (場所を変えても同じ件と見分けるため)
+    if not path.exists():
+        raise FileNotFoundError(f"{path} がありません。")
     hasher = hashlib.sha256()
     files = [(None, path)] if path.is_file() else [
         (item.relative_to(path).as_posix(), item)
         for item in sorted(path.rglob("*")) if item.is_file()
     ]
+    if not files:
+        raise ValueError(f"{path} の中にファイルがありません。")
     for relative, file in files:
         if relative is not None:
             hasher.update(relative.encode("utf-8") + b"\x00")
@@ -266,8 +277,8 @@ def write_item_learned(dataset: ItemDataset, directory: Path) -> bool:
     Returns
     ----------
     written: bool
-        書いたか (元のファイルで比べられない項目があるか, 学習用と検証用の
-        件が無ければ書かない)
+        書いたか (元のファイルで比べられない項目があるか, 指紋を取れる
+        学習用と検証用の件が無ければ書かない)
     """
     # 場所は ML-EDA の読み方で求める (データセットの外を指す場所を読まない)
     names = original_inputs(dataset.info)
@@ -286,9 +297,19 @@ def write_item_learned(dataset: ItemDataset, directory: Path) -> bool:
         )
         digests = set()
         for index in range(len(part)):
-            item = part[index]
-            digests.add(files_digest([Path(item[name]) for name in names]))
-        arrays[split] = np.array(sorted(digests), dtype=f"S{DIGEST_BYTES}")
+            # 場所を求められない件, 無い場所, 空のディレクトリは書かない
+            # (読む側の item_places と learned_files と同じ扱い)
+            try:
+                item = part[index]
+                digests.add(
+                    files_digest([Path(item[name]) for name in names])
+                )
+            except (OSError, ValueError):
+                continue
+        if digests:
+            arrays[split] = np.array(
+                sorted(digests), dtype=f"S{DIGEST_BYTES}"
+            )
     if not arrays:
         return False
     np.savez(directory / LEARNED_FILE, **arrays)
@@ -326,7 +347,7 @@ def learned_files(
             continue
         try:
             digest = files_digest(place)
-        except OSError:
+        except (OSError, ValueError):
             splits.append("")
             continue
         splits.append(next(
