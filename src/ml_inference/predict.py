@@ -17,7 +17,9 @@ from ml_inference.calibrate import apply_calibration
 from ml_inference.items import (
     captured, match_channels, prepare_item, restore_size, work_directory
 )
-from ml_inference.learned import learned_splits, read_learned
+from ml_inference.learned import (
+    learned_rows, learned_splits, read_learned, read_learned_columns
+)
 from ml_inference.procedures import (
     get_procedure, make_generator, run_procedure, start_noise
 )
@@ -1962,10 +1964,15 @@ def predict(
     ).start == "given":
         # 文の手順の始まりは渡した番号の並び
         plan.add("items")
+    learned = None
     if "features" in plan:
         sources["features"], found = features_of(bundle, data)
         reasons = [a or b for a, b in zip(reasons, found)]
-    learned = None
+        # 表と時系列は元の行で比べる (比べる列が無いデータでは比べない)
+        compared = read_learned_columns(bundle.dataset.path)
+        known = read_learned(bundle.dataset.path)
+        if compared is not None and known is not None:
+            learned = learned_rows(known, data.frame, compared)
     if "items" in plan:
         items, found = items_of(bundle, data)
         if items is not None:
