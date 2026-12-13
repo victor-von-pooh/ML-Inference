@@ -232,3 +232,41 @@ def test_table_learned_needs_dataset_file(
     assert not (tmp_path / "bundle" / "dataset" / "learned.npz").exists()
     result = predict(tmp_path / "bundle", table_csv)
     assert "learned" not in result.columns
+
+
+def test_table_learned_needs_distinct_rows(tmp_path: Path) -> None:
+    """
+    ID の列が無く値の種類が少ない表は, 指紋で行を見分けられないので,
+    learned の列を足さないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 性別, 等級, 年齢の 3 列の表
+    rng = np.random.default_rng(0)
+    count = 400
+    source = tmp_path / "few.csv"
+    pd.DataFrame({
+        "sex": rng.choice([0, 1], size=count),
+        "grade": rng.choice([1, 2, 3], size=count),
+        "age": rng.integers(1, 30, size=count),
+        "label": rng.choice(["犬", "猫"], size=count),
+    }).to_csv(source, index=False)
+    recipe = {
+        "format_version": 1, "target": "label", "task": "classification",
+        "steps": [], "split": {"method": "random", "valid": 0.2, "seed": 0},
+    }
+    export_dataset(load_data(source), recipe, tmp_path / "dataset")
+    info = load_dataset(tmp_path / "dataset").info
+    spec = flat_spec([len(info["features"])], len(info["classes"]))
+    weights = save_weights(spec, tmp_path / "w.pt")
+    make_bundle(tmp_path / "bundle", spec, tmp_path / "dataset", weights)
+    assert (tmp_path / "bundle" / "dataset" / "learned.npz").exists()
+    result = predict(tmp_path / "bundle", source)
+    assert "learned" not in result.columns

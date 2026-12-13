@@ -8,13 +8,17 @@ from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
-from ml_eda import row_digests
+from ml_eda import LEARNED_FORMAT_VERSION, distinguishable, row_digests
 
 # 推論パッケージの dataset の中に置く指紋のファイル
 LEARNED_FILE = "learned.npz"
 
 # 指紋を取る分割 (学習用と, 学習を止める時点と最良の重みを選んだ検証用)
 LEARNED_SPLITS = ("train", "valid")
+
+# 表の指紋の形のバージョン, 学習用と検証用の行の数, 重なりを除いた指紋の
+# 数を入れる配列の名前 (この順)
+COUNT_KEYS = ("format_version", "rows", "unique")
 
 # 指紋の長さ (SHA-256 の先頭のバイト数)
 DIGEST_BYTES = 16
@@ -177,9 +181,15 @@ def copy_table_learned(dataset_dir: Path, directory: Path) -> bool:
             columns = stored[COLUMNS_KEY] if COLUMNS_KEY in names else None
             digests = [stored[name] for name in LEARNED_SPLITS
                        if name in names]
+            counts = [stored[name] for name in COUNT_KEYS if name in names]
     except (OSError, ValueError):
         return False
     if columns is None or columns.dtype.kind != "U" or not len(columns):
+        return False
+    # 知っている形のバージョンで, 行の数と指紋の数を整数で持つものだけ
+    if len(counts) != len(COUNT_KEYS) or any(
+        count.shape != () or count.dtype.kind not in "iu" for count in counts
+    ) or int(counts[0]) != LEARNED_FORMAT_VERSION:
         return False
     if any(array.dtype != np.dtype(f"S{DIGEST_BYTES}") for array in digests):
         return False
@@ -200,13 +210,20 @@ def read_learned_columns(dataset_dir: Path) -> Optional[list[str]]:
     Returns
     ----------
     columns: Optional[list[str]]
-        比べる列 (ファイルが無いか, 元の行で比べる指紋でなければ None)
+        比べる列 (ファイルが無いか, 元の行で比べる指紋でないか, 指紋で
+        行を見分けられない表 (ML-EDA の distinguishable) なら None)
     """
     path = dataset_dir / LEARNED_FILE
     if not path.is_file():
         return None
     with np.load(path, allow_pickle=False) as stored:
-        if COLUMNS_KEY not in stored.files:
+        if COLUMNS_KEY not in stored.files or any(
+            name not in stored.files for name in COUNT_KEYS
+        ):
+            return None
+        # ID の列が無く値の種類が少ない表は, 新しい行の多くが学習に使った
+        # 行と同じ指紋になるので, 学習に使った行を知らせない
+        if not distinguishable(int(stored["rows"]), int(stored["unique"])):
             return None
         columns = [str(name) for name in stored[COLUMNS_KEY]]
 
