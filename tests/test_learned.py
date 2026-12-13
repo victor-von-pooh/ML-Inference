@@ -8,6 +8,9 @@ from ml_eda import export_dataset, load_data, load_dataset, load_recipe
 from ml_eda.pipeline import ROW_COLUMN, SPLIT_COLUMN, apply_recipe
 
 from ml_inference import make_bundle, predict
+from ml_inference.learned import (
+    LEARNED_FILE, LEARNED_FORMAT_VERSION, read_learned_columns
+)
 
 # 画像の読み書き (任意の依存. 無い環境では画像のテストを飛ばす)
 Image = pytest.importorskip("PIL.Image")
@@ -270,3 +273,29 @@ def test_table_learned_needs_distinct_rows(tmp_path: Path) -> None:
     assert (tmp_path / "bundle" / "dataset" / "learned.npz").exists()
     result = predict(tmp_path / "bundle", source)
     assert "learned" not in result.columns
+
+
+def test_read_learned_columns_checks_version(tmp_path: Path) -> None:
+    """
+    推論パッケージを作った後に指紋の作り方が変わったときは, 比べる列を
+    返さない (全ての行を黙って学習に使っていないとしない) ことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 知っている版なら比べる列を返し, 知らない版なら返さない
+    for version, expected in ((LEARNED_FORMAT_VERSION, ["a"]), (99, None)):
+        np.savez(
+            tmp_path / LEARNED_FILE, columns=np.array(["a"]),
+            format_version=np.array(version), rows=np.array(10),
+            unique=np.array(10),
+            digests=np.array([b"0" * 16] * 10, dtype="S16"),
+        )
+        assert read_learned_columns(tmp_path) == expected

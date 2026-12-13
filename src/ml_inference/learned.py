@@ -210,8 +210,9 @@ def read_learned_columns(dataset_dir: Path) -> Optional[list[str]]:
     Returns
     ----------
     columns: Optional[list[str]]
-        比べる列 (ファイルが無いか, 元の行で比べる指紋でないか, 指紋で
-        行を見分けられない表 (ML-EDA の distinguishable) なら None)
+        比べる列 (ファイルが無いか, 元の行で比べる指紋でないか, 知らない
+        format_version か, 指紋で行を見分けられない表 (ML-EDA の
+        distinguishable) なら None)
     """
     path = dataset_dir / LEARNED_FILE
     if not path.is_file():
@@ -220,6 +221,10 @@ def read_learned_columns(dataset_dir: Path) -> Optional[list[str]]:
         if COLUMNS_KEY not in stored.files or any(
             name not in stored.files for name in COUNT_KEYS
         ):
+            return None
+        # 推論パッケージを作った後に ML-EDA を新しくすると, 指紋の作り方が
+        # 変わり, 全ての行が黙って一致しなくなるので比べない
+        if int(stored["format_version"]) != LEARNED_FORMAT_VERSION:
             return None
         # ID の列が無く値の種類が少ない表は, 新しい行の多くが学習に使った
         # 行と同じ指紋になるので, 学習に使った行を知らせない
