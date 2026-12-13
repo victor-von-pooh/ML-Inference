@@ -127,7 +127,7 @@ def forecast(
     Returns
     ----------
     result: pd.DataFrame
-        predict の表に, step (何段目の予測か. 先の行でなければ欠損) を
+        predict の表に, step (何期先の予測か. 先の行でなければ欠損) を
         足した表. 先の行の目的の列には予測した値が入る. 先の行の目印は
         result.attrs["ahead"] (行ごとの真偽値)
 
@@ -139,14 +139,14 @@ def forecast(
     # 読み込みと, 数の目的の列
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
-    bundle.require_column("何段も先の予測")
+    bundle.require_column("何期も先の予測")
     if bundle.task == "classification":
-        raise ValueError("何段も先の予測は、回帰と予測の推論パッケージだけです。")
-    refuse_preprocessed(source, "何段も先の予測")
+        raise ValueError("何期も先の予測は、回帰と予測の推論パッケージだけです。")
+    refuse_preprocessed(source, "何期も先の予測")
     if lead_step(bundle) is not None:
         raise ValueError(
             f"「{STEP_NAMES['lead']}」の手順があるデータセットの推論パッケージ"
-            "では、何段も先の予測は使えません。予測は既に決める時点から "
+            "では、何期も先の予測は使えません。予測は既に決める時点から "
             f"{lead_step(bundle)['horizon']} 期先の値です。"
         )
     data = read_source(bundle, source, options)
@@ -197,7 +197,7 @@ def advance(
     future: np.ndarray, recursive: bool, batch_size: int, device: str
 ) -> tuple[pd.DataFrame, np.ndarray]:
     """
-    先の行を系列ごとに 1 段ずつ予測して, 目的の列に入れる関数
+    先の行を系列ごとに 1 期ずつ予測して, 目的の列に入れる関数
 
     Parameters
     ----------
@@ -221,7 +221,7 @@ def advance(
     Returns
     ----------
     result: tuple[pd.DataFrame, np.ndarray]
-        最後の予測の表と, 行ごとの何段目か
+        最後の予測の表と, 行ごとの何期先か
     """
     # 過去の値を使わない推論パッケージは 1 回の予測
     table = predict(bundle, frame, None, batch_size, device)

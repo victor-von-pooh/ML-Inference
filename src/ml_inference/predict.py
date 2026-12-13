@@ -2393,8 +2393,8 @@ def uncertainty_summary(uncertainty: Optional[dict]) -> Optional[dict]:
     ----------
     summary: Optional[dict]
         split, rows, kind, measured_at, coverage, ece, restorable
-        (作ったときの記録に戻せるか), horizon と steps_measured (段ごとの
-        予測誤差を測った段の数と, 測れた最も先の段), groups (予測誤差を種類
+        (作ったときの記録に戻せるか), horizon と steps_measured (期ごとの
+        予測誤差を測った期の数と, 測れた最も先の期), groups (予測誤差を種類
         ごとに測った列と種類の数. 測っていなければ None). 記録が無ければ
         None
     """
@@ -2497,7 +2497,7 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
     ----------
     description: dict
         名前, 種類, タスク, 目的の列, クラス, 学習に使う列, 読み込み,
-        前処理の手順, モデルの入力, 実験, 結論の既定値, 何段も先まで
+        前処理の手順, モデルの入力, 実験, 結論の既定値, 何期も先まで
         予測できるか, 実験の記録との比べ, 予測誤差の記録の要約, 注意
     """
     # 画面が推論パッケージを選ぶときに要ること (バージョン 2 のデータセットの target は

@@ -569,27 +569,27 @@ def row_quantiles(
 ) -> tuple[np.ndarray, bool, dict]:
     """
     行ごとの予測誤差の分位点を返す関数 (行の種類ごとに測ってあればその種類の
-    予測誤差. 何段も先の予測の行は, 測ってあればその段の予測誤差)
+    予測誤差. 何期も先の予測の行は, 測ってあればその期の予測誤差)
 
     Parameters
     ----------
     bundle: Bundle
         推論の推論パッケージ
     frame: pd.DataFrame
-        予測の表 (何段も先の予測は step の列を持つ)
+        予測の表 (何期も先の予測は step の列を持つ)
     quantiles: np.ndarray
-        1 段目 (全ての行) の予測誤差の 1 % から 99 % の分位点
+        1 期先 (全ての行) の予測誤差の 1 % から 99 % の分位点
 
     Returns
     ----------
     result: tuple[np.ndarray, bool, dict]
-        (行の数, 99) の分位点と, 段ごとの予測誤差を使った行があるかと,
+        (行の数, 99) の分位点と, 期ごとの予測誤差を使った行があるかと,
         種類ごとの予測誤差の当て方 (group_quantiles の結果)
     """
-    # 種類ごとの予測誤差の後に, 2 段目より先の行は段ごとの予測誤差 (段ごとの
-    # 記録は種類で分けない). 1 段目は全ての行で測った記録のまま (段ごとの
-    # 1 段目は予測を始めた時刻の行だけで少ない). 測った段より先は, 測った
-    # 中で最も先の段
+    # 種類ごとの予測誤差の後に, 2 期先以降の行は期ごとの予測誤差 (期ごとの
+    # 記録は種類で分けない). 1 期先は全ての行で測った記録のまま (期ごとの
+    # 1 期先は予測を始めた時刻の行だけで少ない). 測った期より先は, 測った
+    # 中で最も先の期
     rows = np.tile(quantiles, (len(frame), 1))
     grouped = group_quantiles(bundle, frame, rows)
     steps = (bundle.info.get("uncertainty") or {}).get("steps") or {}
@@ -666,7 +666,7 @@ def group_notes(grouped: dict) -> list[str]:
 
 def max_step(uncertainty: dict) -> int:
     """
-    段ごとの予測誤差を測れた最も先の段を返す関数
+    期ごとの予測誤差を測れた最も先の期を返す関数
 
     Parameters
     ----------
@@ -676,9 +676,9 @@ def max_step(uncertainty: dict) -> int:
     Returns
     ----------
     step: int
-        段 (測れていなければ 0)
+        期 (測れていなければ 0)
     """
-    # rows 以外の段の名前
+    # rows 以外の期の名前
     steps = uncertainty.get("steps") or {}
     step = max((int(k) for k in steps if k != "rows"), default=0)
 
@@ -1257,7 +1257,7 @@ def caveats(
             f"予測誤差と確率の当たり具合は {rows} 行だけで測ったので粗い。"
         )
 
-    # 量: 1 期間, 予測誤差の記録, 打ち切られた需要, 何段も先の予測
+    # 量: 1 期間, 予測誤差の記録, 打ち切られた需要, 何期も先の予測
     if kind == "quantity":
         notes.append(
             "量は次の 1 期間の需要に対するもの (届くまでの日数、発注の周期、"
@@ -1306,15 +1306,15 @@ def caveats(
             pd.to_numeric(prediction["step"], errors="coerce") > 1
         ).any():
             notes.append(
-                "2 段目より先の予測には、段ごとに測った予測誤差を当てた ("
-                f"{max_step(uncertainty)} 段まで。それより先は最も先の段の"
+                "2 期先以降の予測には、期ごとに測った予測誤差を当てた ("
+                f"{max_step(uncertainty)} 期先まで。それより先は最も先の期の"
                 "予測誤差"
-                + ("。段ごとの予測誤差は種類で分けない"
+                + ("。期ごとの予測誤差は種類で分けない"
                    if (summary.get("by_group") or {}).get("grouped") else "")
                 + ")。"
                 if summary.get("by_step") else
-                "2 段目より先の予測にも 1 つ先の予測誤差を当てている (先の段"
-                "ほど予測誤差は大きく、量は少なめ)。実績で段ごとの予測誤差を"
+                "2 期先以降の予測にも 1 つ先の予測誤差を当てている (先の期"
+                "ほど予測誤差は大きく、量は少なめ)。実績で期ごとの予測誤差を"
                 "測り直せる。"
             )
         return notes

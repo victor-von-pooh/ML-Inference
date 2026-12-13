@@ -271,7 +271,7 @@ def walk_bundle(tmp_path: Path) -> tuple[Path, pd.DataFrame]:
     result: tuple[Path, pd.DataFrame]
         推論パッケージのディレクトリと, 元のデータ
     """
-    # k 段先のエラーの広がりは 1 段先の √k 倍
+    # k 期先のエラーの広がりは 1 期先の √k 倍
     rng = np.random.default_rng(0)
     days = pd.date_range("2025-01-01", periods=200).strftime("%Y-%m-%d")
     walks = [500 + np.cumsum(rng.normal(0, 5, 200)) for _ in range(2)]
@@ -306,7 +306,7 @@ def walk_bundle(tmp_path: Path) -> tuple[Path, pd.DataFrame]:
 
 def test_remeasure_steps(tmp_path: Path) -> None:
     """
-    何段も先の予測誤差を段ごとに測り, 先の段ほど広く, 量の判断がその段の
+    何期も先の予測誤差を期ごとに測り, 先の期ほど広く, 量の判断がその期の
     予測誤差を使うことを確かめる関数
 
     Parameters
@@ -318,7 +318,7 @@ def test_remeasure_steps(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 後ろ 100 日で, 5 段先まで
+    # 後ろ 100 日で, 5 期先まで
     path, frame = walk_bundle(tmp_path)
     count = (pd.to_datetime(frame["date"]) >= "2025-04-11").to_numpy()
     result = remeasure(path, frame, count=count, horizon=5)
@@ -327,9 +327,9 @@ def test_remeasure_steps(tmp_path: Path) -> None:
     assert set(steps) == {"rows", "1", "2", "3", "4", "5"}
     width = {k: steps[k][89] - steps[k][9] for k in ("1", "5")}
     assert width["5"] > 1.5 * width["1"]
-    assert any("何段も先の予測誤差" in s for s in result["sentences"])
+    assert any("何期も先の予測誤差" in s for s in result["sentences"])
 
-    # 先の 5 日を予測して 9 : 1 で置くと, 5 段目は段ごとの予測誤差で多め
+    # 先の 5 日を予測して 9 : 1 で置くと, 5 期先は期ごとの予測誤差で多め
     future = pd.DataFrame({
         "date": np.repeat(pd.date_range("2025-07-20", periods=5).strftime(
             "%Y-%m-%d"
@@ -344,14 +344,14 @@ def test_remeasure_steps(tmp_path: Path) -> None:
     assert decided["summary"]["by_step"] is True
     gap = decided["frame"]["level"] - rows["prediction"]
     assert gap[rows["step"] == 5].mean() > gap[rows["step"] == 1].mean()
-    assert any("段ごとに測った予測誤差" in n for n in decided["notes"])
+    assert any("期ごとに測った予測誤差" in n for n in decided["notes"])
     empty = decide(bundle, rows.head(0), decision)
     assert "決められる行がありません" in empty["sentences"][0]
     skipped = rows.head(3).assign(status="skipped")
     assert "決められる行" in decide(bundle, skipped, decision)["sentences"][0]
 
-    # 店ごとの予測誤差と段ごとの予測誤差を一緒に測ると, 1 段目の行は店ごと,
-    # 2 段目より先は段ごと (店で分けない)
+    # 店ごとの予測誤差と期ごとの予測誤差を一緒に測ると, 1 期先の行は店ごと,
+    # 2 期先以降は期ごと (店で分けない)
     both = remeasure(path, frame, count=count, horizon=5, groups="s")
     assert set(both["uncertainty"]["groups"]["values"]) == {"a", "b"}
     assert set(both["uncertainty"]["steps"]) == set(steps)
@@ -368,7 +368,7 @@ def test_remeasure_steps(tmp_path: Path) -> None:
             rows["step"][row] == 1
         ) else record["steps"][str(int(rows["step"][row]))]
         assert np.allclose(grid[row], want)
-    assert any("段ごとの予測誤差は種類で分けない" in n for n in mixed["notes"])
+    assert any("期ごとの予測誤差は種類で分けない" in n for n in mixed["notes"])
 
     # 使えない場合
     with pytest.raises(ValueError, match="2 以上"):
