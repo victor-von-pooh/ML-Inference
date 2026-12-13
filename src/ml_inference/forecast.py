@@ -3,7 +3,7 @@ from typing import Optional, Union
 
 import numpy as np
 import pandas as pd
-from ml_eda import Data
+from ml_eda import STEP_NAMES, Data
 
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.predict import (
@@ -145,7 +145,7 @@ def forecast(
     refuse_preprocessed(source, "何段も先の予測")
     if lead_step(bundle) is not None:
         raise ValueError(
-            "「目的変数を先へずらす」の手順があるデータセットの推論パッケージ"
+            f"「{STEP_NAMES['lead']}」の手順があるデータセットの推論パッケージ"
             "では、何段も先の予測は使えません。予測は既に決める時点から "
             f"{lead_step(bundle)['horizon']} 期先の値です。"
         )

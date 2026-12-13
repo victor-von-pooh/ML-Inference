@@ -3,7 +3,9 @@ from pathlib import Path
 from typing import Any, Optional, Union
 
 import torch
-from ml_eda import Dataset, export_dataset, load_data, load_dataset
+from ml_eda import (
+    STEP_NAMES, Dataset, export_dataset, load_data, load_dataset
+)
 from ml_modelcontrol import build_model
 from torch import nn, optim
 
@@ -49,8 +51,8 @@ def sample_spec(dataset: Dataset, outputs: int) -> dict[str, Any]:
         )
         if vocabulary is None:
             raise ValueError(
-                "文の見本には、1 件ごとの前処理の「語彙の作成とトークン化」"
-                "の手順が必要です。"
+                "文の見本には、1 件ごとの前処理の"
+                f"「{STEP_NAMES['vocabulary']}」の手順が必要です。"
             )
         nodes: dict[str, Any] = {
             "bag": {"unit": "nn.EmbeddingBag",
