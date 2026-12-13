@@ -85,6 +85,10 @@ def test_unused_columns(tmp_path: Path) -> None:
     assert unused_columns(
         bundle_of(bundle), ["date", "temp", "rain", "memo", "other"]
     ) == ["memo", "other"]
+    # 学習の手順が作った特徴量の列 (過去の値の列) は使った列
+    assert unused_columns(
+        bundle_of(bundle), ["date", "rain", "rain_lag1", "other"]
+    ) == ["other"]
     result = infer(bundle, frame.assign(other=0))
     assert result["unused_columns"] == ["memo", "other"]
     write_result(result, tmp_path / "result")
