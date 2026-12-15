@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import torch
 from ml_eda import load_data
+from ml_modelcontrol import LICENSE_STATUS_NAMES
 from torch import nn
 
 from ml_inference.sentences import inner
@@ -39,13 +40,6 @@ LICENSE_KEYS = (
     "source", "url"
 )
 
-# ライセンスの分類の言い方 (ML-ModelControl の pretrained_info と同じ)
-STATUS_TEXT = {
-    "commercial": "商用で使える",
-    "noncommercial": "商用で使えない",
-    "unknown": "商用で使えるか分からない",
-}
-
 
 def ready_license(info: dict) -> dict:
     """
@@ -68,7 +62,7 @@ def ready_license(info: dict) -> dict:
     """
     # 分類の分からないものは unknown, 警告は商用で使えるもの以外
     license = {key: info.get(key) for key in LICENSE_KEYS}
-    if license["status"] not in STATUS_TEXT:
+    if license["status"] not in LICENSE_STATUS_NAMES:
         license["status"] = "unknown"
     if not isinstance(license["alert"], bool):
         license["alert"] = license["status"] != "commercial"
@@ -77,7 +71,7 @@ def ready_license(info: dict) -> dict:
     if license["alert"] and not license["message"]:
         license["message"] = (
             f"ライセンス: {license['license'] or '不明'} "
-            f"({STATUS_TEXT[license['status']]})。配布元のページで条件を"
+            f"({LICENSE_STATUS_NAMES[license['status']]})。配布元のページで条件を"
             "確認する。"
         )
 
