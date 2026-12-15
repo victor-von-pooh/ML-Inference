@@ -340,7 +340,7 @@ def test_mask_bundle(tmp_path: Path, masks: dict) -> None:
 def test_mask_bundle_learned(tmp_path: Path, masks: dict) -> None:
     """
     画像と領域の推論パッケージが, 学習に使った件を入力の元のファイルの中身で
-    見分け, 予測の表の learned の列で知らせることを確かめる関数
+    見分け, 予測の表の learned の列で示すことを確かめる関数
 
     Parameters
     ----------

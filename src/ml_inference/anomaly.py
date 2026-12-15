@@ -60,7 +60,7 @@ ANOMALY_KEYS = ("scorer", "recipe", "score", "features", "id", "input",
 # 推論パッケージを作るときに再構成を確かめる 0 の行の数
 PROBE_ROWS = 2
 
-# 実験の度合いと同じとみなす差 (絶対と相対) と, 知らせる一致の割合の下限
+# 実験の度合いと同じとみなす差 (絶対と相対) と, 通知する一致の割合の下限
 ABSOLUTE_GAP = 1e-6
 RELATIVE_GAP = 1e-4
 AGREEMENT = 0.99

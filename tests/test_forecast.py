@@ -228,7 +228,7 @@ def test_short_history_reason(tmp_path: Path) -> None:
     torch.save(build_model(spec).state_dict(), tmp_path / "w.pt")
     make_bundle(tmp_path / "bundle", spec, tmp_path / "ds", tmp_path / "w.pt")
 
-    # 系列ごとの始めの 3 日は, 前の 3 日分の行を足すように知らせる
+    # 系列ごとの始めの 3 日は, 前の 3 日分の行を足すよう伝える
     result = predict(tmp_path / "bundle", frame)
     short = result["reason"].str.contains("前の 3 日分の行も一緒に", na=False)
     assert list(result.index[short]) == [0, 1, 2, 20, 21, 22]

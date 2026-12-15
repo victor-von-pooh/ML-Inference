@@ -43,7 +43,7 @@ def write_images(root: Path) -> None:
 def test_learned_items(tmp_path: Path) -> None:
     """
     画像の推論パッケージが, 学習用と検証用の分割の件を learned の列で
-    知らせ, テスト用と新しい件は空にすることを確かめる関数
+    示し, テスト用と新しい件は空にすることを確かめる関数
 
     Parameters
     ----------
@@ -68,7 +68,7 @@ def test_learned_items(tmp_path: Path) -> None:
     make_bundle(tmp_path / "bundle", spec, tmp_path / "ds", weights)
     assert (tmp_path / "bundle" / "dataset" / "learned.npz").is_file()
 
-    # 元のフォルダと新しい画像を推論すると, 分割ごとの件の数だけ知らせる
+    # 元のフォルダと新しい画像を推論すると, 分割ごとの件の数だけ示す
     fresh = tmp_path / "pets" / "light" / "new.png"
     Image.fromarray(np.full((8, 8, 3), 210, np.uint8)).save(fresh)
     result = predict(tmp_path / "bundle", tmp_path / "pets")
@@ -86,7 +86,7 @@ def test_learned_items(tmp_path: Path) -> None:
 
 def test_learned_texts(tmp_path: Path) -> None:
     """
-    文の推論パッケージが, 学習に使った文を learned の列で知らせることを
+    文の推論パッケージが, 学習に使った文を learned の列で示すことを
     確かめる関数
 
     Parameters
@@ -144,7 +144,7 @@ def test_table_learned(
 ) -> None:
     """
     表の推論パッケージは元の行の指紋を持ち, 学習用と検証用に入った行を
-    learned の列で知らせ, 比べる列の無いデータでは列を足さないことを
+    learned の列で示し, 比べる列の無いデータでは列を足さないことを
     確かめる関数
 
     Parameters

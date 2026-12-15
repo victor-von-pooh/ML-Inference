@@ -144,7 +144,7 @@ def learned_splits(
     splits: list[str]
         行ごとの分割の名前 (学習に使っていない件と比べない件は空の文字)
     """
-    # 学習用を先に見る (両方にある件は学習用として知らせる)
+    # 学習用を先に見る (両方にある件は学習用として示す)
     splits = []
     for index, reason in enumerate(reasons):
         if reason:
@@ -339,7 +339,7 @@ def learned_files(
     splits: list[str]
         件ごとの分割の名前 (学習に使っていない件と比べない件は空の文字)
     """
-    # 学習用を先に見る (両方にある件は学習用として知らせる)
+    # 学習用を先に見る (両方にある件は学習用として示す)
     splits = []
     for place, reason in zip(paths, reasons):
         if reason or place is None:
@@ -431,7 +431,7 @@ def read_learned_columns(dataset_dir: Path) -> Optional[list[str]]:
         if int(stored["format_version"]) != LEARNED_FORMAT_VERSION:
             return None
         # ID の列が無く値の種類が少ない表は, 新しい行の多くが学習に使った
-        # 行と同じ指紋になるので, 学習に使った行を知らせない
+        # 行と同じ指紋になるので, 学習に使った行を示さない
         if not distinguishable(int(stored["rows"]), int(stored["unique"])):
             return None
         columns = [str(name) for name in stored[COLUMNS_KEY]]
@@ -462,7 +462,7 @@ def learned_rows(
     """
     if any(name not in frame.columns for name in columns):
         return None
-    # 学習用を先に見る (両方にある行は学習用として知らせる). 指紋の作り方は
+    # 学習用を先に見る (両方にある行は学習用として示す). 指紋の作り方は
     # 書き出し (ML-EDA) と同じ関数
     splits = [
         next((name for name in LEARNED_SPLITS

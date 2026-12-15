@@ -2309,7 +2309,7 @@ def make_bundle(
                                  "名前ではありません。")
             shutil.copy(data_dir / recipe_name,
                         writing / "dataset" / recipe_name)
-            # 学習に使った件の指紋 (推論で学習に使った件を知らせるため).
+            # 学習に使った件の指紋 (推論で学習に使った件を示すため).
             # 画像などは前処理の後の件で, 列を予測する表と時系列は元の行で
             # 比べる
             written = write_learned(full, writing / "dataset")
