@@ -1,56 +1,153 @@
-from importlib import metadata
+from importlib import import_module, metadata
+from importlib.util import find_spec
+import sys
+import types
+from typing import TYPE_CHECKING, Any
 
-from ml_inference.anomaly import make_anomaly_bundle
-from ml_inference.baseline import (
-    BASELINE_TYPES, check_baseline, current_from_baseline
-)
-from ml_inference.bundle import (
-    BUNDLE_FORMAT_VERSION, FORMS, ROLES, Bundle, load_bundle, make_bundle,
-    make_ready_bundle
-)
-from ml_inference.conclude import (
-    NO_PREDICTION, RULE_KEYS, UNDECIDED, check_rules, conclude,
-    conclude_outputs, origin_sentence, summary_sentences
-)
-from ml_inference.decision import (
-    GUARD_COUNTS, GUARD_PER_PERIOD, GUARD_UNCOUNTED, backtest,
-    check_decision, decide
-)
-from ml_inference.demand import make_demand_bundle
-from ml_inference.explain import explain, explain_rows
-from ml_inference.forecast import forecast
-from ml_inference.future import (
-    blank_future, future_rows, lag_columns, newest_lag, time_keys
-)
-from ml_inference.grouping import (
-    group_far, group_representatives, group_summary, make_group_bundle
-)
-from ml_inference.items import POINT_KINDS, backproject, describe_items
-from ml_inference.names import FORM_NAMES, SPLIT_NAMES
-from ml_inference.policy import (
-    POLICY_FORMAT_VERSION, GuardedPolicy, apply_guards, load_policy,
-    read_policy_spec
-)
-from ml_inference.predict import (
-    OK, SKIPPED, describe_bundle, predict, read_source, target_of,
-    unused_columns
-)
-from ml_inference.price import make_price_bundle
-from ml_inference.procedures import (
-    PROCEDURES, get_procedure, make_generator, procedure_options,
-    register_procedure, run_procedure, start_noise
-)
-from ml_inference.ranking import make_rank_bundle, rank_metrics
-from ml_inference.ready import READY_LIBRARIES
-from ml_inference.remeasure import remeasure, restore_uncertainty
-from ml_inference.result import (
-    RESULT_FORMAT_VERSION, artifact_path, infer, read_result, write_result
-)
-from ml_inference.reviews import read_reviews, record_review
-from ml_inference.samples import make_sample_bundle
-from ml_inference.search import make_search_bundle
-from ml_inference.units import UnregisteredUnitError, register_units
-from ml_inference.uplift import make_uplift_bundle
+# 型の検査と IDE が定義に飛べるように, 公開の名前を読む (動かすときは
+# 読まない)
+if TYPE_CHECKING:
+    from ml_inference.anomaly import make_anomaly_bundle
+    from ml_inference.baseline import (
+        BASELINE_TYPES, check_baseline, current_from_baseline
+    )
+    from ml_inference.bundle import (
+        BUNDLE_FORMAT_VERSION, FORMS, ROLES, Bundle, load_bundle, make_bundle,
+        make_ready_bundle
+    )
+    from ml_inference.conclude import (
+        NO_PREDICTION, RULE_KEYS, UNDECIDED, check_rules, conclude,
+        conclude_outputs, origin_sentence, summary_sentences
+    )
+    from ml_inference.decision import (
+        GUARD_COUNTS, GUARD_PER_PERIOD, GUARD_UNCOUNTED, backtest,
+        check_decision, decide
+    )
+    from ml_inference.demand import make_demand_bundle
+    from ml_inference.explain import explain, explain_rows
+    from ml_inference.forecast import forecast
+    from ml_inference.future import (
+        blank_future, future_rows, lag_columns, newest_lag, time_keys
+    )
+    from ml_inference.grouping import (
+        group_far, group_representatives, group_summary, make_group_bundle
+    )
+    from ml_inference.items import POINT_KINDS, backproject, describe_items
+    from ml_inference.names import (
+        BUNDLE_KIND_NAMES, FORM_NAMES, SCORE_NAMES, SPLIT_NAMES
+    )
+    from ml_inference.policy import (
+        POLICY_FORMAT_VERSION, GuardedPolicy, apply_guards, load_policy,
+        read_policy_spec
+    )
+    from ml_inference.predict import (
+        OK, SKIPPED, describe_bundle, predict, read_source, target_of,
+        unused_columns
+    )
+    from ml_inference.price import make_price_bundle
+    from ml_inference.procedures import (
+        PROCEDURES, get_procedure, make_generator, procedure_options,
+        register_procedure, run_procedure, start_noise
+    )
+    from ml_inference.ranking import make_rank_bundle, rank_metrics
+    from ml_inference.ready import READY_LIBRARIES
+    from ml_inference.remeasure import remeasure, restore_uncertainty
+    from ml_inference.result import (
+        RESULT_FORMAT_VERSION, artifact_path, infer, read_result, write_result
+    )
+    from ml_inference.reviews import read_reviews, record_review
+    from ml_inference.samples import make_sample_bundle
+    from ml_inference.search import make_search_bundle
+    from ml_inference.units import UnregisteredUnitError, register_units
+    from ml_inference.uplift import make_uplift_bundle
+
+# 公開の名前と, その名前を持つモジュール. 読むのは初めて使うとき
+# (名前の表 (ml_inference.names) だけを使う画面のアプリが, PyTorch を
+# 読まずに使えるように)
+SOURCES = {
+    "make_anomaly_bundle": "ml_inference.anomaly",
+    "BASELINE_TYPES": "ml_inference.baseline",
+    "check_baseline": "ml_inference.baseline",
+    "current_from_baseline": "ml_inference.baseline",
+    "BUNDLE_FORMAT_VERSION": "ml_inference.bundle",
+    "FORMS": "ml_inference.bundle",
+    "ROLES": "ml_inference.bundle",
+    "Bundle": "ml_inference.bundle",
+    "load_bundle": "ml_inference.bundle",
+    "make_bundle": "ml_inference.bundle",
+    "make_ready_bundle": "ml_inference.bundle",
+    "NO_PREDICTION": "ml_inference.conclude",
+    "RULE_KEYS": "ml_inference.conclude",
+    "UNDECIDED": "ml_inference.conclude",
+    "check_rules": "ml_inference.conclude",
+    "conclude": "ml_inference.conclude",
+    "conclude_outputs": "ml_inference.conclude",
+    "origin_sentence": "ml_inference.conclude",
+    "summary_sentences": "ml_inference.conclude",
+    "GUARD_COUNTS": "ml_inference.decision",
+    "GUARD_PER_PERIOD": "ml_inference.decision",
+    "GUARD_UNCOUNTED": "ml_inference.decision",
+    "backtest": "ml_inference.decision",
+    "check_decision": "ml_inference.decision",
+    "decide": "ml_inference.decision",
+    "make_demand_bundle": "ml_inference.demand",
+    "explain": "ml_inference.explain",
+    "explain_rows": "ml_inference.explain",
+    "forecast": "ml_inference.forecast",
+    "blank_future": "ml_inference.future",
+    "future_rows": "ml_inference.future",
+    "lag_columns": "ml_inference.future",
+    "newest_lag": "ml_inference.future",
+    "time_keys": "ml_inference.future",
+    "group_far": "ml_inference.grouping",
+    "group_representatives": "ml_inference.grouping",
+    "group_summary": "ml_inference.grouping",
+    "make_group_bundle": "ml_inference.grouping",
+    "POINT_KINDS": "ml_inference.items",
+    "backproject": "ml_inference.items",
+    "describe_items": "ml_inference.items",
+    "BUNDLE_KIND_NAMES": "ml_inference.names",
+    "FORM_NAMES": "ml_inference.names",
+    "SCORE_NAMES": "ml_inference.names",
+    "SPLIT_NAMES": "ml_inference.names",
+    "POLICY_FORMAT_VERSION": "ml_inference.policy",
+    "GuardedPolicy": "ml_inference.policy",
+    "apply_guards": "ml_inference.policy",
+    "load_policy": "ml_inference.policy",
+    "read_policy_spec": "ml_inference.policy",
+    "OK": "ml_inference.predict",
+    "SKIPPED": "ml_inference.predict",
+    "describe_bundle": "ml_inference.predict",
+    "predict": "ml_inference.predict",
+    "read_source": "ml_inference.predict",
+    "target_of": "ml_inference.predict",
+    "unused_columns": "ml_inference.predict",
+    "make_price_bundle": "ml_inference.price",
+    "PROCEDURES": "ml_inference.procedures",
+    "get_procedure": "ml_inference.procedures",
+    "make_generator": "ml_inference.procedures",
+    "procedure_options": "ml_inference.procedures",
+    "register_procedure": "ml_inference.procedures",
+    "run_procedure": "ml_inference.procedures",
+    "start_noise": "ml_inference.procedures",
+    "make_rank_bundle": "ml_inference.ranking",
+    "rank_metrics": "ml_inference.ranking",
+    "READY_LIBRARIES": "ml_inference.ready",
+    "remeasure": "ml_inference.remeasure",
+    "restore_uncertainty": "ml_inference.remeasure",
+    "RESULT_FORMAT_VERSION": "ml_inference.result",
+    "artifact_path": "ml_inference.result",
+    "infer": "ml_inference.result",
+    "read_result": "ml_inference.result",
+    "write_result": "ml_inference.result",
+    "read_reviews": "ml_inference.reviews",
+    "record_review": "ml_inference.reviews",
+    "make_sample_bundle": "ml_inference.samples",
+    "make_search_bundle": "ml_inference.search",
+    "UnregisteredUnitError": "ml_inference.units",
+    "register_units": "ml_inference.units",
+    "make_uplift_bundle": "ml_inference.uplift"
+}
 
 try:
     __version__ = metadata.version("ml-inference")
@@ -60,6 +157,7 @@ except metadata.PackageNotFoundError:
 __all__ = [
     "BASELINE_TYPES",
     "BUNDLE_FORMAT_VERSION",
+    "BUNDLE_KIND_NAMES",
     "Bundle",
     "FORMS",
     "FORM_NAMES",
@@ -76,6 +174,7 @@ __all__ = [
     "RESULT_FORMAT_VERSION",
     "RULE_KEYS",
     "ROLES",
+    "SCORE_NAMES",
     "SKIPPED",
     "SPLIT_NAMES",
     "UNDECIDED",
@@ -139,3 +238,87 @@ __all__ = [
     "unused_columns",
     "write_result",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    """
+    公開の名前を, 初めて使うときにその名前を持つモジュールから読む関数
+
+    Parameters
+    ----------
+    name: str
+        名前
+
+    Returns
+    ----------
+    value: Any
+        名前の値
+    """
+    # 公開の名前でなければサブモジュール (ml_inference.ranking.X のように
+    # 属性で読む書き方を, 全てを読んでいた頃と同じく使えるように). どちらでも
+    # なければ属性の無いエラー
+    if name in SOURCES:
+        value = getattr(import_module(SOURCES[name]), name)
+    elif find_spec(f"{__name__}.{name}") is not None:
+        value = import_module(f"{__name__}.{name}")
+    else:
+        raise AttributeError(
+            f"ml_inference に {name} という名前はありません。"
+        )
+
+    return value
+
+
+def __dir__() -> list[str]:
+    """
+    パッケージの名前の一覧 (読み込み済みの名前と公開の名前) を返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    names: list[str]
+        名前の一覧
+    """
+    names = sorted(set(globals()) | set(SOURCES))
+
+    return names
+
+
+class Package(types.ModuleType):
+    def __getattribute__(self, name: str) -> Any:
+        """
+        関数と同じ名前のサブモジュール (predict など) を読んだ後も, その名前で
+        関数を返す関数
+
+        サブモジュールを読むと, import の仕組みがパッケージの同じ名前に
+        サブモジュールを置くため. 置いてある値がそのサブモジュールのときだけ
+        関数に替え, 他の値 (mock.patch や monkeypatch で差し替えた関数など)
+        はそのまま返す
+
+        Parameters
+        ----------
+        name: str
+            名前
+
+        Returns
+        ----------
+        value: Any
+            名前の値
+        """
+        value = super(Package, self).__getattribute__(name)
+        if name in SHADOWED and isinstance(value, types.ModuleType):
+            value = getattr(value, name)
+
+        return value
+
+
+# 公開の名前のうち, それを持つサブモジュールと同じ名前のもの
+SHADOWED = frozenset(
+    name for name, module in SOURCES.items()
+    if module == f"{__name__}.{name}"
+)
+
+sys.modules[__name__].__class__ = Package

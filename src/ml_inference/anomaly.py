@@ -20,7 +20,7 @@ from ml_inference.bundle import (
 )
 from ml_inference.conclude import NO_PREDICTION, is_number, plain
 from ml_inference.grouping import read_table
-from ml_inference.names import SPLIT_NAMES
+from ml_inference.names import SCORE_NAMES, SPLIT_NAMES
 from ml_inference.sentences import inner
 from ml_inference.units import check_units
 
@@ -32,10 +32,6 @@ EVALUATION_FILE = "evaluations/anomaly_{split}.json"
 
 # 読める度合いの決め方の成果物のバージョン
 SCORER_VERSION = 1
-
-# 度合いの決め方と, 文に使う名前 (骨組みの SCORE_NAMES と同じ)
-SCORE_NAMES = {"autoencoder": "オートエンコーダーの再構成の誤差",
-               "distance": "学習用の正常の行の中心からの距離"}
 
 # 度合いの決め方の成果物の鍵
 SCORER_KEYS = ("format_version", "score", "recipe", "scores", "features",
