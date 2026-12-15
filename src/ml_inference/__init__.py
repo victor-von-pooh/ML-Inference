@@ -26,6 +26,7 @@ from ml_inference.grouping import (
     group_far, group_representatives, group_summary, make_group_bundle
 )
 from ml_inference.items import POINT_KINDS, backproject, describe_items
+from ml_inference.names import FORM_NAMES, SPLIT_NAMES
 from ml_inference.policy import (
     POLICY_FORMAT_VERSION, GuardedPolicy, apply_guards, load_policy,
     read_policy_spec
@@ -61,6 +62,7 @@ __all__ = [
     "BUNDLE_FORMAT_VERSION",
     "Bundle",
     "FORMS",
+    "FORM_NAMES",
     "GUARD_COUNTS",
     "GUARD_PER_PERIOD",
     "GUARD_UNCOUNTED",
@@ -75,6 +77,7 @@ __all__ = [
     "RULE_KEYS",
     "ROLES",
     "SKIPPED",
+    "SPLIT_NAMES",
     "UNDECIDED",
     "UnregisteredUnitError",
     "apply_guards",
