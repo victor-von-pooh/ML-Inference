@@ -17,7 +17,7 @@ SPLIT_NAMES = {
 # 異常の度合いの決め方 (config の anomaly.score) の日本語の名前. キーは
 # 異常の検知の骨組み (ML-Quest) の選択肢と同じ
 SCORE_NAMES = {
-    "autoencoder": "オートエンコーダーの再構成の誤差",
+    "autoencoder": "オートエンコーダーの再構成誤差",
     "distance": "学習用の正常の行の中心からの距離",
 }
 

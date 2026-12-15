@@ -24,6 +24,8 @@ def test_split_names_in_one_place() -> None:
     for module in MODULES:
         assert module.SPLIT_NAMES is SPLIT_NAMES
     assert anomaly.SCORE_NAMES is SCORE_NAMES
+    # 文献で普通に使う言い方 (reconstruction error は「再構成誤差」)
+    assert SCORE_NAMES["autoencoder"] == "オートエンコーダーの再構成誤差"
 
 
 def test_split_names_cover_evaluations() -> None:
