@@ -34,7 +34,8 @@ if TYPE_CHECKING:
     )
     from ml_inference.items import POINT_KINDS, backproject, describe_items
     from ml_inference.names import (
-        BUNDLE_KIND_NAMES, FORM_NAMES, SCORE_NAMES, SPLIT_NAMES
+        BUNDLE_KIND_NAMES, CLUSTER_COLUMN_NAMES, CLUSTER_STATUS_NAMES,
+        FALLBACK_NAMES, FORM_NAMES, SCORE_NAMES, SPLIT_NAMES
     )
     from ml_inference.policy import (
         POLICY_FORMAT_VERSION, GuardedPolicy, apply_guards, load_policy,
@@ -107,6 +108,9 @@ SOURCES = {
     "backproject": "ml_inference.items",
     "describe_items": "ml_inference.items",
     "BUNDLE_KIND_NAMES": "ml_inference.names",
+    "CLUSTER_COLUMN_NAMES": "ml_inference.names",
+    "CLUSTER_STATUS_NAMES": "ml_inference.names",
+    "FALLBACK_NAMES": "ml_inference.names",
     "FORM_NAMES": "ml_inference.names",
     "SCORE_NAMES": "ml_inference.names",
     "SPLIT_NAMES": "ml_inference.names",
@@ -159,6 +163,9 @@ __all__ = [
     "BUNDLE_FORMAT_VERSION",
     "BUNDLE_KIND_NAMES",
     "Bundle",
+    "CLUSTER_COLUMN_NAMES",
+    "CLUSTER_STATUS_NAMES",
+    "FALLBACK_NAMES",
     "FORMS",
     "FORM_NAMES",
     "GUARD_COUNTS",

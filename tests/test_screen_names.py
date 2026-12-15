@@ -108,3 +108,26 @@ def test_read_source_and_target(tmp_path: Path) -> None:
     target = target_of(bundle)
     target["origin"]["name"] = "別の処理"
     assert bundle.info["target"]["origin"]["name"] == "SAM"
+
+
+def test_policy_and_cluster_names() -> None:
+    """
+    方策の外れたときの動きと, 群の割り当ての表の列と状態の全てに名前が
+    あることを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    from ml_inference.grouping import FAR_COLUMN, GROUP_FRAME_COLUMNS
+    from ml_inference.policy import FALLBACK_KINDS
+    from ml_inference.predict import OK, SKIPPED
+
+    for name in ("FALLBACK_NAMES", "CLUSTER_COLUMN_NAMES",
+                 "CLUSTER_STATUS_NAMES"):
+        assert name in ml_inference.__all__
+    assert set(ml_inference.FALLBACK_NAMES) == FALLBACK_KINDS
+    assert set(ml_inference.CLUSTER_COLUMN_NAMES) == {
+        *GROUP_FRAME_COLUMNS, FAR_COLUMN
+    }
+    assert set(ml_inference.CLUSTER_STATUS_NAMES) == {OK, SKIPPED}
