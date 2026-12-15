@@ -292,7 +292,7 @@ def test_infer_and_decide_search(search: dict, tmp_path: Path) -> None:
 
 def test_search_over_latency(search: dict) -> None:
     """
-    待ち時間の上限を超えた問いを数えて知らせることを確かめる関数
+    待ち時間の上限を超えた問いを数えて通知することを確かめる関数
 
     Parameters
     ----------

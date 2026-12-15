@@ -600,7 +600,7 @@ def test_measured(tmp_path: Path) -> None:
     assert any("渡した表の処置と結果で数えた Qini 係数" in s
                for s in result["sentences"])
 
-    # 処置の群だけの表は数えず, 文で知らせる
+    # 処置の群だけの表は数えず, 文で通知する
     only = coupon_rows("binary").query("coupon == 1")
     result = infer(tmp_path / "bundle", only)
     assert result["summary"]["measured"] is None

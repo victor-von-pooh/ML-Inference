@@ -499,7 +499,7 @@ def test_order_decision(tmp_path: Path) -> None:
     )
     assert not any("範囲" in note for note in between["notes"])
 
-    # 学んだ水準の外は端の水準 (前提の文で知らせる)
+    # 学んだ水準の外は端の水準 (前提の文で通知する)
     above = decide(bundle, prediction, {**quest, "shortage_cost": 19})
     np.testing.assert_allclose(above["frame"]["quantile"],
                                prediction["q:0.9"])
