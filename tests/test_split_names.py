@@ -1,18 +1,23 @@
+from pathlib import Path
+import re
 import subprocess
 import sys
 import types
 from unittest import mock
 
 import pytest
+from ml_eda import KIND_NAMES
 
 import ml_inference
 from ml_inference import anomaly, decision, demand, price, uplift
 from ml_inference.bundle import FORMS
-from ml_eda import KIND_NAMES
-
 from ml_inference.names import (
     BUNDLE_KIND_NAMES, FORM_NAMES, SCORE_NAMES, SPLIT_NAMES
 )
+
+# 推論パッケージの種類のうち, タスクの名前 (ML-Quest の TASK_NAMES) で出す
+# もの
+TASK_KINDS = ("anomaly", "uplift", "price", "demand", "group", "rank")
 
 # 分割の名前を文に使うモジュール
 MODULES = (anomaly, decision, demand, price, uplift)
@@ -192,13 +197,21 @@ def test_submodule_as_attribute() -> None:
 
 def test_bundle_kind_names() -> None:
     """
-    推論パッケージの種類の名前の表が, データの種類の名前と重ならない種類
-    だけを持つことを確かめる関数
+    推論パッケージの種類 (Bundle.kind が返す値) の全てに, データの種類,
+    タスク, 推論パッケージの種類のどれかの名前があり, 推論パッケージの種類の
+    名前の表がデータの種類と重ならないことを確かめる関数
 
     Returns
     ----------
     None
     """
-    assert set(BUNDLE_KIND_NAMES) == {"items", "noise", "ready"}
+    # Bundle.kind が書く値 (kind = "..." の文字) と, データの種類から写す値
+    source = Path(ml_inference.bundle.__file__).read_text(encoding="utf-8")
+    kinds = set(re.findall(r'kind = "(\w+)"', source))
+    assert {"items", "noise", "ready", "search"} <= kinds
+    named = set(KIND_NAMES) | set(TASK_KINDS) | set(BUNDLE_KIND_NAMES)
+    assert kinds <= named, kinds - named
+
+    assert set(BUNDLE_KIND_NAMES) == {"items", "noise", "ready", "search"}
     assert not set(BUNDLE_KIND_NAMES) & set(KIND_NAMES)
     assert all(BUNDLE_KIND_NAMES.values())

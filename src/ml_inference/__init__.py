@@ -156,8 +156,8 @@ except metadata.PackageNotFoundError:
 
 __all__ = [
     "BASELINE_TYPES",
-    "BUNDLE_KIND_NAMES",
     "BUNDLE_FORMAT_VERSION",
+    "BUNDLE_KIND_NAMES",
     "Bundle",
     "FORMS",
     "FORM_NAMES",

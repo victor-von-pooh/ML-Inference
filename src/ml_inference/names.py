@@ -29,6 +29,7 @@ BUNDLE_KIND_NAMES = {
     "items": "ファイルの組",
     "noise": "ノイズだけ",
     "ready": "既製のモデル",
+    "search": "似た写真の検索",
 }
 
 # 推論パッケージの出力の形 (output.form. bundle.py の FORMS) の日本語の名前.
