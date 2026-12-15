@@ -1,7 +1,65 @@
 from importlib import import_module, metadata
+from importlib.util import find_spec
 import sys
 import types
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+# 型の検査と IDE が定義に飛べるように, 公開の名前を読む (動かすときは
+# 読まない)
+if TYPE_CHECKING:
+    from ml_inference.anomaly import make_anomaly_bundle
+    from ml_inference.baseline import (
+        BASELINE_TYPES, check_baseline, current_from_baseline
+    )
+    from ml_inference.bundle import (
+        BUNDLE_FORMAT_VERSION, FORMS, ROLES, Bundle, load_bundle, make_bundle,
+        make_ready_bundle
+    )
+    from ml_inference.conclude import (
+        NO_PREDICTION, RULE_KEYS, UNDECIDED, check_rules, conclude,
+        conclude_outputs, origin_sentence, summary_sentences
+    )
+    from ml_inference.decision import (
+        GUARD_COUNTS, GUARD_PER_PERIOD, GUARD_UNCOUNTED, backtest,
+        check_decision, decide
+    )
+    from ml_inference.demand import make_demand_bundle
+    from ml_inference.explain import explain, explain_rows
+    from ml_inference.forecast import forecast
+    from ml_inference.future import (
+        blank_future, future_rows, lag_columns, newest_lag, time_keys
+    )
+    from ml_inference.grouping import (
+        group_far, group_representatives, group_summary, make_group_bundle
+    )
+    from ml_inference.items import POINT_KINDS, backproject, describe_items
+    from ml_inference.names import (
+        BUNDLE_KIND_NAMES, FORM_NAMES, SCORE_NAMES, SPLIT_NAMES
+    )
+    from ml_inference.policy import (
+        POLICY_FORMAT_VERSION, GuardedPolicy, apply_guards, load_policy,
+        read_policy_spec
+    )
+    from ml_inference.predict import (
+        OK, SKIPPED, describe_bundle, predict, read_source, target_of,
+        unused_columns
+    )
+    from ml_inference.price import make_price_bundle
+    from ml_inference.procedures import (
+        PROCEDURES, get_procedure, make_generator, procedure_options,
+        register_procedure, run_procedure, start_noise
+    )
+    from ml_inference.ranking import make_rank_bundle, rank_metrics
+    from ml_inference.ready import READY_LIBRARIES
+    from ml_inference.remeasure import remeasure, restore_uncertainty
+    from ml_inference.result import (
+        RESULT_FORMAT_VERSION, artifact_path, infer, read_result, write_result
+    )
+    from ml_inference.reviews import read_reviews, record_review
+    from ml_inference.samples import make_sample_bundle
+    from ml_inference.search import make_search_bundle
+    from ml_inference.units import UnregisteredUnitError, register_units
+    from ml_inference.uplift import make_uplift_bundle
 
 # 公開の名前と, その名前を持つモジュール. 読むのは初めて使うとき
 # (名前の表 (ml_inference.names) だけを使う画面のアプリが, PyTorch を
@@ -48,7 +106,9 @@ SOURCES = {
     "POINT_KINDS": "ml_inference.items",
     "backproject": "ml_inference.items",
     "describe_items": "ml_inference.items",
+    "BUNDLE_KIND_NAMES": "ml_inference.names",
     "FORM_NAMES": "ml_inference.names",
+    "SCORE_NAMES": "ml_inference.names",
     "SPLIT_NAMES": "ml_inference.names",
     "POLICY_FORMAT_VERSION": "ml_inference.policy",
     "GuardedPolicy": "ml_inference.policy",
@@ -86,8 +146,7 @@ SOURCES = {
     "make_search_bundle": "ml_inference.search",
     "UnregisteredUnitError": "ml_inference.units",
     "register_units": "ml_inference.units",
-    "make_uplift_bundle": "ml_inference.uplift",
-    "SCORE_NAMES": "ml_inference.names"
+    "make_uplift_bundle": "ml_inference.uplift"
 }
 
 try:
@@ -97,6 +156,7 @@ except metadata.PackageNotFoundError:
 
 __all__ = [
     "BASELINE_TYPES",
+    "BUNDLE_KIND_NAMES",
     "BUNDLE_FORMAT_VERSION",
     "Bundle",
     "FORMS",
@@ -194,13 +254,17 @@ def __getattr__(name: str) -> Any:
     value: Any
         名前の値
     """
-    # 知らない名前は属性の無いエラー (from で読むサブモジュールは, この
-    # エラーの後に import の仕組みが読む)
-    if name not in SOURCES:
+    # 公開の名前でなければサブモジュール (ml_inference.ranking.X のように
+    # 属性で読む書き方を, 全てを読んでいた頃と同じく使えるように). どちらでも
+    # なければ属性の無いエラー
+    if name in SOURCES:
+        value = getattr(import_module(SOURCES[name]), name)
+    elif find_spec(f"{__name__}.{name}") is not None:
+        value = import_module(f"{__name__}.{name}")
+    else:
         raise AttributeError(
             f"ml_inference に {name} という名前はありません。"
         )
-    value = getattr(import_module(SOURCES[name]), name)
 
     return value
 
@@ -230,7 +294,9 @@ class Package(types.ModuleType):
         関数を返す関数
 
         サブモジュールを読むと, import の仕組みがパッケージの同じ名前に
-        サブモジュールを置くため. 他の名前は通常どおり読む
+        サブモジュールを置くため. 置いてある値がそのサブモジュールのときだけ
+        関数に替え, 他の値 (mock.patch や monkeypatch で差し替えた関数など)
+        はそのまま返す
 
         Parameters
         ----------
@@ -242,9 +308,9 @@ class Package(types.ModuleType):
         value: Any
             名前の値
         """
-        if name in SHADOWED:
-            return getattr(import_module(SOURCES[name]), name)
         value = super(Package, self).__getattribute__(name)
+        if name in SHADOWED and isinstance(value, types.ModuleType):
+            value = getattr(value, name)
 
         return value
 

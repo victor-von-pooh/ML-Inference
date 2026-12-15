@@ -1,13 +1,18 @@
 import subprocess
 import sys
 import types
+from unittest import mock
 
 import pytest
 
 import ml_inference
 from ml_inference import anomaly, decision, demand, price, uplift
 from ml_inference.bundle import FORMS
-from ml_inference.names import FORM_NAMES, SCORE_NAMES, SPLIT_NAMES
+from ml_eda import KIND_NAMES
+
+from ml_inference.names import (
+    BUNDLE_KIND_NAMES, FORM_NAMES, SCORE_NAMES, SPLIT_NAMES
+)
 
 # 分割の名前を文に使うモジュール
 MODULES = (anomaly, decision, demand, price, uplift)
@@ -55,6 +60,8 @@ def test_names_are_public() -> None:
     assert "FORM_NAMES" in ml_inference.__all__
     assert ml_inference.SCORE_NAMES is SCORE_NAMES
     assert "SCORE_NAMES" in ml_inference.__all__
+    assert ml_inference.BUNDLE_KIND_NAMES is BUNDLE_KIND_NAMES
+    assert "BUNDLE_KIND_NAMES" in ml_inference.__all__
 
 
 def test_every_form_has_a_name() -> None:
@@ -117,3 +124,81 @@ def test_functions_named_like_modules() -> None:
         value = getattr(ml_inference, name)
         assert not isinstance(value, types.ModuleType), name
         assert callable(value), name
+
+
+def test_patch_functions_named_like_modules(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    関数と同じ名前のサブモジュールを読んだ後も, パッケージの上で関数を
+    差し替えられることを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替えの道具
+
+    Returns
+    ----------
+    None
+    """
+    import ml_inference.predict
+
+    def fake(*args: object) -> None:
+        """
+        差し替える関数
+
+        Parameters
+        ----------
+        args: object
+            受け取る引数
+
+        Returns
+        ----------
+        None
+        """
+        return None
+
+    original = ml_inference.predict
+    with mock.patch("ml_inference.predict", fake):
+        assert ml_inference.predict is fake
+    assert ml_inference.predict is original
+
+    monkeypatch.setattr(ml_inference, "explain", fake)
+    assert ml_inference.explain is fake
+
+
+def test_submodule_as_attribute() -> None:
+    """
+    公開の名前に無いサブモジュールを, パッケージの属性として読めることを
+    確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    code = (
+        "import ml_inference; "
+        "print(ml_inference.ranking.__name__, "
+        "hasattr(ml_inference, 'no_such_name'))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["ml_inference.ranking", "False"]
+
+
+def test_bundle_kind_names() -> None:
+    """
+    推論パッケージの種類の名前の表が, データの種類の名前と重ならない種類
+    だけを持つことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    assert set(BUNDLE_KIND_NAMES) == {"items", "noise", "ready"}
+    assert not set(BUNDLE_KIND_NAMES) & set(KIND_NAMES)
+    assert all(BUNDLE_KIND_NAMES.values())
