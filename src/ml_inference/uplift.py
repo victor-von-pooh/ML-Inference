@@ -46,9 +46,12 @@ SINGLE = "s_learner"
 LEARNER_VERSIONS = {"t_learner": UPLIFT_BUNDLE_VERSION,
                     SINGLE: SINGLE_UPLIFT_BUNDLE_VERSION}
 
-# 結果の種類と, 結果の種類ごとの出力を結果の予測にする決まりと, 効果の
-# 呼び名
+# 結果の種類と, 結果の種類ごとの出力を結果の予測にする決まり
 OUTCOME_LINKS = {"binary": "sigmoid", "amount": "identity"}
+
+# 結果の種類ごとの効果の単位の名前. 持ち主は ML-Quest の EFFECT_UNIT_NAMES.
+# ML-Inference は ML-Quest に依存できないのでコピーを置き, 両方を入れた
+# 環境で ML-Quest のテスト (tests/test_names.py) が同じことを確かめる
 EFFECT_NAMES = {"binary": "確率の差", "amount": "値の差"}
 
 # 効果の決め方の成果物の鍵と, 効果の決め方ごとのモデルの出力の名前の鍵と,

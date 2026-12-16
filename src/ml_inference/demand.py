@@ -45,6 +45,11 @@ ESTIMATOR_KEYS = ("format_version", "recipe", "orders", "features",
 MODEL_NAMES = ("input", "quantiles")
 TRAIN_KEYS = ("rows", "products", "demand_mean")
 
+# 発注の判断の 2 つの損の名前. 持ち主は ML-Quest の DECISION_FIELD_NAMES.
+# ML-Inference は ML-Quest に依存できないのでコピーを置き, 両方を入れた
+# 環境で ML-Quest のテスト (tests/test_names.py) が同じことを確かめる
+COST_NAMES = {"shortage_cost": "品切れの損", "holding_cost": "売れ残りの損"}
+
 # 発注の数の表の, 商品の id と日付の列の他の列と, 空にならない数の列
 ORDERS_COLUMNS = ("split", "stock", "quantile", "order", "previous",
                   "demand")
@@ -207,8 +212,7 @@ def check_order_values(values: dict, where: str) -> list[str]:
     """
     # 2 つの損は正の数, 上限は 0 以上の数 (どれも省けない)
     errors = []
-    for key, label in (("shortage_cost", "品切れの損"),
-                       ("holding_cost", "売れ残りの損")):
+    for key, label in COST_NAMES.items():
         if not positive_cost(values.get(key)):
             errors.append(
                 f"{where}{key} ({label}) は商品 1 つあたりの正の数にして"
