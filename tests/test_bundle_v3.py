@@ -850,6 +850,9 @@ def test_pretrained_weights_placement(
         predict(path, table_csv), predict(full, table_csv)
     )
     assert describe_bundle(path)["pretrained_warnings"] == []
+    [entry] = describe_bundle(path)["licenses"]
+    assert entry["node"] == "base" and entry["name"] == "org/demo"
+    assert entry["trained"] is True and entry["status"] == "noncommercial"
 
     # 出どころの重みが入れ替わると警告 (推論は止めない)
     SOURCE["seed"] = 2

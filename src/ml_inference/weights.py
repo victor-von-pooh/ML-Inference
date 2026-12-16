@@ -3,7 +3,10 @@ import hashlib
 from typing import Any, Optional
 
 import torch
-from ml_modelcontrol import get_unit
+from ml_modelcontrol import (
+    LICENSE_STATUS_NAMES, UNKNOWN_REASON_NAMES, UNKNOWN_REASON_STEPS,
+    get_unit
+)
 
 from ml_inference.sentences import inner
 from ml_inference.units import SUBGRAPH_PREFIX
@@ -14,8 +17,13 @@ PLACES = ("bundle", "source")
 # 記録に写す pretrained_info の項目
 INFO_KEYS = (
     "unit", "model", "hub_id", "revision", "pinned_revision", "license",
-    "status", "redistributable", "source"
+    "status", "unknown_reason", "basis", "redistributable", "source", "url",
+    "attribution", "credit"
 )
+
+# 分からない理由の印を持たない記録 (印を返す前の ML-ModelControl で作った
+# 推論パッケージ) の, 確認の手順
+UNKNOWN_STEPS = "配布元のページでライセンスを確認する。"
 
 
 def node_keys(state: dict, node: str) -> list[str]:
@@ -219,6 +227,7 @@ def lookup_pretrained(
             info = {
                 "unit": unit, "status": "unknown", "redistributable": False,
                 "source": f"読めなかった ({type(error).__name__}: {inner(error)})",
+                "unknown_reason": "not_read",
             }
         if info is not None:
             infos[node] = info
@@ -527,3 +536,105 @@ def place_weights(
         records.append(record)
 
     return records, kept, notes
+
+
+def license_entry(
+    record: dict, node: Optional[str], name: str, trained: bool
+) -> dict:
+    """
+    重みのライセンスの記録 1 つを, 画面に出す形にする関数
+
+    Parameters
+    ----------
+    record: dict
+        pretrained_info の形の記録 (ready.license か model.pretrained の 1 つ)
+    node: Optional[str]
+        ノードの名前 (既製のモデルの推論パッケージは None)
+    name: str
+        重みの名前
+    trained: bool
+        推論パッケージの重みが, この重みを元に学習したものか
+
+    Returns
+    ----------
+    entry: dict
+        node, name, trained, license, status, unknown_reason, reason,
+        steps, basis, url, source, attribution, credit
+    """
+    # 分類の分からないものは unknown. 理由の文と手順は ML-ModelControl の表
+    # から読み, 印の無い古い記録は配布元で確認する手順だけ
+    status = record.get("status")
+    if status not in LICENSE_STATUS_NAMES:
+        status = "unknown"
+    reason = record.get("unknown_reason") if status == "unknown" else None
+    if reason not in UNKNOWN_REASON_NAMES:
+        reason = None
+    if reason is not None:
+        steps: Optional[str] = UNKNOWN_REASON_STEPS[reason]
+    else:
+        steps = UNKNOWN_STEPS if status == "unknown" else None
+    entry = {
+        "node": node, "name": name, "trained": trained,
+        "license": record.get("license"), "status": status,
+        "unknown_reason": reason,
+        "reason": UNKNOWN_REASON_NAMES[reason] if reason else None,
+        "steps": steps, "basis": record.get("basis") or "source",
+        "url": record.get("url"), "source": record.get("source"),
+        "attribution": record.get("attribution"),
+        "credit": record.get("credit")
+    }
+
+    return entry
+
+
+def weight_licenses(info: dict) -> list[dict]:
+    """
+    推論パッケージが使う既製の重みのライセンスを, 重みごとにまとめる関数
+
+    既製のモデルの推論パッケージは ready.license から, 学習した推論パッケージは
+    model.pretrained の記録から作る. 学習した推論パッケージの重みは既製の重み
+    を元に学習したもの (trained が真) で, 元の重みのライセンスの条件が及ぶ
+
+    Parameters
+    ----------
+    info: dict
+        inference.yaml の中身
+
+    Returns
+    ----------
+    entries: list[dict]
+        重みごとの license_entry の結果 (既製の重みを使わなければ空)
+    """
+    # 既製のモデルは出どころ, モデル, 重みの名前. クレジットの例が無ければ
+    # (torchvision など) 同じ並びで作る
+    ready = info.get("ready")
+    if isinstance(ready, dict):
+        license = ready.get("license")
+        name = (
+            f"{ready.get('library')} の {ready.get('model')} "
+            f"(重み {ready.get('weights')})"
+        )
+        entry = license_entry(
+            license if isinstance(license, dict) else {}, None, name, False
+        )
+        if not entry["credit"]:
+            url = f"{ready['url']}, " if ready.get("url") else ""
+            entry["credit"] = (
+                f"{name}, {url}ライセンス {entry['license'] or '不明'}"
+            )
+        entries = [entry]
+        return entries
+
+    # 学習した推論パッケージはノードごと
+    records = (info.get("model") or {}).get("pretrained") or []
+    entries = [
+        license_entry(
+            record, str(record.get("node")),
+            str(record.get("hub_id") or record.get("model")
+                or record.get("unit") or record.get("node")),
+            True
+        )
+        for record in records if isinstance(record, dict)
+    ]
+
+    return entries

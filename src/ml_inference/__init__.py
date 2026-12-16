@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from ml_inference.search import make_search_bundle
     from ml_inference.units import UnregisteredUnitError, register_units
     from ml_inference.uplift import make_uplift_bundle
+    from ml_inference.weights import weight_licenses
 
 # 公開の名前と, その名前を持つモジュール. 読むのは初めて使うとき
 # (名前の表 (ml_inference.names) だけを使う画面のアプリが, PyTorch を
@@ -150,7 +151,8 @@ SOURCES = {
     "make_search_bundle": "ml_inference.search",
     "UnregisteredUnitError": "ml_inference.units",
     "register_units": "ml_inference.units",
-    "make_uplift_bundle": "ml_inference.uplift"
+    "make_uplift_bundle": "ml_inference.uplift",
+    "weight_licenses": "ml_inference.weights"
 }
 
 try:
@@ -243,6 +245,7 @@ __all__ = [
     "target_of",
     "time_keys",
     "unused_columns",
+    "weight_licenses",
     "write_result",
 ]
 

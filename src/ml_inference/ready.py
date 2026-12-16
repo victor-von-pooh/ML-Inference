@@ -5,7 +5,9 @@ import numpy as np
 import pandas as pd
 import torch
 from ml_eda import load_data
-from ml_modelcontrol import LICENSE_STATUS_NAMES
+from ml_modelcontrol import (
+    LICENSE_STATUS_NAMES, UNKNOWN_REASON_NAMES, UNKNOWN_REASON_STEPS
+)
 from torch import nn
 
 from ml_inference.sentences import inner
@@ -36,8 +38,8 @@ INTERPOLATIONS = ("bilinear", "bicubic")
 
 # ライセンスの記録に写す pretrained_info の項目 (画面が警告に使う)
 LICENSE_KEYS = (
-    "license", "status", "redistributable", "gated", "alert", "message",
-    "source", "url"
+    "license", "status", "unknown_reason", "basis", "redistributable",
+    "gated", "alert", "message", "source", "url", "attribution", "credit"
 )
 
 
@@ -58,7 +60,7 @@ def ready_license(info: dict) -> dict:
     ----------
     license: dict
         LICENSE_KEYS の項目. alert は必ず真偽値で, 警告なら message も
-        空でない
+        空でない. unknown_reason は分類が unknown のときだけ印を持つ
     """
     # 分類の分からないものは unknown, 警告は商用で使えるもの以外
     license = {key: info.get(key) for key in LICENSE_KEYS}
@@ -67,12 +69,25 @@ def ready_license(info: dict) -> dict:
     if not isinstance(license["alert"], bool):
         license["alert"] = license["status"] != "commercial"
 
-    # 警告の説明が無ければ, ライセンスと分類と次にすること
+    # 分からない理由は unknown のときだけ (印が無ければ読めなかったもの).
+    # 分類の元は, 書いていなければ配布元の記載
+    if license["status"] != "unknown":
+        license["unknown_reason"] = None
+    elif license["unknown_reason"] not in UNKNOWN_REASON_NAMES:
+        license["unknown_reason"] = "not_read"
+    license["basis"] = license["basis"] or "source"
+
+    # 警告の説明が無ければ, ライセンスと分類と次にすること (分からないもの
+    # は理由と確認の手順)
     if license["alert"] and not license["message"]:
+        reason = license["unknown_reason"]
+        follow = (
+            f"{UNKNOWN_REASON_NAMES[reason]}。{UNKNOWN_REASON_STEPS[reason]}"
+            if reason is not None else "配布元のページで条件を確認する。"
+        )
         license["message"] = (
             f"ライセンス: {license['license'] or '不明'} "
-            f"({LICENSE_STATUS_NAMES[license['status']]})。配布元のページで条件を"
-            "確認する。"
+            f"({LICENSE_STATUS_NAMES[license['status']]})。{follow}"
         )
 
     return license

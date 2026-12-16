@@ -6,16 +6,19 @@ import pytest
 import torch
 import ml_modelcontrol
 import yaml
-from ml_modelcontrol import register_unit
+from ml_modelcontrol import (
+    UNKNOWN_REASON_NAMES, UNKNOWN_REASON_STEPS, register_unit
+)
 from torch import nn
 
 from ml_inference import (
     READY_LIBRARIES, artifact_path, decide, describe_bundle, infer,
-    load_bundle, make_ready_bundle, predict, read_result,
+    load_bundle, make_ready_bundle, predict, read_result, weight_licenses,
     write_result
 )
 from ml_inference.predict import empty_output
 from ml_inference.ready import ReadyEmbedding, check_head, prepare_ready
+from ml_inference.weights import UNKNOWN_STEPS
 
 # 出どころの重みの倍率 (入れ替わった出どころを試すため変える)
 SOURCE = {"scale": 1.0}
@@ -195,6 +198,20 @@ def test_ready_bundle_pins_weights(ready_bundle: Path) -> None:
     assert description["ready"]["weights_cached"] is False
     assert description["pretrained"][0]["sha256"] == record["sha256"]
 
+    # ライセンスのまとめは既製の重みの 1 つ. 理由の印の無い情報は読めなかった
+    # ものとし, クレジットの例が無ければ出どころ, モデル, 重みの名前から作る
+    assert info["ready"]["license"]["unknown_reason"] == "not_read"
+    assert info["ready"]["license"]["basis"] == "source"
+    [entry] = description["licenses"]
+    assert entry["trained"] is False and entry["node"] is None
+    assert entry["status"] == "unknown"
+    assert entry["reason"] == UNKNOWN_REASON_NAMES["not_read"]
+    assert entry["steps"] == UNKNOWN_REASON_STEPS["not_read"]
+    assert entry["credit"] == (
+        "test の tiny (重み V1), https://example.com/tiny-0123abcd.pth, "
+        "ライセンス 不明"
+    )
+
 
 def test_unreadable_license_gets_alert(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -225,6 +242,8 @@ def test_unreadable_license_gets_alert(
     license = info["ready"]["license"]
     assert license["alert"] is True and license["status"] == "unknown"
     assert license["message"].startswith("ライセンス: 不明")
+    assert UNKNOWN_REASON_STEPS["not_read"] in license["message"]
+    assert license["unknown_reason"] == "not_read"
     assert "つながらない" in license["source"]
 
     # 画面が渡した情報に alert が無くても, 商用で使えなければ警告
@@ -234,10 +253,59 @@ def test_unreadable_license_gets_alert(
     license = info["ready"]["license"]
     assert license["alert"] is True
     assert "cc-by-nc-4.0 (商用で使えない)" in license["message"]
-    given = {"status": "commercial", "license": "mit"}
+    given = {"status": "commercial", "license": "mit",
+             "unknown_reason": "not_read", "credit": "org の tiny"}
     info = make_ready_bundle(tmp_path / "free", "tiny", "V1",
                              library="test", license=given)
-    assert info["ready"]["license"]["alert"] is False
+    license = info["ready"]["license"]
+    assert license["alert"] is False and license["unknown_reason"] is None
+    assert license["basis"] == "source" and license["credit"] == "org の tiny"
+    [entry] = weight_licenses(info)
+    assert entry["reason"] is None and entry["steps"] is None
+    assert entry["credit"] == "org の tiny"
+
+
+def test_weight_licenses_of_trained_records() -> None:
+    """
+    学習した推論パッケージの記録から, 元の重みのライセンスのまとめを作ることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 理由の印のある記録は印の文と手順, 印の無い古い記録は配布元で確認する手順
+    records = [
+        {"node": "base", "unit": "test.ReadyNet", "hub_id": "org/demo",
+         "license": "other", "status": "unknown",
+         "unknown_reason": "not_in_table", "basis": "source",
+         "url": "https://example.com/org/demo",
+         "credit": "org の org/demo, https://example.com/org/demo"},
+        {"node": "head", "unit": "test.ReadyNet", "model": "tiny",
+         "status": "unknown"},
+        {"node": "tail", "unit": "test.ReadyNet", "status": "commercial",
+         "license": "mit"}
+    ]
+    entries = weight_licenses({"model": {"pretrained": records}})
+    assert [e["name"] for e in entries] == [
+        "org/demo", "tiny", "test.ReadyNet"
+    ]
+    assert all(e["trained"] for e in entries)
+    assert entries[0]["reason"] == UNKNOWN_REASON_NAMES["not_in_table"]
+    assert entries[0]["steps"] == UNKNOWN_REASON_STEPS["not_in_table"]
+    assert entries[0]["url"] == "https://example.com/org/demo"
+    assert entries[0]["credit"].startswith("org の org/demo")
+    assert entries[1]["reason"] is None
+    assert entries[1]["steps"] == UNKNOWN_STEPS
+    assert entries[1]["basis"] == "source"
+    assert entries[2]["steps"] is None and entries[2]["credit"] is None
+
+    # 既製の重みを使わない推論パッケージは空
+    assert weight_licenses({"model": {}}) == []
 
 
 def test_ready_bundle_predicts_class_names(
