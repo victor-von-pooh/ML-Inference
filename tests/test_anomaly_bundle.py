@@ -21,7 +21,7 @@ from ml_inference import (
     write_result
 )
 
-# 正常の行と異常の行の数, 人が 1 回に確かめる件数の上限
+# 正常の行と異常の行の数, 回せる件数の上限 (人が 1 回に確認する件数)
 NORMAL = 60
 ANOMALIES = 4
 CAPACITY = 3
@@ -335,6 +335,7 @@ def test_anomaly_bundle(tmp_path: Path, raw: Path, score: str) -> None:
         chosen["score"].min()
     )
     assert "異常スコアの高い順に 3 件を人の確認に回す" in decided["sentences"][0]
+    assert "(回せる件数の上限 3 件)" in decided["sentences"][0]
     assert any("確率ではない" in note for note in decided["notes"])
 
     # 上限より少ない行は全ての行, 空の辞書は振り分け無し
@@ -376,7 +377,8 @@ def test_anomaly_decision(tmp_path: Path, raw: Path) -> None:
     errors = check_decision({"type": "triage", "capacity": 0,
                              "positive": "1"}, bundle)
     assert any("positive" in e for e in errors)
-    assert any("capacity" in e for e in errors)
+    assert any("capacity (回せる件数の上限、人が 1 回に確認する件数)" in e
+               for e in errors)
     assert check_decision({"type": "select", "capacity": 2}, bundle)
     assert check_decision({"type": "triage", "capacity": True}, bundle)
     frame = predict(bundle, raw)

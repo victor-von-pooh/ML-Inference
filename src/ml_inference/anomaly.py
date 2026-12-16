@@ -76,6 +76,11 @@ NOT_FINITE = "異常スコアが数ではありません。"
 TRIAGE_KEYS = ("type", "capacity")
 ACTION_COLUMN = "action"
 
+# 振り分けの欄の名前. 持ち主は ML-Quest の DECISION_FIELD_NAMES.
+# ML-Inference は ML-Quest に依存できないのでコピーを置き, 両方を入れた
+# 環境で ML-Quest のテスト (tests/test_names.py) が同じことを確かめる
+TRIAGE_NAMES = {"capacity": "回せる件数の上限"}
+
 
 def is_whole(value: Any, lowest: int) -> bool:
     """
@@ -1403,8 +1408,8 @@ def check_anomaly_decision(decision: dict) -> list[str]:
         for key in decision if key not in TRIAGE_KEYS
     ]
     if not is_whole(decision.get("capacity"), 1):
-        errors.append("capacity (人が 1 回に確認する件数の上限) は 1 以上の"
-                      "整数にしてください。")
+        errors.append(f"capacity ({TRIAGE_NAMES['capacity']}、人が 1 回に"
+                      "確認する件数) は 1 以上の整数にしてください。")
 
     return errors
 
@@ -1471,7 +1476,7 @@ def decide_anomaly(
 
     # 回す件数と度合いの下限, 上限で回さない外れた行の文と前提
     sentence = (f"異常スコアの高い順に {summary['acted']:,} 件を人の確認に回す "
-                f"(人が 1 回に確認する件数の上限 {capacity:,} 件)")
+                f"({TRIAGE_NAMES['capacity']} {capacity:,} 件)")
     if summary["lowest"] is not None:
         sentence += f"。回す行の異常スコアは {summary['lowest']:.3g} 以上"
     sentences = [f"{sentence}。"]
