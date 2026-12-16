@@ -2,11 +2,9 @@ import copy
 import hashlib
 from typing import Any, Optional
 
+import ml_modelcontrol
 import torch
-from ml_modelcontrol import (
-    LICENSE_STATUS_NAMES, UNKNOWN_REASON_NAMES, UNKNOWN_REASON_STEPS,
-    get_unit
-)
+from ml_modelcontrol import LICENSE_STATUS_NAMES, get_unit
 
 from ml_inference.sentences import inner
 from ml_inference.units import SUBGRAPH_PREFIX
@@ -21,9 +19,38 @@ INFO_KEYS = (
     "attribution", "credit"
 )
 
-# 分からない理由の印を持たない記録 (印を返す前の ML-ModelControl で作った
-# 推論パッケージ) の, 確認の手順
+# 分からない理由 (unknown_reason) の文を出せない場合の, 確認の手順.
+# unknown_reason を持たない古い推論パッケージと, 理由の表を持たない古い
+# ML-ModelControl で使う
 UNKNOWN_STEPS = "配布元のページでライセンスを確認する。"
+
+
+def reason_texts() -> tuple[dict[str, str], dict[str, str]]:
+    """
+    入っている ML-ModelControl の, 分からない理由の文と確認の手順の表を返す
+    関数
+
+    表は使うときに読む (表を持たない古い ML-ModelControl でも, このモジュール
+    を読み込めるように)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    names: dict[str, str]
+        unknown_reason ごとの理由の文 (UNKNOWN_REASON_NAMES. 無ければ空)
+    steps: dict[str, str]
+        unknown_reason ごとの確認の手順 (UNKNOWN_REASON_STEPS. 無ければ空)
+    """
+    # 2 つの表がそろっていなければ, どちらも使わない
+    names = getattr(ml_modelcontrol, "UNKNOWN_REASON_NAMES", None)
+    steps = getattr(ml_modelcontrol, "UNKNOWN_REASON_STEPS", None)
+    if not isinstance(names, dict) or not isinstance(steps, dict):
+        return {}, {}
+
+    return names, steps
 
 
 def node_keys(state: dict, node: str) -> list[str]:
@@ -562,22 +589,24 @@ def license_entry(
         steps, basis, url, source, attribution, credit
     """
     # 分類の分からないものは unknown. 理由の文と手順は ML-ModelControl の表
-    # から読み, 印の無い古い記録は配布元で確認する手順だけ
+    # から読み, 表に無い unknown_reason (古い記録, 古い ML-ModelControl) は
+    # 配布元で確認する手順だけ
+    names, texts = reason_texts()
     status = record.get("status")
     if status not in LICENSE_STATUS_NAMES:
         status = "unknown"
     reason = record.get("unknown_reason") if status == "unknown" else None
-    if reason not in UNKNOWN_REASON_NAMES:
+    if reason not in names or reason not in texts:
         reason = None
     if reason is not None:
-        steps: Optional[str] = UNKNOWN_REASON_STEPS[reason]
+        steps: Optional[str] = texts[reason]
     else:
         steps = UNKNOWN_STEPS if status == "unknown" else None
     entry = {
         "node": node, "name": name, "trained": trained,
         "license": record.get("license"), "status": status,
         "unknown_reason": reason,
-        "reason": UNKNOWN_REASON_NAMES[reason] if reason else None,
+        "reason": names[reason] if reason else None,
         "steps": steps, "basis": record.get("basis") or "source",
         "url": record.get("url"), "source": record.get("source"),
         "attribution": record.get("attribution"),
@@ -592,8 +621,10 @@ def weight_licenses(info: dict) -> list[dict]:
     推論パッケージが使う既製の重みのライセンスを, 重みごとにまとめる関数
 
     既製のモデルの推論パッケージは ready.license から, 学習した推論パッケージは
-    model.pretrained の記録から作る. 学習した推論パッケージの重みは既製の重み
-    を元に学習したもの (trained が真) で, 元の重みのライセンスの条件が及ぶ
+    model.pretrained の記録から作る. 学習した推論パッケージの重みは, 既製の
+    重みを元に学習したもの (trained が真). 元の重みにライセンスの条件があれば,
+    学習した重みにも及ぶ. ノードの weights で重ねた外部の重みは, 推論
+    パッケージに記録しないので含まない
 
     Parameters
     ----------
@@ -603,10 +634,11 @@ def weight_licenses(info: dict) -> list[dict]:
     Returns
     ----------
     entries: list[dict]
-        重みごとの license_entry の結果 (既製の重みを使わなければ空)
+        重みごとの license_entry の結果 (記録した既製の重みが無ければ空.
+        空はライセンスを確認する重みが無いという意味ではない)
     """
-    # 既製のモデルは出どころ, モデル, 重みの名前. クレジットの例が無ければ
-    # (torchvision など) 同じ並びで作る
+    # 既製のモデルは出どころ, モデル, 重みの名前. クレジットの例は
+    # ML-ModelControl の値のまま (torchvision などは None)
     ready = info.get("ready")
     if isinstance(ready, dict):
         license = ready.get("license")
@@ -614,15 +646,9 @@ def weight_licenses(info: dict) -> list[dict]:
             f"{ready.get('library')} の {ready.get('model')} "
             f"(重み {ready.get('weights')})"
         )
-        entry = license_entry(
+        entries = [license_entry(
             license if isinstance(license, dict) else {}, None, name, False
-        )
-        if not entry["credit"]:
-            url = f"{ready['url']}, " if ready.get("url") else ""
-            entry["credit"] = (
-                f"{name}, {url}ライセンス {entry['license'] or '不明'}"
-            )
-        entries = [entry]
+        )]
         return entries
 
     # 学習した推論パッケージはノードごと

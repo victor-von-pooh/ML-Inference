@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +20,9 @@ from ml_inference import (
     write_result
 )
 from ml_inference.predict import empty_output
-from ml_inference.ready import ReadyEmbedding, check_head, prepare_ready
+from ml_inference.ready import (
+    ReadyEmbedding, check_head, prepare_ready, ready_license
+)
 from ml_inference.weights import UNKNOWN_STEPS
 
 # 出どころの重みの倍率 (入れ替わった出どころを試すため変える)
@@ -198,8 +203,8 @@ def test_ready_bundle_pins_weights(ready_bundle: Path) -> None:
     assert description["ready"]["weights_cached"] is False
     assert description["pretrained"][0]["sha256"] == record["sha256"]
 
-    # ライセンスのまとめは既製の重みの 1 つ. 理由の印の無い情報は読めなかった
-    # ものとし, クレジットの例が無ければ出どころ, モデル, 重みの名前から作る
+    # ライセンスのまとめは既製の重みの 1 つ. unknown_reason の無い情報は
+    # 読めなかったものとし, クレジットの例は ML-ModelControl の値のまま
     assert info["ready"]["license"]["unknown_reason"] == "not_read"
     assert info["ready"]["license"]["basis"] == "source"
     [entry] = description["licenses"]
@@ -207,10 +212,8 @@ def test_ready_bundle_pins_weights(ready_bundle: Path) -> None:
     assert entry["status"] == "unknown"
     assert entry["reason"] == UNKNOWN_REASON_NAMES["not_read"]
     assert entry["steps"] == UNKNOWN_REASON_STEPS["not_read"]
-    assert entry["credit"] == (
-        "test の tiny (重み V1), https://example.com/tiny-0123abcd.pth, "
-        "ライセンス 不明"
-    )
+    assert entry["name"] == "test の tiny (重み V1)"
+    assert entry["credit"] is None
 
 
 def test_unreadable_license_gets_alert(
@@ -278,7 +281,8 @@ def test_weight_licenses_of_trained_records() -> None:
     ----------
     None
     """
-    # 理由の印のある記録は印の文と手順, 印の無い古い記録は配布元で確認する手順
+    # unknown_reason のある記録は理由の文と手順, 無い古い記録は配布元で
+    # 確認する手順
     records = [
         {"node": "base", "unit": "test.ReadyNet", "hub_id": "org/demo",
          "license": "other", "status": "unknown",
@@ -306,6 +310,58 @@ def test_weight_licenses_of_trained_records() -> None:
 
     # 既製の重みを使わない推論パッケージは空
     assert weight_licenses({"model": {}}) == []
+
+
+def test_licenses_with_old_modelcontrol(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    理由の表を持たない古い ML-ModelControl でも, ml_inference を読み込め,
+    理由の文を出さずに配布元で確認する手順を返すことを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        ML-ModelControl の表を消す
+
+    Returns
+    ----------
+    None
+    """
+    # 表を消した ML-ModelControl で, 別のプロセスから読み込む
+    script = (
+        "import ml_modelcontrol\n"
+        "del ml_modelcontrol.UNKNOWN_REASON_NAMES\n"
+        "del ml_modelcontrol.UNKNOWN_REASON_STEPS\n"
+        "import ml_inference.predict, ml_inference.ready\n"
+        "from ml_inference import weight_licenses\n"
+        "[entry] = weight_licenses({'model': {'pretrained': [{'node': 'a',"
+        " 'status': 'unknown', 'unknown_reason': 'not_written'}]}})\n"
+        "print(entry['reason'], entry['steps'])\n"
+    )
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(
+        [str(Path(__file__).parents[1] / "src"),
+         os.environ.get("PYTHONPATH", "")]
+    )}
+    done = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True,
+        env=env, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == f"None {UNKNOWN_STEPS}"
+
+    # 同じプロセスでも, 表が無ければ理由を出さず, 警告の文は確認する手順
+    monkeypatch.delattr(ml_modelcontrol, "UNKNOWN_REASON_NAMES")
+    monkeypatch.delattr(ml_modelcontrol, "UNKNOWN_REASON_STEPS")
+    [entry] = weight_licenses({"model": {"pretrained": [
+        {"node": "a", "status": "unknown", "unknown_reason": "not_written"}
+    ]}})
+    assert entry["reason"] is None and entry["unknown_reason"] is None
+    assert entry["steps"] == UNKNOWN_STEPS
+    license = ready_license({"status": "unknown"})
+    assert license["message"] == (
+        f"ライセンス: 不明 (商用で使えるか分からない)。{UNKNOWN_STEPS}"
+    )
 
 
 def test_ready_bundle_predicts_class_names(
