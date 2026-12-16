@@ -37,6 +37,7 @@ from ml_inference.sentences import inner
 from ml_inference.tables import decode_table_rows, table_width
 from ml_inference.texts import ids_to_text, text_vocabulary
 from ml_inference.uplift import predict_uplift, uplift_of_bundle
+from ml_inference.weights import weight_licenses
 
 # 予測しなかった行の目印
 OK, SKIPPED = "ok", "skipped"
@@ -2498,7 +2499,8 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
     description: dict
         名前, 種類, タスク, 目的の列, クラス, 学習に使う列, 読み込み,
         前処理の手順, モデルの入力, 実験, 結論の既定値, 何期も先まで
-        予測できるか, 実験の記録との比べ, 予測誤差の記録の要約, 注意
+        予測できるか, 実験の記録との比べ, 予測誤差の記録の要約, 注意,
+        既製の重みのライセンス (licenses)
     """
     # 画面が推論パッケージを選ぶときに要ること (バージョン 2 のデータセットの target は
     # 正解の種類の辞書なので, 目的の列の名前は無し)
@@ -2566,6 +2568,7 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         "pretrained_warnings": list(
             bundle.cache.get("pretrained_warnings") or []
         ),
+        "licenses": weight_licenses(info),
         "items": items_of_bundle(bundle),
         "ready": ready_of_bundle(bundle),
         "rank": rank_of_bundle(bundle),

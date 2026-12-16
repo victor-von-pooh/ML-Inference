@@ -205,6 +205,7 @@ make_ready_bundle("bundles/resnet18", "resnet18", "IMAGENET1K_V1")
 description = describe_bundle("bundles/resnet18")
 len(description["classes"])            # 1000 (tench, goldfish, ...)
 description["ready"]["license"]        # ライセンスの警告 (torchvision は unknown)
+description["licenses"]                # 重みごとの分からない理由, 確認の手順, クレジット
 result = infer("bundles/resnet18", "photos/")   # prediction は種類の名前
 
 # 分類の最後の層の手前の出力 (埋め込み) を返す推論パッケージ. output に (512,) の配列

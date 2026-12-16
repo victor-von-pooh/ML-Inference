@@ -2739,6 +2739,7 @@ def ready_record(
     info = infos.get("model") or {
         "unit": found["unit"], "status": "unknown", "redistributable": False,
         "source": "読めなかった (ライセンスの情報を読めない)",
+        "unknown_reason": "not_read",
     }
 
     # バージョンは重みの名前 (名前ごとに重みのファイルが決まる). 重みはコピーしない

@@ -2,8 +2,9 @@ import copy
 import hashlib
 from typing import Any, Optional
 
+import ml_modelcontrol
 import torch
-from ml_modelcontrol import get_unit
+from ml_modelcontrol import LICENSE_STATUS_NAMES, get_unit
 
 from ml_inference.sentences import inner
 from ml_inference.units import SUBGRAPH_PREFIX
@@ -14,8 +15,42 @@ PLACES = ("bundle", "source")
 # 記録に写す pretrained_info の項目
 INFO_KEYS = (
     "unit", "model", "hub_id", "revision", "pinned_revision", "license",
-    "status", "redistributable", "source"
+    "status", "unknown_reason", "basis", "redistributable", "source", "url",
+    "attribution", "credit"
 )
+
+# 分からない理由 (unknown_reason) の文を出せない場合の, 確認の手順.
+# unknown_reason を持たない古い推論パッケージと, 理由の表を持たない古い
+# ML-ModelControl で使う
+UNKNOWN_STEPS = "配布元のページでライセンスを確認する。"
+
+
+def reason_texts() -> tuple[dict[str, str], dict[str, str]]:
+    """
+    入っている ML-ModelControl の, 分からない理由の文と確認の手順の表を返す
+    関数
+
+    表は使うときに読む (表を持たない古い ML-ModelControl でも, このモジュール
+    を読み込めるように)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    names: dict[str, str]
+        unknown_reason ごとの理由の文 (UNKNOWN_REASON_NAMES. 無ければ空)
+    steps: dict[str, str]
+        unknown_reason ごとの確認の手順 (UNKNOWN_REASON_STEPS. 無ければ空)
+    """
+    # 2 つの表がそろっていなければ, どちらも使わない
+    names = getattr(ml_modelcontrol, "UNKNOWN_REASON_NAMES", None)
+    steps = getattr(ml_modelcontrol, "UNKNOWN_REASON_STEPS", None)
+    if not isinstance(names, dict) or not isinstance(steps, dict):
+        return {}, {}
+
+    return names, steps
 
 
 def node_keys(state: dict, node: str) -> list[str]:
@@ -219,6 +254,7 @@ def lookup_pretrained(
             info = {
                 "unit": unit, "status": "unknown", "redistributable": False,
                 "source": f"読めなかった ({type(error).__name__}: {inner(error)})",
+                "unknown_reason": "not_read",
             }
         if info is not None:
             infos[node] = info
@@ -527,3 +563,104 @@ def place_weights(
         records.append(record)
 
     return records, kept, notes
+
+
+def license_entry(
+    record: dict, node: Optional[str], name: str, trained: bool
+) -> dict:
+    """
+    重みのライセンスの記録 1 つを, 画面に出す形にする関数
+
+    Parameters
+    ----------
+    record: dict
+        pretrained_info の形の記録 (ready.license か model.pretrained の 1 つ)
+    node: Optional[str]
+        ノードの名前 (既製のモデルの推論パッケージは None)
+    name: str
+        重みの名前
+    trained: bool
+        推論パッケージの重みが, この重みを元に学習したものか
+
+    Returns
+    ----------
+    entry: dict
+        node, name, trained, license, status, unknown_reason, reason,
+        steps, basis, url, source, attribution, credit
+    """
+    # 分類の分からないものは unknown. 理由の文と手順は ML-ModelControl の表
+    # から読み, 表に無い unknown_reason (古い記録, 古い ML-ModelControl) は
+    # 配布元で確認する手順だけ
+    names, texts = reason_texts()
+    status = record.get("status")
+    if status not in LICENSE_STATUS_NAMES:
+        status = "unknown"
+    reason = record.get("unknown_reason") if status == "unknown" else None
+    if reason not in names or reason not in texts:
+        reason = None
+    if reason is not None:
+        steps: Optional[str] = texts[reason]
+    else:
+        steps = UNKNOWN_STEPS if status == "unknown" else None
+    entry = {
+        "node": node, "name": name, "trained": trained,
+        "license": record.get("license"), "status": status,
+        "unknown_reason": reason,
+        "reason": names[reason] if reason else None,
+        "steps": steps, "basis": record.get("basis") or "source",
+        "url": record.get("url"), "source": record.get("source"),
+        "attribution": record.get("attribution"),
+        "credit": record.get("credit")
+    }
+
+    return entry
+
+
+def weight_licenses(info: dict) -> list[dict]:
+    """
+    推論パッケージが使う既製の重みのライセンスを, 重みごとにまとめる関数
+
+    既製のモデルの推論パッケージは ready.license から, 学習した推論パッケージは
+    model.pretrained の記録から作る. 学習した推論パッケージの重みは, 既製の
+    重みを元に学習したもの (trained が真). 元の重みにライセンスの条件があれば,
+    学習した重みにも及ぶ. ノードの weights で重ねた外部の重みは, 推論
+    パッケージに記録しないので含まない
+
+    Parameters
+    ----------
+    info: dict
+        inference.yaml の中身
+
+    Returns
+    ----------
+    entries: list[dict]
+        重みごとの license_entry の結果 (記録した既製の重みが無ければ空.
+        空はライセンスを確認する重みが無いという意味ではない)
+    """
+    # 既製のモデルは出どころ, モデル, 重みの名前. クレジットの例は
+    # ML-ModelControl の値のまま (torchvision などは None)
+    ready = info.get("ready")
+    if isinstance(ready, dict):
+        license = ready.get("license")
+        name = (
+            f"{ready.get('library')} の {ready.get('model')} "
+            f"(重み {ready.get('weights')})"
+        )
+        entries = [license_entry(
+            license if isinstance(license, dict) else {}, None, name, False
+        )]
+        return entries
+
+    # 学習した推論パッケージはノードごと
+    records = (info.get("model") or {}).get("pretrained") or []
+    entries = [
+        license_entry(
+            record, str(record.get("node")),
+            str(record.get("hub_id") or record.get("model")
+                or record.get("unit") or record.get("node")),
+            True
+        )
+        for record in records if isinstance(record, dict)
+    ]
+
+    return entries
