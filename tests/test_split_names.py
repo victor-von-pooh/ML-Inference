@@ -84,8 +84,8 @@ def test_every_form_has_a_name() -> None:
 @pytest.mark.parametrize("hide_torch", [False, True])
 def test_names_without_torch(hide_torch: bool) -> None:
     """
-    パッケージと名前の表を読むだけでは PyTorch を読み込まず, PyTorch が
-    無い環境でも読めることを確かめる関数
+    パッケージと名前の表を読むだけでは PyTorch と ML-EDA を読み込まず,
+    PyTorch が無い環境でも読めることを確かめる関数
 
     Parameters
     ----------
@@ -104,14 +104,15 @@ def test_names_without_torch(hide_torch: bool) -> None:
         "import ml_inference; "
         "from ml_inference.names import SCORE_NAMES, SPLIT_NAMES; "
         "print(sys.modules.get('torch') is not None, "
-        "bool(SCORE_NAMES and SPLIT_NAMES))"
+        "bool(SCORE_NAMES and SPLIT_NAMES), 'ml_eda' in sys.modules)"
     )
     result = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ["False", "True"]
+    # 推論パッケージの種類の名前を使うまでは, ML-EDA (pandas など) も読まない
+    assert result.stdout.split() == ["False", "True", "False"]
 
 
 def test_functions_named_like_modules() -> None:

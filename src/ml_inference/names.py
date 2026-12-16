@@ -4,8 +4,12 @@
 分割, 異常の度合いの決め方, 推論パッケージの種類, 出力の形, 方策の外れた
 ときの動き, 群の割り当ての表の列と状態の名前はここに 1 つだけ置き, 各タスク
 の文と他の段階の画面はここから読む. 他の段階の画面が PyTorch を読まずに
-読めるように, このモジュールは他のモジュールを読まない
+読めるように, このモジュールは他のモジュールを読まない. ただし推論パッケージ
+の種類の名前 (BUNDLE_KIND_NAMES) だけは, 初めて使うときに ML-EDA の名前の表を
+読む
 """
+
+from typing import Optional
 
 # 分割の日本語の名前. 表に無いキーは, 読む側がそれぞれの既定の値で出す
 SPLIT_NAMES = {
@@ -25,9 +29,14 @@ SCORE_NAMES = {
 # 推論パッケージの種類 (bundle.py が kind に書く値) のうち, データの種類
 # (ML-EDA の KIND_NAMES) にもタスク (ML-Quest の TASK_NAMES) にも無いものの
 # 日本語の名前. 画面は, タスクに当たる種類はタスクの名前で, データの種類は
-# ML-EDA の名前で出し, 残りをこの表から引く
-BUNDLE_KIND_NAMES = {
-    "items": "ファイルの組",
+# ML-EDA の名前で出し, 残りをこの表から引く. items (ファイルの組) の名前の
+# 持ち主は, データセットの形を決める ML-EDA の DATASET_FORM_NAMES. ML-EDA は
+# pandas などを読み, 他の名前の表だけを使う画面が重くなるので, 表は初めて
+# 使うときに作る (下の __getattr__)
+BUNDLE_KIND_NAMES: dict[str, str]
+
+# ML-EDA に名前の無い種類の名前
+OWN_BUNDLE_KIND_NAMES = {
     "noise": "ノイズだけ",
     "ready": "既製のモデル",
     "search": "似た写真の検索",
@@ -74,3 +83,36 @@ CLUSTER_STATUS_NAMES = {
     "ok": "割り当て済み",
     "skipped": "割り当て不可",
 }
+
+# 初めて使ったときに作った推論パッケージの種類の名前の表
+bundle_kind_names: Optional[dict[str, str]] = None
+
+
+def __getattr__(name: str) -> dict[str, str]:
+    """
+    推論パッケージの種類の名前の表を, 初めて使うときに作って返す関数
+
+    Parameters
+    ----------
+    name: str
+        名前 (BUNDLE_KIND_NAMES のほかはエラー)
+
+    Returns
+    ----------
+    names: dict[str, str]
+        推論パッケージの種類の名前の表 (2 回目からは同じ辞書)
+    """
+    global bundle_kind_names
+    if name != "BUNDLE_KIND_NAMES":
+        raise AttributeError(
+            f"module {__name__!r} has no attribute {name!r}"
+        )
+    if bundle_kind_names is None:
+        from ml_eda import DATASET_FORM_NAMES
+
+        bundle_kind_names = {
+            "items": DATASET_FORM_NAMES["items"], **OWN_BUNDLE_KIND_NAMES
+        }
+    names = bundle_kind_names
+
+    return names
