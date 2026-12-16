@@ -5,7 +5,11 @@
 
 ## 優先度 高
 
-無し
+### 外部の重みのライセンスを推論パッケージの記録に入れる
+- 何を: ノードの `weights` で重ねた外部の重み (`hub`, `path`, `unit`) のライセンスを, 推論パッケージの記録に入れ, `weight_licenses` で返す. `path` の重みは, 定義の `weights.license` に書いたライセンス (ML-ModelControl が `basis` を `user` として分類する) を入れる. 書いていなければ, `unknown_reason` を `local_file` にした情報を入れる. 読み方は ML-ModelControl の `weights_report` の `license` か, 同じ情報を作る関数に合わせ, 分類を書き写さない
+- なぜ: `lookup_pretrained` は部品ごとに `pretrained_info` を呼ぶだけで, `weights.path`, `weights.license`, `weights_report` を読まない. そのため, 手元のファイルの重みに書いたライセンスは推論パッケージと結論に届かない. 外部の重みだけを重ねた推論パッケージでは `licenses` が空になり, ML-Provide の画面で確認が要らないと読まれうる
+    - 優先度: 時は次の節目に要る (実際の課題で外部の重みを重ねる人が当たる), 大きさは結論まで行けない (使ってよいか分からない), 波及は少し (推論パッケージの記録の形と ML-Provide の画面), 確かさは文書やコードから言える. 大きさで決め, 高が空なので高に置いた
+- 終わりの条件: 外部の重みを重ねて作った推論パッケージの `licenses` に, その重みが入る. `path` の重みは, 書いたライセンスなら `basis` が `user` で, 書かなければ `unknown_reason` が `local_file` で入る
 
 ## 優先度 中
 
