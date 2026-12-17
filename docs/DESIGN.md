@@ -879,8 +879,8 @@ search:
 - 学習した推論パッケージの重みのライセンスは, `model.pretrained` の記録を先に, `model.external` の記録をその後に並べて, ノードごとに作る. 名前は `hub_id`, `model`, `unit`, `node` のうち最初にあるもの (`path` の外部の重みは定義に書いたパス). ノードの重みは, 学習で変わったものも, 変えずに使ったものも, 既製の重みが元になっている. そのため `trained` は真. 元の重みにライセンスの条件があれば, 学習した重みにも及ぶ
 - 項目: `node` (既製のモデルは `None`), `name`, `trained`, `external` (`model.external` から作ったものか), `license`, `status` (分類が無いか, 分類の名前の表に無い値なら `unknown`), `unknown_reason` (`unknown` のときだけ. ML-ModelControl の表に無い値なら `None`), `reason` (理由の文. `UNKNOWN_REASON_NAMES`), `steps` (確認の手順. `UNKNOWN_REASON_STEPS`. `unknown_reason` が無い `unknown` は「配布元のページでライセンスを確認する。」. `unknown` でなければ `None`), `basis` (無ければ `source`), `url`, `source`, `attribution`, `credit`
 - クレジットの例 (`credit`): 記録の値 (ML-ModelControl の `credit`) をそのまま使い, このライブラリでは作らない. ML-ModelControl は保存場所の分からない重み (torchvision など) では `None` を返すので, `None` のままにする. 作った文が配布元の求める表記に見えないようにするため
-- `basis` が `user` のもの (手元のファイルの重みに使う人が書いたライセンス) は, 配布元の記載と照合していない記載による分類として, `basis` をそのまま返す
-- 空のリストは「ライセンスを確認する重みが無い」という意味ではない. `model.external` の無い前の推論パッケージでは, 外部の重みを重ねていても空になる (`hub` と `unit` の外部の重みの注意は `notes` にもある)
+- `basis` が `user` のもの (手元のファイルの重みに使う人が書いたライセンス) は, 配布元の記載と照合していない. 分類の元が分かるように `basis` をそのまま返す. 画面は, 配布元の記載による分類と分けて出す
+- 空のリストは「ライセンスを確認する重みが無い」という意味ではない. `model.external` の無い前の推論パッケージでは, 外部の重みを重ねていても空になるため. 画面は, 空のときに確認が要らないと読める出し方をしない (`hub` と `unit` の外部の重みの注意は `notes` にもある)
 - 記録した既製の重みが無い推論パッケージは空のリスト
 
 #### 入力のつなぎ方
