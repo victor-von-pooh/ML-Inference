@@ -17,6 +17,7 @@ from ml_inference.names import SPLIT_NAMES
 from ml_inference.predict import lag_settings, predict
 from ml_inference.price import check_price_decision, decide_price
 from ml_inference.search import check_search_decision, decide_search
+from ml_inference.shaped import SHAPED, check_row_marks
 from ml_inference.uplift import check_uplift_decision, decide_uplift
 
 # 意思決定の型と, 型ごとに書ける項目
@@ -2213,6 +2214,10 @@ def backtest(
     target = bundle.dataset.info.get("target")
     if target not in table.columns:
         raise ValueError(f"バックテストするには目的変数の列 {target} が必要です。")
+    record = table.attrs.get(SHAPED)
+    check_row_marks(record, count, len(table), "数える行の目印 (count)")
+    if np.ndim(group) == 1:
+        check_row_marks(record, group, len(table), "まとまりの並び")
     keep = np.array(
         (table["status"] == "ok") & table[target].notna(), dtype=bool
     )

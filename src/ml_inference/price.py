@@ -23,6 +23,7 @@ from ml_inference.bundle import (
 from ml_inference.conclude import NO_PREDICTION, is_number, plain
 from ml_inference.grouping import read_table
 from ml_inference.names import SPLIT_NAMES
+from ml_inference.shaped import SHAPED, shape_table
 from ml_inference.units import check_units
 from ml_inference.uplift import read_json
 
@@ -1075,8 +1076,44 @@ def predict_price(
     ValueError
         表でない場合と, 値段の列か前処理に要る列が無い場合
     """
-    # 表の読み込みと, 値段と原価の確認
+    # 表の読み込みと, 表を整える手順
     frame = read_table(source, options, "値段を選ぶ表")
+    frame, record = shape_table(bundle.cache["price_dataset"], frame)
+    result = price_rows(bundle, frame, batch_size, device)
+    if record:
+        result.attrs[SHAPED] = record
+
+    return result
+
+
+def price_rows(
+    bundle: Bundle, frame: pd.DataFrame, batch_size: int, device: str
+) -> pd.DataFrame:
+    """
+    整えた後の表の行ごとに, 今の値段での売れた数と弾力性を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        値段の推論パッケージ
+    frame: pd.DataFrame
+        表 (レシピに表を整える手順があれば, 整えた後の表)
+    batch_size: int
+        1 回に渡す行の数
+    device: str
+        使うデバイス
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        predict_price の表
+
+    Raises
+    ----------
+    ValueError
+        値段の列か前処理に要る列が無い場合
+    """
+    # 値段と原価の確認
     price = bundle.info["price"]
     if price["price"] not in frame.columns:
         raise ValueError(f"表に値段の列 {price['price']} がありません (今の"
@@ -1226,7 +1263,8 @@ def choice_check(
                 "選んだ値段と比べません。")
         found = (None, [note])
         return found
-    prediction = predict_price(bundle, frame, None, batch_size, "cpu")
+    frame, _ = shape_table(bundle.cache["price_dataset"], frame)
+    prediction = price_rows(bundle, frame, batch_size, "cpu")
     ok = (prediction["status"] == OK).to_numpy()
     frame = frame[ok].reset_index(drop=True)
     keys = frame[key].astype(str)

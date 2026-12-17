@@ -26,6 +26,7 @@ from ml_inference.conclude import NO_PREDICTION, is_number, plain
 from ml_inference.grouping import read_table
 from ml_inference.names import SPLIT_NAMES
 from ml_inference.sentences import inner
+from ml_inference.shaped import SHAPED, shape_table
 from ml_inference.units import check_units
 
 # 実験の中の成果物 (ML-Quest の効果の見積もりの骨組みが書く名前)
@@ -897,6 +898,7 @@ def predict_uplift(
     """
     # 表の読み込みと前処理, 出せる行だけの効果
     frame = read_table(source, options, "効果を見積もる表")
+    frame, record = shape_table(bundle.cache["uplift_dataset"], frame)
     x, reasons = row_features(bundle.cache["uplift_dataset"], frame)
     values = {key: np.full(len(x), math.nan)
               for key in ("effect", "treated", "control")}
@@ -926,6 +928,8 @@ def predict_uplift(
     for key in ("effect", "treated", "control"):
         result[key] = values[key].astype(float)
     result["rank"] = pd.array(ranks, dtype="Int64")
+    if record:
+        result.attrs[SHAPED] = record
 
     return result
 

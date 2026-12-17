@@ -22,6 +22,7 @@ from ml_inference.conclude import NO_PREDICTION, is_number, plain
 from ml_inference.grouping import read_table
 from ml_inference.names import SCORE_NAMES, SPLIT_NAMES
 from ml_inference.sentences import inner
+from ml_inference.shaped import SHAPED, shape_steps, shape_table
 from ml_inference.units import check_units
 
 # 実験の中の成果物 (ML-Quest の異常の検知の骨組みが書く名前)
@@ -727,7 +728,8 @@ def row_features(
     dataset: Dataset
         前処理だけのデータセット (異常の度合いの推論パッケージと効果の推論パッケージ)
     frame: pd.DataFrame
-        元の列の表
+        元の列の表 (レシピに表を整える手順があれば, shape_table で整えた
+        後の表)
 
     Returns
     ----------
@@ -740,8 +742,12 @@ def row_features(
     ValueError
         前処理に要る列が無い場合 (ML-EDA のエラー)
     """
-    # 当てはめた値のままの前処理 (行を落とす手順で落ちた行は欠損)
-    transformed = dataset.transform(frame)
+    # 当てはめた値のままの前処理 (行を落とす手順で落ちた行は欠損. 表を
+    # 整える手順は呼ぶ側がかけたので, かけ直さない)
+    transformed = (
+        dataset.transform(frame, shaped=True) if shape_steps(dataset)
+        else dataset.transform(frame)
+    )
     reasons = [""] * len(transformed)
     for row, op in (transformed.attrs.get("dropped") or {}).items():
         reasons[int(row)] = dropped_reason(str(op))
@@ -797,6 +803,7 @@ def predict_anomaly(
     """
     # 表の読み込みと前処理, 出せる行だけの度合い
     frame = read_table(source, options, "異常スコアを出す表")
+    frame, record = shape_table(bundle.cache["anomaly_dataset"], frame)
     x, reasons = row_features(bundle.cache["anomaly_dataset"], frame)
     features = bundle.info["anomaly"]["features"]
     scores = np.full(len(x), math.nan)
@@ -836,6 +843,8 @@ def predict_anomaly(
     result["column_share"] = pd.Series(
         [math.nan if v is None else v for v in shares], dtype=float
     )
+    if record:
+        result.attrs[SHAPED] = record
 
     return result
 

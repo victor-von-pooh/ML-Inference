@@ -2,6 +2,7 @@ import json
 import math
 from pathlib import Path
 import shutil
+from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -148,7 +149,8 @@ def skeleton_quantiles(model: torch.nn.Module, x: np.ndarray) -> np.ndarray:
 
 
 def write_demand_run(
-    root: Path, raw: Path, stock: bool, spec: bool = True
+    root: Path, raw: Path, stock: bool, spec: bool = True,
+    shape: Optional[list] = None
 ) -> Path:
     """
     需要の予測と発注の学習のスクリプトと同じ成果物を持つ実験の
@@ -164,6 +166,9 @@ def write_demand_run(
         在庫の数の列を使うか
     spec: bool = True
         モデルの定義を実験に置くか (置かなければ仮のモデルの実験)
+    shape: Optional[list] = None
+        レシピの先頭に置く表を整える手順 (行の集計, 記録の無い日の 0 埋め.
+        置くと行の id は行の位置の row_id)
 
     Returns
     ----------
@@ -176,6 +181,7 @@ def write_demand_run(
         "task": "demand", "target": "units", "product": "product_id",
         "date": "date", "horizon": HORIZON, "id": "record_id",
         "steps": [
+            *(shape or []),
             {"op": "lag", "columns": ["units"], "lags": [1, 7],
              "windows": [7], "by": ["product_id"], "time": "date",
              "freq": "1D"},
@@ -187,6 +193,8 @@ def write_demand_run(
     }
     if stock:
         recipe["stock"] = "stock"
+    if shape:
+        del recipe["id"]
     export_dataset(load_data(raw), recipe, data_dir)
     dataset = load_dataset(data_dir)
     assert dataset.features == FEATURES
@@ -229,7 +237,8 @@ def write_demand_run(
         "format_version": 1, "recipe": "demand_recipe.yaml",
         "orders": "demand_orders.csv", "features": FEATURES,
         "product": "product_id", "date": "date", "units": "units",
-        "stock": "stock" if stock else None, "id": "record_id",
+        "stock": "stock" if stock else None,
+        "id": "row_id" if shape else "record_id",
         "horizon": HORIZON, "interval": HORIZON, "levels": LEVELS,
         "shortage_cost": SHORTAGE, "holding_cost": HOLDING,
         "max_order": MAX_ORDER,

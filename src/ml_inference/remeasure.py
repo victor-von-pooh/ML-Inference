@@ -14,6 +14,7 @@ from ml_inference.forecast import forecast
 from ml_inference.predict import (
     lag_settings, predict, read_source, refuse_preprocessed
 )
+from ml_inference.shaped import SHAPED, check_row_marks
 from ml_inference.uncertainty import (
     adjusted_levels, class_calibration, interval, residual_quantiles,
     residual_values
@@ -59,6 +60,8 @@ def counted_rows(
     keep = np.array(
         (table["status"] == "ok") & table[target].notna(), dtype=bool
     )
+    check_row_marks(table.attrs.get(SHAPED), count, len(table),
+                    "数える行の目印 (count)")
     if count is not None:
         mark = np.asarray(count, dtype=bool)
         if mark.shape != keep.shape:

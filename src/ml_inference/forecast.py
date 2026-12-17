@@ -8,7 +8,7 @@ from ml_eda import STEP_NAMES, Data
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.predict import (
     NOT_FINITE, lag_settings, lead_step, predict, read_source,
-    refuse_preprocessed, series_keys
+    refuse_preprocessed, rows_source, series_keys
 )
 
 # 先の行を予測できなかった理由
@@ -166,7 +166,7 @@ def forecast(
     # 予測と, 系列ごとに最も前の先の行を埋めることの繰り返し
     recursive = target in settings["columns"]
     result, step = advance(bundle, frame, target, keys, future, recursive,
-                           batch_size, device)
+                           batch_size, device, data)
 
     # 先の行の結果と, 元の並び (同じ名前の元の列は名前を変えて残す)
     if "step" in result.columns:
@@ -194,7 +194,8 @@ def forecast(
 
 def advance(
     bundle: Bundle, frame: pd.DataFrame, target: str, keys: pd.Series,
-    future: np.ndarray, recursive: bool, batch_size: int, device: str
+    future: np.ndarray, recursive: bool, batch_size: int, device: str,
+    data: Optional[Data] = None
 ) -> tuple[pd.DataFrame, np.ndarray]:
     """
     先の行を系列ごとに 1 期ずつ予測して, 目的の列に入れる関数
@@ -217,6 +218,8 @@ def advance(
         1 回に渡す件数
     device: str
         使うデバイス
+    data: Optional[Data] = None
+        read_source で読んだデータ (表を整えた記録を引き継ぐため)
 
     Returns
     ----------
@@ -224,7 +227,8 @@ def advance(
         最後の予測の表と, 行ごとの何期先か
     """
     # 過去の値を使わない推論パッケージは 1 回の予測
-    table = predict(bundle, frame, None, batch_size, device)
+    table = predict(bundle, rows_source(data, frame), None, batch_size,
+                    device)
     step = np.full(len(frame), np.nan)
     if not recursive:
         step[future & (table["status"] == "ok").to_numpy()] = 1.0
@@ -247,7 +251,8 @@ def advance(
         number += 1
         frame.loc[fill, target] = values[fill].to_numpy()
         step[fill] = number
-        table = predict(bundle, frame, None, batch_size, device)
+        table = predict(bundle, rows_source(data, frame), None,
+                        batch_size, device)
 
     # 埋めた行の予測は埋めた値, 数でない予測の行は理由付き
     filled = ~np.isnan(step)
