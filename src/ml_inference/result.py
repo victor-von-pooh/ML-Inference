@@ -28,6 +28,7 @@ from ml_inference.grouping import conclude_groups
 from ml_inference.price import conclude_price
 from ml_inference.ranking import conclude_ranking, request_users
 from ml_inference.search import conclude_search
+from ml_inference.shaped import SHAPED, shaped_sentence
 from ml_inference.uplift import conclude_uplift
 
 # 結果のファイル (result.yaml) の形のバージョン (入力が書き出したデータセットの
@@ -185,7 +186,9 @@ def infer(
         列の出力の推論パッケージでは, unused_columns (推論に使わない入力の
         列. 求められなければ None) と horizon (正解を先へずらした期の数.
         無ければ None), newest_lag (newest_lag() が返す, 最も新しい値が
-        何期前か), added_rows (extend で足した行の数) も
+        何期前か), added_rows (extend で足した行の数) も. 表を整える手順
+        のある推論パッケージで表を整えたときは, shaped (steps, input,
+        rows) も
     """
     # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     if not isinstance(bundle, Bundle):
@@ -265,8 +268,12 @@ def infer(
             bundle, source, options, batch_size, device, extend
         )
     unused = prediction.attrs.get("unused_columns")
+    record = prediction.attrs.get(SHAPED)
     conclusion = conclude(prediction, bundle.task, bundle.classes, merged)
     sentence = origin_sentence(target_of(bundle))
+    if sentence:
+        conclusion["sentences"].append(sentence)
+    sentence = shaped_sentence(record)
     if sentence:
         conclusion["sentences"].append(sentence)
     if decision is None:
@@ -285,6 +292,8 @@ def infer(
         "newest_lag": newest_lag(bundle),
         "added_rows": 0 if forecast else added,
     }
+    if record:
+        result[SHAPED] = dict(record)
 
     return result
 
@@ -449,7 +458,8 @@ def infer_ranked(
     ----------
     result: dict
         bundle, source, created_at, form, frame (決めると action などの
-        列も), summary, sentences, rules (空), (決めると) decision
+        列も), summary, sentences, rules (空), (決めると) decision,
+        (表を整えたときは) shaped
 
     Raises
     ----------
@@ -468,6 +478,10 @@ def infer_ranked(
     ) else conclude_demand(bundle, prediction) if (
         bundle.from_demand
     ) else conclude_anomaly(bundle, prediction)
+    record = prediction.attrs.get(SHAPED)
+    sentence = shaped_sentence(record)
+    if sentence:
+        conclusion["sentences"].append(sentence)
     if decision is None:
         decision = bundle.info.get("decision")
     if decision:
@@ -481,6 +495,8 @@ def infer_ranked(
         "form": bundle.form,
         **conclusion,
     }
+    if record:
+        result[SHAPED] = dict(record)
 
     return result
 

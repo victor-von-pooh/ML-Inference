@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Optional, Union
 
@@ -34,6 +35,7 @@ from ml_inference.ranking import predict_rank, rank_of_bundle
 from ml_inference.ready import read_images, weights_file
 from ml_inference.search import predict_search, search_of_bundle
 from ml_inference.sentences import inner
+from ml_inference.shaped import SHAPED, shape_table, transform_shaped
 from ml_inference.tables import decode_table_rows, table_width
 from ml_inference.texts import ids_to_text, text_vocabulary
 from ml_inference.uplift import predict_uplift, uplift_of_bundle
@@ -282,26 +284,31 @@ def read_source(
     Returns
     ----------
     data: Data
-        読み込んだデータ (分割は前処理を済ませた目印付き)
+        読み込んだデータ (分割は前処理を済ませた目印付き. レシピに表を
+        整える手順があれば, 整えた後の表と整えた記録 (source の shaped)
+        付き)
 
     Raises
     ----------
     ValueError
-        表で渡せない種類の場合と, 文の列が無い場合, 分割を読めない場合
+        表で渡せない種類の場合と, 文の列が無い場合, 分割を読めない場合,
+        表を整える手順が失敗した場合
     """
     # 書き出したデータセットの分割は前処理を済ませた目印付き
     if is_split(source):
         data = read_split(bundle, source, options)
         return data
 
-    # 読んだデータと表はそのまま (文は文の列を持つ表)
+    # 読んだデータと表はそのまま (文は文の列を持つ表. 表は整える)
     kind = bundle.kind
     if isinstance(source, Data):
-        return source
+        data = shaped_source(bundle, source)
+        return data
     if isinstance(source, pd.DataFrame):
         frame = source.reset_index(drop=True)
         if kind in TABLE_KINDS:
-            return Data(kind=kind, frame=frame)
+            data = shaped_source(bundle, Data(kind=kind, frame=frame))
+            return data
         column = bundle.dataset.info.get("text_column")
         if kind != "text" or not column:
             raise ValueError(
@@ -338,8 +345,71 @@ def read_source(
             raise ValueError(
                 f"{path.name} を読めません ({inner(first)})。"
             ) from first
+    data = shaped_source(bundle, data)
 
     return data
+
+
+def shaped_source(bundle: Bundle, data: Data) -> Data:
+    """
+    読んだ表に, レシピの表を整える手順 (行の集計, 記録の無い日の 0 埋め)
+    をかける関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    data: Data
+        読んだデータ
+
+    Returns
+    ----------
+    data: Data
+        表と時系列で, 手順があり, まだ整えていなければ, 整えた表と整えた
+        記録 (source の shaped) を持つ Data. 他は渡した Data のまま
+    """
+    # 前処理を済ませた分割と整えた表は整え直さない (個数の集計が数え直し
+    # になるため)
+    if (
+        data.kind not in TABLE_KINDS or bundle.dataset is None
+        or data.source.get(PREPROCESSED) is True
+        or data.source.get(SHAPED)
+    ):
+        return data
+    frame, record = shape_table(bundle.dataset, data.frame)
+    if record is None:
+        return data
+    data = replace(data, frame=frame, source={**data.source, SHAPED: record})
+
+    return data
+
+
+def rows_source(
+    data: Optional[Data], frame: pd.DataFrame
+) -> Union[Data, pd.DataFrame]:
+    """
+    read_source で読んだデータの行から作り直した表を, predict に渡す形に
+    する関数
+
+    Parameters
+    ----------
+    data: Optional[Data]
+        read_source で読んだデータ
+    frame: pd.DataFrame
+        その表の行から作り直した表 (並べ替え, 値の書き換えなど)
+
+    Returns
+    ----------
+    source: Union[Data, pd.DataFrame]
+        整えた表なら整えた記録付きの Data (整え直さないように). 他は表の
+        まま
+    """
+    # 整えた記録を引き継ぐ
+    if data is None or not data.source.get(SHAPED):
+        return frame
+    source = replace(data, frame=frame.reset_index(drop=True))
+
+    return source
 
 
 def is_split(source: Any) -> bool:
@@ -780,11 +850,15 @@ def transformed(
     failed: list[str]
         行ごとの前処理で除いたか失敗した理由 (他の行は空の文字)
     """
-    # 当てはめた値のままの前処理 (行は増減しない). 一部の行の値で全体が
-    # 失敗した場合は, 行ごとにかけて失敗した行を飛ばす (過去の値の列は
-    # 前の行が要るので行ごとにはかけない)
+    # 当てはめた値のままの前処理 (行は増減しない. 表を整える手順は
+    # read_source でかけた). 一部の行の値で全体が失敗した場合は, 行ごとに
+    # かけて失敗した行を飛ばす (過去の値の列は前の行が要るので行ごとには
+    # かけない)
+    record = data.source.get(SHAPED)
     try:
-        frame = bundle.dataset.transform(data.frame)
+        frame = transform_shaped(
+            bundle.dataset, data.frame, bool(record)
+        )
         failed = [""] * len(frame)
         # 行を落とす手順で落ちた行 (ML-EDA が手順の名前を返す場合)
         for row, op in (frame.attrs.get("dropped") or {}).items():
@@ -795,13 +869,13 @@ def transformed(
             error
         ) or "にかける列がありません" in str(error):
             raise
-        frame, failed = transform_rows(bundle, data.frame)
+        frame, failed = transform_rows(bundle, data.frame, record)
 
     return frame, failed
 
 
 def transform_rows(
-    bundle: Bundle, frame: pd.DataFrame
+    bundle: Bundle, frame: pd.DataFrame, record: Optional[dict] = None
 ) -> tuple[pd.DataFrame, list[str]]:
     """
     1 行ずつ前処理をかけ, 失敗した行を欠損と理由にする関数
@@ -811,7 +885,9 @@ def transform_rows(
     bundle: Bundle
         推論の推論パッケージ
     frame: pd.DataFrame
-        元の表
+        元の表 (record があれば整えた後の表)
+    record: Optional[dict] = None
+        整えた記録 (あれば 1 行ずつも表を整える手順をかけ直さない)
 
     Returns
     ----------
@@ -826,7 +902,9 @@ def transform_rows(
     columns = bundle.dataset.features
     for index in range(len(frame)):
         try:
-            part = bundle.dataset.transform(frame.iloc[[index]])
+            part = transform_shaped(
+                bundle.dataset, frame.iloc[[index]], bool(record)
+            )
             failed.append("")
         except ValueError as error:
             part = pd.DataFrame(
@@ -2015,6 +2093,8 @@ def predict(
     result.attrs["unused_columns"] = unused_columns(
         bundle, list(data.frame.columns)
     )
+    if data.source.get(SHAPED):
+        result.attrs[SHAPED] = dict(data.source[SHAPED])
 
     return result
 

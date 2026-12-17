@@ -24,6 +24,7 @@ from ml_inference.conclude import NO_PREDICTION, is_number, plain
 from ml_inference.grouping import read_table
 from ml_inference.names import SPLIT_NAMES
 from ml_inference.price import decimal_of, number_values
+from ml_inference.shaped import SHAPED, shape_table
 from ml_inference.units import check_units
 from ml_inference.uplift import read_json
 
@@ -1377,8 +1378,10 @@ def predict_demand(
         表でない場合と, 商品の id と日付の列か前処理に要る列が無いか, 値が
         決まりに合わない場合
     """
-    # 表の読み込みと, 商品ごとの最も遅い日の行 (表の商品の順)
+    # 表の読み込みと表を整える手順, 整えた後の表の商品ごとの最も遅い日の
+    # 行 (表の商品の順)
     frame = read_table(source, options, "需要を予測する表")
+    frame, record = shape_table(bundle.cache["demand_dataset"], frame)
     keys, days = table_keys(bundle, frame)
     order = pd.DataFrame({"key": keys, "day": days, "row": range(len(keys))})
     last = order.sort_values(["day", "row"]).groupby("key", sort=False).tail(1)
@@ -1405,6 +1408,8 @@ def predict_demand(
                                     math.nan)
     for index, level in enumerate(levels):
         result[quantile_name(level)] = values[:, index]
+    if record:
+        result.attrs[SHAPED] = record
 
     return result
 
@@ -1445,6 +1450,7 @@ def order_check(
                 "発注の数を実験の発注の数と比べません。")
         found = (None, [note])
         return found
+    frame, _ = shape_table(bundle.cache["demand_dataset"], frame)
     keys, days = table_keys(bundle, frame)
     where = {(key, day): row for row, (key, day) in enumerate(zip(keys, days))}
     orders = sources["orders"]

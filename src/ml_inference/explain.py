@@ -9,7 +9,7 @@ from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.decision import amount_text
 from ml_inference.predict import (
     TABLE_KINDS, lag_settings, predict, read_source, refuse_preprocessed,
-    series_keys
+    rows_source, series_keys
 )
 
 # 系列ごとに選ぶときの, 系列ごとの行の数の下限
@@ -193,7 +193,8 @@ def column_kinds(
 def column_effect(
     bundle: Bundle, frame: pd.DataFrame, column: str, reference: np.ndarray,
     chosen: np.ndarray, repeats: int, series: bool,
-    rng: np.random.Generator, batch_size: int, device: str
+    rng: np.random.Generator, batch_size: int, device: str,
+    data: Optional[Data] = None
 ) -> dict:
     """
     1 つの列を並べ替えて推論し直し, 予測の変わり方を求める関数
@@ -220,6 +221,8 @@ def column_effect(
         1 回に渡す件数
     device: str
         使うデバイス
+    data: Optional[Data] = None
+        read_source で読んだデータ (表を整えた記録を引き継ぐため)
 
     Returns
     ----------
@@ -236,7 +239,8 @@ def column_effect(
         table = shuffled(frame, column, target, series, rng)
         try:
             changed = measure_of(
-                bundle, predict(bundle, table, None, batch_size, device),
+                bundle, predict(bundle, rows_source(data, table), None,
+                                batch_size, device),
                 chosen
             )
         except ValueError as error:
@@ -323,7 +327,8 @@ def explain(
     )
 
     # 並べ替える前の予測
-    base = predict(bundle, frame, None, batch_size, device)
+    base = predict(bundle, rows_source(data, frame), None, batch_size,
+                   device)
     if not (base["status"] == "ok").any():
         raise ValueError("予測できる行が無いので、列の重要度を求められません。")
     chosen = base["prediction"].to_numpy()
@@ -343,7 +348,7 @@ def explain(
             continue
         effect = column_effect(
             bundle, frame, column, reference, chosen, repeats,
-            kind == "series", rng, batch_size, device
+            kind == "series", rng, batch_size, device, data
         )
         columns.append({"column": name, "kind": kind, **effect})
 
@@ -367,7 +372,8 @@ def explain(
 def row_effect(
     bundle: Bundle, frame: pd.DataFrame, column: str, reference: np.ndarray,
     chosen: np.ndarray, repeats: int, series: bool,
-    rng: np.random.Generator, batch_size: int, device: str
+    rng: np.random.Generator, batch_size: int, device: str,
+    data: Optional[Data] = None
 ) -> tuple[np.ndarray, Optional[str]]:
     """
     1 つの列を並べ替えて推論し直し, 行ごとに予測がどれだけその列の値に
@@ -395,6 +401,8 @@ def row_effect(
         1 回に渡す件数
     device: str
         使うデバイス
+    data: Optional[Data] = None
+        read_source で読んだデータ (表を整えた記録を引き継ぐため)
 
     Returns
     ----------
@@ -411,7 +419,8 @@ def row_effect(
         table = shuffled(frame, column, target, series, rng)
         try:
             changed = measure_of(
-                bundle, predict(bundle, table, None, batch_size, device),
+                bundle, predict(bundle, rows_source(data, table), None,
+                                batch_size, device),
                 chosen
             )
         except ValueError as error:
@@ -523,7 +532,8 @@ def explain_rows(
     frame = data.frame.reset_index(drop=True)
 
     # 並べ替える前の予測
-    base = predict(bundle, frame, None, batch_size, device)
+    base = predict(bundle, rows_source(data, frame), None, batch_size,
+                   device)
     if not (base["status"] == "ok").any():
         raise ValueError("予測できる行が無いので、行ごとの理由を求められません。")
     chosen = base["prediction"].to_numpy()
@@ -540,7 +550,7 @@ def explain_rows(
             continue
         effect, error = row_effect(
             bundle, frame, column, reference, chosen, repeats,
-            kind == "series", rng, batch_size, device
+            kind == "series", rng, batch_size, device, data
         )
         if error is not None:
             errors[name] = error
