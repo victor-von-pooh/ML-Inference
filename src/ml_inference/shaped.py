@@ -139,10 +139,13 @@ def check_row_marks(
         return
     size = len(values) if hasattr(values, "__len__") else 1
     if size != rows:
+        # 英数字で終わる名前は, 後ろの助詞との間を空ける
+        last = what[-1:]
+        name = f"{what} " if last.isascii() and last.isalnum() else what
         raise ValueError(
-            f"{what}の数 ({size:,}) が、整えた後の行の数 ({rows:,}) と"
+            f"{name}の数 ({size:,}) が、整えた後の行の数 ({rows:,}) と"
             f"違います。渡した {int(record['input']):,} 行は前処理で "
-            f"{rows:,} 行に整えられます。{what}を、整えた後の {rows:,} 行"
+            f"{rows:,} 行に整えられます。{name}を、整えた後の {rows:,} 行"
             "に合わせて渡してください。整えた後の表は read_source で"
             "読めます。"
         )

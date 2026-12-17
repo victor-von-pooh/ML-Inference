@@ -13,7 +13,7 @@ from ml_inference import (
     explain_rows, forecast, infer, load_bundle, make_bundle,
     make_demand_bundle, predict, read_source, remeasure
 )
-from ml_inference.shaped import SHAPED, shaped_sentence
+from ml_inference.shaped import SHAPED, check_row_marks, shaped_sentence
 
 # 需要の記録の表を整える手順 (同じ商品の同じ日の行をまとめ, 記録の無い日を
 # 0 で埋める)
@@ -200,7 +200,8 @@ def test_table_rows_follow_shaped_table(tmp_path: Path) -> None:
 
     # 行ごとの目印は整えた後の行の数で渡す
     with pytest.raises(
-        ValueError, match="数える行の目印 countの数 .* 行に整えられます"
+        ValueError,
+        match="数える行の目印 count の数 .*。数える行の目印 count を、"
     ):
         remeasure(path, raw, count=[True] * len(raw), write=False)
     shaped_rows = read_source(load_bundle(path), raw).frame
@@ -485,4 +486,37 @@ def test_shaped_sentence_same_rows() -> None:
     assert filled == (
         "前処理の「記録の無い日の 0 埋め」で表を整えてから予測しました。"
         "行の数は 5 行のままです。"
+    )
+
+
+def test_row_marks_message() -> None:
+    """
+    行ごとの並びの数が合わないときのエラーの文で, 英数字で終わる名前の
+    後ろだけを空けることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # count の目印とまとまりの並び
+    record = {"steps": ["aggregate_rows"], "input": 104, "rows": 60}
+    with pytest.raises(ValueError) as found:
+        check_row_marks(record, [True] * 104, 60, "数える行の目印 count")
+    assert str(found.value) == (
+        "数える行の目印 count の数 (104) が、整えた後の行の数 (60) と違い"
+        "ます。渡した 104 行は前処理で 60 行に整えられます。数える行の目印 "
+        "count を、整えた後の 60 行に合わせて渡してください。整えた後の表"
+        "は read_source で読めます。"
+    )
+    with pytest.raises(ValueError) as found:
+        check_row_marks(record, [1] * 104, 60, "まとまりの並び")
+    assert str(found.value) == (
+        "まとまりの並びの数 (104) が、整えた後の行の数 (60) と違います。"
+        "渡した 104 行は前処理で 60 行に整えられます。まとまりの並びを、"
+        "整えた後の 60 行に合わせて渡してください。整えた後の表は "
+        "read_source で読めます。"
     )
