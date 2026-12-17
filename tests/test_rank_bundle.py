@@ -172,6 +172,35 @@ def test_make_rank_bundle(tmp_path: Path, rank_run: Path) -> None:
     assert description["column_output"] is False
 
 
+def test_rank_bundle_external(tmp_path: Path) -> None:
+    """
+    ランキングの推論パッケージでも, 外部の重みのライセンスが model.external
+    に残り, 説明の licenses に出ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # ユーザーの塔の 1 段目に手元のファイルの重みを重ねる定義
+    spec = two_tower_spec(len(USERS), len(ITEMS))
+    spec["format_version"] = max(int(spec["format_version"]), 2)
+    spec["nodes"]["user_fc1"]["weights"] = {
+        "path": "user.pt", "license": "mit"
+    }
+    run = write_run(tmp_path / "run", spec)
+    info = make_rank_bundle(tmp_path / "bundle", run, k=3)
+    [record] = info["model"]["external"]
+    assert record["node"] == "user_fc1" and record["kind"] == "path"
+    assert record["status"] == "commercial" and record["basis"] == "user"
+    [entry] = describe_bundle(tmp_path / "bundle")["licenses"]
+    assert entry["name"] == "user.pt" and entry["external"] is True
+
+
 def test_predict_rank(tmp_path: Path, rank_run: Path) -> None:
     """
     ユーザーごとの上位 K 件と点数がモデルの点数の順と同じで, 知らないユーザー

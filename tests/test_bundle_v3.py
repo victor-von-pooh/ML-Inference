@@ -1238,7 +1238,7 @@ def test_subgraph_pretrained_info(
     monkeypatch.undo()
 
     # weights の hub から読む外部の重みは注意, path は注意しない (hub の
-    # ライセンスはネットワークを使わずに読む)
+    # ライセンスはネットワークを使わない読み方)
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     flat = linear_spec(width, 3)
     flat["format_version"] = 2
@@ -1256,8 +1256,8 @@ def test_external_weight_licenses(
     tmp_path: Path, table_dataset: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    ノードの weights で重ねた外部の重みのライセンスを model.external に
-    記録し, 説明の licenses に出すことを確かめる関数
+    外部の重みのライセンスが model.external に残り, 説明の licenses に
+    出ることを確かめる関数
 
     Parameters
     ----------
@@ -1304,7 +1304,7 @@ def test_external_weight_licenses(
     assert entry["status"] == "unknown"
     assert entry["unknown_reason"] == "local_file" and entry["steps"]
 
-    # 情報を渡したときの hub はネットワークを使わず, 覚えた結果が無ければ
+    # 情報を渡したときの hub はネットワークを使わず, キャッシュが無ければ
     # 分からないもの
     def no_network(*args: Any, **kwargs: Any) -> dict:
         """
@@ -1333,6 +1333,56 @@ def test_external_weight_licenses(
     [record] = info["model"]["external"]
     assert record["kind"] == "hub" and record["hub_id"] == "org/demo"
     assert record["status"] == "unknown"
+
+    # unit は学習済みの重みを読む部品だけを記録 (全結合は読まない部品)
+    flat["nodes"]["head"]["weights"] = {
+        "unit": "nn.Linear",
+        "params": {"in_features": width, "out_features": 3}
+    }
+    info = make_bundle(tmp_path / "plain_unit", flat, table_dataset, plain,
+                       pretrained={})
+    assert info["model"]["external"] == []
+    calls: list = []
+    monkeypatch.setattr(
+        ml_modelcontrol, "pretrained_info", LinearInfo(calls), raising=False
+    )
+    info = make_bundle(tmp_path / "unit", flat, table_dataset, plain,
+                       pretrained={})
+    [record] = info["model"]["external"]
+    assert calls == [("nn.Linear", False)]
+    assert record["kind"] == "unit" and record["hub_id"] == "org/demo"
+    assert record["status"] == "noncommercial"
+
+    # 読めない場合も推論パッケージを作り, 理由は not_read で名前はパス
+    def broken(*args: Any, **kwargs: Any) -> dict:
+        """
+        エラーになる file_weights_info の代わりの関数
+
+        Parameters
+        ----------
+        *args: Any
+            位置の引数
+        **kwargs: Any
+            名前の引数
+
+        Returns
+        ----------
+        info: dict
+            返さない
+        """
+        raise OSError("読めません")
+
+    monkeypatch.setattr(ml_modelcontrol, "file_weights_info", broken)
+    flat["nodes"]["head"]["weights"] = {"path": "w.pt", "license": "mit"}
+    info = make_bundle(tmp_path / "broken", flat, table_dataset, plain,
+                       pretrained={})
+    [record] = info["model"]["external"]
+    assert record["status"] == "unknown"
+    assert record["unknown_reason"] == "not_read"
+    assert record["model"] == "w.pt" and "OSError" in record["source"]
+    [entry] = describe_bundle(tmp_path / "broken")["licenses"]
+    assert entry["name"] == "w.pt" and entry["unknown_reason"] == "not_read"
+    monkeypatch.undo()
 
     # 部分モデルの中のノードの weights も, 外の名前とつないで記録
     nested = nested_spec(width)

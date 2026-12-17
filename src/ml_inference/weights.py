@@ -265,10 +265,10 @@ def lookup_pretrained(
 
 def external_info(weights: dict, fetch: bool) -> Optional[dict]:
     """
-    ノードの weights で重ねる外部の重み 1 つのライセンスの情報を返す関数
+    ノードの weights で重ねる外部の重みについて, ライセンスの情報を返す関数
 
-    ML-ModelControl が外部の重みの報告 (weights_report の license) を作る
-    関数をそのまま呼ぶ (分類はこのライブラリで書き写さない). 重みの
+    ML-ModelControl にある, 外部の重みの報告 (weights_report の license) を
+    作る関数を, そのまま呼ぶ (分類はこのライブラリで作り直さない). 重みの
     ファイルは読まない
 
     Parameters
@@ -276,13 +276,14 @@ def external_info(weights: dict, fetch: bool) -> Optional[dict]:
     weights: dict
         ノードの weights の定義
     fetch: bool
-        覚えた結果が無い場合にネットワークを使うか
+        キャッシュが無い場合にネットワークを使うか
 
     Returns
     ----------
     info: Optional[dict]
         pretrained_info の形の情報 (unit が学習済みの重みを読まない部品なら
-        None. 読めなかったものは unknown, 理由の印は not_read)
+        None. 読めなかったものは unknown, 理由 (unknown_reason) は
+        not_read, model は定義に書いたパスか保存場所の名前)
     """
     # path は使う人の書いたライセンス (無ければ local_file), hub は配布元,
     # unit は pretrained_info. 関数の無い古い ML-ModelControl とエラーは
@@ -309,7 +310,9 @@ def external_info(weights: dict, fetch: bool) -> Optional[dict]:
             )
     except Exception as error:
         info = {
-            "unit": unit, "status": "unknown", "redistributable": False,
+            "unit": unit, "model": weights.get("path") or weights.get("hub"),
+            "hub_id": weights.get("hub"), "status": "unknown",
+            "redistributable": False,
             "source": f"読めなかった ({type(error).__name__}: {inner(error)})",
             "unknown_reason": "not_read",
         }
@@ -319,14 +322,14 @@ def external_info(weights: dict, fetch: bool) -> Optional[dict]:
 
 def external_records(spec: dict, fetch: bool) -> list[dict]:
     """
-    ノードの weights で重ねた外部の重みのライセンスの記録を作る関数
+    ノードの weights で重ねた外部の重みについて, ライセンスの記録を作る関数
 
     Parameters
     ----------
     spec: dict
         モデルの定義
     fetch: bool
-        覚えた結果が無い場合にネットワークを使うか
+        キャッシュが無い場合にネットワークを使うか
 
     Returns
     ----------
@@ -334,8 +337,8 @@ def external_records(spec: dict, fetch: bool) -> list[dict]:
         weights を持つノードごとの記録 (一番上のノード, 部分モデルの中の
         ノードの順). node, kind (path, hub, unit) と INFO_KEYS の項目
     """
-    # weights を自分で持つノードだけ (外のノードが重ねた中のノードは, 外の
-    # ノードの記録に含む)
+    # weights を自分で持つノードだけが対象 (外のノードが重ねた中のノードは,
+    # 外のノードの記録に含まれる)
     records = []
     for node, (item, _) in node_items(spec).items():
         weights = item.get("weights")
@@ -717,8 +720,8 @@ def weight_licenses(info: dict) -> list[dict]:
     既製のモデルの推論パッケージは ready.license から, 学習した推論パッケージは
     model.pretrained と model.external の記録から作る. 学習した推論パッケージの
     重みは, 既製の重みを元に学習したもの (trained が真). 元の重みにライセンスの
-    条件があれば, 学習した重みにも及ぶ. model.external はノードの weights で
-    重ねた外部の重みで, external が真
+    条件があれば, 学習した重みにも及ぶ. model.external の記録はノードの
+    weights で重ねた外部の重みのもので, external が真になる
 
     Parameters
     ----------

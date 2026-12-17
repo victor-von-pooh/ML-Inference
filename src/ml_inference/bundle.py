@@ -2436,7 +2436,7 @@ def plan_weights(
     plan: tuple[dict, list, Optional[dict], list[str], list]
         バージョンを固定した定義, model.pretrained の記録, 推論パッケージに写す重み (丸ごと
         写すなら None), 注意の文, model.external の記録 (ノードの weights で
-        重ねた外部の重みのライセンス)
+        重ねた外部の重みについて)
     """
     # 学習済みの重みを読むノードの置き方 (無ければ丸ごとのコピー)
     infos, notes = lookup_pretrained(spec, pretrained)
@@ -2462,7 +2462,8 @@ def plan_weights(
         }
         notes.extend(unchecked_notes(spec, noted, looked))
 
-    # 重ねた外部の重みのライセンス (情報を渡した場合はネットワークを使わない)
+    # 重ねた外部の重みのライセンス (情報を渡した場合はネットワークを使わずに
+    # 作成)
     external = external_records(spec, pretrained is None)
     plan = (spec, records, kept, notes, external)
 
