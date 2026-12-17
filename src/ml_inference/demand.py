@@ -1648,7 +1648,7 @@ def make_demand_bundle(
     spec_dict = load_spec(sources["spec"])
     check_units(spec_dict)
     check_demand_spec(spec_dict, estimator["model"])
-    spec_dict, records, kept, weight_notes = plan_weights(
+    spec_dict, records, kept, weight_notes, external = plan_weights(
         spec_dict, sources["weights"], pretrained, copy_weights
     )
 
@@ -1686,6 +1686,7 @@ def make_demand_bundle(
                 "kind": "value",
                 "target_scale": None,
                 "pretrained": records,
+                "external": external,
             },
             "inputs": {},
             "dataset": None,

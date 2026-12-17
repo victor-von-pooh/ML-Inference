@@ -263,6 +263,100 @@ def lookup_pretrained(
     return infos, notes
 
 
+def external_info(weights: dict, fetch: bool) -> Optional[dict]:
+    """
+    ノードの weights で重ねる外部の重み 1 つのライセンスの情報を返す関数
+
+    ML-ModelControl が外部の重みの報告 (weights_report の license) を作る
+    関数をそのまま呼ぶ (分類はこのライブラリで書き写さない). 重みの
+    ファイルは読まない
+
+    Parameters
+    ----------
+    weights: dict
+        ノードの weights の定義
+    fetch: bool
+        覚えた結果が無い場合にネットワークを使うか
+
+    Returns
+    ----------
+    info: Optional[dict]
+        pretrained_info の形の情報 (unit が学習済みの重みを読まない部品なら
+        None. 読めなかったものは unknown, 理由の印は not_read)
+    """
+    # path は使う人の書いたライセンス (無ければ local_file), hub は配布元,
+    # unit は pretrained_info. 関数の無い古い ML-ModelControl とエラーは
+    # 読めなかったもの
+    unit = weights.get("unit")
+    try:
+        if "path" in weights:
+            from ml_modelcontrol.pretrained import file_weights_info
+            license_text = weights.get("license")
+            info: Optional[dict] = file_weights_info(
+                str(weights["path"]),
+                None if license_text is None else str(license_text)
+            )
+        elif "hub" in weights:
+            from ml_modelcontrol.pretrained import hub_weights_info
+            info = hub_weights_info(
+                str(weights["hub"]), str(weights.get("revision") or "main"),
+                fetch, str(weights.get("file"))
+            )
+        else:
+            from ml_modelcontrol import pretrained_info
+            info = pretrained_info(
+                str(unit), dict(weights.get("params") or {}), fetch=fetch
+            )
+    except Exception as error:
+        info = {
+            "unit": unit, "status": "unknown", "redistributable": False,
+            "source": f"読めなかった ({type(error).__name__}: {inner(error)})",
+            "unknown_reason": "not_read",
+        }
+
+    return info
+
+
+def external_records(spec: dict, fetch: bool) -> list[dict]:
+    """
+    ノードの weights で重ねた外部の重みのライセンスの記録を作る関数
+
+    Parameters
+    ----------
+    spec: dict
+        モデルの定義
+    fetch: bool
+        覚えた結果が無い場合にネットワークを使うか
+
+    Returns
+    ----------
+    records: list[dict]
+        weights を持つノードごとの記録 (一番上のノード, 部分モデルの中の
+        ノードの順). node, kind (path, hub, unit) と INFO_KEYS の項目
+    """
+    # weights を自分で持つノードだけ (外のノードが重ねた中のノードは, 外の
+    # ノードの記録に含む)
+    records = []
+    for node, (item, _) in node_items(spec).items():
+        weights = item.get("weights")
+        if not isinstance(weights, dict):
+            continue
+        kind = next(
+            (key for key in ("path", "hub", "unit") if key in weights), None
+        )
+        if kind is None:
+            continue
+        info = external_info(weights, fetch)
+        if info is None:
+            continue
+        record: dict[str, Any] = {"node": node, "kind": kind}
+        record.update({key: info.get(key) for key in INFO_KEYS})
+        record["redistributable"] = bool(info.get("redistributable"))
+        records.append(record)
+
+    return records
+
+
 def check_shared(nodes: dict, given: dict) -> None:
     """
     同じ部分モデルの同じノードに渡した情報がそろうかを確かめる関数
@@ -621,10 +715,10 @@ def weight_licenses(info: dict) -> list[dict]:
     推論パッケージが使う既製の重みのライセンスを, 重みごとにまとめる関数
 
     既製のモデルの推論パッケージは ready.license から, 学習した推論パッケージは
-    model.pretrained の記録から作る. 学習した推論パッケージの重みは, 既製の
-    重みを元に学習したもの (trained が真). 元の重みにライセンスの条件があれば,
-    学習した重みにも及ぶ. ノードの weights で重ねた外部の重みは, 推論
-    パッケージに記録しないので含まない
+    model.pretrained と model.external の記録から作る. 学習した推論パッケージの
+    重みは, 既製の重みを元に学習したもの (trained が真). 元の重みにライセンスの
+    条件があれば, 学習した重みにも及ぶ. model.external はノードの weights で
+    重ねた外部の重みで, external が真
 
     Parameters
     ----------
@@ -634,7 +728,8 @@ def weight_licenses(info: dict) -> list[dict]:
     Returns
     ----------
     entries: list[dict]
-        重みごとの license_entry の結果 (記録した既製の重みが無ければ空.
+        重みごとの license_entry の結果に external (ノードの weights で
+        重ねた外部の重みか) を足したもの (記録した既製の重みが無ければ空.
         空はライセンスを確認する重みが無いという意味ではない)
     """
     # 既製のモデルは出どころ, モデル, 重みの名前. クレジットの例は
@@ -646,21 +741,28 @@ def weight_licenses(info: dict) -> list[dict]:
             f"{ready.get('library')} の {ready.get('model')} "
             f"(重み {ready.get('weights')})"
         )
-        entries = [license_entry(
+        entries = [{**license_entry(
             license if isinstance(license, dict) else {}, None, name, False
-        )]
+        ), "external": False}]
         return entries
 
-    # 学習した推論パッケージはノードごと
-    records = (info.get("model") or {}).get("pretrained") or []
-    entries = [
-        license_entry(
-            record, str(record.get("node")),
-            str(record.get("hub_id") or record.get("model")
-                or record.get("unit") or record.get("node")),
-            True
-        )
-        for record in records if isinstance(record, dict)
-    ]
+    # 学習した推論パッケージはノードごと. 学習済みの部品の重みの後に, 重ねた
+    # 外部の重み (model.external の無い古い推論パッケージは無し)
+    model = info.get("model")
+    model = model if isinstance(model, dict) else {}
+    entries = []
+    for key, external in (("pretrained", False), ("external", True)):
+        records = model.get(key)
+        for record in records if isinstance(records, list) else []:
+            if not isinstance(record, dict):
+                continue
+            name = str(
+                record.get("hub_id") or record.get("model")
+                or record.get("unit") or record.get("node")
+            )
+            entries.append({
+                **license_entry(record, str(record.get("node")), name, True),
+                "external": external
+            })
 
     return entries

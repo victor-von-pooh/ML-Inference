@@ -625,7 +625,7 @@ def make_rank_bundle(
     spec_dict = load_spec(spec_source)
     check_units(spec_dict)
     check_rank_spec(spec_dict, *sizes)
-    spec_dict, records, kept, weight_notes = plan_weights(
+    spec_dict, records, kept, weight_notes, external = plan_weights(
         spec_dict, source, pretrained, copy_weights
     )
 
@@ -659,6 +659,7 @@ def make_rank_bundle(
                 "kind": "value",
                 "target_scale": None,
                 "pretrained": records,
+                "external": external,
             },
             "inputs": {},
             "dataset": None,
