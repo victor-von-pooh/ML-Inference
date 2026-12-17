@@ -9,7 +9,7 @@ from conftest import (
 from ml_eda import export_dataset, load_data, load_dataset
 from ml_modelcontrol import build_model
 
-from ml_inference import make_bundle, predict
+from ml_inference import load_bundle, make_bundle, predict
 
 # 画像の読み書き (任意の依存. 無い環境では画像のテストを飛ばす)
 Image = pytest.importorskip("PIL.Image")
@@ -126,6 +126,38 @@ def test_images_ignore_folder_table(tmp_path: Path, table: str) -> None:
     assert sorted(rows.index) == ["a.png", "b.png", deep]
     assert set(rows["status"]) == {"ok"}
     assert rows.loc[deep, "prediction"] == rows.loc["a.png", "prediction"]
+
+
+def test_images_ignore_folder_table_without_loader(tmp_path: Path) -> None:
+    """
+    データセットの記録に読み込みの名前が無くても, 画像のディレクトリに
+    置いた表をラベルに使わずに推論することを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 読み込みの名前を外した推論パッケージ
+    image_bundle(tmp_path)
+    bundle = load_bundle(tmp_path / "bundle")
+    bundle.dataset.info["source"].pop("loader")
+
+    # 直下の 2 枚と 2 段下の 1 枚と, 一部の画像にだけ当たる表
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    Image.fromarray(np.full((8, 8, 3), 210, np.uint8)).save(fresh / "a.png")
+    Image.fromarray(np.full((8, 8, 3), 40, np.uint8)).save(fresh / "b.png")
+    deep = add_submission(fresh, "partial")
+
+    # 表に無い画像も落ちない
+    rows = predict(bundle, fresh).set_index("path")
+    assert sorted(rows.index) == ["a.png", "b.png", deep]
+    assert set(rows["status"]) == {"ok"}
 
 
 @pytest.mark.parametrize("trained", ["L", "RGB"])
