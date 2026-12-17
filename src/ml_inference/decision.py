@@ -2215,7 +2215,7 @@ def backtest(
     if target not in table.columns:
         raise ValueError(f"バックテストするには目的変数の列 {target} が必要です。")
     record = table.attrs.get(SHAPED)
-    check_row_marks(record, count, len(table), "数える行の目印 (count)")
+    check_row_marks(record, count, len(table), "数える行の目印 count")
     if np.ndim(group) == 1:
         check_row_marks(record, group, len(table), "まとまりの並び")
     keep = np.array(

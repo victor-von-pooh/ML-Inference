@@ -61,7 +61,7 @@ def counted_rows(
         (table["status"] == "ok") & table[target].notna(), dtype=bool
     )
     check_row_marks(table.attrs.get(SHAPED), count, len(table),
-                    "数える行の目印 (count)")
+                    "数える行の目印 count")
     if count is not None:
         mark = np.asarray(count, dtype=bool)
         if mark.shape != keep.shape:

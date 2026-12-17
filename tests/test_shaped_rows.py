@@ -199,7 +199,9 @@ def test_table_rows_follow_shaped_table(tmp_path: Path) -> None:
     assert len(reasons["frame"]) == len(clean)
 
     # 行ごとの目印は整えた後の行の数で渡す
-    with pytest.raises(ValueError, match="整えた後の行の数 .* 行に整えられます"):
+    with pytest.raises(
+        ValueError, match="数える行の目印 countの数 .* 行に整えられます"
+    ):
         remeasure(path, raw, count=[True] * len(raw), write=False)
     shaped_rows = read_source(load_bundle(path), raw).frame
     assert len(shaped_rows) == len(clean)
