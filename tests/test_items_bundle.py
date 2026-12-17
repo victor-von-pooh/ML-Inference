@@ -1,4 +1,5 @@
 import json
+import shutil
 import types
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import pytest
 import torch
 import yaml
 import ml_eda
+from conftest import SUBMISSIONS, add_submission
 from ml_eda import export_capture_clouds, export_image_masks, load_items
 from ml_eda.synthetic import write_image_masks, write_shape_captures
 from ml_modelcontrol import build_model
@@ -335,6 +337,43 @@ def test_mask_bundle(tmp_path: Path, masks: dict) -> None:
                        overwrite=True)
     assert info["check"]["matches"] is False
     assert any("1 件の扱い" in note for note in info["notes"])
+
+
+@pytest.mark.parametrize("table", SUBMISSIONS)
+def test_mask_bundle_ignores_folder_table(
+    tmp_path: Path, masks: dict, table: str
+) -> None:
+    """
+    元の画像のディレクトリに置いた表をラベルに使わず, 2 段下の画像も含めて
+    全ての画像を推論することを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    masks: dict
+        合成のデータセット
+    table: str
+        置く提出の見本の表の種類
+
+    Returns
+    ----------
+    None
+    """
+    # 元の画像のコピーに, 2 段下の画像と提出の見本の表
+    spec = mask_spec()
+    run = fake_run(tmp_path / "run", spec, "valid/loss", 1.0)
+    make_bundle(tmp_path / "bundle", spec, masks["dataset"], run)
+    images = tmp_path / "new"
+    shutil.copytree(masks["raw"]["images"], images)
+    first = sorted(images.glob("*.png"))[0].name
+    deep = add_submission(images, table)
+
+    # 表に無い画像も落ちず, 2 段下の画像は同じ中身の画像と同じ予測
+    frame = predict(tmp_path / "bundle", images).set_index("path")
+    assert len(frame) == 13 and set(frame["status"]) == {"ok"}
+    assert np.array_equal(frame.loc[deep, "output"],
+                          frame.loc[first, "output"])
 
 
 def test_mask_bundle_learned(tmp_path: Path, masks: dict) -> None:

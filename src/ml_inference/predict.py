@@ -9,7 +9,8 @@ import numpy as np
 import pandas as pd
 import torch
 from ml_eda import (
-    Data, ItemSplit, load_data, load_dataset, load_items, transform_entry
+    Data, ItemSplit, detect, load_data, load_dataset, load_items,
+    transform_entry
 )
 
 from ml_inference.anomaly import anomaly_of_bundle, predict_anomaly
@@ -32,7 +33,7 @@ from ml_inference.dropped import (
 from ml_inference.grouping import group_of_bundle, predict_group
 from ml_inference.price import predict_price, price_of_bundle
 from ml_inference.ranking import predict_rank, rank_of_bundle
-from ml_inference.ready import read_images, weights_file
+from ml_inference.ready import folder_options, read_images, weights_file
 from ml_inference.search import predict_search, search_of_bundle
 from ml_inference.sentences import inner
 from ml_inference.shaped import SHAPED, shape_table, transform_shaped
@@ -336,11 +337,21 @@ def read_source(
         )
     recorded = bundle.dataset.info.get("source") or {}
     merged = {**(recorded.get("options") or {}), **(options or {})}
+    # 画像のディレクトリは置いた表をラベルに使わない (学習のときの設定
+    # には混ぜず, 読むときだけ足す. 読み込みの名前が無ければ判定で決める)
+    loader = chosen_loader(path, recorded.get("loader"), merged)
     try:
-        data = load_data(path, loader=recorded.get("loader"), **merged)
+        data = load_data(
+            path, loader=loader,
+            **{**merged, **folder_options(path, loader)}
+        )
     except Exception as first:
         try:
-            data = load_data(path, **merged)
+            again = chosen_loader(path, None, merged)
+            data = load_data(
+                path, loader=again,
+                **{**merged, **folder_options(path, again)}
+            )
         except Exception:
             raise ValueError(
                 f"{path.name} を読めません ({inner(first)})。"
@@ -348,6 +359,38 @@ def read_source(
     data = shaped_source(bundle, data)
 
     return data
+
+
+def chosen_loader(
+    path: Path, loader: Optional[str], options: dict
+) -> Optional[str]:
+    """
+    ディレクトリを読む読み込みの名前を, 無ければ ML-EDA の判定で決める
+    関数
+
+    Parameters
+    ----------
+    path: Path
+        推論で読むファイルかディレクトリ
+    loader: Optional[str]
+        記録にある読み込みの名前 (無ければ None)
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    loader: Optional[str]
+        読み込みの名前 (ディレクトリでは load_data と同じ判定で最も
+        確からしいもの. ファイルと, 判定で決まらない場合は渡した値)
+    """
+    # 名前が無いディレクトリだけ判定 (置いた表を使わない設定を, 画像の
+    # ディレクトリに渡すため)
+    if loader is None and path.is_dir():
+        found = detect(path, **options)
+        if found:
+            loader = found[0]["loader"]
+
+    return loader
 
 
 def shaped_source(bundle: Bundle, data: Data) -> Data:
@@ -2972,7 +3015,10 @@ def raw_rows(
     items = bundle.info["items"]
     kind = bundle.dataset.info["entries"][items["input"]].get("kind")
     try:
-        data = load_data(path, loader=ITEM_LOADERS[kind])
+        data = load_data(
+            path, loader=ITEM_LOADERS[kind],
+            **folder_options(path, ITEM_LOADERS[kind])
+        )
     except Exception as error:
         raise ValueError(f"{path.name} を読めません ({inner(error)})。") from error
     frame = data.frame.reset_index(drop=True)
