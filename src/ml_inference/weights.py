@@ -290,14 +290,14 @@ def external_info(weights: dict, fetch: bool) -> Optional[dict]:
     unit = weights.get("unit")
     try:
         if "path" in weights:
-            from ml_modelcontrol.pretrained import file_weights_info
+            from ml_modelcontrol import file_weights_info
             license_text = weights.get("license")
             info: Optional[dict] = file_weights_info(
                 str(weights["path"]),
                 None if license_text is None else str(license_text)
             )
         elif "hub" in weights:
-            from ml_modelcontrol.pretrained import hub_weights_info
+            from ml_modelcontrol import hub_weights_info
             info = hub_weights_info(
                 str(weights["hub"]), str(weights.get("revision") or "main"),
                 fetch, str(weights.get("file"))
