@@ -1237,7 +1237,9 @@ def test_subgraph_pretrained_info(
     assert len(noted) == 1 and "外部の重み (weights) を重ねた" in noted[0]
     monkeypatch.undo()
 
-    # weights の hub から読む外部の重みは注意, path は注意しない
+    # weights の hub から読む外部の重みは注意, path は注意しない (hub の
+    # ライセンスはネットワークを使わない読み方)
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     flat = linear_spec(width, 3)
     flat["format_version"] = 2
     flat["nodes"]["head"]["weights"] = {"hub": "org/demo", "file": "w.pt"}
@@ -1248,6 +1250,160 @@ def test_subgraph_pretrained_info(
     flat["nodes"]["head"]["weights"] = {"path": "w.pt"}
     info = make_bundle(tmp_path / "path", flat, table_dataset, plain)
     assert not any("ライセンス" in n for n in info["notes"])
+
+
+def test_external_weight_licenses(
+    tmp_path: Path, table_dataset: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    外部の重みのライセンスが model.external に残り, 説明の licenses に
+    出ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    table_dataset: Path
+        データセット
+    monkeypatch: pytest.MonkeyPatch
+        差し替え
+
+    Returns
+    ----------
+    None
+    """
+    # 外部の重みを重ねない定義は空の記録で, まとめも空
+    width = len(load_dataset(table_dataset).features)
+    path = table_bundle(tmp_path, table_dataset)
+    assert read_info(path)["model"]["external"] == []
+    assert describe_bundle(path)["licenses"] == []
+
+    # 手元のファイルに書いたライセンスは使う人の記載として分類
+    flat = linear_spec(width, 3)
+    flat["format_version"] = 2
+    flat["nodes"]["head"]["weights"] = {
+        "path": "w.pt", "license": "apache-2.0"
+    }
+    plain = save_weights(linear_spec(width, 3), tmp_path / "plain.pt")
+    info = make_bundle(tmp_path / "written", flat, table_dataset, plain)
+    [record] = info["model"]["external"]
+    assert record["node"] == "head" and record["kind"] == "path"
+    assert record["license"] == "apache-2.0"
+    assert record["status"] == "commercial" and record["basis"] == "user"
+    assert record["redistributable"] is False
+    assert "place" not in record
+    [entry] = describe_bundle(tmp_path / "written")["licenses"]
+    assert entry["node"] == "head" and entry["name"] == "w.pt"
+    assert entry["external"] is True and entry["trained"] is True
+    assert entry["basis"] == "user" and entry["steps"] is None
+
+    # 書いていなければ分からないもので, 理由は手元のファイル
+    flat["nodes"]["head"]["weights"] = {"path": "w.pt"}
+    make_bundle(tmp_path / "unwritten", flat, table_dataset, plain)
+    [entry] = describe_bundle(tmp_path / "unwritten")["licenses"]
+    assert entry["status"] == "unknown"
+    assert entry["unknown_reason"] == "local_file" and entry["steps"]
+
+    # 情報を渡したときの hub はネットワークを使わず, キャッシュが無ければ
+    # 分からないもの
+    def no_network(*args: Any, **kwargs: Any) -> dict:
+        """
+        ネットワークを使うと落ちる代わりの関数
+
+        Parameters
+        ----------
+        *args: Any
+            位置の引数
+        **kwargs: Any
+            名前の引数
+
+        Returns
+        ----------
+        metadata: dict
+            返さない
+        """
+        raise AssertionError("ネットワークを使いました")
+
+    monkeypatch.setattr(
+        "ml_modelcontrol.pretrained.fetch_hub_metadata", no_network
+    )
+    flat["nodes"]["head"]["weights"] = {"hub": "org/demo", "file": "w.pt"}
+    info = make_bundle(tmp_path / "hub", flat, table_dataset, plain,
+                       pretrained={})
+    [record] = info["model"]["external"]
+    assert record["kind"] == "hub" and record["hub_id"] == "org/demo"
+    assert record["status"] == "unknown"
+
+    # unit は学習済みの重みを読む部品だけを記録 (全結合は読まない部品)
+    flat["nodes"]["head"]["weights"] = {
+        "unit": "nn.Linear",
+        "params": {"in_features": width, "out_features": 3}
+    }
+    info = make_bundle(tmp_path / "plain_unit", flat, table_dataset, plain,
+                       pretrained={})
+    assert info["model"]["external"] == []
+    calls: list = []
+    monkeypatch.setattr(
+        ml_modelcontrol, "pretrained_info", LinearInfo(calls), raising=False
+    )
+    info = make_bundle(tmp_path / "unit", flat, table_dataset, plain,
+                       pretrained={})
+    [record] = info["model"]["external"]
+    assert calls == [("nn.Linear", False)]
+    assert record["kind"] == "unit" and record["hub_id"] == "org/demo"
+    assert record["status"] == "noncommercial"
+
+    # 読めない場合も推論パッケージを作り, 理由は not_read で名前はパス
+    def broken(*args: Any, **kwargs: Any) -> dict:
+        """
+        エラーになる file_weights_info の代わりの関数
+
+        Parameters
+        ----------
+        *args: Any
+            位置の引数
+        **kwargs: Any
+            名前の引数
+
+        Returns
+        ----------
+        info: dict
+            返さない
+        """
+        raise OSError("読めません")
+
+    monkeypatch.setattr(ml_modelcontrol, "file_weights_info", broken)
+    flat["nodes"]["head"]["weights"] = {"path": "w.pt", "license": "mit"}
+    info = make_bundle(tmp_path / "broken", flat, table_dataset, plain,
+                       pretrained={})
+    [record] = info["model"]["external"]
+    assert record["status"] == "unknown"
+    assert record["unknown_reason"] == "not_read"
+    assert record["model"] == "w.pt" and "OSError" in record["source"]
+    [entry] = describe_bundle(tmp_path / "broken")["licenses"]
+    assert entry["name"] == "w.pt" and entry["unknown_reason"] == "not_read"
+    monkeypatch.undo()
+
+    # 部分モデルの中のノードの weights も, 外の名前とつないで記録
+    nested = nested_spec(width)
+    nested["format_version"] = 2
+    nested["subgraphs"]["head"]["nodes"]["fc"]["weights"] = {
+        "path": "w.pt", "license": "cc-by-nc-4.0"
+    }
+    weights = tmp_path / "nested.pt"
+    torch.save(build_model(nested, seed=0, load_weights=False).state_dict(),
+               weights)
+    info = make_bundle(tmp_path / "nested", nested, table_dataset, weights,
+                       pretrained={})
+    [record] = info["model"]["external"]
+    assert record["node"] == "block.inner.fc"
+    assert record["status"] == "noncommercial"
+
+    # 記録の無い前の推論パッケージは空のまとめ
+    info = read_info(tmp_path / "written")
+    del info["model"]["external"]
+    rewrite(tmp_path / "written", info)
+    assert describe_bundle(tmp_path / "written")["licenses"] == []
 
 
 def test_shared_subgraph_pretrained(

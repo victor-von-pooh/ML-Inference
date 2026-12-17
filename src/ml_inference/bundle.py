@@ -34,8 +34,9 @@ from ml_inference.tables import (
 )
 from ml_inference.units import check_units
 from ml_inference.weights import (
-    INFO_KEYS, PLACES, layers_weights, place_weights, lookup_pretrained,
-    node_items, node_keys, pin_spec, state_hash, unchecked_notes
+    INFO_KEYS, PLACES, external_records, layers_weights, place_weights,
+    lookup_pretrained, node_items, node_keys, pin_spec, state_hash,
+    unchecked_notes
 )
 
 # 推論の推論パッケージの形のバージョン (読める最も新しいバージョン. バージョン 1 のデータセットの推論パッケージは
@@ -2288,7 +2289,7 @@ def make_bundle(
         )
 
     # 学習済みの重みを読むノードの置き方 (無ければ丸ごとのコピー)
-    spec_dict, records, kept, weight_notes = plan_weights(
+    spec_dict, records, kept, weight_notes, external = plan_weights(
         spec_dict, source, pretrained, copy_weights
     )
 
@@ -2339,6 +2340,7 @@ def make_bundle(
                 "kind": kind,
                 "target_scale": target_scale,
                 "pretrained": records,
+                "external": external,
             },
             "inputs": inputs or {},
             "dataset": None if data_dir is None else "dataset",
@@ -2413,7 +2415,7 @@ def make_bundle(
 
 def plan_weights(
     spec: dict, source: Path, pretrained: Optional[dict], copy_weights: bool
-) -> tuple[dict, list, Optional[dict], list[str]]:
+) -> tuple[dict, list, Optional[dict], list[str], list]:
     """
     学習済みの重みを読むノードの置き方と, 推論パッケージに写す重みを決める関数
 
@@ -2431,9 +2433,10 @@ def plan_weights(
 
     Returns
     ----------
-    plan: tuple[dict, list, Optional[dict], list[str]]
+    plan: tuple[dict, list, Optional[dict], list[str], list]
         バージョンを固定した定義, model.pretrained の記録, 推論パッケージに写す重み (丸ごと
-        写すなら None), 注意の文
+        写すなら None), 注意の文, model.external の記録 (ノードの weights で
+        重ねた外部の重みについて)
     """
     # 学習済みの重みを読むノードの置き方 (無ければ丸ごとのコピー)
     infos, notes = lookup_pretrained(spec, pretrained)
@@ -2458,7 +2461,11 @@ def plan_weights(
             str(node) for node in pretrained
         }
         notes.extend(unchecked_notes(spec, noted, looked))
-    plan = (spec, records, kept, notes)
+
+    # 重ねた外部の重みのライセンス (情報を渡した場合はネットワークを使わずに
+    # 作成)
+    external = external_records(spec, pretrained is None)
+    plan = (spec, records, kept, notes, external)
 
     return plan
 
