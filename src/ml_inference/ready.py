@@ -395,6 +395,32 @@ def prepare_ready(image: np.ndarray, preprocess: dict) -> np.ndarray:
     return array
 
 
+def folder_options(path: Path, loader: Optional[str]) -> dict:
+    """
+    推論で画像のディレクトリを読むときに, ML-EDA の読み込みに足す設定を
+    返す関数
+
+    Parameters
+    ----------
+    path: Path
+        推論で読むファイルかディレクトリ
+    loader: Optional[str]
+        ML-EDA の読み込みの名前
+
+    Returns
+    ----------
+    options: dict
+        画像のディレクトリを image_folder で読む場合は label_table=False
+        (置いた表をラベルに使わず, 全ての画像を読むため). 他の場合は空
+    """
+    # 画像のディレクトリだけ (他の読み込みはこの引数を持たない)
+    options: dict = {}
+    if loader == IMAGE_LOADER and path.is_dir():
+        options["label_table"] = False
+
+    return options
+
+
 def read_images(
     source: Any, preprocess: dict
 ) -> tuple[pd.DataFrame, np.ndarray, list[str]]:
@@ -428,7 +454,10 @@ def read_images(
         )
     path = Path(source).expanduser()
     try:
-        data = load_data(path, loader=IMAGE_LOADER)
+        data = load_data(
+            path, loader=IMAGE_LOADER,
+            **folder_options(path, IMAGE_LOADER)
+        )
     except Exception as error:
         raise ValueError(f"{path.name} を読めません ({inner(error)})。") from error
 

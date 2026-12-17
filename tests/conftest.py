@@ -78,6 +78,44 @@ def flat_spec(shape: list[int], classes: int) -> dict:
     return spec
 
 
+# 推論のディレクトリに置く提出の見本の表 (一部の画像にだけ当たるものと,
+# どの画像にも当たらないもの)
+SUBMISSIONS = ("partial", "unmatched")
+
+
+def add_submission(folder: Path, table: str) -> str:
+    """
+    画像のディレクトリに, 2 段下の画像と提出の見本の表を足す関数
+
+    Parameters
+    ----------
+    folder: Path
+        直下に png の画像があるディレクトリ
+    table: str
+        表の中身の種類 (partial は名前の順で最初の画像にだけ当たる,
+        unmatched はどの画像にも当たらない)
+
+    Returns
+    ----------
+    deep: str
+        足した 2 段下の画像の, ディレクトリからの場所 (中身は名前の順で
+        最初の画像と同じ)
+    """
+    # 名前の順で最初の画像を 2 段下にコピー
+    first = sorted(folder.glob("*.png"))[0]
+    deep = "deep/er/z.png"
+    (folder / "deep" / "er").mkdir(parents=True)
+    (folder / deep).write_bytes(first.read_bytes())
+
+    # ラベルの列を持つ提出の見本
+    name = first.name if table == "partial" else "nothing.png"
+    (folder / "sample_submission.csv").write_text(
+        f"id,label\n{name},light\n"
+    )
+
+    return deep
+
+
 def save_weights(spec: dict, path: Path, seed: int = 0) -> Path:
     """
     定義から組み立てたモデルの重みを保存する関数

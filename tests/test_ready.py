@@ -9,6 +9,7 @@ import pytest
 import torch
 import ml_modelcontrol
 import yaml
+from conftest import SUBMISSIONS, add_submission
 from ml_modelcontrol import (
     UNKNOWN_REASON_NAMES, UNKNOWN_REASON_STEPS, register_unit
 )
@@ -400,6 +401,38 @@ def test_ready_bundle_predicts_class_names(
                {"type": "triage", "positive": "cat"})
     with pytest.raises(ValueError, match="options"):
         predict(ready_bundle, folder, options={"x": 1})
+
+
+@pytest.mark.parametrize("table", SUBMISSIONS)
+def test_ready_bundle_ignores_folder_table(
+    ready_bundle: Path, tmp_path: Path, table: str
+) -> None:
+    """
+    画像のディレクトリに置いた表をラベルに使わず, 2 段下の画像も含めて全て
+    の画像を推論することを確かめる関数
+
+    Parameters
+    ----------
+    ready_bundle: Path
+        既製のモデルの推論パッケージ
+    tmp_path: Path
+        一時ディレクトリ
+    table: str
+        置く提出の見本の表の種類
+
+    Returns
+    ----------
+    None
+    """
+    # 表に無い画像も落ちず, 2 段下の画像は同じ中身の画像と同じ予測
+    folder = write_images(tmp_path / "images")
+    deep = add_submission(folder, table)
+    rows = predict(ready_bundle, folder).set_index("path")
+    assert len(rows) == 5
+    assert list(rows.loc[["a_red.png", "b_green.png", "c_blue.png"],
+                         "prediction"]) == CLASSES
+    assert rows.loc[deep, "prediction"] == CLASSES[0]
+    assert rows.loc["d_broken.png", "status"] == "skipped"
 
 
 def test_ready_bundle_stops_on_other_weights(

@@ -32,7 +32,7 @@ from ml_inference.dropped import (
 from ml_inference.grouping import group_of_bundle, predict_group
 from ml_inference.price import predict_price, price_of_bundle
 from ml_inference.ranking import predict_rank, rank_of_bundle
-from ml_inference.ready import read_images, weights_file
+from ml_inference.ready import folder_options, read_images, weights_file
 from ml_inference.search import predict_search, search_of_bundle
 from ml_inference.sentences import inner
 from ml_inference.shaped import SHAPED, shape_table, transform_shaped
@@ -336,8 +336,14 @@ def read_source(
         )
     recorded = bundle.dataset.info.get("source") or {}
     merged = {**(recorded.get("options") or {}), **(options or {})}
+    # 画像のディレクトリは置いた表をラベルに使わない (学習のときの設定
+    # には混ぜず, 読むときだけ足す)
+    loader = recorded.get("loader")
     try:
-        data = load_data(path, loader=recorded.get("loader"), **merged)
+        data = load_data(
+            path, loader=loader,
+            **{**merged, **folder_options(path, loader)}
+        )
     except Exception as first:
         try:
             data = load_data(path, **merged)
@@ -2972,7 +2978,10 @@ def raw_rows(
     items = bundle.info["items"]
     kind = bundle.dataset.info["entries"][items["input"]].get("kind")
     try:
-        data = load_data(path, loader=ITEM_LOADERS[kind])
+        data = load_data(
+            path, loader=ITEM_LOADERS[kind],
+            **folder_options(path, ITEM_LOADERS[kind])
+        )
     except Exception as error:
         raise ValueError(f"{path.name} を読めません ({inner(error)})。") from error
     frame = data.frame.reset_index(drop=True)

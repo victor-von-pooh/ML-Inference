@@ -3,7 +3,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
-from conftest import flat_spec, save_weights
+from conftest import (
+    SUBMISSIONS, add_submission, flat_spec, save_weights
+)
 from ml_eda import export_dataset, load_data, load_dataset
 from ml_modelcontrol import build_model
 
@@ -13,19 +15,19 @@ from ml_inference import make_bundle, predict
 Image = pytest.importorskip("PIL.Image")
 
 
-def test_images(tmp_path: Path) -> None:
+def image_bundle(tmp_path: Path) -> tuple[dict, Path]:
     """
-    画像の推論パッケージで, クラスのフォルダの無い新しい画像のディレクトリを推論
-    できることを確かめる関数
+    明るい画像と暗い画像を分ける, 画像の推論パッケージを作る関数
 
     Parameters
     ----------
     tmp_path: Path
-        一時ディレクトリ
+        一時ディレクトリ (推論パッケージは bundle, データセットは ds)
 
     Returns
     ----------
-    None
+    made: tuple[dict, Path]
+        モデルの定義と重み
     """
     # 明るい画像と暗い画像 (大きさは 2 通り)
     rng = np.random.default_rng(0)
@@ -49,8 +51,27 @@ def test_images(tmp_path: Path) -> None:
     spec = flat_spec([3, 8, 8], 2)
     weights = save_weights(spec, tmp_path / "w.pt")
     make_bundle(tmp_path / "bundle", spec, tmp_path / "ds", weights)
+    made = (spec, weights)
 
+    return made
+
+
+def test_images(tmp_path: Path) -> None:
+    """
+    画像の推論パッケージで, クラスのフォルダの無い新しい画像のディレクトリを推論
+    できることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
     # クラスのフォルダの無い新しい画像 (大きさの違うものと読めないもの)
+    spec, weights = image_bundle(tmp_path)
     fresh = tmp_path / "fresh"
     fresh.mkdir()
     Image.fromarray(np.full((8, 8, 3), 210, np.uint8)).save(fresh / "a.png")
@@ -73,6 +94,38 @@ def test_images(tmp_path: Path) -> None:
         expected = model(x).softmax(dim=1)[0].numpy()
     got = ok.loc[names == "a.png", ["p:dark", "p:light"]].to_numpy()[0]
     assert np.allclose(got, expected, atol=1e-5)
+
+
+@pytest.mark.parametrize("table", SUBMISSIONS)
+def test_images_ignore_folder_table(tmp_path: Path, table: str) -> None:
+    """
+    画像のディレクトリに置いた表をラベルに使わず, 2 段下の画像も含めて全て
+    の画像を推論することを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    table: str
+        置く提出の見本の表の種類
+
+    Returns
+    ----------
+    None
+    """
+    # 直下の 2 枚と 2 段下の 1 枚と, 提出の見本の表
+    image_bundle(tmp_path)
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    Image.fromarray(np.full((8, 8, 3), 210, np.uint8)).save(fresh / "a.png")
+    Image.fromarray(np.full((8, 8, 3), 40, np.uint8)).save(fresh / "b.png")
+    deep = add_submission(fresh, table)
+
+    # 表に無い画像も落ちず, 2 段下の画像は同じ中身の画像と同じ予測
+    rows = predict(tmp_path / "bundle", fresh).set_index("path")
+    assert sorted(rows.index) == ["a.png", "b.png", deep]
+    assert set(rows["status"]) == {"ok"}
+    assert rows.loc[deep, "prediction"] == rows.loc["a.png", "prediction"]
 
 
 @pytest.mark.parametrize("trained", ["L", "RGB"])
