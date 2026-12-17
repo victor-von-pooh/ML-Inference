@@ -12,7 +12,7 @@ from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.decision import amount_text, group_key, label_text
 from ml_inference.forecast import forecast
 from ml_inference.predict import (
-    lag_settings, predict, read_source, refuse_preprocessed
+    lag_settings, predict, read_source, refuse_preprocessed, rows_source
 )
 from ml_inference.shaped import SHAPED, check_row_marks
 from ml_inference.uncertainty import (
@@ -327,7 +327,7 @@ def history_length(bundle: Bundle) -> int:
 
 def step_errors(
     bundle: Bundle, frame: pd.DataFrame, keep: np.ndarray, horizon: int,
-    time: str
+    time: str, data: Optional[Data] = None
 ) -> pd.DataFrame:
     """
     予測を始める時刻をずらしながら何期も先まで予測し, 期ごとの予測と実際
@@ -345,6 +345,8 @@ def step_errors(
         何期先まで
     time: str
         時刻の列
+    data: Optional[Data] = None
+        read_source で読んだデータ (表を整えた記録を引き継ぐため)
 
     Returns
     ----------
@@ -373,7 +375,9 @@ def step_errors(
             dtype=float, copy=True
         )
         part.loc[inside, target] = np.nan
-        result = forecast(bundle, part.reset_index(drop=True))
+        result = forecast(
+            bundle, rows_source(data, part.reset_index(drop=True))
+        )
         step = result["step"].to_numpy(dtype=float)
         counted = inside & keep[part.index] & ~np.isnan(step) & np.isfinite(
             actual
@@ -735,7 +739,7 @@ def remeasure(
     if horizon is not None:
         time = step_time(bundle, table, horizon, time)
         frame = data.frame.reset_index(drop=True)
-        errors = step_errors(bundle, frame, keep, int(horizon), time)
+        errors = step_errors(bundle, frame, keep, int(horizon), time, data)
         uncertainty["steps"] = step_quantiles(errors, uncertainty["kind"])
         uncertainty["horizon"] = int(horizon)
         uncertainty["origins"] = int(errors["origin"].nunique())

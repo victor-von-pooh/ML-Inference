@@ -11,8 +11,8 @@ from ml_eda import STEP_NAMES
 # 変わる)
 SHAPE_OPS = ("aggregate_rows", "fill_dates")
 
-# 整えた表の記録の鍵 (Data.source と予測の表の attrs. 手順の名前, 入力の
-# 行の数, 整えた後の行の数)
+# 整えた記録を入れるキーの名前 (Data.source と予測の表の attrs. 中身は
+# 手順の名前, 入力の行の数, 整えた後の行の数)
 SHAPED = "shaped"
 
 
@@ -140,10 +140,11 @@ def check_row_marks(
     size = len(values) if hasattr(values, "__len__") else 1
     if size != rows:
         raise ValueError(
-            f"{what}の数 ({size:,}) が、表を整えた後の行の数 ({rows:,}) と"
-            f"違います。前処理で渡した {int(record['input']):,} 行を "
-            f"{rows:,} 行に整えたので、{what}は整えた後の行に合わせて"
-            "渡してください (整えた後の表は read_source で読めます)。"
+            f"{what}の数 ({size:,}) が、整えた後の行の数 ({rows:,}) と"
+            f"違います。渡した {int(record['input']):,} 行は前処理で "
+            f"{rows:,} 行に整えられます。{what}を、整えた後の {rows:,} 行"
+            "に合わせて渡してください。整えた後の表は read_source で"
+            "読めます。"
         )
 
 
@@ -165,18 +166,26 @@ def shaped_sentence(record: Optional[dict]) -> Optional[str]:
     sentence: Optional[str] = None
     if not record:
         return sentence
-    names = "と".join(
-        f"「{STEP_NAMES.get(op, op)}」" for op in record.get("steps") or []
-    )
+    steps = record.get("steps") or []
+    names = "と".join(f"「{STEP_NAMES.get(op, op)}」" for op in steps)
+    count, rows = int(record["input"]), int(record["rows"])
+    summed = "aggregate_rows" in steps
+
+    # 行の数が変わらなければ, 行の数が同じことと集計した値かだけ
+    if count == rows:
+        sentence = (
+            f"前処理の{names}で表を整えてから予測しました。行の数は "
+            f"{rows:,} 行のままです。"
+            + ("元の列の値は集計した値です。" if summed else "")
+        )
+        return sentence
     values = (
-        "元の列の値も集計した値です。"
-        if "aggregate_rows" in (record.get("steps") or [])
+        "元の列の値も集計した値です。" if summed
         else "記録の無い日の行も入っています。"
     )
     sentence = (
-        f"前処理の{names}で、渡した {int(record['input']):,} 行を "
-        f"{int(record['rows']):,} 行に整えてから予測しました。結果の表の"
-        f"行は整えた後の行で、{values}"
+        f"前処理の{names}で、渡した {count:,} 行を {rows:,} 行に整えてから"
+        f"予測しました。結果の表の行は整えた後の行で、{values}"
     )
 
     return sentence

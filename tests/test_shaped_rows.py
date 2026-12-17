@@ -3,13 +3,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import torch
 from conftest import linear_spec, save_weights
-from ml_eda import export_dataset, load_data
+from ml_eda import Data, export_dataset, load_data
+from ml_modelcontrol import build_model
 from test_demand_bundle import daily_rows, write_demand_run
 
 from ml_inference import (
-    explain_rows, infer, load_bundle, make_bundle, make_demand_bundle,
-    predict, read_source, remeasure
+    explain_rows, forecast, infer, load_bundle, make_bundle,
+    make_demand_bundle, predict, read_source, remeasure
 )
 from ml_inference.shaped import SHAPED, shaped_sentence
 
@@ -178,10 +180,12 @@ def test_table_rows_follow_shaped_table(tmp_path: Path) -> None:
         "rows": len(clean),
     }
 
-    # 予測は整えた表に 1 度だけ前処理をかけた値
+    # 予測は整えた表に 1 度だけ前処理をかけた値 (整えた記録付きの Data
+    # で渡し, もう一度は整えない)
     bundle = load_bundle(path)
     frame = bundle.dataset.shape(raw)
-    expected = predict(path, frame)
+    expected = predict(path, Data(kind="table", frame=frame,
+                                  source={SHAPED: shaped.attrs[SHAPED]}))
     assert np.allclose(shaped["prediction"], expected["prediction"])
 
     # 結果の文と記録, 行ごとの理由も整えた後の行
@@ -195,7 +199,7 @@ def test_table_rows_follow_shaped_table(tmp_path: Path) -> None:
     assert len(reasons["frame"]) == len(clean)
 
     # 行ごとの目印は整えた後の行の数で渡す
-    with pytest.raises(ValueError, match="表を整えた後の行の数"):
+    with pytest.raises(ValueError, match="整えた後の行の数 .* 行に整えられます"):
         remeasure(path, raw, count=[True] * len(raw), write=False)
     shaped_rows = read_source(load_bundle(path), raw).frame
     assert len(shaped_rows) == len(clean)
@@ -355,3 +359,128 @@ def test_demand_orders_follow_shaped_table(tmp_path: Path) -> None:
         expected["frame"]["order"].tolist()
     )
     assert any("整えてから" in s for s in ordered["sentences"])
+
+
+def count_bundle(tmp_path: Path) -> tuple[Path, pd.DataFrame, pd.DataFrame]:
+    """
+    取引の表を日ごとの件数にし, 1 日前の件数で当てる推論パッケージを作る
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    found: tuple[Path, pd.DataFrame, pd.DataFrame]
+        推論パッケージのディレクトリ, 取引の表, 外で数えた日ごとの件数の
+        表 (shop, date, n. 取引の無い日は 0)
+    """
+    # 2 店の 60 日の取引 (1 日 0 件の日もある)
+    rng = np.random.default_rng(0)
+    rows, counts = [], []
+    for shop in ("a", "b"):
+        for day in pd.date_range("2026-01-01", periods=60):
+            number = int(rng.poisson(3))
+            counts.append({"shop": shop, "date": day, "n": number})
+            rows.extend({"shop": shop, "n": 1,
+                         "date": f"{day:%Y-%m-%d} {9 + hour % 10:02d}:00"}
+                        for hour in range(number))
+    raw = pd.DataFrame(rows)
+    counted = pd.DataFrame(counts)
+    source = tmp_path / "raw.csv"
+    raw.to_csv(source, index=False)
+
+    # 件数の集計と 0 埋め, 1 日前の件数 (重み 1 で, 予測は 1 日前の件数)
+    recipe = {
+        "format_version": 1, "target": "n", "task": "forecasting",
+        "steps": [
+            {"op": "aggregate_rows", "by": ["shop", "date"],
+             "columns": ["n"], "how": "count", "time": "date"},
+            {"op": "fill_dates", "by": ["shop"], "time": "date",
+             "columns": ["n"]},
+            {"op": "lag", "columns": ["n"], "lags": [1], "by": ["shop"],
+             "time": "date"},
+            {"op": "drop_missing"},
+            {"op": "drop_columns", "columns": ["shop", "date"]},
+        ],
+        "split": {"method": "random", "valid": 0.3, "seed": 0},
+    }
+    export_dataset(load_data(source), recipe, tmp_path / "count_dataset")
+    spec = linear_spec(1, 1)
+    model = build_model(spec)
+    with torch.no_grad():
+        model.nodes["head"].weight.fill_(1.0)
+        model.nodes["head"].bias.zero_()
+    torch.save(model.state_dict(), tmp_path / "count.pt")
+    path = tmp_path / "count_bundle"
+    make_bundle(path, spec, tmp_path / "count_dataset",
+                tmp_path / "count.pt")
+    found = (path, raw, counted)
+
+    return found
+
+
+def test_count_recipe_is_shaped_once(tmp_path: Path) -> None:
+    """
+    個数の集計 (how: count) のレシピで, 推論, 何期も先の予測, 行ごとの
+    理由, 何期も先の予測誤差の測り直しが, 表を 1 度だけ整えることを
+    確かめる関数 (2 度整えると件数が全て 1 になる)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 件数の列は外で数えた件数, 予測は同じ店の 1 日前の件数
+    path, raw, counted = count_bundle(tmp_path)
+    result = predict(path, raw)
+    assert len(result) == len(counted)
+    assert result["n"].tolist() == counted["n"].tolist()
+    previous = counted.groupby("shop")["n"].shift(1)
+    ok = (result["status"] == "ok").to_numpy()
+    assert ok.sum() == len(counted) - 2
+    assert np.allclose(result.loc[ok, "prediction"], previous[ok])
+
+    # 何期も先の予測と行ごとの理由も件数を変えない
+    ahead = forecast(path, raw)
+    assert ahead["n"].tolist() == counted["n"].tolist()
+    reasons = explain_rows(path, raw, repeats=2)
+    assert reasons["frame"]["n"].tolist() == counted["n"].tolist()
+
+    # 期ごとの予測誤差が空にならない
+    measured = remeasure(path, raw, horizon=3, write=False)
+    assert measured["uncertainty"]["steps"]["rows"]
+
+
+def test_shaped_sentence_same_rows() -> None:
+    """
+    整えても行の数が変わらなかったときの文を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 行の集計の有無
+    both = shaped_sentence({"steps": ["aggregate_rows", "fill_dates"],
+                            "input": 320, "rows": 320})
+    assert both == (
+        "前処理の「行の集計」と「記録の無い日の 0 埋め」で表を整えてから"
+        "予測しました。行の数は 320 行のままです。元の列の値は集計した値"
+        "です。"
+    )
+    filled = shaped_sentence({"steps": ["fill_dates"], "input": 5,
+                              "rows": 5})
+    assert filled == (
+        "前処理の「記録の無い日の 0 埋め」で表を整えてから予測しました。"
+        "行の数は 5 行のままです。"
+    )
