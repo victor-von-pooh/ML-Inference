@@ -391,6 +391,30 @@ result["sentences"]               # ['クエリの写真 n 枚のうち m 枚に
 write_result(result, "results/similar")
 ```
 
+### 自分で書いた推論の入口を動かす (推論パッケージのバージョン 19)
+
+雛形の無い課題で, 学習のスクリプトと並べて推論の入口 (Python の関数) を書き, 入口と一緒に写すファイルと重みから推論パッケージを作る. 入口はこのライブラリのプロセスに読み込まず, 学習の環境の Python の別のプロセスで動かす. 動かすのは, 使う人が承知したときの値を渡した場合だけ. 入口は結果を `write_script_result` で書く.
+
+```python
+from ml_inference import (
+    make_script_bundle, run_script_bundle, script_fingerprint
+)
+
+# 学習のプロジェクトの predict.py の predict(bundle, source, output) が入口
+bundle = make_script_bundle(
+    "bundles/songs", "projects/songs", "predict.py",
+    files=["predict.py", "model.py"], weights=["outputs/run/encoder.pt"],
+    form="vector", input_kind="wav のフォルダ"
+)
+
+# 使う人が中身を確認して承知したときの値を覚えておき, 動かすときに渡す
+approved = script_fingerprint(bundle)
+result = run_script_bundle(bundle, "songs/", "results/songs",
+                           python="projects/songs/.venv/bin/python",
+                           approved=approved)
+result["frame"]       # item, group, status, reason, artifact と数の列の表
+```
+
 ### 何期も先を予測する
 
 目的変数の過去の値の列 (lag) を作る推論パッケージでは, `forecast` で先の行を予測できる. 目的変数を空にした先の行を足して渡すと, 系列ごとに, 予測した値を次の入力に使いながら順に埋める.

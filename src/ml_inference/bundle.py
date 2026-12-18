@@ -45,8 +45,9 @@ from ml_inference.weights import (
 # バージョン 9, 既製の埋め込みの群分けの推論パッケージはバージョン 10, 異常の度合いの推論パッケージはバージョン 11,
 # 効果の推論パッケージはバージョン 12, 値段の推論パッケージはバージョン 13, 需要の推論パッケージはバージョン 14, 検索の推論パッケージは
 # バージョン 15 で書き, 群の中心から遠い行の上限を持つ群分けの推論パッケージはバージョン 16 (既製の埋め込みはバージョン 17), 処置の列を
-# 入力に入れる効果の推論パッケージはバージョン 18 で書く)
-BUNDLE_FORMAT_VERSION = 18
+# 入力に入れる効果の推論パッケージはバージョン 18 で書く. バージョン 19 は自分で書いた入口の推論パッケージで,
+# script.py が読む)
+BUNDLE_FORMAT_VERSION = 19
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -63,6 +64,7 @@ SEARCH_BUNDLE_VERSION = 15
 FAR_GROUP_BUNDLE_VERSION = 16
 READY_FAR_GROUP_BUNDLE_VERSION = 17
 SINGLE_UPLIFT_BUNDLE_VERSION = 18
+SCRIPT_BUNDLE_VERSION = 19
 
 # 群分けの推論パッケージのバージョン (列の符号化か, 既製のモデルの埋め込み. 後ろの 2 つは群の
 # 中心から遠い行の上限を持つバージョン)
@@ -1753,6 +1755,12 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
         raise FileNotFoundError(f"{root} に inference.yaml がありません。")
     info = yaml.safe_load(file.read_text(encoding="utf-8"))
     version = info.get("format_version") if isinstance(info, dict) else None
+    if version == SCRIPT_BUNDLE_VERSION:
+        raise ValueError(
+            "自分で書いた入口の推論パッケージ (script) は、モデルを組み立てる"
+            "推論では読めません。入口を学習の環境の Python で動かして推論する"
+            "種類です。"
+        )
     if isinstance(version, int) and version > BUNDLE_FORMAT_VERSION:
         raise ValueError(
             f"format_version {version} の推論パッケージは、このライブラリ (バージョン "

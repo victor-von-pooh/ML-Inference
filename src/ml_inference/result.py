@@ -27,14 +27,19 @@ from ml_inference.demand import conclude_demand
 from ml_inference.grouping import conclude_groups
 from ml_inference.price import conclude_price
 from ml_inference.ranking import conclude_ranking, request_users
+from ml_inference.script import SCRIPT_RESULT_VERSION, read_script_result
 from ml_inference.search import conclude_search
 from ml_inference.shaped import SHAPED, shaped_sentence
 from ml_inference.uplift import conclude_uplift
 
-# 結果のファイル (result.yaml) の形のバージョン (入力が書き出したデータセットの
-# 分割なら 5, 混ざる列を残せば 4, 列の型を残せば 3, 表に収まらない中身が
-# あれば 2, どれも無ければ 1)
-RESULT_FORMAT_VERSION = 5
+# 結果のファイル (result.yaml) の形のバージョン (読める最も新しいバージョン.
+# 自分で書いた入口の結果は 6 (script.py が書いて読む), 入力が書き出した
+# データセットの分割なら 5, 混ざる列を残せば 4, 列の型を残せば 3, 表に
+# 収まらない中身があれば 2, どれも無ければ 1)
+RESULT_FORMAT_VERSION = 6
+
+# 入力が書き出したデータセットの分割の結果のバージョン
+SPLIT_FORMAT_VERSION = 5
 
 # 混ざる列を残す結果のバージョン (入力が分割でない結果)
 MIXED_FORMAT_VERSION = 4
@@ -541,7 +546,7 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
     # バージョン 4, 型も中身も無ければバージョン 1 のまま. 読んだ結果のバージョンと中身と型の記録
     # は書き直し)
     if result.get(SPLIT_KEY):
-        version = RESULT_FORMAT_VERSION
+        version = SPLIT_FORMAT_VERSION
     elif MIXED in types.values():
         version = MIXED_FORMAT_VERSION
     elif types:
@@ -1229,6 +1234,9 @@ def read_result(
             f"format_version {version} の結果は、このライブラリ (バージョン "
             f"{RESULT_FORMAT_VERSION} まで) では読めません。"
         )
+    if version == SCRIPT_RESULT_VERSION:
+        # 自分で書いた入口の結果は, 信頼しないデータとして読む
+        return read_script_result(root)
     types = meta.get(COLUMN_TYPES_KEY)
     frame = read_predictions(
         root / "predictions.csv", types if isinstance(types, dict) else None,

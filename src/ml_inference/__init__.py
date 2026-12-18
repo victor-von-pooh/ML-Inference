@@ -58,6 +58,11 @@ if TYPE_CHECKING:
     )
     from ml_inference.reviews import read_reviews, record_review
     from ml_inference.samples import make_sample_bundle
+    from ml_inference.script import (
+        ScriptBundle, ScriptFailedError, ScriptNotApprovedError,
+        load_script_bundle, make_script_bundle, read_script_result,
+        run_script_bundle, script_fingerprint, write_script_result
+    )
     from ml_inference.search import make_search_bundle
     from ml_inference.units import UnregisteredUnitError, register_units
     from ml_inference.uplift import make_uplift_bundle
@@ -148,6 +153,15 @@ SOURCES = {
     "read_reviews": "ml_inference.reviews",
     "record_review": "ml_inference.reviews",
     "make_sample_bundle": "ml_inference.samples",
+    "ScriptBundle": "ml_inference.script",
+    "ScriptFailedError": "ml_inference.script",
+    "ScriptNotApprovedError": "ml_inference.script",
+    "load_script_bundle": "ml_inference.script",
+    "make_script_bundle": "ml_inference.script",
+    "read_script_result": "ml_inference.script",
+    "run_script_bundle": "ml_inference.script",
+    "script_fingerprint": "ml_inference.script",
+    "write_script_result": "ml_inference.script",
     "make_search_bundle": "ml_inference.search",
     "UnregisteredUnitError": "ml_inference.units",
     "register_units": "ml_inference.units",
@@ -186,6 +200,9 @@ __all__ = [
     "SCORE_NAMES",
     "SKIPPED",
     "SPLIT_NAMES",
+    "ScriptBundle",
+    "ScriptFailedError",
+    "ScriptNotApprovedError",
     "UNDECIDED",
     "UnregisteredUnitError",
     "apply_guards",
@@ -214,6 +231,7 @@ __all__ = [
     "infer",
     "load_bundle",
     "load_policy",
+    "load_script_bundle",
     "make_anomaly_bundle",
     "make_bundle",
     "make_demand_bundle",
@@ -223,6 +241,7 @@ __all__ = [
     "make_rank_bundle",
     "make_ready_bundle",
     "make_sample_bundle",
+    "make_script_bundle",
     "make_search_bundle",
     "make_uplift_bundle",
     "newest_lag",
@@ -233,6 +252,7 @@ __all__ = [
     "read_policy_spec",
     "read_result",
     "read_reviews",
+    "read_script_result",
     "read_source",
     "record_review",
     "register_procedure",
@@ -240,6 +260,8 @@ __all__ = [
     "remeasure",
     "restore_uncertainty",
     "run_procedure",
+    "run_script_bundle",
+    "script_fingerprint",
     "start_noise",
     "summary_sentences",
     "target_of",
@@ -247,6 +269,7 @@ __all__ = [
     "unused_columns",
     "weight_licenses",
     "write_result",
+    "write_script_result",
 ]
 
 
