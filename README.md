@@ -526,7 +526,6 @@ make_sample_bundle("bundles/sample", "train.csv", recipe,
 ## 文書
 
 - [docs/DESIGN.md](docs/DESIGN.md): 今の設計と決まり, 他のリポジトリとの約束 (推論パッケージの形, 結果の形, バージョン)
-- [TODO.md](TODO.md): まだやっていないこと (優先度の順)
 - [CODING_STYLE.md](CODING_STYLE.md): コードの書き方
 - [CLAUDE.md](CLAUDE.md): このリポジトリで作業するときの方針
 
