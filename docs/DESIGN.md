@@ -38,7 +38,7 @@ ML-Inference の現在の設計と決まりをまとめる.
 | 推論の結果 (`result.yaml`, `predictions.csv`, `artifacts/`) | 持つ | バージョン 5. バージョン 1 から 5 を読む (下の「書き出し」) |
 | 人による確認の記録 (結果のディレクトリの `reviews.csv`) | 持つ | バージョンが無い (列は `id`, `judgment`, `reviewer`, `reviewed_at` に固定. 下の「人による確認の記録」) |
 | 役割, 出力の形, 正解の出どころを表す値の名前 | ML-Quest と ML-EDA の名前をそのまま使う | 無し |
-| 画面に出す分割, 異常の度合いの決め方, 推論パッケージの種類, 出力の形, 方策の外れたときの動き, 群の割り当ての表の列と状態の名前 (`names.py` の `SPLIT_NAMES`, `SCORE_NAMES`, `BUNDLE_KIND_NAMES`, `FORM_NAMES`, `FALLBACK_NAMES`, `CLUSTER_COLUMN_NAMES`, `CLUSTER_STATUS_NAMES`. パッケージからも読める) | 持つ. 分割と異常の度合いの決め方の名前は, このライブラリの文も読む. 推論パッケージの種類の名前は, `Bundle.kind` の値のうち, データの種類 (ML-EDA の `KIND_NAMES`) にもタスク (ML-Quest の `TASK_NAMES`) にも無いもの (`items`, `noise`, `ready`, `search`) の表で, `noise`, `ready`, `search` の名前を持つ. `items` (ファイルの組) の名前は, データセットの形を決める ML-EDA の `DATASET_FORM_NAMES` から読む. ML-EDA は pandas などを読むので, この表だけは初めて使うときに作り, 他の名前の表だけを使う画面は ML-EDA を読まない. 他の段階の画面は名前を写さず, ここから読む. パッケージは公開の名前を初めて使うときに, その名前を持つモジュールを読むので, `from ml_inference import SPLIT_NAMES` のように名前の表だけを読む画面は PyTorch を読み込まない (`names.py` は, 推論パッケージの種類の名前を使うまで他のモジュールを読まない). 出力の形の名前のうち, 学習のプロジェクトの出力の形と同じ値 (`class`, `value`, `distribution` など) は ML-Quest の `OUTPUT_NAMES` と同じ名前にする. 方策の外れたときの動きの名前は `policy.json` の `guards.fallback.kind` (`FALLBACK_KINDS` の全て) に付ける. 群の割り当ての表の名前は, 元の列でない列 (`group`, `distance`, `far`, `status`, `reason`) と, `status` の値 (`ok`, `skipped`) に付ける (全ての値に名前があることをテストで確かめる). 効果の単位の名前 (`uplift.py` の `EFFECT_NAMES`) と発注の判断の 2 つの損の名前 (`demand.py` の `COST_NAMES`) は持たない. 持ち主は ML-Quest の `EFFECT_UNIT_NAMES` と `DECISION_FIELD_NAMES` で, ML-Quest に依存できないのでコピーを置く. 両方を入れた環境で, ML-Quest のテストが同じことを確かめる | 無し |
+| 画面に出す分割, 異常の度合いの決め方, 推論パッケージの種類, 出力の形, 方策の外れたときの動き, 群の割り当ての表の列と状態の名前 (`names.py` の `SPLIT_NAMES`, `SCORE_NAMES`, `BUNDLE_KIND_NAMES`, `FORM_NAMES`, `FALLBACK_NAMES`, `CLUSTER_COLUMN_NAMES`, `CLUSTER_STATUS_NAMES`. パッケージからも読める) | 持つ. 分割と異常の度合いの決め方の名前は, このライブラリの文も読む. 推論パッケージの種類の名前は, `Bundle.kind` の値のうち, データの種類 (ML-EDA の `KIND_NAMES`) にもタスク (ML-Quest の `TASK_NAMES`) にも無いもの (`items`, `noise`, `ready`, `search`) の表で, `noise`, `ready`, `search` の名前を持つ. `items` (ファイルの組) の名前は, データセットの形を決める ML-EDA の `DATASET_FORM_NAMES` から読む. ML-EDA は pandas などを読むので, この表だけは初めて使うときに作り, 他の名前の表だけを使う画面は ML-EDA を読まない. 他の段階の画面は名前を写さず, ここから読む. パッケージは公開の名前を初めて使うときに, その名前を持つモジュールを読むので, `from ml_inference import SPLIT_NAMES` のように名前の表だけを読む画面は PyTorch を読み込まない (`names.py` は, 推論パッケージの種類の名前を使うまで他のモジュールを読まない). 出力の形の名前は, 推論パッケージの出力の形 (`FORMS`) と, 名前だけを決めた形 (`NAME_ONLY_FORMS`. 下の「役割と出力の形」) に付ける. そのうち, 学習のプロジェクトの出力の形と同じ値 (`class`, `value`, `distribution`, `action` など) は ML-Quest の `OUTPUT_NAMES` と同じ名前にする. 方策の外れたときの動きの名前は `policy.json` の `guards.fallback.kind` (`FALLBACK_KINDS` の全て) に付ける. 群の割り当ての表の名前は, 元の列でない列 (`group`, `distance`, `far`, `status`, `reason`) と, `status` の値 (`ok`, `skipped`) に付ける (全ての値に名前があることをテストで確かめる). 効果の単位の名前 (`uplift.py` の `EFFECT_NAMES`) と発注の判断の 2 つの損の名前 (`demand.py` の `COST_NAMES`) は持たない. 持ち主は ML-Quest の `EFFECT_UNIT_NAMES` と `DECISION_FIELD_NAMES` で, ML-Quest に依存できないのでコピーを置く. 両方を入れた環境で, ML-Quest のテストが同じことを確かめる | 無し |
 | 配る判断 (ML-Quest の問題の設定にある `action.decision` の `{type: treat, budget}`) | 同じ名前と形で受け付ける (下の「効果の推論パッケージ」. 問題の設定のファイルは読まない) | 無し |
 | 値段の判断 (ML-Quest の問題の設定にある `action.decision` の `{type: price, candidates, max_change}`) | 同じ名前と形で受け付ける (下の「値段の推論パッケージ」. 問題の設定のファイルは読まない) | 無し |
 | 発注の判断 (ML-Quest の問題の設定にある `action.decision` の `{type: order, shortage_cost, holding_cost, max_order}`) | 同じ名前と形で受け付ける (下の「需要の推論パッケージ」. 問題の設定のファイルは読まない) | 無し |
@@ -165,6 +165,16 @@ notes: []                      # 作るときの注意 (戻せない変換, 学�
 - 作るときに `role` と `form` を省くと, タスクから決める (分類は `predict` と `class`, 回帰と予測は `predict` と `value`. タスクが `none` のデータセットでは `form` が必要). `class` は分類のデータセットだけに, `value` と `distribution` は回帰か予測のデータセットだけに使える
 - ベクトルを出力する推論パッケージ (埋め込みのモデル): `make_bundle(..., form="vector")` で作る. 正解の無いデータセット (タスクが `none`) でも作れる. 見本の推論で, 出力が (件数, 次元) の形かを確かめる
 - `target`: 正解の種類 (`kind`) と出どころ (`origin`). 列の予測では `kind: column`. 出どころは ML-EDA のバージョン 2 の `target.origin` と同じ形 (`type`: `process`, `annotation`, `measurement`, `synthetic`, `unknown`. 他に `name` と `settings`) で, `make_bundle(target=...)` で渡した場合だけ書く (バージョン 1 のデータセットは出どころが無いため). `type: process` の推論パッケージでは, 結論の文に「正解は … の出力なので, その処理との一致までしか分からない」を添える. 評価でも結論でも, その処理を超えられないことを示すため. `target_of(bundle)` は推論パッケージの `target` のコピーを返す (バージョン 2 までの推論パッケージでは `kind: column`). `origin_sentence(target)` は上の文を返す (処理の出力でなければ `None`). 画面が結果の説明に同じ文を出すため
+
+名前だけを決めた形もある (`names.py` の `NAME_ONLY_FORMS`). 雛形の無い課題の出力にも, 問題の設定と推論の段階で同じ名前を使えるように, 名前だけを決めてある. 読み方が無いので, この形の推論パッケージは作れず, 読み込みも `output.form` のエラーで止まる (`bundle.py` の `FORMS` に無い).
+
+| 形 | 名前 | 出力 |
+| --- | --- | --- |
+| `action` | 行動 | 観測から決めた動作 (ML-Quest の出力の形と同じ値と名前) |
+| `boxes` | バウンディングボックス | 物体検出で出す, 物体を囲む矩形 (ML-EDA の項目の種類 `boxes` と同じ値. ML-EDA では名前が「物の箱」で食い違う) |
+| `position` | 座標 | キーポイントや置く場所の座標. 向きは含めない |
+| `structured` | 構造化された生成物 | IFC, コードなど, 形式の決まったファイル |
+| `audio` | 音声 | 音声 (ML-EDA のデータの種類 `audio` と同じ値と名前) |
 
 #### バージョン 2 のデータセットの推論パッケージ (バージョン 4. `items`)
 

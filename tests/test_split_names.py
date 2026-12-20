@@ -12,7 +12,7 @@ import ml_inference
 from ml_inference import anomaly, decision, demand, price, uplift
 from ml_inference.bundle import FORMS
 from ml_inference.names import (
-    BUNDLE_KIND_NAMES, FORM_NAMES, SCORE_NAMES, SPLIT_NAMES
+    BUNDLE_KIND_NAMES, FORM_NAMES, NAME_ONLY_FORMS, SCORE_NAMES, SPLIT_NAMES
 )
 
 # 推論パッケージの種類のうち, タスクの名前 (ML-Quest の TASK_NAMES) で出す
@@ -77,7 +77,8 @@ def test_every_form_has_a_name() -> None:
     ----------
     None
     """
-    assert list(FORM_NAMES) == list(FORMS)
+    assert list(FORM_NAMES) == list(FORMS) + list(NAME_ONLY_FORMS)
+    assert not set(FORMS) & set(NAME_ONLY_FORMS)
     assert all(FORM_NAMES.values())
 
 
