@@ -515,9 +515,9 @@ def old_columns(row: Any) -> Any:
     Returns
     ----------
     found: Any
-        古い列 (baseline_cost, order_cost_saving) が無く, 新しい列
-        (order_cost_baseline, order_cost_diff) が数の辞書なら, 古い列を
-        足したコピー. 他はそのまま
+        古い列 (baseline_cost, order_cost_saving) が 2 つとも無く, 新しい
+        列 (order_cost_baseline, order_cost_diff) の 2 つがどちらも数の
+        辞書なら, 古い列を足したコピー. それ以外はそのまま返す
     """
     # 古い列のある行と, 読み替えられない行
     if not isinstance(row, dict) or (

@@ -828,7 +828,7 @@ def test_demand_evaluation_columns(tmp_path: Path, form: str) -> None:
     ----------
     None
     """
-    # 古い列だけの評価を, 指定の列の名前に書き換えた実験
+    # 古い列だけの評価を, 指定の列の名前に書き換えた実験を作る (old は書き換えない)
     raw = raw_table(tmp_path, True)
     run = write_demand_run(tmp_path / "work", raw, True)
     expected = {}
@@ -844,7 +844,7 @@ def test_demand_evaluation_columns(tmp_path: Path, form: str) -> None:
             del row["baseline_cost"], row["order_cost_saving"]
         path.write_text(json.dumps(table), encoding="utf-8")
 
-    # 写した評価と, 評価の文の差 (order_cost_saving)
+    # 写した評価が元と同じで, order_cost_saving の値が評価の文に出ること
     info = make_demand_bundle(tmp_path / "bundle", run)
     evaluations = info["demand"]["evaluations"]
     assert evaluations == expected
@@ -855,7 +855,8 @@ def test_demand_evaluation_columns(tmp_path: Path, form: str) -> None:
 
 def test_demand_evaluation_partial(tmp_path: Path) -> None:
     """
-    読み替えられない形の評価は写さないことを確かめる関数
+    読み替えられない形の評価は写さないことを確かめる関数 (古い列が片方だけ
+    の行は, 新しい列が 2 つそろっていても写さない)
 
     Parameters
     ----------
@@ -866,7 +867,8 @@ def test_demand_evaluation_partial(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 古い列の片方だけの評価と, 新しい列の片方だけの評価
+    # valid は古い列と新しい列が 1 つずつの評価, test は新しい列が
+    # order_cost_baseline だけの評価
     raw = raw_table(tmp_path, True)
     run = write_demand_run(tmp_path / "work", raw, True)
     path = run / "evaluations" / "demand_valid.json"
@@ -883,6 +885,20 @@ def test_demand_evaluation_partial(tmp_path: Path) -> None:
     path.write_text(json.dumps(table), encoding="utf-8")
 
     # どちらの分割も写さない
+    info = make_demand_bundle(tmp_path / "bundle", run)
+    assert info["demand"]["evaluations"] == {}
+
+    # 古い列の片方 (baseline_cost) と新しい列の 2 つがある評価も写さない
+    shutil.rmtree(tmp_path / "bundle")
+    for split in ("valid", "test"):
+        path = run / "evaluations" / f"demand_{split}.json"
+        table = json.loads(path.read_text("utf-8"))
+        row = table["rows"][0]
+        row["baseline_cost"] = 50.0
+        row["order_cost_baseline"] = 50.0
+        row["order_cost_diff"] = row["order_cost"] - 50.0
+        row.pop("order_cost_saving", None)
+        path.write_text(json.dumps(table), encoding="utf-8")
     info = make_demand_bundle(tmp_path / "bundle", run)
     assert info["demand"]["evaluations"] == {}
 
