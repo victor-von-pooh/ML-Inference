@@ -63,6 +63,12 @@ EVALUATION_KEYS = ("rows", "products", "mae", "pinball_loss", "order_cost",
                    "capped")
 NULLABLE_KEYS = ("order_cost_ratio",)
 
+# 評価の行の新しい列の名前と, 対応する古い列の名前 (order_cost_baseline は
+# baseline_cost と同じ値. order_cost_diff は order_cost − baseline_cost で,
+# order_cost_saving の符号を逆にした値)
+EVALUATION_BASELINE = "order_cost_baseline"
+EVALUATION_DIFF = "order_cost_diff"
+
 # demand の欄
 DEMAND_KEYS = ("estimator", "recipe", "features", "product", "date",
                "units", "stock", "id", "horizon", "interval", "input",
@@ -497,6 +503,39 @@ def read_orders(path: Path, estimator: dict) -> pd.DataFrame:
     return orders
 
 
+def old_columns(row: Any) -> Any:
+    """
+    評価の行の新しい列の名前を古い列の名前に読み替える関数
+
+    Parameters
+    ----------
+    row: Any
+        評価の最初の行
+
+    Returns
+    ----------
+    found: Any
+        古い列 (baseline_cost, order_cost_saving) が無く, 新しい列
+        (order_cost_baseline, order_cost_diff) が数の辞書なら, 古い列を
+        足したコピー. 他はそのまま
+    """
+    # 古い列のある行と, 読み替えられない行
+    if not isinstance(row, dict) or (
+        "baseline_cost" in row or "order_cost_saving" in row
+    ) or not (
+        is_number(row.get(EVALUATION_BASELINE))
+        and is_number(row.get(EVALUATION_DIFF))
+    ):
+        return row
+
+    # 同じ値の baseline_cost と, 符号を逆にした order_cost_saving
+    found = dict(row)
+    found["baseline_cost"] = row[EVALUATION_BASELINE]
+    found["order_cost_saving"] = 0.0 - row[EVALUATION_DIFF]
+
+    return found
+
+
 def read_evaluations(root: Path) -> dict:
     """
     実験の需要の予測と発注の数の評価を読む関数
@@ -511,7 +550,9 @@ def read_evaluations(root: Path) -> dict:
     evaluations: dict
         分割の名前から rows, products, mae, pinball_loss, order_cost,
         baseline_cost, order_cost_saving, order_cost_ratio (無ければ
-        None), capped (評価の無い分割は無い)
+        None), capped (評価の無い分割は無い). 新しい列の名前
+        (order_cost_baseline, order_cost_diff) の評価は古い列の名前に
+        読み替える
     """
     # ML-Found の evaluations の形の最初の行 (形の違う評価は写さずに除外)
     evaluations = {}
@@ -522,6 +563,7 @@ def read_evaluations(root: Path) -> dict:
         table = read_json(path)
         rows = table.get("rows") if isinstance(table, dict) else None
         row = rows[0] if isinstance(rows, list) and rows else None
+        row = old_columns(row)
         if not isinstance(row, dict) or not all(
             is_number(row.get(key)) or (
                 key in NULLABLE_KEYS and key in row and row[key] is None
