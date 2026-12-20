@@ -338,6 +338,13 @@ def test_mask_bundle(tmp_path: Path, masks: dict) -> None:
     assert info["check"]["matches"] is False
     assert any("1 件の扱い" in note for note in info["notes"])
 
+    # mIoU (同じ値の別の名前) で監視した実験とも比べる
+    named = fake_run(tmp_path / "named", spec, "valid/miou", best)
+    info = make_bundle(tmp_path / "bundle", spec, masks["dataset"], named,
+                       overwrite=True)
+    assert info["check"]["metric"] == "iou"
+    assert info["check"]["matches"] is True, info["check"]
+
 
 @pytest.mark.parametrize("table", SUBMISSIONS)
 def test_mask_bundle_ignores_folder_table(

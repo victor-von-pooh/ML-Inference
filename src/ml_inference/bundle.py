@@ -166,10 +166,12 @@ CHECK_SAMPLE_ROWS = 256
 CHECK_BATCH = 256
 CHECK_TOLERANCE = 0.02
 
-# 実験の監視した指標の名前 (/ の後) から, 比べられる指標
+# 実験の監視した指標の名前 (/ の後) から, 比べられる指標. miou は
+# 画像の領域の雛形が iou と同じ値 (背景を除くクラスの IoU の平均) で記録
+# する名前
 METRIC_NAMES = {
     "acc": "acc", "accuracy": "acc", "mae": "mae", "iou": "iou",
-    "chamfer": "chamfer",
+    "miou": "iou", "chamfer": "chamfer",
 }
 
 # バージョン 2 のデータセットの推論パッケージの, 出力の形ごとの確認の指標
