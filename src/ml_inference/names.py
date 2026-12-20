@@ -45,7 +45,7 @@ OWN_BUNDLE_KIND_NAMES = {
 # 名前だけを決めた出力の形. この形の推論パッケージは作れず, 読めない
 # (bundle.py の FORMS に無い). 雛形の無い課題の出力にも, 問題の設定と推論の
 # 段階で同じ名前を使えるように, 名前だけを決めてある
-NAME_ONLY_FORMS = ("action", "boxes", "position", "structured", "audio")
+NAME_ONLY_FORMS = ("action", "boxes", "structured", "audio")
 
 # 出力の形 (output.form. bundle.py の FORMS と NAME_ONLY_FORMS) の日本語の
 # 名前. 学習のプロジェクトの出力の形と同じ値 (class, value, distribution,
@@ -63,9 +63,9 @@ FORM_NAMES = {
     "ranking": "順位",
     "cluster": "グループ",
     "effect": "行動ごとの差",
+    "position": "座標",
     "action": "行動",
     "boxes": "バウンディングボックス",
-    "position": "座標",
     "structured": "構造化された生成物",
     "audio": "音声",
 }

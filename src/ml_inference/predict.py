@@ -1596,14 +1596,14 @@ def scale_back(bundle: Bundle, outputs: np.ndarray) -> np.ndarray:
 
 def decode_value(bundle: Bundle, outputs: np.ndarray) -> dict:
     """
-    値の出力を元の単位の列にする関数
+    値と座標の出力を元の単位の列にする関数
 
     Parameters
     ----------
     bundle: Bundle
         推論の推論パッケージ
     outputs: np.ndarray
-        (件数,) か (件数, 1) の出力
+        (件数,) か (件数, 1) の出力. 正解の列が複数なら (件数, 列の数)
 
     Returns
     ----------
@@ -1950,6 +1950,7 @@ def decode_class(bundle: Bundle, outputs: np.ndarray) -> dict:
 DECODERS = {
     "class": decode_class,
     "value": decode_value,
+    "position": decode_value,
     "distribution": decode_distribution,
     "mask": decode_mask,
     "point_cloud": decode_array,
@@ -2439,6 +2440,15 @@ def finite_rows(bundle: Bundle, columns: dict) -> np.ndarray:
         )
     elif bundle.form == "text":
         finite = np.ones(len(columns["prediction"]), dtype=bool)
+    elif len(bundle.targets) > 1 and bundle.form in ("value", "position"):
+        # 正解の列が複数なら全ての列が数の行 (座標の成分が 1 つでも欠けた
+        # 行は予測しなかった行)
+        finite = np.column_stack([
+            np.isfinite(
+                np.asarray(columns[f"prediction:{name}"], dtype=float)
+            )
+            for name in bundle.targets
+        ]).all(axis=1)
     else:
         check = "confidence" if bundle.form == "class" else "prediction"
         finite = np.isfinite(np.asarray(columns[check], dtype=float))
@@ -2473,6 +2483,8 @@ def empty_output(bundle: Bundle) -> np.ndarray:
         shape = (0, table_width(bundle.output_info["columns"]))
     elif bundle.embedding_width is not None:
         shape = (0, bundle.embedding_width)
+    elif form in ("value", "position") and len(bundle.targets) > 1:
+        shape = (0, len(bundle.targets))
     else:
         shape = (0, 1)
     outputs = np.zeros(shape, dtype=np.float32)
