@@ -115,7 +115,8 @@ OUTPUT_KINDS = ("logits", "probabilities", "value")
 # 役割 (ML-Quest の役割と同じ値)
 ROLES = ("predict", "generate", "rank", "group", "effect")
 
-# 出力の形と, 形ごとに使える出力の扱い方 (先頭が既定)
+# 出力の形と, 形ごとに使える出力の扱い方 (先頭が既定). 座標 (position) は
+# 正解の列ごとの値を出すので, 読み方も値と同じ (正解の列が座標の成分)
 FORM_KINDS = {
     "class": ("logits", "probabilities"),
     "value": ("value",),
@@ -129,17 +130,19 @@ FORM_KINDS = {
     "ranking": ("value",),
     "cluster": ("value",),
     "effect": ("value",),
+    "position": ("value",),
 }
 FORMS = tuple(FORM_KINDS)
 
 # 結論と意思決定を使える列の出力の形
-COLUMN_FORMS = ("class", "value", "distribution")
+COLUMN_FORMS = ("class", "value", "distribution", "position")
 
 # 出力の形ごとに要るデータセットのタスク (無い形はタスクを問わない形)
 FORM_TASKS = {
     "class": ("classification",),
     "value": ("regression", "forecasting"),
     "distribution": ("regression", "forecasting"),
+    "position": ("regression",),
 }
 
 # 正解の出どころの種類 (ML-EDA のバージョン 2 の target.origin と同じ)
@@ -615,7 +618,7 @@ class Bundle:
         ----------
         form: str
             class, value, distribution, mask, point_cloud, vector, text,
-            image, table, ranking, cluster のどれか
+            image, table, ranking, cluster, effect, position のどれか
         """
         # 出力の形の説明の form
         form = str(self.output_info["form"])
@@ -634,8 +637,8 @@ class Bundle:
         Returns
         ----------
         column: bool
-            class, value, distribution なら True (異常の度合いの推論パッケージと
-            需要の推論パッケージは False)
+            class, value, distribution, position なら True (異常の度合いの
+            推論パッケージと需要の推論パッケージは False)
         """
         # 1 行に 1 つのクラスか値 (確率でも目的の列の値でもない異常の度合い
         # と, 発注を決める日の行だけを返す需要の分位点は除外)
@@ -1628,7 +1631,7 @@ def check_procedure(procedure: Any, info: dict) -> list[str]:
     # 手順の始まりと出力の形の組 (雑音からは配列, 番号の並びからは文)
     form = output.get("form")
     if form is not None and found.start == "noise" and form in (
-        "class", "value", "distribution", "text"
+        "class", "value", "distribution", "position", "text"
     ):
         errors.append(f"ノイズから始まる手順 {name} は出力の形 {form} に"
                       "使えません。")
