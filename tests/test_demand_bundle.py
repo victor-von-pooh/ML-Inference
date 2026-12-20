@@ -14,7 +14,8 @@ from ml_modelcontrol import build_model, load_example
 
 import ml_inference.bundle as bundle_module
 from ml_inference.demand import (
-    best_orders, expected_costs, order_cost, pinball_loss, tau_of
+    best_orders, evaluation_sentences, expected_costs, order_cost,
+    pinball_loss, tau_of
 )
 from ml_inference import (
     backtest, check_decision, decide, describe_bundle, infer, load_bundle,
@@ -807,6 +808,99 @@ def test_demand_sources(
                                        allow_unicode=True), encoding="utf-8")
         with pytest.raises(ValueError, match=words):
             load_bundle(tmp_path / "bundle")
+
+
+@pytest.mark.parametrize("form", ["old", "new", "both"])
+def test_demand_evaluation_columns(tmp_path: Path, form: str) -> None:
+    """
+    古い列と新しい列のどちらの名前の評価からも, 同じ評価を推論パッケージに写すことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    form: str
+        評価の列の名前 (old は baseline_cost と order_cost_saving, new は
+        order_cost_baseline と order_cost_diff, both は両方)
+
+    Returns
+    ----------
+    None
+    """
+    # 古い列だけの評価を, 指定の列の名前に書き換えた実験を作る (old は書き換えない)
+    raw = raw_table(tmp_path, True)
+    run = write_demand_run(tmp_path / "work", raw, True)
+    expected = {}
+    for split in ("valid", "test"):
+        path = run / "evaluations" / f"demand_{split}.json"
+        table = json.loads(path.read_text("utf-8"))
+        row = table["rows"][0]
+        expected[split] = dict(row)
+        if form != "old":
+            row["order_cost_baseline"] = row["baseline_cost"]
+            row["order_cost_diff"] = row["order_cost"] - row["baseline_cost"]
+        if form == "new":
+            del row["baseline_cost"], row["order_cost_saving"]
+        path.write_text(json.dumps(table), encoding="utf-8")
+
+    # 写した評価が元と同じで, order_cost_saving の値が評価の文に出ること
+    info = make_demand_bundle(tmp_path / "bundle", run)
+    evaluations = info["demand"]["evaluations"]
+    assert evaluations == expected
+    assert evaluations["valid"]["order_cost_saving"] == 10.0
+    assert evaluations["test"]["order_cost_saving"] == -40.0
+    assert "差 10、比 0.8" in evaluation_sentences(evaluations)[0]
+
+
+def test_demand_evaluation_partial(tmp_path: Path) -> None:
+    """
+    読み替えられない形の評価は写さないことを確かめる関数 (古い列が片方だけ
+    の行は, 新しい列が 2 つそろっていても写さない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # valid は古い列と新しい列が 1 つずつの評価, test は新しい列が
+    # order_cost_baseline だけの評価
+    raw = raw_table(tmp_path, True)
+    run = write_demand_run(tmp_path / "work", raw, True)
+    path = run / "evaluations" / "demand_valid.json"
+    table = json.loads(path.read_text("utf-8"))
+    row = table["rows"][0]
+    row["order_cost_diff"] = row["order_cost"] - row["baseline_cost"]
+    del row["baseline_cost"]
+    path.write_text(json.dumps(table), encoding="utf-8")
+    path = run / "evaluations" / "demand_test.json"
+    table = json.loads(path.read_text("utf-8"))
+    row = table["rows"][0]
+    row["order_cost_baseline"] = row["baseline_cost"]
+    del row["baseline_cost"], row["order_cost_saving"]
+    path.write_text(json.dumps(table), encoding="utf-8")
+
+    # どちらの分割も写さない
+    info = make_demand_bundle(tmp_path / "bundle", run)
+    assert info["demand"]["evaluations"] == {}
+
+    # 古い列の片方 (baseline_cost) と新しい列の 2 つがある評価も写さない
+    shutil.rmtree(tmp_path / "bundle")
+    for split in ("valid", "test"):
+        path = run / "evaluations" / f"demand_{split}.json"
+        table = json.loads(path.read_text("utf-8"))
+        row = table["rows"][0]
+        row["baseline_cost"] = 50.0
+        row["order_cost_baseline"] = 50.0
+        row["order_cost_diff"] = row["order_cost"] - 50.0
+        row.pop("order_cost_saving", None)
+        path.write_text(json.dumps(table), encoding="utf-8")
+    info = make_demand_bundle(tmp_path / "bundle", run)
+    assert info["demand"]["evaluations"] == {}
 
 
 def test_skeleton_output(tmp_path: Path) -> None:
