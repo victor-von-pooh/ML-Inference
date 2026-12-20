@@ -192,7 +192,7 @@ write_result(result, "results/shape")   # 点群は artifacts/000000.npy など
 
 推論パッケージを作る前に, データセットの項目と `items` の既定を見るには `describe_items("outputs/clouds")` を使う (推論パッケージを作れないデータセットでは, `problem` に理由が入る). 点を選ぶ入力の項目の種類は `POINT_KINDS` にある.
 
-推論パッケージを作るときに, 検証用の分割で IoU (領域) か Chamfer 距離 (点群) を求め, 実験で監視した指標 (`valid/iou`, `valid/chamfer`) と比べる (DESIGN の「バージョン 2 のデータセットの推論パッケージ」).
+推論パッケージを作るときに, 検証用の分割で IoU (領域) か Chamfer 距離 (点群) を求め, 実験で監視した指標 (`valid/iou` か `valid/miou`, `valid/chamfer`) と比べる (DESIGN の「バージョン 2 のデータセットの推論パッケージ」).
 
 ### 学習しない既製のモデル (推論パッケージのバージョン 6)
 
