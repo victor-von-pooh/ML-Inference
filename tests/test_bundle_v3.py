@@ -21,6 +21,7 @@ from ml_inference import (
     predict, read_result, write_result
 )
 from ml_inference.conclude import conclude
+from ml_inference.names import NAME_ONLY_FORMS
 from ml_inference.predict import (
     DECODERS, finite_raw, join_parts, median_of
 )
@@ -333,6 +334,40 @@ def test_newer_bundle_stops(tmp_path: Path, table_dataset: Path) -> None:
         rewrite(path, {**original, **change})
         with pytest.raises(ValueError, match=message):
             load_bundle(path)
+
+
+@pytest.mark.parametrize("form", NAME_ONLY_FORMS)
+def test_name_only_forms_stop(
+    tmp_path: Path, table_dataset: Path, form: str
+) -> None:
+    """
+    名前だけを決めた出力の形では, 推論パッケージを作れず, 読めないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    table_dataset: Path
+        データセット
+    form: str
+        名前だけを決めた出力の形
+
+    Returns
+    ----------
+    None
+    """
+    # 作るときに選ぶと, 知らない形のエラー
+    with pytest.raises(ValueError, match="output.form"):
+        table_bundle(tmp_path, table_dataset, name="named", form=form)
+    assert not (tmp_path / "named").exists()
+
+    # 書き換えた推論パッケージも, 読むときに同じエラー
+    path = table_bundle(tmp_path, table_dataset)
+    original = read_info(path)
+    rewrite(path, {**original, "output": {"form": form}})
+    with pytest.raises(ValueError, match="output.form"):
+        load_bundle(path)
 
 
 def test_vector_bundle_and_artifacts(
