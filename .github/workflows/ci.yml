@@ -51,11 +51,12 @@ jobs:
       matrix:
         include:
           # 任意の依存を入れない場合 (parquet を読む pyarrow は依存に含む) と, 全て入れた場合
+          # (既製のモデルの tokenizer の transformers も)
           - python-version: "3.10"
             extras: dev
             torch: torch
           - python-version: "3.13"
-            extras: dev,all
+            extras: dev,all,huggingface
             torch: torch
     steps:
       - uses: actions/checkout@v5

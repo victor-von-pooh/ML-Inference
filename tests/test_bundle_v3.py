@@ -261,14 +261,18 @@ def test_newer_bundle_stops(tmp_path: Path, table_dataset: Path) -> None:
     ----------
     None
     """
-    # バージョンごとの要る項目 (バージョン 19 は読めない. バージョン 18 は効果の出力の形だけ, バージョン 17
+    # バージョンごとの要る項目 (バージョン 20 は読めない. バージョン 19 は行を選ぶ入力.
+    # バージョン 18 は効果の出力の形だけ, バージョン 17
     # と 16 は group, バージョン 15 は search, バージョン 14 は demand. バージョン 13 と 12 は効果の
     # 出力の形だけ, バージョン 11 は anomaly, バージョン 10 と 9 は group, バージョン 8 は rank. バージョン 7
     # は表の出力だけ. バージョン 6 は ready. バージョン 5 は dataset 無し. バージョン 4 は items)
     path = table_bundle(tmp_path, table_dataset)
     original = read_info(path)
+    rewrite(path, {**original, "format_version": 20})
+    with pytest.raises(ValueError, match="format_version 20 .*読めません"):
+        load_bundle(path)
     rewrite(path, {**original, "format_version": 19})
-    with pytest.raises(ValueError, match="format_version 19 .*読めません"):
+    with pytest.raises(ValueError, match="行 \\(row\\) を選ぶ入力が必要"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 18})
     with pytest.raises(ValueError, match="effect だけ"):

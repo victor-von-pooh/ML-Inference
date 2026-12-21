@@ -23,6 +23,11 @@ dependencies = [
 all = [
     "ml-eda[all]"
 ]
+# 既製のモデルの tokenizer で番号にした文を推論するときに入れる (transformers
+# が入る). all を使う他のリポジトリの lock に入らないように, all には入れない
+huggingface = [
+    "ml-eda[huggingface]"
+]
 dev = [
     "pytest"
 ]

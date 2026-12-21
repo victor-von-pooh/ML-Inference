@@ -11,7 +11,7 @@ import torch
 import yaml
 from ml_eda import (
     DATASET_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS, PLACEMENTS, Dataset,
-    ItemDataset, load_dataset, load_items
+    ItemDataset, load_dataset, load_items, model_inputs
 )
 from ml_modelcontrol import build_model, dump_spec, load_spec
 
@@ -45,8 +45,10 @@ from ml_inference.weights import (
 # バージョン 9, 既製の埋め込みの群分けの推論パッケージはバージョン 10, 異常の度合いの推論パッケージはバージョン 11,
 # 効果の推論パッケージはバージョン 12, 値段の推論パッケージはバージョン 13, 需要の推論パッケージはバージョン 14, 検索の推論パッケージは
 # バージョン 15 で書き, 群の中心から遠い行の上限を持つ群分けの推論パッケージはバージョン 16 (既製の埋め込みはバージョン 17), 処置の列を
-# 入力に入れる効果の推論パッケージはバージョン 18 で書く)
-BUNDLE_FORMAT_VERSION = 18
+# 入力に入れる効果の推論パッケージはバージョン 18 で書く. inputs.<名前>.row で 1 件の配列の行
+# を選ぶ入力がある推論パッケージはバージョン 19 で書く. 既製のモデルの tokenizer で番号に
+# した文の input_ids と attention_mask が当たる)
+BUNDLE_FORMAT_VERSION = 19
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -63,6 +65,7 @@ SEARCH_BUNDLE_VERSION = 15
 FAR_GROUP_BUNDLE_VERSION = 16
 READY_FAR_GROUP_BUNDLE_VERSION = 17
 SINGLE_UPLIFT_BUNDLE_VERSION = 18
+ROW_BUNDLE_VERSION = 19
 
 # 群分けの推論パッケージのバージョン (列の符号化か, 既製のモデルの埋め込み. 後ろの 2 つは群の
 # 中心から遠い行の上限を持つバージョン)
@@ -721,7 +724,9 @@ class Bundle:
         Returns
         ----------
         plan: dict
-            入力の名前ごとの source と prepend (定義の inputs の順)
+            入力の名前ごとの source と prepend (定義の inputs の順. 1 件の
+            配列の行を選ぶ入力は row も, 番号にした tokenizer を書いた入力は
+            tokenizer も)
         """
         # 書かれていない入力は, データの種類から選ぶ (雑音だけの推論パッケージは
         # 手順の中身)
@@ -736,6 +741,12 @@ class Bundle:
                 "source": item.get("source", default),
                 "prepend": [int(v) for v in item.get("prepend") or []],
             }
+            # 1 件の配列の行を選ぶ入力 (既製のモデルの tokenizer の文の
+            # input_ids と attention_mask) と, 番号にした tokenizer
+            if item.get("row") is not None:
+                plan[name]["row"] = int(item["row"])
+            if item.get("tokenizer") is not None:
+                plan[name]["tokenizer"] = dict(item["tokenizer"])
 
         return plan
 
@@ -1086,6 +1097,23 @@ def check_info(info: Any) -> list[str]:
             isinstance(v, int) and not isinstance(v, bool) for v in prepend
         ):
             errors.append(f"inputs.{name}.prepend は整数の並びにしてください。")
+        errors.extend(check_row(name, item))
+
+    # 行を選ぶ入力とバージョン 19 は必ずセットにする
+    rows = any(
+        isinstance(item, dict) and item.get("row") is not None
+        for item in inputs.values()
+    )
+    if rows and version != ROW_BUNDLE_VERSION:
+        errors.append(
+            "1 件の配列の行 (row) を選ぶ入力がある推論パッケージはバージョン "
+            f"{ROW_BUNDLE_VERSION} にしてください。"
+        )
+    elif not rows and version == ROW_BUNDLE_VERSION:
+        errors.append(
+            f"バージョン {ROW_BUNDLE_VERSION} の推論パッケージには、1 件の配列の行 "
+            "(row) を選ぶ入力が必要です。"
+        )
 
     # バージョン 3 の役割, 出力の形, 正解, 繰り返しの手順と, バージョン 4 の 1 件の扱い
     errors.extend(check_kinds(info))
@@ -1198,6 +1226,48 @@ def check_info(info: Any) -> list[str]:
         from ml_inference.search import check_search_info
 
         errors.extend(check_search_info(info))
+
+    return errors
+
+
+def check_row(name: str, item: dict) -> list[str]:
+    """
+    入力の row (1 件の配列の行) と tokenizer (番号にした tokenizer) を
+    確認する関数
+
+    Parameters
+    ----------
+    name: str
+        入力の名前
+    item: dict
+        入力の出どころ (inference.yaml の inputs の 1 つ)
+
+    Returns
+    ----------
+    errors: list[str]
+        エラーの文 (無ければ空)
+    """
+    # row は items の 1 件の配列の 0 番目の軸を選ぶ 0 以上の整数
+    errors = []
+    row = item.get("row")
+    if row is not None and (
+        not isinstance(row, int) or isinstance(row, bool) or row < 0
+    ):
+        errors.append(f"inputs.{name}.row は 0 以上の整数にしてください。")
+    elif row is not None and item.get("source", "items") != "items":
+        errors.append(f"inputs.{name}.row は source が items の入力だけに書けます。")
+
+    # tokenizer はモデルの名前 (model) と revision の辞書
+    tokenizer = item.get("tokenizer")
+    if tokenizer is not None and (
+        not isinstance(tokenizer, dict)
+        or not isinstance(tokenizer.get("model"), str)
+        or not isinstance(tokenizer.get("revision"), (str, type(None)))
+    ):
+        errors.append(
+            f"inputs.{name}.tokenizer は model (文字列) と revision (文字列"
+            "か null) の辞書にしてください。"
+        )
 
     return errors
 
@@ -2062,6 +2132,88 @@ def read_dataset(
     return dataset
 
 
+def tokenizer_inputs(
+    spec: dict, data_dir: Path, dataset: Dataset, inputs: Optional[dict]
+) -> tuple[Optional[dict], list[str]]:
+    """
+    既製のモデルの tokenizer で番号にした文のデータセットで, モデルの入力
+    ごとに 1 件の配列の行と使った tokenizer を書き足す関数
+
+    1 件は (2, トークン列の長さ) の配列で, 0 行目が input_ids, 1 行目が
+    attention_mask (ML-EDA の書き出しの決まり). 行と tokenizer は ML-EDA
+    の model_inputs から引く
+
+    Parameters
+    ----------
+    spec: dict
+        モデルの定義
+    data_dir: Path
+        ML-EDA で書き出したデータセットのディレクトリ
+    dataset: Dataset
+        データセット (バージョン 1. レシピを持つ)
+    inputs: Optional[dict]
+        渡されたモデルの入力ごとの出どころ
+
+    Returns
+    ----------
+    inputs: Optional[dict]
+        行と tokenizer を書き足した入力ごとの出どころ (tokenizer で番号に
+        した文でなければ渡したまま)
+    notes: list[str]
+        推論に必要なものの注意書き (tokenizer で番号にした文でなければ空)
+
+    Raises
+    ----------
+    ValueError
+        モデルの入力の名前が input_ids か attention_mask でなく, row も
+        書いていない場合
+    """
+    # 文で, 1 件ごとの前処理の最後が既製のモデルの tokenizer のものだけ
+    steps = [
+        step for step in dataset.recipe.get("item_steps") or []
+        if isinstance(step, dict)
+    ]
+    if dataset.info.get("kind") != "text" or not steps or (
+        steps[-1].get("op") != "pretrained_tokenizer"
+    ):
+        return inputs, []
+
+    # ML-EDA の入力の名前ごとの行と tokenizer (input_ids だけが持つ)
+    found = {
+        item["name"]: item for item in model_inputs(data_dir)["inputs"]
+        if item.get("row") is not None
+    }
+    written = dict(inputs or {})
+    for name in spec["inputs"]:
+        item = dict(written.get(name) or {})
+        if item.get("source", "items") != "items":
+            continue
+        if name not in found and item.get("row") is None:
+            raise ValueError(
+                "文を既製のモデルの tokenizer で番号にしたデータセットでは、"
+                f"モデルの入力の名前を {'、'.join(found)} にしてください "
+                f"(今は {name})。"
+            )
+        if item.get("row") is None:
+            item["row"] = int(found[name]["row"])
+        if found.get(name, {}).get("tokenizer") is not None:
+            item["tokenizer"] = dict(found[name]["tokenizer"])
+        written[name] = item
+
+    # 推論でも同じ tokenizer を読むための注意書き
+    used = next(iter(
+        item["tokenizer"] for item in found.values() if "tokenizer" in item
+    ), None)
+    notes = [] if used is None else [
+        f"文は既製のモデルの tokenizer ({used['model']}、revision "
+        f"{used['revision'] or '既定のブランチ'}) で番号にします。推論には "
+        "transformers と、この tokenizer のファイル (手元のキャッシュか"
+        "ネットワーク) が要ります。"
+    ]
+
+    return written, notes
+
+
 def run_summary(run_dir: Path) -> dict:
     """
     ML-Found の実験のディレクトリから, 記録に残す状態を取り出す関数
@@ -2258,6 +2410,7 @@ def make_bundle(
     check_units(spec_dict)
     item_info = None
     data_dir = None
+    token_notes: list[str] = []
     if dataset is None:
         # 雑音だけの推論パッケージ (データセットを持たず, 説明とレシピが空)
         full: Union[Dataset, ItemDataset] = Dataset(
@@ -2288,6 +2441,9 @@ def make_bundle(
                              "ます。")
         if isinstance(target_scale, str):
             target_scale = train_scale(full, target_scale)
+        inputs, token_notes = tokenizer_inputs(
+            spec_dict, data_dir, full, inputs
+        )
         kinds = output_fields(
             str(full.info.get("task", "")), role, form, output_options,
             target
@@ -2332,7 +2488,7 @@ def make_bundle(
             shutil.copy(source, writing / "final_model.pt")
         info = {
             "format_version": bundle_version(
-                data_dir, item_info, kinds["output"]["form"]
+                data_dir, item_info, kinds["output"]["form"], inputs
             ),
             "name": name or final.name,
             "created_at": dt.datetime.now().astimezone().isoformat(),
@@ -2352,7 +2508,7 @@ def make_bundle(
             "run": run,
             "conclusion": plain(conclusion or {}),
             "decision": plain(decision) if decision else None,
-            "notes": bundle_notes(full, run) + weight_notes,
+            "notes": bundle_notes(full, run) + weight_notes + token_notes,
         }
         if item_info is not None:
             info["items"] = item_info
@@ -2826,7 +2982,8 @@ def check_ready_sample(bundle: Bundle) -> None:
 
 
 def bundle_version(
-    data_dir: Optional[Path], item_info: Optional[dict], form: str
+    data_dir: Optional[Path], item_info: Optional[dict], form: str,
+    inputs: Optional[dict] = None
 ) -> int:
     """
     書く推論パッケージの形のバージョンを決める関数
@@ -2839,12 +2996,14 @@ def bundle_version(
         バージョン 2 のデータセットの 1 件の扱い (バージョン 1 のデータセットは None)
     form: str
         出力の形
+    inputs: Optional[dict] = None
+        モデルの入力ごとの出どころ
 
     Returns
     ----------
     version: int
-        表の出力は 7, 他の雑音だけの推論パッケージは 5, バージョン 2 のデータセットの推論パッケージは
-        4, 他は 3
+        表の出力は 7, 他の雑音だけの推論パッケージは 5, 1 件の配列の行を選ぶ
+        入力があれば 19, バージョン 2 のデータセットの推論パッケージは 4, 他は 3
     """
     # 読む側が知る古いバージョンで書けるものは古いバージョンで (表の出力の形を持つバージョンは
     # 雑音だけの推論パッケージでなくても 7 にし, 読むときのエラーにする)
@@ -2852,6 +3011,11 @@ def bundle_version(
         version = TABLE_BUNDLE_VERSION
     elif data_dir is None:
         version = NOISE_BUNDLE_VERSION
+    elif any(
+        isinstance(item, dict) and item.get("row") is not None
+        for item in (inputs or {}).values()
+    ):
+        version = ROW_BUNDLE_VERSION
     elif item_info is not None:
         version = ITEMS_BUNDLE_VERSION
     else:

@@ -1127,6 +1127,10 @@ def shape_inputs(
                 "ありません。"
             )
         array = np.asarray(sources[item["source"]])
+        if item.get("row") is not None:
+            # 1 件の配列の行 (既製のモデルの tokenizer の文の input_ids と
+            # attention_mask)
+            array = array[:, item["row"]]
         integer = item["source"] == "items" and bundle.kind == "text"
         tensor = torch.from_numpy(
             np.array(array, dtype=np.int64 if integer else np.float32)
