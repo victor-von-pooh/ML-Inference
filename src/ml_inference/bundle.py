@@ -45,9 +45,9 @@ from ml_inference.weights import (
 # バージョン 9, 既製の埋め込みの群分けの推論パッケージはバージョン 10, 異常の度合いの推論パッケージはバージョン 11,
 # 効果の推論パッケージはバージョン 12, 値段の推論パッケージはバージョン 13, 需要の推論パッケージはバージョン 14, 検索の推論パッケージは
 # バージョン 15 で書き, 群の中心から遠い行の上限を持つ群分けの推論パッケージはバージョン 16 (既製の埋め込みはバージョン 17), 処置の列を
-# 入力に入れる効果の推論パッケージはバージョン 18, 1 件の配列の行を選ぶ入力 (既製のモデルの
-# tokenizer で番号にした文の input_ids と attention_mask) を持つ推論パッケージはバージョン
-# 19 で書く)
+# 入力に入れる効果の推論パッケージはバージョン 18 で書く. inputs.<名前>.row で 1 件の配列の行
+# を選ぶ入力がある推論パッケージはバージョン 19 で書く. 既製のモデルの tokenizer で番号に
+# した文の input_ids と attention_mask が当たる)
 BUNDLE_FORMAT_VERSION = 19
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
@@ -1099,7 +1099,7 @@ def check_info(info: Any) -> list[str]:
             errors.append(f"inputs.{name}.prepend は整数の並びにしてください。")
         errors.extend(check_row(name, item))
 
-    # 行を選ぶ入力とバージョン 19 は組
+    # 行を選ぶ入力とバージョン 19 は必ずセットにする
     rows = any(
         isinstance(item, dict) and item.get("row") is not None
         for item in inputs.values()
@@ -1233,14 +1233,14 @@ def check_info(info: Any) -> list[str]:
 def check_row(name: str, item: dict) -> list[str]:
     """
     入力の row (1 件の配列の行) と tokenizer (番号にした tokenizer) を
-    確かめる関数
+    確認する関数
 
     Parameters
     ----------
     name: str
         入力の名前
     item: dict
-        入力の中身の出どころ (inference.yaml の inputs の 1 つ)
+        入力の出どころ (inference.yaml の inputs の 1 つ)
 
     Returns
     ----------
@@ -1265,8 +1265,8 @@ def check_row(name: str, item: dict) -> list[str]:
         or not isinstance(tokenizer.get("revision"), (str, type(None)))
     ):
         errors.append(
-            f"inputs.{name}.tokenizer は model (文字) と revision (文字か "
-            "null) の辞書にしてください。"
+            f"inputs.{name}.tokenizer は model (文字列) と revision (文字列"
+            "か null) の辞書にしてください。"
         )
 
     return errors
@@ -2160,7 +2160,7 @@ def tokenizer_inputs(
         行と tokenizer を書き足した入力ごとの出どころ (tokenizer で番号に
         した文でなければ渡したまま)
     notes: list[str]
-        推論に要るものの注意 (tokenizer で番号にした文でなければ空)
+        推論に必要なものの注意書き (tokenizer で番号にした文でなければ空)
 
     Raises
     ----------
@@ -2200,7 +2200,7 @@ def tokenizer_inputs(
             item["tokenizer"] = dict(found[name]["tokenizer"])
         written[name] = item
 
-    # 推論でも同じ tokenizer を読むことの注意
+    # 推論でも同じ tokenizer を読むための注意書き
     used = next(iter(
         item["tokenizer"] for item in found.values() if "tokenizer" in item
     ), None)

@@ -181,7 +181,7 @@ def two_input_spec(length: int, words: int) -> dict:
 def check_same_ids(tmp_path: Path, dataset: Path, words: int) -> Path:
     """
     推論パッケージを作り, 前処理で書き出した番号と推論で作る番号が同じで,
-    予測が手で 2 つの入力に分けて通した確率と一致することを確かめる関数
+    予測が手で 2 つの入力に分けて通した確率と一致することを確認する関数
 
     Parameters
     ----------
@@ -234,7 +234,7 @@ def test_tokenizer_bundle(
     """
     既製のモデルの tokenizer で番号にした文の推論パッケージが, 同じ
     tokenizer で番号にして 2 つの入力に分けて推論し, tokenizer の名前と
-    revision を残すことを確かめる関数 (ネットワークを使わない)
+    revision を残すことを確認する関数 (ネットワークを使わない)
 
     Parameters
     ----------
@@ -280,7 +280,7 @@ def test_tokenizer_bundle_needs_input_names(
 ) -> None:
     """
     tokenizer で番号にした文で, モデルの入力の名前が input_ids と
-    attention_mask でなく行も書いていない場合は作らないことを確かめる関数
+    attention_mask でなく行も書いていない場合は作らないことを確認する関数
 
     Parameters
     ----------
@@ -315,8 +315,8 @@ def test_tokenizer_bundle_needs_input_names(
 
 def test_tokenizer_row_checks(tmp_path: Path, fake_hub: list) -> None:
     """
-    inference.yaml の row と tokenizer の書き方の誤りを読み込みで止める
-    ことを確かめる関数
+    inference.yaml の row と tokenizer の書き方のエラーを読み込みで止める
+    ことを確認する関数
 
     Parameters
     ----------
@@ -349,7 +349,7 @@ def test_tokenizer_row_checks(tmp_path: Path, fake_hub: list) -> None:
         with pytest.raises(ValueError, match=message):
             load_bundle(path)
 
-    # 行を選ぶ入力とバージョン 19 は組
+    # 行を選ぶ入力とバージョン 19 は必ずセットにする
     for version, inputs, message in (
         (19, {}, "行 \\(row\\) を選ぶ入力が必要"),
         (3, original["inputs"], "バージョン 19 にしてください"),
@@ -365,7 +365,7 @@ def test_tokenizer_bundle_real(
 ) -> None:
     """
     手元に保存した本物の tokenizer で, 前処理から推論まで同じ番号になる
-    ことを確かめる関数 (transformers が無ければ飛ばす. ネットワークを
+    ことを確認する関数 (transformers が無ければ飛ばす. ネットワークを
     使わない)
 
     Parameters
@@ -379,7 +379,7 @@ def test_tokenizer_bundle_real(
     ----------
     None
     """
-    # Hugging Face に取りに行かない設定で, 語の表だけの tokenizer を
+    # Hugging Face に取りに行かない設定で, 語彙だけの tokenizer を
     # 作って保存 (読み込みは保存したディレクトリから)
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     transformers = pytest.importorskip("transformers")
