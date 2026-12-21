@@ -453,8 +453,15 @@ def test_demand_bundle(tmp_path: Path, stock: bool) -> None:
     count = len(decision["notes"])
     assert decision["sentences"][:count] == decision["notes"]
     assert "商品で発注する" in decision["sentences"][count]
-    assert any("前の期間と同じ数を発注すると" in s
-               for s in decision["sentences"])
+    # 文の差は, この決め方の損 − 前の期間と同じ数にしたときの損 (ML-Quest
+    # の order_cost_diff と同じ向き)
+    summary = decision["summary"]
+    compared = [s for s in decision["sentences"]
+                if "前の期間と同じ数を発注すると" in s]
+    assert len(compared) == 1
+    diff = summary["compared_cost"] - summary["baseline_cost"]
+    baseline = summary["baseline_cost"]
+    assert f"{baseline:.4g} との差 {diff:.4g}、" in compared[0]
 
     # 空の辞書は発注の判断無し, 書き出しと読み直し
     plain = infer(bundle, rows, decision={})
@@ -844,13 +851,19 @@ def test_demand_evaluation_columns(tmp_path: Path, form: str) -> None:
             del row["baseline_cost"], row["order_cost_saving"]
         path.write_text(json.dumps(table), encoding="utf-8")
 
-    # 写した評価が元と同じで, order_cost_saving の値が評価の文に出ること
+    # 写した評価が元と同じで, 評価の文の差が order_cost_saving の符号を
+    # 逆にした値 (ML-Quest の order_cost_diff と同じ向き) で, 損の名前が
+    # ML-Quest と同じ「発注の損」であること
     info = make_demand_bundle(tmp_path / "bundle", run)
     evaluations = info["demand"]["evaluations"]
     assert evaluations == expected
     assert evaluations["valid"]["order_cost_saving"] == 10.0
     assert evaluations["test"]["order_cost_saving"] == -40.0
-    assert "差 10、比 0.8" in evaluation_sentences(evaluations)[0]
+    sentences = evaluation_sentences(evaluations)
+    assert ("発注の損 40 (前の期間と同じ数の発注なら 50、50 との差 -10、"
+            "比 0.8)。") in sentences[0]
+    assert "0 との差 40、" in sentences[1]
+    assert all("発注の数の損" not in s for s in sentences)
 
 
 def test_demand_evaluation_partial(tmp_path: Path) -> None:

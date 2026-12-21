@@ -366,7 +366,7 @@ make_demand_bundle("bundles/orders", "outputs/units_demand/run",
 result = infer("bundles/orders", "daily.csv",
                decision={"type": "order", "shortage_cost": 3,
                          "holding_cost": 1, "max_order": 60})
-result["summary"]["evaluations"]  # 実験の pinball loss と発注の数の損
+result["summary"]["evaluations"]  # 実験の pinball loss と発注の損
 result["decision"]["summary"]     # 発注する商品の数, 発注の数の和, 見込みの損, 前の期間との比べ
 result["decision"]["sentences"]   # [前提の文, ..., 'n 商品のうち x 商品で発注する ...', ...]
 write_result(result, "results/orders")
