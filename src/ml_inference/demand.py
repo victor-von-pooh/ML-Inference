@@ -53,7 +53,8 @@ COST_NAMES = {"shortage_cost": "品切れの損", "holding_cost": "売れ残り�
 
 # 実験の評価の損 (order_cost) の名前. 持ち主は ML-Quest の METRIC_NAMES.
 # COST_NAMES と同じくコピーを置く. 文の差は ML-Quest の order_cost_diff と
-# 同じ向き (選んだ発注の損 − 前の期間と同じ数の発注の損. 小さいほど良い)
+# 同じ向き (選んだ発注の損 − 前の期間と同じ数にしたときの損). 差が小さい
+# ほど, 選んだ発注の損が小さい
 ORDER_COST_NAME = "発注の損"
 
 # 発注の数の表の, 商品の id と日付の列の他の列と, 空にならない数の列
@@ -1857,7 +1858,8 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
             f"{SPLIT_NAMES.get(split, split)}の需要の 0.5 の分位点の MAE "
             f"{row['mae']:.4g}、pinball loss {row['pinball_loss']:.4g}、"
             f"{ORDER_COST_NAME} {row['order_cost']:.4g} (前の期間と同じ数の"
-            f"発注なら {row['baseline_cost']:.4g}、差 "
+            f"発注なら {row['baseline_cost']:.4g}、"
+            f"{row['baseline_cost']:.4g} との差 "
             f"{0.0 - row['order_cost_saving']:.4g}、{ratio})。"
         )
 
@@ -2094,7 +2096,8 @@ def decision_sentences(summary: dict) -> list[str]:
             f"前の期間と同じ数を発注すると、見込みの損は "
             f"{summary['baseline_cost']:.4g} (この決め方なら "
             f"{summary['compared_cost']:.4g}、{summary['compared']:,} 商品、"
-            f"差 {0.0 - summary['saving']:.4g}、{ratio})。"
+            f"{summary['baseline_cost']:.4g} との差 "
+            f"{0.0 - summary['saving']:.4g}、{ratio})。"
         )
     if summary["capped"]:
         sentences.append(

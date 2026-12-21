@@ -453,14 +453,15 @@ def test_demand_bundle(tmp_path: Path, stock: bool) -> None:
     count = len(decision["notes"])
     assert decision["sentences"][:count] == decision["notes"]
     assert "商品で発注する" in decision["sentences"][count]
-    # 文の差は この決め方の損 − 前の期間と同じ数の発注の損 (ML-Quest の
-    # order_cost_diff と同じ向き)
+    # 文の差は, この決め方の損 − 前の期間と同じ数にしたときの損 (ML-Quest
+    # の order_cost_diff と同じ向き)
     summary = decision["summary"]
     compared = [s for s in decision["sentences"]
                 if "前の期間と同じ数を発注すると" in s]
     assert len(compared) == 1
     diff = summary["compared_cost"] - summary["baseline_cost"]
-    assert f"差 {diff:.4g}、" in compared[0]
+    baseline = summary["baseline_cost"]
+    assert f"{baseline:.4g} との差 {diff:.4g}、" in compared[0]
 
     # 空の辞書は発注の判断無し, 書き出しと読み直し
     plain = infer(bundle, rows, decision={})
@@ -859,10 +860,9 @@ def test_demand_evaluation_columns(tmp_path: Path, form: str) -> None:
     assert evaluations["valid"]["order_cost_saving"] == 10.0
     assert evaluations["test"]["order_cost_saving"] == -40.0
     sentences = evaluation_sentences(evaluations)
-    assert "発注の損 40 (前の期間と同じ数の発注なら 50、差 -10、比 0.8)。" in (
-        sentences[0]
-    )
-    assert "差 40、" in sentences[1]
+    assert ("発注の損 40 (前の期間と同じ数の発注なら 50、50 との差 -10、"
+            "比 0.8)。") in sentences[0]
+    assert "0 との差 40、" in sentences[1]
     assert all("発注の数の損" not in s for s in sentences)
 
 
