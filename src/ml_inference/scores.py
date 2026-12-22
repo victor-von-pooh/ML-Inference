@@ -1,19 +1,19 @@
 """
 クラスと値の出力の, 1 件ごとの数と学習しない相手の答えを求める
 
-学習のスクリプトが判定の表を書くときと, 推論の段階が結論を作るときに
-同じ関数を呼び, 同じ数を数える. 値の予測は, 前処理の外の標準化を戻した
-元の単位で受ける
+学習のスクリプトと推論の段階が同じ数を数えるための関数. 値の予測と
+正解は, データセットの目的変数の単位 (レシピの変換の後) で受ける
 """
 from typing import Optional
 
 import numpy as np
 
 # 1 件ごとの数を求められる指標 (ML-Quest の問題の設定の指標の名前)
-SCORE_METRICS = ("accuracy", "loss", "mae", "rmse")
+ITEM_SCORE_METRICS = ("accuracy", "loss", "mae", "rmse")
 
-# 分類の出力の種類 (推論パッケージの output.kind と同じ名前)
-OUTPUT_KINDS = ("logits", "probabilities")
+# 分類の出力の種類 (推論パッケージの出力の形 class の output.kind と同じ
+# 名前)
+CLASS_OUTPUT_KINDS = ("logits", "probabilities")
 
 # -log p が無限大にならないように, 確率を下から切る値
 SMALLEST_PROBABILITY = 1e-12
@@ -60,6 +60,73 @@ def negative_log(
     return values
 
 
+def finite_values(values: np.ndarray, name: str) -> np.ndarray:
+    """
+    値を float64 にし, 有限でない値 (NaN, inf) があれば止める関数
+
+    Parameters
+    ----------
+    values: np.ndarray
+        値
+    name: str
+        エラーの文に出す値の呼び方 (正解, 学習用の値など)
+
+    Returns
+    ----------
+    known: np.ndarray
+        float64 の値
+    """
+    # 欠損と無限大は数えられないので止める
+    known = np.asarray(values, dtype=np.float64)
+    if not np.isfinite(known).all():
+        raise ValueError(
+            f"{name}に有限でない値 (NaN か inf) があります。"
+            "取り除いてから渡してください。"
+        )
+
+    return known
+
+
+def class_labels(
+    target: np.ndarray, classes: Optional[int], name: str
+) -> np.ndarray:
+    """
+    クラスの番号を確かめ, int64 にする関数
+
+    Parameters
+    ----------
+    target: np.ndarray
+        クラスの番号
+    classes: Optional[int]
+        クラスの数. None なら上の端は確かめない
+    name: str
+        エラーの文に出す番号の呼び方 (正解, 学習用の正解など)
+
+    Returns
+    ----------
+    labels: np.ndarray
+        int64 の番号
+    """
+    # 整数の値で, 0 以上かつクラスの数より小さい番号だけを受ける
+    values = np.asarray(target)
+    if values.dtype == np.bool_ or not np.issubdtype(values.dtype,
+                                                     np.number):
+        raise ValueError(f"{name}はクラスの番号 (整数) にしてください。")
+    known = finite_values(values, name)
+    if (known != np.round(known)).any():
+        raise ValueError(f"{name}はクラスの番号 (整数) にしてください。")
+    labels = known.astype(np.int64)
+    upper = "の" if classes is None else f"、クラスの数 {classes} より小さい"
+    if labels.size and (labels.min() < 0 or (
+            classes is not None and labels.max() >= classes)):
+        raise ValueError(
+            f"{name}のクラスの番号は 0 以上{upper}整数にしてください "
+            f"(今は {labels.min()} から {labels.max()})。"
+        )
+
+    return labels
+
+
 def item_scores(
     metric: str, prediction: np.ndarray, target: np.ndarray,
     kind: str = "logits"
@@ -73,9 +140,12 @@ def item_scores(
         指標 (accuracy, loss, mae, rmse のどれか. loss は cross-entropy)
     prediction: np.ndarray
         予測. 分類 (accuracy と loss) は (件数, クラスの数) の出力. 値 (mae
-        と rmse) は target と同じ形の, 元の単位の予測
+        と rmse) は target と同じ形の, データセットの目的変数の単位 (レシピ
+        の変換の後) の予測. 予測の NaN はそのまま数に出す
     target: np.ndarray
-        正解. 分類は (件数,) のクラスの番号. 値は元の単位の値
+        正解. 分類は (件数,) のクラスの番号 (0 以上, クラスの数より小さい
+        整数). 値は prediction と同じ形の, データセットの目的変数の単位
+        (レシピの変換の後) の値. どちらも有限でない値 (NaN, inf) は受けない
     kind: str = "logits"
         分類の出力の種類 (logits か probabilities). 値では使わない
 
@@ -88,32 +158,39 @@ def item_scores(
         平方根)
     """
     # 指標と出力の種類の確認
-    if metric not in SCORE_METRICS:
+    if metric not in ITEM_SCORE_METRICS:
         raise ValueError(
             f"指標 {metric} の 1 件ごとの数は求められません。"
-            f"{', '.join(SCORE_METRICS)} のどれかにしてください。"
+            f"{'、'.join(ITEM_SCORE_METRICS)} のどれかにしてください。"
         )
-    if kind not in OUTPUT_KINDS:
+    if kind not in CLASS_OUTPUT_KINDS:
         raise ValueError(
             f"出力の種類 {kind} は扱えません。"
-            f"{', '.join(OUTPUT_KINDS)} のどちらかにしてください。"
+            f"{'、'.join(CLASS_OUTPUT_KINDS)} のどちらかにしてください。"
         )
     prediction = np.asarray(prediction, dtype=np.float64)
 
-    # 値: 元の単位の誤差
+    # 値: 同じ形の予測と正解の誤差 (形が違うと numpy が広げてしまう)
     if metric in ("mae", "rmse"):
-        error = prediction - np.asarray(target, dtype=np.float64)
+        known = finite_values(target, "正解")
+        if prediction.shape != known.shape:
+            raise ValueError(
+                "値の予測と正解は同じ形にしてください (予測は "
+                f"{prediction.shape}、正解は {known.shape})。"
+            )
+        error = prediction - known
         scores = error ** 2 if metric == "rmse" else np.abs(error)
         return scores
 
     # 分類: 出力の形と正解の番号の確認
-    labels = np.asarray(target, dtype=np.int64)
-    if prediction.ndim != 2 or labels.shape != prediction.shape[:1]:
+    shape = np.shape(target)
+    if prediction.ndim != 2 or shape != prediction.shape[:1]:
         raise ValueError(
             "分類の出力は (件数, クラスの数) にし、正解は同じ件数のクラスの"
             f"番号にしてください (出力は {prediction.shape}、正解は "
-            f"{labels.shape})。"
+            f"{shape})。"
         )
+    labels = class_labels(target, prediction.shape[1], "正解")
     if metric == "accuracy":
         scores = (prediction.argmax(axis=1) == labels).astype(np.float64)
         return scores
@@ -129,7 +206,7 @@ def class_rivals(target: np.ndarray, classes: int) -> dict:
     Parameters
     ----------
     target: np.ndarray
-        学習用の分割の正解のクラスの番号
+        学習用の分割の正解のクラスの番号 (0 以上の整数)
     classes: int
         クラスの数 (モデルの出力の列の数)
 
@@ -143,7 +220,7 @@ def class_rivals(target: np.ndarray, classes: int) -> dict:
         常に割合を返す相手の 1 件ごとの数になる
     """
     # クラスごとの件数 (学習用に無いクラスは 0)
-    labels = np.asarray(target, dtype=np.int64).reshape(-1)
+    labels = class_labels(np.reshape(target, -1), None, "学習用の正解")
     if labels.size == 0:
         raise ValueError("学習用の分割に件が無いので、相手を決められません。")
     counts = np.bincount(labels, minlength=classes)
@@ -165,9 +242,10 @@ def value_rivals(
     Parameters
     ----------
     target: np.ndarray
-        学習用の分割の 1 つの列の値 (元の単位)
+        学習用の分割の 1 つの列の値 (データセットの目的変数の単位. レシピ
+        の変換の後). 有限でない値 (NaN, inf) は受けない
     mean: Optional[float] = None
-        平均値の相手が返す値. 学習のスクリプトは標準化の中心をそのまま渡す.
+        平均値の相手が返す値 (標準化の中心と同じ値で比べるときに渡す).
         None なら target の float64 の平均
 
     Returns
@@ -179,7 +257,7 @@ def value_rivals(
         差が 1e-9 より小さい相手は除く
     """
     # 中央値は小さい順の真ん中 (偶数なら小さい方)
-    known = np.asarray(target, dtype=np.float64).reshape(-1)
+    known = finite_values(target, "学習用の値").reshape(-1)
     if known.size == 0:
         raise ValueError("学習用の分割に件が無いので、相手を決められません。")
     middle = float(np.sort(known)[(known.size - 1) // 2])

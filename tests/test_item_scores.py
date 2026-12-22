@@ -5,6 +5,7 @@ from torch import nn
 
 import ml_inference
 from ml_inference import class_rivals, item_scores, value_rivals
+from ml_inference.bundle import FORM_KINDS
 
 # ML-Quest の列の雛形の相手の呼び方と, value_rivals の相手の種類
 RIVAL_KINDS = {"平均値": "mean", "中央値": "median", "最頻値": "mode"}
@@ -279,6 +280,103 @@ def test_item_scores_errors() -> None:
         class_rivals(np.array([], dtype=np.int64), 2)
 
 
+@pytest.mark.parametrize("metric", ["mae", "rmse"])
+def test_value_shapes_must_match(metric: str) -> None:
+    """
+    値の予測と正解の形が違うと, 広げずに止まることを確かめる関数
+
+    Parameters
+    ----------
+    metric: str
+        mae か rmse
+
+    Returns
+    ----------
+    None
+    """
+    # (3, 1) と (3,) を広げると (3, 3) になるので止める
+    with pytest.raises(ValueError, match="同じ形"):
+        item_scores(metric, np.zeros((3, 1)), np.zeros(3))
+    with pytest.raises(ValueError, match="同じ形"):
+        item_scores(metric, np.zeros(3), np.zeros(4))
+
+
+@pytest.mark.parametrize("metric", ["accuracy", "loss"])
+@pytest.mark.parametrize("target", [
+    # 負の番号 (最後のクラスを読んでしまう), 整数でない値, クラスの数以上
+    [0, -1], [0.0, 1.7], [0, 3], ["a", "b"],
+])
+def test_class_labels_checked(metric: str, target: list) -> None:
+    """
+    分類の正解の番号が, 0 以上でクラスの数より小さい整数でなければ止まる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    metric: str
+        accuracy か loss
+    target: list
+        誤った正解
+
+    Returns
+    ----------
+    None
+    """
+    # 出力は 3 クラス
+    with pytest.raises(ValueError, match="正解"):
+        item_scores(metric, np.zeros((2, 3)), np.array(target))
+
+
+def test_class_labels_accepted() -> None:
+    """
+    整数の値の小数 (1.0 など) の正解は番号として受けることと, 学習用の
+    正解の負の番号で相手が止まることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 1.0 は 1 番のクラス
+    output = np.array([[0.0, 2.0], [3.0, 0.0]])
+    found = item_scores("accuracy", output, np.array([1.0, 1.0]))
+    assert np.array_equal(found, [1.0, 0.0])
+
+    # 学習用の正解の負の番号
+    with pytest.raises(ValueError, match="0 以上の整数"):
+        class_rivals(np.array([0, -1, 1]), 2)
+
+
+def test_not_finite_values_stop() -> None:
+    """
+    正解と学習用の値の NaN と inf で止まり, 予測の NaN は数に出すことを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 正解と学習用の値
+    for bad in (np.nan, np.inf):
+        with pytest.raises(ValueError, match="有限でない"):
+            item_scores("mae", np.zeros(2), np.array([0.0, bad]))
+        with pytest.raises(ValueError, match="有限でない"):
+            item_scores("accuracy", np.zeros((2, 2)), np.array([0.0, bad]))
+        with pytest.raises(ValueError, match="有限でない"):
+            value_rivals(np.array([1.0, bad, 2.0]))
+
+    # 予測の NaN はそのまま
+    found = item_scores("mae", np.array([np.nan, 1.0]), np.zeros(2))
+    assert np.isnan(found[0]) and found[1] == 1.0
+
+
 def test_public_names() -> None:
     """
     関数と指標の一覧をパッケージの直下から読めることを確かめる関数
@@ -293,6 +391,10 @@ def test_public_names() -> None:
     """
     # 公開の名前の一覧と, 指標の一覧
     for name in ("item_scores", "class_rivals", "value_rivals",
-                 "SCORE_METRICS"):
+                 "ITEM_SCORE_METRICS", "CLASS_OUTPUT_KINDS"):
         assert name in ml_inference.__all__
-    assert ml_inference.SCORE_METRICS == ("accuracy", "loss", "mae", "rmse")
+    assert ml_inference.ITEM_SCORE_METRICS == ("accuracy", "loss", "mae",
+                                               "rmse")
+
+    # 分類の出力の種類は, 推論パッケージの出力の形 class の種類と同じ
+    assert ml_inference.CLASS_OUTPUT_KINDS == FORM_KINDS["class"]

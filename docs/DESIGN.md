@@ -33,7 +33,7 @@ ML-Inference の現在の設計と決まりをまとめる.
 | 価格の最適化の実験の成果物 (学習・評価の段階で, ML-Quest の価格の最適化の雛形が実験に書く `price_estimator.json`, `price_recipe.yaml`, `price_choices.csv`, `evaluations/price_<分割>.json`) | 読む. 値段の決め方とレシピは推論パッケージにコピーする (下の「値段の推論パッケージ」) | `price_estimator.json` のバージョン 1 (`format_version`). 他のバージョンは読まずに止まる. レシピの形は, ML-EDA のバージョン 1 で値段を変えた記録の表に使うレシピと同じ |
 | 需要の予測と発注の実験の成果物 (学習・評価の段階で, ML-Quest の需要の予測と発注の学習スクリプトが実験に書く `demand_estimator.json`, `demand_recipe.yaml`, `demand_orders.csv`, `evaluations/demand_<分割>.json`) | 読む. 需要の決め方とレシピは推論パッケージにコピーする (下の「需要の推論パッケージ」) | `demand_estimator.json` のバージョン 1 (`format_version`). 他のバージョンは読まずに止まる. レシピの形は, ML-EDA のバージョン 1 で需要の記録の表に使うレシピと同じ |
 | 量を決める型の学習スクリプト (学習・評価の段階で, ML-Quest の量を決める型と発注の判断の雛形が書き出す `train.py`) が読む名前 | 持つ. `ml_inference.uncertainty` の `residual_quantiles` と `UNCERTAINTY_ROWS`, `ml_inference.decision` の `best_amount`, `outcomes`, `quantity_cost`. 書き出した `train.py` は, この 5 つをモジュールの名前を指定して読み込む (`from ml_inference.decision import best_amount, outcomes, quantity_cost`, `from ml_inference.uncertainty import UNCERTAINTY_ROWS, residual_quantiles`). 名前, 置き場所 (モジュール), 引数の並び, 返り値の形 (`residual_quantiles` が返す辞書の `kind` と `quantiles[kind]` など) を変えない. `train.py` は引数を位置で渡して呼ぶので, 変えると, すでに書き出した `train.py` が import か呼び出しで止まるか, 黙ってずれた値を使う. 公開の名前の一覧 (`__all__`) には足さない. `train.py` はパッケージの直下でなくモジュールから読むので, 一覧に足しても import は守れないため | 無し |
-| 判定の表に書く 1 件ごとの数と学習しない相手 (学習・評価の段階で, ML-Quest の雛形が書き出す `train.py` が判定の表を書くときと, 推論の段階が結論を作るときに共に使う) | 持つ. `ml_inference.scores` の `item_scores`, `class_rivals`, `value_rivals`, `SCORE_METRICS` (下の「1 件ごとの数と学習しない相手」). パッケージの直下からも読める. 書き出した `train.py` が読むので, 名前, 置き場所 (モジュール), 引数の並び, 返り値の形を変えない | 無し |
+| 判定の表に書く 1 件ごとの数と学習しない相手を求める関数 (学習のスクリプトと推論の段階が同じ数を数えるための関数. 学習・評価の段階で, ML-Quest の雛形が書き出す `train.py` が読む名前) | 持つ. `item_scores`, `class_rivals`, `value_rivals` と, 指標の名前 `ITEM_SCORE_METRICS`, 分類の出力の種類 `CLASS_OUTPUT_KINDS` (下の「1 件ごとの数と学習しない相手」). `train.py` はパッケージの直下から読む (`from ml_inference import class_rivals, item_scores, value_rivals`). 名前, 引数の並び, 返り値の形を変えない. 量を決める型の名前と違って公開の名前の一覧 (`__all__`) に載せるのは, 推論の段階も使う, 段階をまたぐ公開の関数だから | 無し |
 | グループの要約の行 (ML-EDA の `describe_groups` が返す `groups`) | ML-EDA の `describe_groups` で作る (下の「グループ分けの推論パッケージ」) | 無し |
 | 方策パッケージ (学習・評価の段階が作る. ML-Found の `docs/FORMAT.md` の「方策パッケージ (policy/, バージョン 1)」. `policy.json` と `policy.pt`) | 読む (下の「方策パッケージ」) | バージョン 1. 新しいバージョンと, バージョンが無い方策パッケージは読まずに止まる |
 | 推論の結果 (`result.yaml`, `predictions.csv`, `artifacts/`) | 持つ | バージョン 5. バージョン 1 から 5 を読む (下の「書き出し」) |
@@ -954,20 +954,21 @@ search:
 
 ### 1 件ごとの数と学習しない相手 (`ml_inference.scores`)
 
-クラスと値の出力について, 判定の表に書く 1 件ごとの数と, 学習しない相手 (常に同じ答えを返すモデル) の答えを求める. 学習のスクリプトが判定の表を書くときも, 推論の段階が結論を作るときも, この関数で数える. 学習と推論で同じ数を数えるため. 相手の画面の名前と判定の表の 1 行は, 学習のスクリプトを書き出す ML-Quest が作る.
+クラスと値の出力について, 判定の表に書く 1 件ごとの数と, 学習しない相手 (常に同じ答えを返すモデル) の答えを求める. 学習のスクリプトと推論の段階が同じ数を数えるための関数で, 返すのは数と答えの値まで. 相手の画面の名前と判定の表の 1 行は作らない.
 
-- `item_scores(metric, prediction, target, kind="logits")` は, 1 件ごとの数を float64 の配列で返す. 指標の名前 (`SCORE_METRICS`) は ML-Quest の問題の設定の指標の名前と同じ
+- `item_scores(metric, prediction, target, kind="logits")` は, 1 件ごとの数を float64 の配列で返す. 指標の名前 (`ITEM_SCORE_METRICS`) は ML-Quest の問題の設定の指標の名前と同じ
     - `accuracy`: 当たりなら 1, 外れなら 0. 答えは出力が最も大きいクラス (同じ値なら番号の小さい方)
-    - `loss` (cross-entropy): 正解のクラスの -log p. `kind` は推論パッケージの `output.kind` と同じ名前で, `logits` なら log softmax で求める. `probabilities` なら, 確率を 1e-12 で下から切ってから log をとる
+    - `loss` (cross-entropy): 正解のクラスの -log p. `kind` (`CLASS_OUTPUT_KINDS`) は推論パッケージの出力の形 `class` の `output.kind` と同じ名前で, `logits` なら log softmax で求める. `probabilities` なら, 確率を 1e-12 で下から切ってから log をとる
     - `mae` は絶対誤差, `rmse` は二乗誤差 (RMSE は二乗誤差の平均の平方根なので, 1 件ごとの数は二乗誤差)
-    - 分類の予測は (件数, クラスの数) の出力で, 正解は (件数,) のクラスの番号. 値の予測と正解は同じ形の元の単位の値で, 前処理の外で標準化して学習したモデルの予測は, `予測 × scale + center` で戻してから渡す (`target_scale` の戻し方と同じ). 差は float64 にしてからとる
-    - 他の指標, 他の出力の種類, 形の合わない分類の出力はエラー
-- `class_rivals(target, classes)` は, 学習用の分割のクラスの番号から, 分類の相手の答えを辞書で返す. `mode` は最頻値のクラスの番号 (同じ数なら番号の小さい方) で, 常に最頻値を返す相手として accuracy で比べる. `share` はクラスの番号の順の学習用の割合 (学習用に無いクラスは 0) で, 常に割合を返す相手として cross-entropy で比べる. 割合を全ての件の出力にして `item_scores` に `kind="probabilities"` で渡すと, この相手の 1 件ごとの数になる. 割合が 0 のクラスは 1e-12 で切るので, -log p は無限大にならない
-- `value_rivals(target, mean=None)` は, 学習用の分割の 1 つの列から, 値の相手の答えを `(種類, 値)` の並びで返す. 順は `mean` (平均値), `median` (中央値), `mode` (最頻値)
+    - 分類の予測は (件数, クラスの数) の出力で, 正解は (件数,) のクラスの番号 (0 以上でクラスの数より小さい整数の値. 1.0 のような小数も受ける)
+    - 値の予測と正解は同じ形にし, どちらもデータセットの目的変数の単位 (レシピの変換の後) の値で渡す. 前処理の外で `(y - center) / scale` にして学習したモデルの予測は, `予測 × scale + center` で目的変数の単位にしてから渡す. 差は float64 にしてからとる
+    - エラーになるもの: 他の指標, 他の出力の種類, 形の合わない分類の出力, 形の違う値の予測と正解, 範囲の外や整数でないクラスの番号, 有限でない (NaN, inf) 正解. 予測の NaN は止めず, そのまま 1 件ごとの数に出す (モデルが NaN を出したことを判定の表に出すため)
+- `class_rivals(target, classes)` は, 学習用の分割のクラスの番号 (0 以上の整数の値) から, 分類の相手の答えを辞書で返す. `mode` は最頻値のクラスの番号 (同じ数なら番号の小さい方) で, 常に最頻値を返す相手として accuracy で比べる. `share` はクラスの番号の順の学習用の割合 (学習用に無いクラスは 0) で, 常に割合を返す相手として cross-entropy で比べる. 割合を全ての件の出力にして `item_scores` に `kind="probabilities"` で渡すと, この相手の 1 件ごとの数になる. 割合が 0 のクラスは 1e-12 で切るので, -log p は無限大にならない
+- `value_rivals(target, mean=None)` は, 学習用の分割の 1 つの列から, 値の相手の答えを `(種類, 値)` の並びで返す. 値はデータセットの目的変数の単位 (レシピの変換の後) で渡し, 有限でない値 (NaN, inf) があればエラー. 順は `mean` (平均値), `median` (中央値), `mode` (最頻値)
     - 中央値は, 件数が偶数なら真ん中の 2 つの小さい方 (PyTorch の `median` と同じ)
     - 最頻値は, 最も多い値が学習用の件数の 1 割以上を占める場合だけ加える. 0 の多い値では, 常に 0 を返す相手が手強いため. 最も多い値が複数あれば小さい値にする
     - 前に並べた相手との差が 1e-9 より小さい相手は除く
-    - `mean` には, 学習のスクリプトが標準化の中心をそのまま渡す. 省くと float64 の平均
+    - `mean` を渡すと, 平均値の相手はその値を返す (標準化の中心と同じ値で比べるとき). 省くと float64 の平均
     - 相手の 1 件ごとの数は, 答えを全ての件の予測にして `item_scores` で求める
 - どちらの相手も, 学習用の分割に件が無ければエラー
 

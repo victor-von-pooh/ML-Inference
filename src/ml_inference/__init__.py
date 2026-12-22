@@ -59,7 +59,8 @@ if TYPE_CHECKING:
     from ml_inference.reviews import read_reviews, record_review
     from ml_inference.samples import make_sample_bundle
     from ml_inference.scores import (
-        SCORE_METRICS, class_rivals, item_scores, value_rivals
+        CLASS_OUTPUT_KINDS, ITEM_SCORE_METRICS, class_rivals, item_scores,
+        value_rivals
     )
     from ml_inference.search import make_search_bundle
     from ml_inference.units import UnregisteredUnitError, register_units
@@ -151,7 +152,8 @@ SOURCES = {
     "read_reviews": "ml_inference.reviews",
     "record_review": "ml_inference.reviews",
     "make_sample_bundle": "ml_inference.samples",
-    "SCORE_METRICS": "ml_inference.scores",
+    "CLASS_OUTPUT_KINDS": "ml_inference.scores",
+    "ITEM_SCORE_METRICS": "ml_inference.scores",
     "class_rivals": "ml_inference.scores",
     "item_scores": "ml_inference.scores",
     "value_rivals": "ml_inference.scores",
@@ -172,6 +174,7 @@ __all__ = [
     "BUNDLE_FORMAT_VERSION",
     "BUNDLE_KIND_NAMES",
     "Bundle",
+    "CLASS_OUTPUT_KINDS",
     "CLUSTER_COLUMN_NAMES",
     "CLUSTER_STATUS_NAMES",
     "FALLBACK_NAMES",
@@ -182,6 +185,7 @@ __all__ = [
     "GUARD_UNCOUNTED",
     "NO_PREDICTION",
     "GuardedPolicy",
+    "ITEM_SCORE_METRICS",
     "OK",
     "POINT_KINDS",
     "POLICY_FORMAT_VERSION",
@@ -190,7 +194,6 @@ __all__ = [
     "RESULT_FORMAT_VERSION",
     "RULE_KEYS",
     "ROLES",
-    "SCORE_METRICS",
     "SCORE_NAMES",
     "SKIPPED",
     "SPLIT_NAMES",
