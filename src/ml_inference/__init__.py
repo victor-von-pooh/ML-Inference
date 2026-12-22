@@ -58,6 +58,9 @@ if TYPE_CHECKING:
     )
     from ml_inference.reviews import read_reviews, record_review
     from ml_inference.samples import make_sample_bundle
+    from ml_inference.scores import (
+        SCORE_METRICS, class_rivals, item_scores, value_rivals
+    )
     from ml_inference.search import make_search_bundle
     from ml_inference.units import UnregisteredUnitError, register_units
     from ml_inference.uplift import make_uplift_bundle
@@ -148,6 +151,10 @@ SOURCES = {
     "read_reviews": "ml_inference.reviews",
     "record_review": "ml_inference.reviews",
     "make_sample_bundle": "ml_inference.samples",
+    "SCORE_METRICS": "ml_inference.scores",
+    "class_rivals": "ml_inference.scores",
+    "item_scores": "ml_inference.scores",
+    "value_rivals": "ml_inference.scores",
     "make_search_bundle": "ml_inference.search",
     "UnregisteredUnitError": "ml_inference.units",
     "register_units": "ml_inference.units",
@@ -183,6 +190,7 @@ __all__ = [
     "RESULT_FORMAT_VERSION",
     "RULE_KEYS",
     "ROLES",
+    "SCORE_METRICS",
     "SCORE_NAMES",
     "SKIPPED",
     "SPLIT_NAMES",
@@ -196,6 +204,7 @@ __all__ = [
     "check_baseline",
     "check_decision",
     "check_rules",
+    "class_rivals",
     "conclude",
     "conclude_outputs",
     "current_from_baseline",
@@ -212,6 +221,7 @@ __all__ = [
     "group_representatives",
     "group_summary",
     "infer",
+    "item_scores",
     "load_bundle",
     "load_policy",
     "make_anomaly_bundle",
@@ -245,6 +255,7 @@ __all__ = [
     "target_of",
     "time_keys",
     "unused_columns",
+    "value_rivals",
     "weight_licenses",
     "write_result",
 ]
