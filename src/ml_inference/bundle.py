@@ -1957,7 +1957,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
                 "ノードにありません。"
             )
 
-    # 前処理と重みのモデルの比べ (違えば止め, 版を確かめられないときと
+    # 前処理と重みのモデルの比べ (違えば止め, リビジョンを確かめられないときと
     # transformers のバージョンが違うときは警告)
     if info.get("model") is not None:
         found = source_warnings(
@@ -2505,7 +2505,7 @@ def make_bundle(
         inputs, token_notes = row_inputs(
             spec_dict, data_dir, full, inputs
         )
-        # 前処理と重みのモデルの比べ (違えば保存の前に止め, 版を確かめ
+        # 前処理と重みのモデルの比べ (違えば保存の前に止め, リビジョンを確かめ
         # られなければ注意に残す)
         unchecked = compare_sources(spec_dict, full.recipe or {})
         for message in unchecked:
