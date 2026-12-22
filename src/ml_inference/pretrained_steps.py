@@ -188,7 +188,7 @@ def revision_text(revision: Any) -> str:
     text: str
         None は「指定なし」, 他は値の文字
     """
-    # 書いていないバージョンの言い方
+    # 書いていないリビジョンの言い方
     text = "指定なし" if revision is None else str(revision)
 
     return text
@@ -223,7 +223,7 @@ def revision_mismatch(node: dict, op: Any, revision: Any) -> str:
     )
     text = (
         f"{head}前処理の手順 {op} の revision {revision} と違います。"
-        "同じモデルでもバージョンが違うと、前処理と重みが合いません。"
+        "同じモデルでもリビジョンが違うと、前処理と重みが合いません。"
     )
 
     return text
@@ -234,7 +234,7 @@ def compare_sources(
     reading: bool = False
 ) -> list[str]:
     """
-    既製のモデルを読むノードの名前とバージョンを, 前処理の手順と比べる関数
+    既製のモデルを読むノードの名前とリビジョンを, 前処理の手順と比べる関数
 
     Parameters
     ----------
@@ -251,13 +251,13 @@ def compare_sources(
     Returns
     ----------
     messages: list[str]
-        バージョンを確かめられない組と, 記録と定義の revision が食い違う
+        リビジョンを確かめられない組と, 記録と定義の revision が食い違う
         ノードの警告の文 (無ければ空)
 
     Raises
     ----------
     ValueError
-        名前が違う組と, バージョンがどちらもハッシュで違う組がある場合
+        名前が違う組と, リビジョンがどちらもハッシュで違う組がある場合
     """
     # 前処理の手順とノードの全ての組
     messages: list[str] = []
@@ -315,7 +315,7 @@ def compare_sources(
                 f"ノード {node['node']} の revision "
                 f"({revision_text(node['revision'])}) と、前処理の手順 {op} "
                 f"の revision ({revision_text(revision)}) "
-                "が同じバージョンかを確かめられません。どちらかがコミットの"
+                "が同じリビジョンかを確かめられません。どちらかがコミットの"
                 "ハッシュでないためです。配布元がモデルを更新すると、学習と"
                 "推論で中身が変わることがあります。revision をコミットの"
                 "ハッシュに固定してください。"
@@ -415,10 +415,10 @@ def source_warnings(
     Raises
     ----------
     ValueError
-        名前かバージョンが違う組がある場合と, 既製のモデルの手順があるのに
+        名前かリビジョンが違う組がある場合と, 既製のモデルの手順があるのに
         transformers が無い場合
     """
-    # transformers の有無を先に. バージョンを確かめられない組 (作るときに
+    # transformers の有無を先に. リビジョンを確かめられない組 (作るときに
     # 書いたものを除く) と transformers のバージョン
     versions = version_messages(recipe)
     messages = [

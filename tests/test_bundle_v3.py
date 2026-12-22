@@ -866,7 +866,7 @@ def test_pretrained_weights_placement(
     weights = tmp_path / "w.pt"
     torch.save(build_model(spec, seed=0).state_dict(), weights)
 
-    # 写せない重みは除き, バージョンを固定し, hash を残す
+    # 写せない重みは除き, リビジョンを固定し, hash を残す
     path = tmp_path / "sourced"
     make_bundle(path, spec, table_dataset, weights,
                 pretrained={"base": license_info(False)})
@@ -925,13 +925,13 @@ def test_pretrained_weights_placement(
     finally:
         bundle_module.build_model = original
 
-    # ライセンスかバージョンを読めなかった重みは除かずに残し, 理由を書く
+    # ライセンスかリビジョンを読めなかった重みは除かずに残し, 理由を書く
     unread = {**license_info(False), "license": None,
               "pinned_revision": None, "status": "unknown"}
     info = make_bundle(tmp_path / "unread", spec, table_dataset, weights,
                        pretrained={"base": unread})
     assert info["model"]["pretrained"][0]["place"] == "bundle"
-    assert any("ライセンスかバージョンを読めなかった" in n for n in info["notes"])
+    assert any("ライセンスかリビジョンを読めなかった" in n for n in info["notes"])
 
     # 定義に無いノードの情報はエラー
     with pytest.raises(ValueError, match="ノードにありません"):
@@ -1052,7 +1052,7 @@ def test_pretrained_info_is_read_lazily(
     assert calls == ["test.SourceLinear"]
     record = info["model"]["pretrained"][0]
     assert record["status"] == "unknown" and record["place"] == "bundle"
-    assert any("ライセンスかバージョンを読めなかった" in n for n in info["notes"])
+    assert any("ライセンスかリビジョンを読めなかった" in n for n in info["notes"])
 
 
 def nested_spec(width: int, inner: str = "nn.Linear") -> dict:
@@ -1135,7 +1135,7 @@ def test_subgraph_pretrained_placement(
     inner_keys = {"nodes.block.nodes.inner.nodes.fc.fc.weight",
                   "nodes.block.nodes.inner.nodes.fc.fc.bias"}
 
-    # 写せない重みは除き, 部分モデルの定義のバージョンを固定し, hash を残す
+    # 写せない重みは除き, 部分モデルの定義のリビジョンを固定し, hash を残す
     path = tmp_path / "sourced"
     info = make_bundle(path, spec, table_dataset, weights,
                        pretrained={"block.inner.fc": license_info(False)})

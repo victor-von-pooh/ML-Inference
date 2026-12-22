@@ -449,7 +449,7 @@ def test_tokenizer_compared_with_hf_node(
 ) -> None:
     """
     文の推論パッケージで, 入力を受ける既製のモデルのノード (hf.*) の名前と
-    バージョンを tokenizer と比べることを確認する関数 (ネットワークを
+    リビジョンを tokenizer と比べることを確認する関数 (ネットワークを
     使わない. 名前の違いはモデルを組み立てる前に止まる)
 
     Parameters

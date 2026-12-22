@@ -364,7 +364,7 @@ def check_shared(nodes: dict, given: dict) -> None:
     """
     同じ部分モデルの同じノードに渡した情報がそろうかを確かめる関数
 
-    バージョンの固定は部分モデルの定義を書き換え, その部分モデルを使う全ての
+    リビジョンの固定は部分モデルの定義を書き換え, その部分モデルを使う全ての
     ノードに当たるため
 
     Parameters
@@ -493,7 +493,7 @@ def inner_pretrained(item: dict) -> bool:
 
 def pin_spec(spec: dict, infos: dict) -> dict:
     """
-    写せない重みのバージョンを固定した定義を返す関数
+    写せない重みのリビジョンを固定した定義を返す関数
 
     Parameters
     ----------
@@ -505,11 +505,11 @@ def pin_spec(spec: dict, infos: dict) -> dict:
     Returns
     ----------
     pinned: dict
-        revision の引数を持つ部品で, 写せない重みのバージョンを pinned_revision に
+        revision の引数を持つ部品で, 写せない重みのリビジョンを pinned_revision に
         替えた定義 (元の定義は変えない. 部分モデルの中のノードは部分モデル
         の定義を替えるので, その部分モデルを使う全てのノードに当たる)
     """
-    # 写せない重みで, バージョンの識別子が分かり, 部品が revision を受け取るもの
+    # 写せない重みで, リビジョンの識別子が分かり, 部品が revision を受け取るもの
     # (部品が登録簿に無ければ固定しない)
     pinned = copy.deepcopy(spec)
     items = node_items(pinned)
@@ -581,7 +581,7 @@ def placement_notes(
         )
     elif not readable:
         notes.append(
-            f"ノード {node} の学習済みの重みは、ライセンスかバージョンを読めなかった"
+            f"ノード {node} の学習済みの重みは、ライセンスかリビジョンを読めなかった"
             f"ので ({info.get('source')}) 出どころから読み込み直せるか分からず、"
             "推論パッケージの重みに含めました。元の重みのライセンスを確認してから推論パッケージ"
             "を渡してください。"
