@@ -87,6 +87,9 @@ inputs:                        # モデルの入力ごとの中身 (入力が 1 
   # 既製のモデルの tokenizer で番号にした文 (バージョン 19) は, 次のように 1 件の配列の行を選ぶ
   # input_ids: {source: items, row: 0, tokenizer: {model: google-bert/bert-base-uncased, revision: 86b5e09…}}
   # attention_mask: {source: items, row: 1}
+  # 既製のモデルの特徴の抽出で注意のマスクも書いた音声 (バージョン 19) も同じ
+  # input_values: {source: items, row: 0}
+  # attention_mask: {source: items, row: 1}
 dataset: dataset
 run:                           # 重みを取った実験 (記録のため. 無くても推論できる)
   path: /…/outputs/ja_bert/2026-11-16/10-00-00
@@ -905,9 +908,23 @@ search:
 - 画像のチャンネル数: 画像のデータセットでは, `Dataset.transform_item` の前に, 読んだ画像を学習のチャンネル数にそろえる (`match_channels`). 学習のチャンネル数は, 学習の 1 件の形 (分割の `shape` から件数を除いた (チャンネル, 高さ, 幅)) の先頭の数. そろえるのはこの数が 1 か 3 のときだけで, 他の数では画像をそのまま渡す. そろえ方はバージョン 3 のデータセットの「チャンネル数のそろえ方」と同じ. 灰色で学習した推論パッケージにカラーの写真や透明度のある PNG を渡しても, 飛ばさずに推論するため
 - 変換した 1 件の形が, 学習のデータセットの 1 件の形 (分割の `shape` から件数を除いたもの) と違う件は, 理由を付けて飛ばす (モデルに通すと落ちるか, 誤った値になるため). 説明に形が無ければ, 最初に変換できた件の形と比べる
 - `prepend`: 文の番号の並びの先頭に, 決まった番号を足す. 分類用のトークン ([CLS]) を前処理の外で足して学習したモデルのためのもの. 学習のスクリプトで足した番号と同じものを書く
-- 既製のモデルの tokenizer で番号にした文 (ML-EDA のレシピの 1 件ごとの前処理の最後が `pretrained_tokenizer`): 推論でも, 推論パッケージにコピーしたレシピの `Dataset.transform_item` をそのままかける. レシピの当てはめた状態 (`state`) に残ったモデルの名前と revision の tokenizer で番号にするので, 学習と同じ番号になる. 1 件は (2, トークン列の長さ) の `int64` で, 0 行目が `input_ids`, 1 行目が `attention_mask`. モデルの入力には `row` で行を選んで渡す (`(件数, トークン列の長さ)` になる). `make_bundle` は, `inputs` に `row` が無い入力に, ML-EDA の `model_inputs` の同じ名前の入力の `row` を書き, `input_ids` には使った tokenizer (`{model, revision}`) も `tokenizer` に書く. 名前が `input_ids` でも `attention_mask` でもなく, `row` も書いていない入力があれば作らない. 推論には transformers (`pip install "ml-inference[huggingface]"`) と tokenizer のファイル (手元のキャッシュかネットワーク) が要るので, その旨を `notes` に書く. tokenizer のファイルは推論パッケージに写さない (配布元のライセンスのファイルごと写すことになるため. 名前と revision で同じものを取り直せる)
+- 既製のモデルの前処理で書き出した文と音声 (ML-EDA のレシピの 1 件ごとの前処理の最後が `pretrained_tokenizer` か `pretrained_feature_extractor`): 推論でも, 推論パッケージにコピーしたレシピの `Dataset.transform_item` をそのままかける. レシピの当てはめた状態 (`state`) に残ったモデルの名前と revision の tokenizer か feature extractor を使うので, 学習と同じ配列になる. 文の 1 件は (2, トークン列の長さ) の `int64` で, 0 行目が `input_ids`, 1 行目が `attention_mask`. 注意のマスクも書いた音声の 1 件は (2, サンプル数) の `float32` で, 0 行目が `input_values`, 1 行目が `attention_mask`. マスクを書かない音声は 1 件が 1 つの配列で, 行は選ばない
+- 1 件の配列の行 (`row`): モデルの入力には `row` で行を選んで渡す (文なら `(件数, トークン列の長さ)` になる). `make_bundle` は, バージョン 1 のデータセットで ML-EDA の `model_inputs` が `row` を持つ入力を返したら, `inputs` に `row` が無い入力に, 同じ名前の入力の `row` を書く. 手順の名前では分けない. 行を選ぶ配列を書き出す手順が ML-EDA に増えても, ここを直さずに済むため. 名前が `model_inputs` のどの入力とも合わず, `row` も書いていない入力があれば作らない. `model_inputs` が `tokenizer` (`{model, revision}`) を返した入力には, それも `tokenizer` に書く. `feature_extractor` は入力に書かない (推論パッケージにコピーしたレシピに同じ値があり, 下の「既製のモデルの前処理と重みの比べ」はレシピから読むため)
+- 既製のモデルの前処理の依存: 推論には transformers (`pip install "ml-inference[huggingface]"`) と, tokenizer か feature extractor のファイル (手元のキャッシュかネットワーク) が要るので, その旨を `notes` に書く. これらのファイルは推論パッケージに写さない (配布元のライセンスのファイルごと写すことになるため. 名前と revision で同じものを取り直せる)
 - モデルの入力が 1 つで `inputs` を省いた場合は, データの種類から `features` か `items` を選ぶ
 - 入力が複数のモデルでは, `source` を書かなかった入力は, データの種類から選ぶ (同じ中身を複数の入力に渡せる). ML-EDA は, 画像, 文, 点群, 音声のデータセットで, 表の列を学習に使う列として残さない. そのため, 表の列と中身を別々の入力に渡すことはできない
+
+#### 既製のモデルの前処理と重みの比べ
+
+既製のモデルの前処理と既製の重みが別のモデルだと, 形が合えばエラーにならず, 予測だけが悪くなる. 使う人は原因に気づけないので, 推論パッケージを作るとき (`make_bundle`) と読むとき (`load_bundle`) に, 両方の名前と版を比べる. 決まりは ML-Studio の docs/DESIGN.md の R36 の「比べ方」と同じ.
+
+- 比べる手順: 推論パッケージにコピーしたレシピの 1 件ごとの前処理のうち, 当てはめた状態 (`state`) に `model` を持つもの (今は `pretrained_tokenizer` と `pretrained_feature_extractor`). 手順の名前では選ばない
+- 比べるノード: 定義の一番上のノードのうち, モデルの入力を `inputs` で直に受け取り, 部品の引数に `model_name` と `revision` の両方があるもの (今は `hf.*`). 部分モデルの中のノードと, 間に別のノードを挟んだノードは比べない
+- 名前: ノードの `model_name` と手順の `state.model` が違えば止める
+- 版: ノードの `revision` と手順の `state.revision` が, どちらも 40 文字のコミットのハッシュなら, 違えば止める. どちらかがハッシュでない (枝の名前, `None`, 保存したディレクトリを指すもの) ときは止めずに警告を出し, revision をハッシュに固定するよう勧める. ML-EDA は手元でハッシュが分からなければ書かれた版を残し, ノードの版の既定は `main` なので, ここで止めると今の使い方の多くが止まるため
+- ノードの版: 読むときは, `model.pretrained` の記録があるノードは記録の `revision` (定義に書いてあった値) を使う. 推論パッケージの定義では, 写さない重みの revision を `pinned_revision` に替えるため (「学習済みの重みの置き方」). 作るときと読むときで同じ答えにするためである
+- 警告の置き場所: 作るときの警告は `notes` に書く. 読むときは, `notes` に無い警告だけを説明 (`describe_bundle`) の `pretrained_warnings` に出す. 推論パッケージを作った後に定義かレシピを手で書き換えた場合のため
+- transformers のバージョン: 手順の `state.transformers` (当てはめたときのバージョン) を, 読むときに今の環境の transformers のバージョンと比べる. 違えば止めずに, 説明の `pretrained_warnings` に警告を出す. 多くは同じ結果になるので止めると使えなくなるが, 黙っていると結果が変わったときに原因を探せないため. 値は推論パッケージにコピーしたレシピから読み, `inference.yaml` には書き写さない (2 か所に同じ値を持たないため). 今の環境に transformers が無ければ比べない (前処理をかけるときに ML-EDA が足し方を添えて止める)
 
 #### 出力の戻し方
 
