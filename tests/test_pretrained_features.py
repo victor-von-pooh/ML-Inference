@@ -94,7 +94,7 @@ class AudioNet(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(AudioNet, self).__init__()
 
-        # 既製のモデルの代わりの全結合の 1 層 (名前とバージョンは読むだけ)
+        # 既製のモデルの代わりの全結合の 1 層 (名前とリビジョンは読むだけ)
         self.fc = nn.Linear(in_features, out_features)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -433,7 +433,7 @@ def test_source_name_must_match(tmp_path: Path, fake_hub: dict) -> None:
 
 def test_source_revision(tmp_path: Path, fake_hub: dict) -> None:
     """
-    バージョンがどちらもハッシュで違えば止め, どちらかがハッシュでなければ警告を
+    リビジョンがどちらもハッシュで違えば止め, どちらかがハッシュでなければ警告を
     出して作ることを確認する関数
 
     Parameters
@@ -456,12 +456,12 @@ def test_source_revision(tmp_path: Path, fake_hub: dict) -> None:
                     pretrained={})
 
     # ブランチの名前なら警告を notes に残して作る. 読むときは出し直さない
-    with pytest.warns(UserWarning, match="同じバージョンかを確かめられません"):
+    with pytest.warns(UserWarning, match="同じリビジョンかを確かめられません"):
         info = make_bundle(
             path, two_input_spec(revision="main"), dataset, weights,
             pretrained={}
         )
-    warned = [n for n in info["notes"] if "同じバージョンかを確かめ" in n]
+    warned = [n for n in info["notes"] if "同じリビジョンかを確かめ" in n]
     assert len(warned) == 1 and "(main)" in warned[0]
     assert describe_bundle(path)["pretrained_warnings"] == []
 
@@ -492,7 +492,7 @@ def test_source_revision_from_record(tmp_path: Path, fake_hub: dict) -> None:
     ----------
     None
     """
-    # 写せない重みのノードは, 定義の revision が読んだバージョン (OTHER) に替わる
+    # 写せない重みのノードは, 定義の revision が読んだリビジョン (OTHER) に替わる
     dataset = export_sounds(tmp_path)
     spec = two_input_spec(revision="main")
     weights = save_weights(spec, tmp_path / "w.pt")
@@ -502,7 +502,7 @@ def test_source_revision_from_record(tmp_path: Path, fake_hub: dict) -> None:
         "status": "unknown", "redistributable": False,
     }
     path = tmp_path / "bundle"
-    with pytest.warns(UserWarning, match="同じバージョンかを確かめられません"):
+    with pytest.warns(UserWarning, match="同じリビジョンかを確かめられません"):
         make_bundle(path, spec, dataset, weights, pretrained={"audio": info})
     written = yaml.safe_load((path / "model_spec.yaml").read_text("utf-8"))
     assert written["nodes"]["audio"]["params"]["revision"] == OTHER
@@ -597,7 +597,7 @@ def test_whisper_features(tmp_path: Path, fake_hub: dict) -> None:
     ----------
     None
     """
-    # 1 件は (4, 10) の特徴. 名前とバージョンは前処理と同じ
+    # 1 件は (4, 10) の特徴. 名前とリビジョンは前処理と同じ
     fake_hub["extractor"] = FakeExtractor(mask=False, name="input_features")
     dataset = export_sounds(tmp_path, seconds=None)
     spec = {
@@ -615,7 +615,7 @@ def test_whisper_features(tmp_path: Path, fake_hub: dict) -> None:
     path = tmp_path / "bundle"
     info = make_bundle(path, spec, dataset, weights, pretrained={})
     assert info["format_version"] == 3 and info["inputs"] == {}
-    assert not any("同じバージョンか" in note for note in info["notes"])
+    assert not any("同じリビジョンか" in note for note in info["notes"])
     assert describe_bundle(path)["pretrained_warnings"] == []
     assert len(predict(path, tmp_path / "sounds" / "cat")) == 5
 
@@ -759,7 +759,7 @@ def test_record_and_spec_disagree(tmp_path: Path, fake_hub: dict) -> None:
     with pytest.raises(ValueError, match="学習し直して"):
         load_bundle(path)
 
-    # ブランチの名前に書き換えると, 記録との食い違いと, バージョンを
+    # ブランチの名前に書き換えると, 記録との食い違いと, リビジョンを
     # 確かめられないことの 2 つを警告する
     written["nodes"]["audio"]["params"]["revision"] = "main"
     spec_file.write_text(yaml.safe_dump(written), "utf-8")

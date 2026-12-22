@@ -887,7 +887,7 @@ class Bundle:
             raise ValueError(
                 f"出どころから読むノード {names} を含むモデルを組み立てられ"
                 f"ません ({type(error).__name__}: {inner(error)})。ネットワーク、"
-                "トークン (HF_TOKEN)、出どころのバージョンが残っているかを確認して"
+                "トークン (HF_TOKEN)、出どころのリビジョンが残っているかを確認して"
                 "ください。"
             ) from error
         state = torch.load(
@@ -977,7 +977,7 @@ def load_sourced(
         if found != record.get("sha256") and pinned:
             raise ValueError(
                 f"既製のモデルの推論パッケージのノード {node} の出どころから読んだ重み "
-                f"({record.get('model') or ''} バージョン "
+                f"({record.get('model') or ''} リビジョン "
                 f"{record.get('pinned_revision')}) の hash が推論パッケージと違います "
                 f"(推論パッケージ {str(record.get('sha256'))[:12]}…、読んだもの "
                 f"{found[:12]}…)。置いた重みのファイルが違うか、出どころの"
@@ -988,7 +988,7 @@ def load_sourced(
                 f"ノード {node} の出どころから読んだ重み "
                 f"({record.get('hub_id') or record.get('model') or ''} "
                 f"リビジョン {record.get('pinned_revision')}) が、推論パッケージを作ったとき"
-                "と違います。出どころの重みが入れ替わったか、バージョンを固定できない"
+                "と違います。出どころの重みが入れ替わったか、リビジョンを固定できない"
                 "部品です。予測が推論パッケージを作ったときと変わることがあります。"
             )
             warnings.warn(message)
@@ -2662,7 +2662,7 @@ def plan_weights(
     Returns
     ----------
     plan: tuple[dict, list, Optional[dict], list[str], list]
-        バージョンを固定した定義, model.pretrained の記録, 推論パッケージに写す重み (丸ごと
+        リビジョンを固定した定義, model.pretrained の記録, 推論パッケージに写す重み (丸ごと
         写すなら None), 注意の文, model.external の記録 (ノードの weights で
         重ねた外部の重みについて)
     """
