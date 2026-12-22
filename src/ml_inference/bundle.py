@@ -23,6 +23,9 @@ from ml_inference.items import (
 from ml_inference.learned import (
     copy_table_learned, write_item_learned, write_learned
 )
+from ml_inference.pretrained_steps import (
+    compare_sources, is_local, source_warnings
+)
 from ml_inference.procedures import PROCEDURES, get_procedure, option_names
 from ml_inference.ready import (
     READY_FORMS, READY_LIBRARIES, ReadyEmbedding, check_head, check_ready,
@@ -47,7 +50,7 @@ from ml_inference.weights import (
 # バージョン 15 で書き, 群の中心から遠い行の上限を持つ群分けの推論パッケージはバージョン 16 (既製の埋め込みはバージョン 17), 処置の列を
 # 入力に入れる効果の推論パッケージはバージョン 18 で書く. inputs.<名前>.row で 1 件の配列の行
 # を選ぶ入力がある推論パッケージはバージョン 19 で書く. 既製のモデルの tokenizer で番号に
-# した文の input_ids と attention_mask が当たる)
+# した文と, 注意のマスクも書いた音声が当たる)
 BUNDLE_FORMAT_VERSION = 19
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
@@ -66,6 +69,20 @@ FAR_GROUP_BUNDLE_VERSION = 16
 READY_FAR_GROUP_BUNDLE_VERSION = 17
 SINGLE_UPLIFT_BUNDLE_VERSION = 18
 ROW_BUNDLE_VERSION = 19
+
+# 既製のモデルの前処理 (ML-EDA の model_inputs の入力が持つキー) ごとの,
+# 推論に必要なものの注意書きの主語, 述語, ファイルの呼び方
+SOURCE_NOTES = {
+    "tokenizer": ("文は既製のモデルの tokenizer", "番号にします", "tokenizer"),
+    "feature_extractor": (
+        "音声は既製のモデルの feature extractor", "特徴を取り出します",
+        "feature extractor"
+    ),
+}
+
+# 1 件の配列の行を入力ごとに分けるデータセットの, データの種類の呼び方
+# (エラーの文に使う)
+ROW_KIND_NAMES = {"text": "文", "audio": "音声"}
 
 # 群分けの推論パッケージのバージョン (列の符号化か, 既製のモデルの埋め込み. 後ろの 2 つは群の
 # 中心から遠い行の上限を持つバージョン)
@@ -877,7 +894,9 @@ class Bundle:
             self.weights_path, map_location="cpu", weights_only=True
         )
         if sourced:
-            self.cache["pretrained_warnings"] = load_sourced(
+            self.cache["pretrained_warnings"] = list(
+                self.cache.get("source_warnings") or []
+            ) + load_sourced(
                 model, state, sourced, self.spec, self.from_ready
             )
         else:
@@ -1938,6 +1957,16 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
                 "ノードにありません。"
             )
 
+    # 前処理と重みのモデルの比べ (違えば止め, 版を確かめられないときと
+    # transformers のバージョンが違うときは警告)
+    if info.get("model") is not None:
+        found = source_warnings(
+            spec, getattr(dataset, "recipe", None) or {},
+            info["model"].get("pretrained"), list(info.get("notes") or [])
+        )
+        bundle.cache["source_warnings"] = found
+        bundle.cache["pretrained_warnings"] = list(found)
+
     return bundle
 
 
@@ -2132,16 +2161,17 @@ def read_dataset(
     return dataset
 
 
-def tokenizer_inputs(
+def row_inputs(
     spec: dict, data_dir: Path, dataset: Dataset, inputs: Optional[dict]
 ) -> tuple[Optional[dict], list[str]]:
     """
-    既製のモデルの tokenizer で番号にした文のデータセットで, モデルの入力
-    ごとに 1 件の配列の行と使った tokenizer を書き足す関数
+    1 件の配列の行を選ぶデータセットで, モデルの入力ごとに行と使った
+    tokenizer を書き足す関数
 
-    1 件は (2, トークン列の長さ) の配列で, 0 行目が input_ids, 1 行目が
-    attention_mask (ML-EDA の書き出しの決まり). 行と tokenizer は ML-EDA
-    の model_inputs から引く
+    既製のモデルの tokenizer で番号にした文と, 注意のマスクも書いた音声
+    では, 1 件の配列の 0 行目と 1 行目が別の入力になる (ML-EDA の書き出し
+    の決まり). 行と tokenizer は ML-EDA の model_inputs から引き, 手順の
+    名前では分けない
 
     Parameters
     ----------
@@ -2157,61 +2187,92 @@ def tokenizer_inputs(
     Returns
     ----------
     inputs: Optional[dict]
-        行と tokenizer を書き足した入力ごとの出どころ (tokenizer で番号に
-        した文でなければ渡したまま)
+        行と tokenizer を書き足した入力ごとの出どころ (行を選ぶ入力が
+        無ければ渡したまま)
     notes: list[str]
-        推論に必要なものの注意書き (tokenizer で番号にした文でなければ空)
+        推論に必要なものの注意書き (既製のモデルの前処理でなければ空)
 
     Raises
     ----------
     ValueError
-        モデルの入力の名前が input_ids か attention_mask でなく, row も
+        モデルの入力の名前が model_inputs のどの入力とも合わず, row も
         書いていない場合
     """
-    # 文で, 1 件ごとの前処理の最後が既製のモデルの tokenizer のものだけ
-    steps = [
-        step for step in dataset.recipe.get("item_steps") or []
-        if isinstance(step, dict)
-    ]
-    if dataset.info.get("kind") != "text" or not steps or (
-        steps[-1].get("op") != "pretrained_tokenizer"
-    ):
+    # 中身の配列に 1 件ごとの前処理をかけたデータセットだけ
+    if not (dataset.recipe or {}).get("item_steps"):
         return inputs, []
-
-    # ML-EDA の入力の名前ごとの行と tokenizer (input_ids だけが持つ)
-    found = {
-        item["name"]: item for item in model_inputs(data_dir)["inputs"]
-        if item.get("row") is not None
+    found = model_inputs(data_dir)["inputs"]
+    notes = source_notes(found)
+    rows = {
+        item["name"]: item for item in found if item.get("row") is not None
     }
+    if not rows:
+        return inputs, notes
+
+    # ML-EDA の入力の名前ごとの行と tokenizer (tokenizer は 0 行目だけが
+    # 持つ)
     written = dict(inputs or {})
     for name in spec["inputs"]:
         item = dict(written.get(name) or {})
         if item.get("source", "items") != "items":
             continue
-        if name not in found and item.get("row") is None:
+        if name not in rows and item.get("row") is None:
+            op = dataset.recipe["item_steps"][-1].get("op")
+            what = ROW_KIND_NAMES.get(str(dataset.info.get("kind")), "データ")
             raise ValueError(
-                "文を既製のモデルの tokenizer で番号にしたデータセットでは、"
-                f"モデルの入力の名前を {'、'.join(found)} にしてください "
-                f"(今は {name})。"
+                f"手順 {op} で書き出した{what}は、1 件が {'、'.join(rows)} "
+                f"の {len(rows)} つの入力に分かれます。モデルの入力 {name} "
+                f"の名前を {'、'.join(rows)} のどれかにするか、inputs.{name}"
+                ".row で行を選んでください。"
             )
         if item.get("row") is None:
-            item["row"] = int(found[name]["row"])
-        if found.get(name, {}).get("tokenizer") is not None:
-            item["tokenizer"] = dict(found[name]["tokenizer"])
+            item["row"] = int(rows[name]["row"])
+        if rows.get(name, {}).get("tokenizer") is not None:
+            item["tokenizer"] = dict(rows[name]["tokenizer"])
         written[name] = item
 
-    # 推論でも同じ tokenizer を読むための注意書き
-    used = next(iter(
-        item["tokenizer"] for item in found.values() if "tokenizer" in item
-    ), None)
-    notes = [] if used is None else [
-        f"文は既製のモデルの tokenizer ({used['model']}、revision "
-        f"{used['revision'] or '既定のブランチ'}) で番号にします。推論には "
-        "transformers と、この tokenizer のファイル (手元のキャッシュか"
-        "ネットワーク) が要ります。"
-    ]
-
     return written, notes
+
+
+def source_notes(found: list) -> list[str]:
+    """
+    既製のモデルの前処理で書き出したデータセットで, 推論に必要なものの
+    注意書きを返す関数
+
+    Parameters
+    ----------
+    found: list
+        ML-EDA の model_inputs の inputs
+
+    Returns
+    ----------
+    notes: list[str]
+        tokenizer か feature extractor を使った入力ごとの注意書き (無ければ
+        空)
+    """
+    # 推論でも同じ tokenizer か feature extractor を読むための注意書き
+    notes = []
+    for item in found:
+        for key, what in SOURCE_NOTES.items():
+            used = item.get(key)
+            if not isinstance(used, dict):
+                continue
+            subject, verb, file = what
+            if is_local(used.get("model")):
+                notes.append(
+                    f"{subject} (手元のディレクトリ {used.get('model')}) で"
+                    f"{verb}。推論には transformers と、推論する環境の同じ"
+                    "場所にあるこのディレクトリが要ります。"
+                )
+                continue
+            notes.append(
+                f"{subject} ({used.get('model')}、revision "
+                f"{used.get('revision') or '既定のブランチ'}) で{verb}。推論には "
+                f"transformers と、この {file} のファイル (手元のキャッシュか"
+                "ネットワーク) が要ります。"
+            )
+
+    return notes
 
 
 def run_summary(run_dir: Path) -> dict:
@@ -2441,9 +2502,15 @@ def make_bundle(
                              "ます。")
         if isinstance(target_scale, str):
             target_scale = train_scale(full, target_scale)
-        inputs, token_notes = tokenizer_inputs(
+        inputs, token_notes = row_inputs(
             spec_dict, data_dir, full, inputs
         )
+        # 前処理と重みのモデルの比べ (違えば保存の前に止め, 版を確かめ
+        # られなければ注意に残す)
+        unchecked = compare_sources(spec_dict, full.recipe or {})
+        for message in unchecked:
+            warnings.warn(message)
+        token_notes += unchecked
         kinds = output_fields(
             str(full.info.get("task", "")), role, form, output_options,
             target

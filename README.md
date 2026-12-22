@@ -41,7 +41,7 @@ pip install \
     "ml-inference @ git+https://github.com/victor-von-pooh/ML-Inference.git"
 ```
 
-ML-EDA と ML-ModelControl は PyPI に無いので, 同じコマンドで各リポジトリの `main` から入れる. 依存の取得先は `pyproject.toml` の `[tool.uv.sources]` に書いてあり, uv はそれを読んで取得する. pip は `[tool.uv.sources]` を読まないので, 上のように 2 つを git の URL で並べて入れる. 並べ忘れると, pip は同じ名前のパッケージを PyPI で探し, 見つからずに止まる. uv で入れる場合は `[tool.uv.sources]` が効くので, 並べなくてよい. pyarrow は依存に含む. ML-EDA が書き出すデータセットは, pyarrow があれば parquet になるので, それを読むためである. 画像, Excel, サブワードに分けた文を読む場合は, 上のコマンドの最後を `"ml-inference[all] @ git+https://github.com/victor-von-pooh/ML-Inference.git"` にして, ML-EDA の任意の依存も入れる. 既製のモデルの tokenizer (BERT など) で番号にした文を推論する場合は, `ml-inference[huggingface]` にして transformers も入れる (`all` には入らない).
+ML-EDA と ML-ModelControl は PyPI に無いので, 同じコマンドで各リポジトリの `main` から入れる. 依存の取得先は `pyproject.toml` の `[tool.uv.sources]` に書いてあり, uv はそれを読んで取得する. pip は `[tool.uv.sources]` を読まないので, 上のように 2 つを git の URL で並べて入れる. 並べ忘れると, pip は同じ名前のパッケージを PyPI で探し, 見つからずに止まる. uv で入れる場合は `[tool.uv.sources]` が効くので, 並べなくてよい. pyarrow は依存に含む. ML-EDA が書き出すデータセットは, pyarrow があれば parquet になるので, それを読むためである. 画像, Excel, サブワードに分けた文を読む場合は, 上のコマンドの最後を `"ml-inference[all] @ git+https://github.com/victor-von-pooh/ML-Inference.git"` にして, ML-EDA の任意の依存も入れる. 既製のモデル (BERT, wav2vec 2.0, Whisper など) の前処理で書き出した文や音声を推論する場合と, 既製のモデルのノード (`hf.*`) を使うモデルを推論する場合は, `ml-inference[huggingface]` にして transformers も入れる. ML-EDA と ML-ModelControl の同じ名前の extra を入れるもので, `all` には入らない.
 
 開発する場合は, リポジトリを clone してインストールし, `pytest` でテストする.
 
