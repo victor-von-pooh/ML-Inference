@@ -12,6 +12,7 @@ from ml_eda import textunits
 
 from ml_inference import describe_bundle, load_bundle, make_bundle, predict
 from ml_inference import bundle as bundle_module
+from ml_inference import pretrained_steps
 
 # 学習に使う文と分類のラベル
 TEXTS = ["this is good", "this is bad", "good good", "bad is bad"] * 4
@@ -78,7 +79,8 @@ def fake_hub(monkeypatch: pytest.MonkeyPatch) -> list:
     """
     # 偽の tokenizer を返す読み込み (transformers のモジュールは差し替え
     # ない. モデルの部品の一覧が transformers の有無を調べるため).
-    # revision はハッシュに固定できたことにする
+    # revision はハッシュに固定できたことにし, 推論パッケージを読む側にも
+    # transformers が入っていることにする
     calls: list = []
 
     def pretrained_tokenizer(model: str, revision: Any) -> FakeTokenizer:
@@ -91,6 +93,9 @@ def fake_hub(monkeypatch: pytest.MonkeyPatch) -> list:
     monkeypatch.setattr(textunits, "has_pretrained", lambda: True)
     monkeypatch.setattr(
         textunits, "pinned_revision", lambda model, revision: "a" * 40
+    )
+    monkeypatch.setattr(
+        pretrained_steps, "installed_transformers", lambda: "9.9.9"
     )
 
     return calls
@@ -400,3 +405,80 @@ def test_tokenizer_bundle_real(
     assert info["inputs"]["input_ids"]["tokenizer"] == {
         "model": str(saved), "revision": None,
     }
+
+
+def hf_spec(model: str, revision: str) -> dict:
+    """
+    input_ids と attention_mask を既製のモデルのノード (hf.*) で受ける
+    分類のモデルの定義を返す関数
+
+    Parameters
+    ----------
+    model: str
+        ノードの model_name
+    revision: str
+        ノードの revision
+
+    Returns
+    ----------
+    spec: dict
+        モデルの定義 (ML-ModelControl の形)
+    """
+    # 既製のモデルの分類の頭の logits をそのまま出す
+    spec = {
+        "format_version": 1,
+        "inputs": {
+            "input_ids": {"shape": [2, 6], "dtype": "int64"},
+            "attention_mask": {"shape": [2, 6], "dtype": "int64"},
+        },
+        "nodes": {"bert": {
+            "unit": "hf.AutoModelForSequenceClassification",
+            "params": {"model_name": model, "revision": revision,
+                       "num_labels": 2},
+            "inputs": {"input_ids": "input_ids",
+                       "attention_mask": "attention_mask"},
+        }},
+        "outputs": {"logits": "bert:logits"},
+    }
+
+    return spec
+
+
+def test_tokenizer_compared_with_hf_node(
+    tmp_path: Path, fake_hub: list
+) -> None:
+    """
+    文の推論パッケージで, 入力を受ける既製のモデルのノード (hf.*) の名前と
+    バージョンを tokenizer と比べることを確認する関数 (ネットワークを
+    使わない. 名前の違いはモデルを組み立てる前に止まる)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    fake_hub: list
+        偽の読み込みの呼び出しの記録
+
+    Returns
+    ----------
+    None
+    """
+    # 名前が違えば, 重みを読む前に止まる
+    dataset = export_texts(tmp_path, "org/bert", 6)
+    weights = tmp_path / "w.pt"
+    torch.save({}, weights)
+    with pytest.raises(ValueError, match="org/other.*org/bert"):
+        make_bundle(tmp_path / "bundle", hf_spec("org/other", "main"),
+                    dataset, weights, pretrained={})
+
+    # 同じ名前とハッシュなら警告なし, ブランチの名前なら警告
+    recipe = yaml.safe_load((dataset / "recipe.yaml").read_text("utf-8"))
+    assert pretrained_steps.compare_sources(
+        hf_spec("org/bert", "a" * 40), recipe
+    ) == []
+    found = pretrained_steps.compare_sources(
+        hf_spec("org/bert", "main"), recipe
+    )
+    assert len(found) == 1 and "(main)" in found[0]
+    with pytest.raises(ValueError, match="revision を " + "a" * 40):
+        pretrained_steps.compare_sources(hf_spec("org/bert", "b" * 40), recipe)

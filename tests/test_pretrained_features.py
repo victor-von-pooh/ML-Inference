@@ -29,9 +29,9 @@ OTHER = "d" * 40
 
 
 class FakeExtractor:
-    def __init__(self, mask: bool = True):
+    def __init__(self, mask: bool = True, name: str = "input_values"):
         # 入力の名前, 注意のマスクを使うか, 標本化の周波数を保存
-        self.model_input_names = ["input_values", "attention_mask"]
+        self.model_input_names = [name, "attention_mask"]
         self.return_attention_mask = mask
         self.sampling_rate = RATE
 
@@ -43,7 +43,7 @@ class FakeExtractor:
     ) -> dict:
         """
         音声を 2 倍にして決まった長さに埋めるか切る関数 (transformers の
-        呼び方をまねる)
+        呼び方をまねる. input_features では (4, 10) の 1 を返す)
 
         Parameters
         ----------
@@ -70,6 +70,9 @@ class FakeExtractor:
         # 波形を 2 倍にし, 決まった長さに埋めるか切る
         assert samples.ndim == 1 and return_tensors == "np"
         assert sampling_rate == self.sampling_rate
+        if self.model_input_names[0] == "input_features":
+            encoded = {"input_features": np.ones((1, 4, 10), np.float32)}
+            return encoded
         values = samples * 2
         mask = np.ones(len(values), dtype=np.int32)
         if padding == "max_length":
@@ -101,15 +104,16 @@ class AudioNet(nn.Module):
         Parameters
         ----------
         x: torch.Tensor
-            (件数, サンプル数) の波形
+            (件数, サンプル数) の波形か, (件数, メルの数, フレームの数) の
+            特徴
 
         Returns
         ----------
         out: torch.Tensor
             (件数, クラスの数) の logits
         """
-        # 全結合
-        out = self.fc(x)
+        # 件ごとに平らにしてから全結合
+        out = self.fc(x.flatten(1))
 
         return out
 
@@ -192,7 +196,10 @@ def write_sounds(root: Path) -> None:
                 out.writeframes(numbers.tobytes())
 
 
-def export_sounds(tmp_path: Path, model: str = "org/w2v") -> Path:
+def export_sounds(
+    tmp_path: Path, model: str = "org/w2v",
+    seconds: Optional[float] = SECONDS
+) -> Path:
     """
     音声を既製のモデルの特徴の抽出で書き出した分類のデータセットを作る関数
 
@@ -202,6 +209,8 @@ def export_sounds(tmp_path: Path, model: str = "org/w2v") -> Path:
         一時ディレクトリ
     model: str = "org/w2v"
         既製のモデルの名前
+    seconds: Optional[float] = SECONDS
+        波形をそろえる秒数 (特徴を返すモデルは None)
 
     Returns
     ----------
@@ -210,13 +219,14 @@ def export_sounds(tmp_path: Path, model: str = "org/w2v") -> Path:
     """
     # 周波数とチャンネルをそろえてから特徴の抽出
     write_sounds(tmp_path / "sounds")
+    step = {"op": "pretrained_feature_extractor", "model": model}
+    if seconds is not None:
+        step["seconds"] = seconds
     recipe = {
         "target": "label", "task": "classification",
         "item_steps": [
             {"op": "resample", "rate": RATE},
-            {"op": "mix_channels", "channels": 1},
-            {"op": "pretrained_feature_extractor", "model": model,
-             "seconds": SECONDS},
+            {"op": "mix_channels", "channels": 1}, step,
         ],
         "split": {"method": "stratified", "valid": 0.2, "seed": 0},
     }
@@ -417,7 +427,7 @@ def test_source_name_must_match(tmp_path: Path, fake_hub: dict) -> None:
     written = yaml.safe_load(file.read_text("utf-8"))
     written["nodes"]["audio"]["params"]["model_name"] = "org/other"
     file.write_text(yaml.safe_dump(written), "utf-8")
-    with pytest.raises(ValueError, match="model_name を org/w2v"):
+    with pytest.raises(ValueError, match="学習し直して"):
         load_bundle(path)
 
 
@@ -507,7 +517,8 @@ def test_transformers_version(
 ) -> None:
     """
     前処理の手順を当てはめたときと今の環境で, transformers のバージョンが
-    違えば止めずに説明の警告に出すことを確認する関数
+    違えば止めずに説明の警告に出し, transformers が無ければ止まることを確認
+    する関数
 
     Parameters
     ----------
@@ -543,11 +554,12 @@ def test_transformers_version(
     assert len(bundle.cache["pretrained_warnings"]) == 1
     assert len(predict(bundle, tmp_path / "sounds" / "dog")) == 5
 
-    # 今の環境に transformers が無ければ比べない
+    # 今の環境に transformers が無ければ, 足し方を添えて読むときに止まる
     monkeypatch.setattr(
         pretrained_steps, "installed_transformers", lambda: None
     )
-    assert load_bundle(path).cache["pretrained_warnings"] == []
+    with pytest.raises(ValueError, match=r"ml-inference\[huggingface\]"):
+        load_bundle(path)
 
 
 def test_installed_transformers() -> None:
@@ -566,3 +578,203 @@ def test_installed_transformers() -> None:
     # 入っているかは環境で違うので, 型だけ
     version = pretrained_steps.installed_transformers()
     assert version is None or isinstance(version, str)
+
+
+def test_whisper_features(tmp_path: Path, fake_hub: dict) -> None:
+    """
+    メルスペクトログラムを返すモデル (Whisper など) の input_features を,
+    行を選ばない 1 つの入力として既製のモデルのノードに通すことを確認する
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    fake_hub: dict
+        偽の feature extractor
+
+    Returns
+    ----------
+    None
+    """
+    # 1 件は (4, 10) の特徴. 名前とバージョンは前処理と同じ
+    fake_hub["extractor"] = FakeExtractor(mask=False, name="input_features")
+    dataset = export_sounds(tmp_path, seconds=None)
+    spec = {
+        "format_version": 1,
+        "inputs": {"input_features": {"shape": [2, 4, 10]}},
+        "nodes": {"audio": {
+            "unit": "test.AudioNet",
+            "params": {"model_name": "org/w2v", "revision": PINNED,
+                       "in_features": 40},
+            "inputs": "input_features",
+        }},
+        "outputs": {"logits": "audio"},
+    }
+    weights = save_weights(spec, tmp_path / "w.pt")
+    path = tmp_path / "bundle"
+    info = make_bundle(path, spec, dataset, weights, pretrained={})
+    assert info["format_version"] == 3 and info["inputs"] == {}
+    assert not any("同じバージョンか" in note for note in info["notes"])
+    assert describe_bundle(path)["pretrained_warnings"] == []
+    assert len(predict(path, tmp_path / "sounds" / "cat")) == 5
+
+
+def test_recipe_model_rewritten(tmp_path: Path, fake_hub: dict) -> None:
+    """
+    作った後にレシピの state.model を書き換えると, 読むときに作り直すよう
+    案内して止まることを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    fake_hub: dict
+        偽の feature extractor
+
+    Returns
+    ----------
+    None
+    """
+    # 定義を直しても重みは合わないので, 学習し直す案内
+    dataset = export_sounds(tmp_path)
+    spec = two_input_spec()
+    weights = save_weights(spec, tmp_path / "w.pt")
+    path = tmp_path / "bundle"
+    make_bundle(path, spec, dataset, weights, pretrained={})
+    file = path / "dataset" / "recipe.yaml"
+    recipe = yaml.safe_load(file.read_text("utf-8"))
+    recipe["item_steps"][-1]["state"]["model"] = "org/other"
+    file.write_text(yaml.safe_dump(recipe), "utf-8")
+    with pytest.raises(ValueError, match="org/w2v.*org/other") as error:
+        load_bundle(path)
+    assert "学習し直して" in str(error.value)
+    assert "model_name を" not in str(error.value)
+
+
+def test_indirect_node_not_compared(tmp_path: Path, fake_hub: dict) -> None:
+    """
+    モデルの入力との間に別のノードを挟んだ既製のモデルのノードは比べない
+    ことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    fake_hub: dict
+        偽の feature extractor
+
+    Returns
+    ----------
+    None
+    """
+    # 名前が違っても, 入力を直に受け取らないので止めない
+    dataset = export_sounds(tmp_path)
+    spec = two_input_spec(model="org/other", revision="main")
+    spec["nodes"]["pre"] = {"unit": "nn.Identity", "inputs": "input_values"}
+    spec["nodes"]["audio"]["inputs"] = "pre"
+    weights = save_weights(spec, tmp_path / "w.pt")
+    info = make_bundle(
+        tmp_path / "bundle", spec, dataset, weights, pretrained={}
+    )
+    assert not any("org/other" in note for note in info["notes"])
+
+
+def test_local_directory(
+    tmp_path: Path, fake_hub: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    手元のディレクトリから読んだモデルは, ハッシュに固定するよう勧めずに,
+    同じファイルか確かめられないことを警告することを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    fake_hub: dict
+        偽の feature extractor
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    # ディレクトリの revision は書いたまま (ML-EDA の決まり)
+    saved = tmp_path / "saved"
+    saved.mkdir()
+    monkeypatch.setattr(
+        textunits, "pinned_revision",
+        lambda model, revision, filename="": revision
+    )
+    dataset = export_sounds(tmp_path, model=str(saved))
+    spec = two_input_spec(model=str(saved), revision="main")
+    weights = save_weights(spec, tmp_path / "w.pt")
+    with pytest.warns(UserWarning, match="手元のディレクトリ"):
+        info = make_bundle(
+            tmp_path / "bundle", spec, dataset, weights, pretrained={}
+        )
+    text = "".join(info["notes"])
+    assert "同じファイルかは確かめられません" in text
+    assert "手元のディレクトリ" in text
+    assert "コミットのハッシュに固定" not in text
+    assert "既定のブランチ" not in text
+
+
+def test_record_and_spec_disagree(tmp_path: Path, fake_hub: dict) -> None:
+    """
+    記録と定義の revision が食い違えば定義の値で比べて警告し, 記録の値で
+    止めるときは何と何が違ったかを示すことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    fake_hub: dict
+        偽の feature extractor
+
+    Returns
+    ----------
+    None
+    """
+    # 前処理と同じハッシュで作る. 写せない重みなので定義は OTHER に固定
+    dataset = export_sounds(tmp_path)
+    spec = two_input_spec(revision=PINNED)
+    weights = save_weights(spec, tmp_path / "w.pt")
+    info = {
+        "unit": "test.AudioNet", "model": "org/w2v", "hub_id": "org/w2v",
+        "revision": PINNED, "pinned_revision": OTHER, "license": "other",
+        "status": "unknown", "redistributable": False,
+    }
+    path = tmp_path / "bundle"
+    make_bundle(path, spec, dataset, weights, pretrained={"audio": info})
+    assert load_bundle(path).cache["pretrained_warnings"] == []
+    spec_file = path / "model_spec.yaml"
+    original = spec_file.read_text("utf-8")
+
+    # 定義だけを別のハッシュに書き換えると, 定義の値で比べて止まる
+    written = yaml.safe_load(original)
+    written["nodes"]["audio"]["params"]["revision"] = "e" * 40
+    spec_file.write_text(yaml.safe_dump(written), "utf-8")
+    with pytest.raises(ValueError, match="学習し直して"):
+        load_bundle(path)
+
+    # ブランチの名前に書き換えると, 記録との食い違いと, バージョンを
+    # 確かめられないことの 2 つを警告する
+    written["nodes"]["audio"]["params"]["revision"] = "main"
+    spec_file.write_text(yaml.safe_dump(written), "utf-8")
+    with pytest.warns(UserWarning, match="食い違っています"):
+        found = load_bundle(path).cache["pretrained_warnings"]
+    assert len(found) == 2 and OTHER in found[0]
+    assert "(main)" in found[1]
+
+    # 記録の値で止めるときは, 作ったときの定義の値だと分かる文
+    spec_file.write_text(original, "utf-8")
+    file = path / "dataset" / "recipe.yaml"
+    recipe = yaml.safe_load(file.read_text("utf-8"))
+    recipe["item_steps"][-1]["state"]["revision"] = "e" * 40
+    file.write_text(yaml.safe_dump(recipe), "utf-8")
+    with pytest.raises(
+        ValueError, match=f"作ったときの定義では.*revision は {PINNED}"
+    ):
+        load_bundle(path)

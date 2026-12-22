@@ -23,7 +23,9 @@ from ml_inference.items import (
 from ml_inference.learned import (
     copy_table_learned, write_item_learned, write_learned
 )
-from ml_inference.pretrained_steps import compare_sources, source_warnings
+from ml_inference.pretrained_steps import (
+    compare_sources, is_local, source_warnings
+)
 from ml_inference.procedures import PROCEDURES, get_procedure, option_names
 from ml_inference.ready import (
     READY_FORMS, READY_LIBRARIES, ReadyEmbedding, check_head, check_ready,
@@ -77,6 +79,10 @@ SOURCE_NOTES = {
         "feature extractor"
     ),
 }
+
+# 1 件の配列の行を入力ごとに分けるデータセットの, データの種類の呼び方
+# (エラーの文に使う)
+ROW_KIND_NAMES = {"text": "文", "audio": "音声"}
 
 # 群分けの推論パッケージのバージョン (列の符号化か, 既製のモデルの埋め込み. 後ろの 2 つは群の
 # 中心から遠い行の上限を持つバージョン)
@@ -2211,10 +2217,13 @@ def row_inputs(
         if item.get("source", "items") != "items":
             continue
         if name not in rows and item.get("row") is None:
+            op = dataset.recipe["item_steps"][-1].get("op")
+            what = ROW_KIND_NAMES.get(str(dataset.info.get("kind")), "データ")
             raise ValueError(
-                "1 件の配列の行を入力ごとに分けるデータセットでは、モデルの"
-                f"入力の名前を {'、'.join(rows)} にしてください (今は "
-                f"{name})。"
+                f"手順 {op} で書き出した{what}は、1 件が {'、'.join(rows)} "
+                f"の {len(rows)} つの入力に分かれます。モデルの入力 {name} "
+                f"の名前を {'、'.join(rows)} のどれかにするか、inputs.{name}"
+                ".row で行を選んでください。"
             )
         if item.get("row") is None:
             item["row"] = int(rows[name]["row"])
@@ -2249,6 +2258,13 @@ def source_notes(found: list) -> list[str]:
             if not isinstance(used, dict):
                 continue
             subject, verb, file = what
+            if is_local(used.get("model")):
+                notes.append(
+                    f"{subject} (手元のディレクトリ {used.get('model')}) で"
+                    f"{verb}。推論には transformers と、推論する環境の同じ"
+                    "場所にあるこのディレクトリが要ります。"
+                )
+                continue
             notes.append(
                 f"{subject} ({used.get('model')}、revision "
                 f"{used.get('revision') or '既定のブランチ'}) で{verb}。推論には "
