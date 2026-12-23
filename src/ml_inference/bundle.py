@@ -1923,12 +1923,17 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
             f"データセットに使えません ({'、'.join(FORM_TASKS[form])} だけ)。"
         )
     procedure = info.get("procedure")
+    started = any(
+        item["source"] == "state" and item["prepend"]
+        for item in bundle.input_plan().values()
+    )
     if procedure and get_procedure(str(procedure["name"])).start == (
         "given"
-    ) and bundle.kind != "text":
+    ) and bundle.kind != "text" and not started:
         raise ValueError(
-            f"手順 {procedure['name']} は文の番号の並びから始めるので、文の"
-            f"データセットの推論パッケージだけに使えます (今は {bundle.kind})。"
+            f"手順 {procedure['name']} は番号の並びから始めるので、文でない"
+            f"データセット (今は {bundle.kind}) では、source が state の入力に"
+            "始まりの番号 (prepend) が必要です。"
         )
     check_items_bundle(bundle)
     check_ready_spec(bundle)

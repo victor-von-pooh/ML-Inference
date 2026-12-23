@@ -278,3 +278,52 @@ def test_suppress_combined_and_scalars() -> None:
         with pytest.raises(ValueError):
             text_rivals(wrong)
     assert type(text_rivals(np.array(["a", "a"]))) is str
+
+
+def test_audio_text_start_and_decode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    文でないデータセットでは始まりの番号から生成を始め, 正解の文の手順の
+    tokenizer で文に戻すことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    from types import SimpleNamespace
+
+    import ml_eda
+    from ml_inference.predict import step_placeholder
+    from ml_inference.texts import target_texts, target_tokenizer_step
+
+    bundle = SimpleNamespace(kind="audio")
+    procedure = {"name": "greedy", "steps": 3, "seed": 0}
+    state = step_placeholder(
+        bundle, {"source": "state", "prepend": [7, 8]}, {}, 2, procedure
+    )
+    assert state.tolist() == [[7, 8], [7, 8]]
+    with pytest.raises(ValueError, match="prepend"):
+        step_placeholder(
+            bundle, {"source": "state", "prepend": []}, {}, 2, procedure
+        )
+
+    # 手順の状態の言語と課題で tokenizer を読み, 始まりの番号と終わりの
+    # 番号から後ろを除いて文に戻す
+    seen = []
+
+    def fake_tokenizer(model: str, revision: object, params: dict) -> object:
+        seen.append((model, revision, params))
+        return FakeTokenizer()
+
+    monkeypatch.setattr(ml_eda, "target_tokenizer", fake_tokenizer)
+    recipe = {"target_steps": [{
+        "op": "pretrained_tokenizer", "model": "m",
+        "state": {"model": "m", "revision": "r", "eos": 4,
+                  "language": "japanese", "task": "transcribe"},
+    }]}
+    step = target_tokenizer_step(recipe)
+    assert step is not None
+    assert target_texts([[7, 8, 1, 2, 4, 3]], step, [7, 8], None) == ["ab"]
+    assert seen == [("m", "r", {"language": "japanese",
+                                "task": "transcribe"})]
+    assert target_tokenizer_step({"target_steps": [{"op": "x"}]}) is None
+    assert target_tokenizer_step({}) is None
