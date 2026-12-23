@@ -272,6 +272,9 @@ def test_suppress_combined_and_scalars() -> None:
         fixed_start(np.array(3), 1)
     with pytest.raises(ValueError):
         text_errors("abc", "abd")
-    for wrong in ("abc", [None, None, "a"]):
+    with pytest.raises(ValueError):
+        text_errors(np.array("abc"), np.array("abd"))
+    for wrong in ("abc", "", np.array("abc"), [None, None, "a"]):
         with pytest.raises(ValueError):
             text_rivals(wrong)
+    assert type(text_rivals(np.array(["a", "a"]))) is str

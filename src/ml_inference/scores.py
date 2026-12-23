@@ -337,7 +337,10 @@ def text_errors(
     lengths: np.ndarray
         (件数,) の正解の文字の数 (float64)
     """
-    if isinstance(predictions, str) or isinstance(targets, str):
+    if any(
+        isinstance(value, str) or getattr(value, "ndim", 1) == 0
+        for value in (predictions, targets)
+    ):
         raise ValueError(
             "予測と正解は文の並びで渡してください (文を 1 つだけ渡すと 1 文字"
             "ずつ数えてしまいます)。"
@@ -376,16 +379,16 @@ def text_rivals(targets: Sequence[str]) -> str:
     answer: str
         最も多い正解の文 (同じ数なら先に出た文. どれも 1 回なら最初の文)
     """
+    if isinstance(targets, str) or getattr(targets, "ndim", 1) == 0:
+        raise ValueError("正解は文 (str) の並びで渡してください。")
     if len(targets) == 0:
         raise ValueError("学習用の分割に件が無いので、相手を決められません。")
-    if isinstance(targets, str) or not all(
-        isinstance(t, str) for t in targets
-    ):
+    if not all(isinstance(t, str) for t in targets):
         raise ValueError(
             "正解は文 (str) の並びで渡してください (None や欠損は、先に除く"
             "か空の文にしてください)。"
         )
-    texts = list(targets)
+    texts = [str(t) for t in targets]
     counts = Counter(texts)
     top = max(counts.values())
     answer = next(t for t in texts if counts[t] == top)

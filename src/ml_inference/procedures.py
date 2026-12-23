@@ -373,8 +373,9 @@ def first_suppressed(logits: torch.Tensor, suppress: Any) -> torch.Tensor:
     masked = suppressed(logits, suppress)
     if bool(torch.isneginf(masked).all(dim=-1).any()):
         raise ValueError(
-            "選ばない番号 (suppress と begin_suppress を合わせたもの) が語彙"
-            "の全てなので、最初の番号を選べません。"
+            "最初の番号として選べる番号がありません。suppress と "
+            "begin_suppress を合わせて語彙の全てを選ばない設定になっていないか"
+            "と、モデルが -inf でない logits を返しているかを確かめてください。"
         )
 
     return masked
