@@ -1894,10 +1894,13 @@ def decode_text(bundle: Bundle, outputs: np.ndarray) -> dict:
     rows = [[int(v) for v in row] for row in outputs]
     tokens = [" ".join(str(v) for v in row) for row in rows]
 
-    # 番号はレシピの語彙で文に. 語彙が無く正解の文の手順があれば, その
-    # 既製の tokenizer で文に (どちらも無ければ番号のまま)
+    # 番号はレシピの語彙で文に. 文でないデータセットで正解の文の手順が
+    # あれば, その既製の tokenizer で文に (どちらも無ければ番号のまま. 文の
+    # データセットの並びは渡した文の番号も含むため)
     decoding, prepend, eos = text_settings(bundle)
-    step = target_tokenizer_step(bundle.dataset.recipe or {})
+    step = target_tokenizer_step(bundle.dataset.recipe or {}) if (
+        bundle.kind != "text"
+    ) else None
     if decoding is not None:
         texts = [ids_to_text(row, decoding, prepend, eos) for row in rows]
     elif step is not None:
