@@ -350,6 +350,60 @@ def test_prepend_start_and_decode(monkeypatch: pytest.MonkeyPatch) -> None:
     assert target_tokenizer_step({}) is None
 
 
+def test_decode_text_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    出した番号を, 続きならレシピの語彙, 他は正解の文の tokenizer で文に
+    戻し, 文を出す側の入力から出した並びは入力の語彙で戻さないことを
+    確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    from types import SimpleNamespace
+
+    import ml_eda
+    from ml_inference.predict import decode_text
+
+    monkeypatch.setattr(
+        ml_eda, "target_tokenizer", lambda model, revision, params: (
+            FakeTokenizer()
+        )
+    )
+    vocabulary = {"op": "vocabulary", "unit": "char", "length": 3,
+                  "state": {"vocabulary": ["<pad>", "<unk>", "x", "y"]}}
+    target = {"op": "pretrained_tokenizer", "model": "m",
+              "state": {"model": "m", "revision": None}}
+    procedure = {"name": "greedy", "steps": 1, "seed": 0}
+    plan = {"ids": {"source": "state", "prepend": []}}
+
+    def stub(start: object, recipe: dict) -> SimpleNamespace:
+        return SimpleNamespace(
+            state_start=start, procedure=None if start is None else procedure,
+            input_plan=lambda: plan, dataset=SimpleNamespace(recipe=recipe)
+        )
+
+    outputs = np.array([[2, 3, 2]])
+    both = {"item_steps": [vocabulary], "target_steps": [target]}
+
+    # 手順の無いものは正解の文の tokenizer を先に, 続きは語彙だけ
+    assert decode_text(stub(None, both), outputs)["prediction"] == ["bcb"]
+    assert decode_text(stub("items", both), outputs)["prediction"] == [
+        "xyx"
+    ]
+    assert decode_text(stub(None, {"item_steps": [vocabulary]}), outputs)[
+        "prediction"
+    ] == ["xyx"]
+
+    # 文を出す側の入力から出した並びは, 正解の文の手順が無ければ番号のまま
+    assert decode_text(stub("prepend", both), outputs)["prediction"] == [
+        "bcb"
+    ]
+    assert decode_text(
+        stub("prepend", {"item_steps": [vocabulary]}), outputs
+    )["prediction"] == ["2 3 2"]
+
+
 # 小さな文から文のモデルの語彙 (0 は始まり, 1 は埋め草, 2 は終わり)
 PAIR_VOCAB = {
     "<s>": 0, "<pad>": 1, "</s>": 2, "<unk>": 3,
@@ -455,8 +509,8 @@ def test_text_to_text_bundle(
     """
     文のデータセットで, 文を出す側の入力 (source が state) を別に持つ
     推論パッケージが, 始まりの番号から文を生成し, 正解の文の tokenizer で
-    文に戻すことを確かめる関数 (transformers が無ければ飛ばす. ネット
-    ワークを使わない)
+    文に戻すことを確かめる関数 (transformers が無ければ飛ばす.
+    ネットワークを使わない)
 
     Parameters
     ----------

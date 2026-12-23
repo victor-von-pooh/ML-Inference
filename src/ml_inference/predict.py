@@ -1198,9 +1198,8 @@ def step_placeholder(
     if bundle.state_start == "prepend":
         if not item["prepend"]:
             raise ValueError(
-                f"手順 {procedure['name']} で文を出す側の入力 (source が "
-                "state) のほかにデータの入力を持つ推論パッケージは、state の"
-                "入力に始まりの番号 (prepend) が必要です。"
+                f"手順 {procedure['name']} は、state の入力に始まりの番号 "
+                "(prepend) が必要です。"
             )
         tensor = fixed_start(item["prepend"], count)
         return tensor
@@ -1899,9 +1898,9 @@ def decode_text(bundle: Bundle, outputs: np.ndarray) -> dict:
     tokens = [" ".join(str(v) for v in row) for row in rows]
 
     # 渡した番号の並びの続きはレシピの語彙で文に. 他は正解の文の手順が
-    # あれば, その既製の tokenizer で文に. 文を出す側の入力から出した並びは
-    # 正解の文の番号なので, 入力の語彙では戻さない (戻せなければ番号の
-    # まま)
+    # あれば, その既製の tokenizer で文に. 無ければレシピの語彙で文に.
+    # ただし文を出す側の入力から出した並びは正解の文の番号なので, 入力の
+    # 語彙では戻さない (戻せなければ番号のまま)
     decoding, prepend, eos = text_settings(bundle)
     start = bundle.state_start
     step = target_tokenizer_step(bundle.dataset.recipe or {}) if (

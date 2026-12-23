@@ -778,7 +778,9 @@ class Bundle:
         条件として受け, 文を出す側の入力を別に持つ (encoder-decoder の
         decoder_input_ids など). このときは始まりの番号 (prepend) だけから
         生成する. 無ければ state の入力がデータの入力そのもので, 渡した
-        番号の並びの続きを書く (文の続きを書くモデル)
+        番号の並びの続きを書く (文の続きを書くモデル). データの入力を
+        受けながら続きを書くモデル (attention_mask を items で受ける
+        CausalLM など) は, この見分け方では表せない
 
         Parameters
         ----------
@@ -1960,7 +1962,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
             f"データセットに使えません ({'、'.join(FORM_TASKS[form])} だけ)。"
         )
     # 番号の並びから始まる手順は, 文を出す側の入力なら始まりの番号が要り,
-    # 渡した並びの続きを書くなら番号の並び (文) のデータが要る
+    # 渡した並びの続きを書くなら文のデータセットが要る
     procedure = info.get("procedure")
     started = any(
         item["source"] == "state" and item["prepend"]
@@ -1968,17 +1970,16 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
     )
     if bundle.state_start == "prepend" and not started:
         raise ValueError(
-            f"手順 {procedure['name']} で文を出す側の入力 (source が state) "
-            "のほかにデータの入力を持つ推論パッケージは、state の入力に始まりの"
-            "番号 (prepend) が必要です。"
+            f"手順 {procedure['name']} でデータを条件に文を出すには、source が"
+            " state の入力に始まりの番号 (prepend) が必要です。"
         )
     if bundle.state_start == "items" and bundle.kind != "text":
         raise ValueError(
-            f"手順 {procedure['name']} で source が state の入力しか持たない"
-            "推論パッケージは渡したデータの続きを書くので、番号の並びの"
-            f"データセット (文) だけに使えます (今は {bundle.kind})。データを"
-            "条件に文を出すには、データの入力と、始まりの番号 (prepend) を"
-            "書いた state の入力を分けてください。"
+            f"手順 {procedure['name']} で source が state の入力だけを持つ"
+            "推論パッケージは、渡した文の続きを書くので、文のデータセット"
+            f"だけに使えます (今は {bundle.kind})。データを条件に文を出すには、"
+            "データの入力を足し、state の入力に始まりの番号 (prepend) を"
+            "書いてください。"
         )
     check_items_bundle(bundle)
     check_ready_spec(bundle)
