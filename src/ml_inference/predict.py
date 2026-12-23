@@ -24,7 +24,7 @@ from ml_inference.learned import (
     read_learned, read_learned_columns
 )
 from ml_inference.procedures import (
-    get_procedure, make_generator, run_procedure, start_noise
+    fixed_start, get_procedure, make_generator, run_procedure, start_noise
 )
 from ml_inference.demand import demand_of_bundle, predict_demand
 from ml_inference.dropped import (
@@ -38,7 +38,9 @@ from ml_inference.search import predict_search, search_of_bundle
 from ml_inference.sentences import inner
 from ml_inference.shaped import SHAPED, shape_table, transform_shaped
 from ml_inference.tables import decode_table_rows, table_width
-from ml_inference.texts import ids_to_text, text_vocabulary
+from ml_inference.texts import (
+    ids_to_text, target_texts, target_tokenizer_step, text_vocabulary
+)
 from ml_inference.uplift import predict_uplift, uplift_of_bundle
 from ml_inference.weights import weight_licenses
 
@@ -1188,6 +1190,17 @@ def step_placeholder(
         tensor = torch.zeros((count, *shape))
         return tensor
 
+    # 文のデータセットでなければ, 決まった始まりの番号から (音声を条件に
+    # 文を生成するときの, 既製のモデルの言語と課題の番号など)
+    if bundle.kind != "text":
+        if not item["prepend"]:
+            raise ValueError(
+                f"手順 {procedure['name']} を文でないデータセットで使うには、"
+                "source が state の入力に始まりの番号 (prepend) が必要です。"
+            )
+        tensor = fixed_start(item["prepend"], count)
+        return tensor
+
     # 文の手順は渡した番号の並びから
     if "items" not in sources:
         raise ValueError(
@@ -1881,11 +1894,16 @@ def decode_text(bundle: Bundle, outputs: np.ndarray) -> dict:
     rows = [[int(v) for v in row] for row in outputs]
     tokens = [" ".join(str(v) for v in row) for row in rows]
 
-    # 番号はレシピの語彙で文に (語彙が無ければ番号のまま)
+    # 番号はレシピの語彙で文に. 語彙が無く正解の文の手順があれば, その
+    # 既製の tokenizer で文に (どちらも無ければ番号のまま)
     decoding, prepend, eos = text_settings(bundle)
-    texts = tokens if decoding is None else [
-        ids_to_text(row, decoding, prepend, eos) for row in rows
-    ]
+    step = target_tokenizer_step(bundle.dataset.recipe or {})
+    if decoding is not None:
+        texts = [ids_to_text(row, decoding, prepend, eos) for row in rows]
+    elif step is not None:
+        texts = target_texts(rows, step, prepend, eos)
+    else:
+        texts = tokens
     columns = {"prediction": texts, "tokens": tokens}
 
     return columns
@@ -2100,7 +2118,7 @@ def predict(
     plan = {item["source"] for item in bundle.input_plan().values()}
     if "state" in plan and bundle.procedure and get_procedure(
         str(bundle.procedure["name"])
-    ).start == "given":
+    ).start == "given" and bundle.kind == "text":
         # 文の手順の始まりは渡した番号の並び
         plan.add("items")
     learned = None

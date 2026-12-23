@@ -270,3 +270,74 @@ def pretrained_text(
     text = str(tokenizer.decode(kept, skip_special_tokens=True)).strip()
 
     return text
+
+
+def target_tokenizer_step(recipe: dict) -> Optional[dict]:
+    """
+    レシピの正解の文の手順 (target_steps の pretrained_tokenizer) を返す関数
+
+    Parameters
+    ----------
+    recipe: dict
+        当てはめたレシピ
+
+    Returns
+    ----------
+    step: Optional[dict]
+        当てはめた状態 (state の model) を持つ最後の手順 (無ければ None)
+    """
+    # 当てはめた状態のある手順だけ
+    steps = [
+        step for step in recipe.get("target_steps") or []
+        if isinstance(step, dict) and step.get("op") == "pretrained_tokenizer"
+        and isinstance(step.get("state"), dict) and step["state"].get("model")
+    ]
+    step = steps[-1] if steps else None
+
+    return step
+
+
+def target_texts(
+    rows: list[list[int]], step: dict, prepend: list[int], eos: Any
+) -> list[str]:
+    """
+    生成した番号の並びを, 正解の文の手順と同じ tokenizer で文に戻す関数
+
+    Parameters
+    ----------
+    rows: list[list[int]]
+        件ごとの番号の並び (始まりの番号を含む)
+    step: dict
+        正解の文の手順 (target_tokenizer_step の結果)
+    prepend: list[int]
+        生成の始まりの番号 (先頭が合えば除く)
+    eos: Any
+        終わりの番号 (None なら手順の状態の eos)
+
+    Returns
+    ----------
+    texts: list[str]
+        件ごとの文
+    """
+    # tokenizer の読み込みと言語と課題の番号の付け方は ML-EDA と同じにする
+    # (学習のデータセットを書き出したときと同じ番号の付け方にするため)
+    from ml_eda import target_tokenizer
+
+    state = step["state"]
+    params = {
+        "language": state.get("language", step.get("language")),
+        "task": state.get("task", step.get("task")),
+    }
+    tokenizer = target_tokenizer(state["model"], state.get("revision"), params)
+    stop = state.get("eos") if eos is None else eos
+    texts = [
+        pretrained_text(
+            row, tokenizer,
+            start=len(prepend) if row[:len(prepend)] == prepend else 0,
+            eos=stop
+        )
+        for row in rows
+    ]
+
+    return texts
+
