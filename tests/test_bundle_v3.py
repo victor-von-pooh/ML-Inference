@@ -628,7 +628,7 @@ def test_array_decoders() -> None:
     # 文は位置ごとに最も大きい番号を空白でつなぐ (語彙が無ければ文も番号)
     stub = SimpleNamespace(
         form="text", output_kind="logits", procedure=None, kind="text",
-        dataset=SimpleNamespace(recipe={})
+        state_start=None, dataset=SimpleNamespace(recipe={})
     )
     tokens = np.zeros((1, 2, 4))
     tokens[0, 0, 3] = 1.0
@@ -779,6 +779,38 @@ def test_text_generation_bundle(tmp_path: Path) -> None:
     # 文はレシピの文字の語彙で戻し, 渡した文で始まる
     assert results["greedy"].loc[0, "prediction"].startswith("良い品")
     assert results["greedy"].loc[1, "prediction"].startswith("悪い")
+    assert bundle.state_start == "items"
+
+
+def test_continue_needs_token_dataset(
+    tmp_path: Path, table_dataset: Path
+) -> None:
+    """
+    source が state の入力しか持たない (渡したデータの続きを書く) 番号の
+    並びの手順を, 番号の並びでないデータセットでは作らないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    table_dataset: Path
+        表のデータセット
+
+    Returns
+    ----------
+    None
+    """
+    # 表の行の続きは書けない
+    width = len(load_dataset(table_dataset).info["features"])
+    spec = linear_spec(width, 3)
+    weights = save_weights(spec, tmp_path / "w.pt")
+    with pytest.raises(ValueError, match="続きを書く"):
+        make_bundle(
+            tmp_path / "bundle", spec, table_dataset, weights, form="text",
+            inputs={"x": {"source": "state"}},
+            procedure={"name": "greedy", "steps": 2, "seed": 0}
+        )
 
 
 def pretrained_spec(width: int) -> dict:
