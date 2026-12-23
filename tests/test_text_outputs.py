@@ -250,3 +250,28 @@ def test_text_value_errors() -> None:
         text_rivals(np.array([], dtype=str))
     with pytest.raises(ValueError):
         pretrained_text([0, 1], FakeTokenizer(), start=-1)
+
+
+def test_suppress_combined_and_scalars() -> None:
+    """
+    2 つの選ばない番号を合わせて選べる番号が無くなるときと, 並びでない値
+    と, 文を 1 つだけ渡したときに止めることを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    state = fixed_start([0], 1)
+    for name in ("greedy", "sample"):
+        with pytest.raises(ValueError):
+            run_procedure(
+                name, counting_model, state, 1, make_generator(0),
+                suppress=[0, 1, 2], begin_suppress=[3, 4, 5]
+            )
+    with pytest.raises(ValueError):
+        fixed_start(np.array(3), 1)
+    with pytest.raises(ValueError):
+        text_errors("abc", "abd")
+    for wrong in ("abc", [None, None, "a"]):
+        with pytest.raises(ValueError):
+            text_rivals(wrong)

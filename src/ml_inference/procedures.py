@@ -259,6 +259,8 @@ def token_ids(ids: Any) -> Optional[list[int]]:
         ids = ids.tolist()
     if isinstance(ids, (str, bytes, dict)) or not hasattr(ids, "__iter__"):
         return None
+    if getattr(ids, "ndim", 1) == 0:
+        return None
     values = []
     for value in ids:
         dtype = str(getattr(value, "dtype", ""))
@@ -346,6 +348,34 @@ def suppressed(
         raise ValueError("選ばない番号が語彙の全てなので、選べる番号がありません。")
     masked = logits.clone()
     masked[:, kept] = float("-inf")
+
+    return masked
+
+
+def first_suppressed(logits: torch.Tensor, suppress: Any) -> torch.Tensor:
+    """
+    最初に足す 1 つでだけ選ばない番号を掛け, 選べる番号が残るかを確かめる
+    関数
+
+    Parameters
+    ----------
+    logits: torch.Tensor
+        (件数, 語彙) の logits (どの回でも選ばない番号を掛けた後)
+    suppress: Any
+        最初に足す 1 つでだけ選ばない番号の並び
+
+    Returns
+    ----------
+    masked: torch.Tensor
+        選ばない番号を -inf にした logits
+    """
+    # 2 つの設定を合わせて全ての番号が消える件は, 黙って番号を選ばずに止める
+    masked = suppressed(logits, suppress)
+    if bool(torch.isneginf(masked).all(dim=-1).any()):
+        raise ValueError(
+            "選ばない番号 (suppress と begin_suppress を合わせたもの) が語彙"
+            "の全てなので、最初の番号を選べません。"
+        )
 
     return masked
 
@@ -450,7 +480,7 @@ def greedy(
     for step in range(steps):
         logits = suppressed(last_logits(model(state)), suppress, eos)
         if step == 0:
-            logits = suppressed(logits, begin_suppress)
+            logits = first_suppressed(logits, begin_suppress)
         chosen = logits.argmax(dim=-1)
         state, done = extend_tokens(state, chosen, done, eos)
         if eos is not None and bool(done.all()):
@@ -503,7 +533,7 @@ def sample(
             last_logits(model(state)).detach().double().cpu(), suppress, eos
         )
         if step == 0:
-            logits = suppressed(logits, begin_suppress)
+            logits = first_suppressed(logits, begin_suppress)
         probability = torch.softmax(logits / float(temperature), dim=-1)
         chosen = torch.multinomial(
             probability, 1, generator=generator
