@@ -2084,7 +2084,9 @@ def test_procedure_options() -> None:
         "defaults": {"train_steps": 1000, "beta_start": 1e-4,
                      "beta_end": 0.02, "eta": 0.0},
     }
-    assert procedure_options("greedy") == {"names": ["eos"], "defaults": {}}
+    assert procedure_options("greedy") == {
+        "names": ["eos", "suppress"], "defaults": {}
+    }
     assert procedure_options("sample")["defaults"] == {"temperature": 1.0}
 
     # 設定の無い手順は空, **kwargs の手順は名前を決めない

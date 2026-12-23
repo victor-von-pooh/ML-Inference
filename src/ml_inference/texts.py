@@ -232,3 +232,39 @@ def ids_to_text(
     text = join_tokens(tokens, decoding["unit"])
 
     return text
+
+
+def pretrained_text(
+    ids: list[int], tokenizer: Any, start: int = 0, eos: Any = None
+) -> str:
+    """
+    1 件の番号の並びを, 既製のモデルの tokenizer で文に戻す関数
+
+    tokenizer は transformers の tokenizer のように decode を持つもの.
+    ML-Inference は transformers を読み込まず, 呼ぶ側が読んだものを渡す
+    (学習のスクリプトと推論で同じ tokenizer を使うため)
+
+    Parameters
+    ----------
+    ids: list[int]
+        番号の並び
+    tokenizer: Any
+        decode(ids, skip_special_tokens=True) で文を返すもの
+    start: int = 0
+        先頭の始まりの番号の数 (文に入れない)
+    eos: Any = None
+        終わりの番号 (始まりの番号の後で最初に出た所から後ろを除く.
+        None なら切らない)
+
+    Returns
+    ----------
+    text: str
+        前後の空白を除いた文 (特別な番号は除く)
+    """
+    # 始まりの番号を除き, 終わりの番号から後ろを切る
+    kept = [int(v) for v in ids[start:]]
+    if eos is not None and int(eos) in kept:
+        kept = kept[:kept.index(int(eos))]
+    text = str(tokenizer.decode(kept, skip_special_tokens=True)).strip()
+
+    return text

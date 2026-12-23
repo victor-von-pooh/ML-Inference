@@ -1773,6 +1773,16 @@ def check_options(name: str, options: dict, steps: Any) -> list[str]:
     if eos is not None and (not isinstance(eos, int) or isinstance(eos,
                                                                    bool)):
         errors.append("procedure.options.eos は整数にしてください。")
+    suppress = options.get("suppress")
+    if suppress is not None and (
+        not isinstance(suppress, list) or not all(
+            isinstance(v, int) and not isinstance(v, bool) and v >= 0
+            for v in suppress
+        )
+    ):
+        errors.append(
+            "procedure.options.suppress は 0 以上の整数の並びにしてください。"
+        )
     limit = options.get("train_steps", 1000)
     if name == "ddim" and isinstance(steps, int) and isinstance(
         limit, (int, float)

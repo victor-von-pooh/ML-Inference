@@ -1,0 +1,161 @@
+"""
+文を出す課題のための, 決まった番号から始める手順, 既製の tokenizer で文に
+戻す処理, 文の 1 件ごとの数のテスト
+"""
+import numpy as np
+import pytest
+import torch
+
+from ml_inference import (
+    fixed_start, make_generator, run_procedure, text_errors, text_rivals
+)
+from ml_inference.scores import edit_distance
+from ml_inference.texts import pretrained_text
+
+
+class FakeTokenizer:
+    """
+    番号を文字にする小さな tokenizer (0 は特別な番号)
+    """
+
+    def decode(self, ids: list[int], skip_special_tokens: bool) -> str:
+        letters = {1: " a", 2: "b", 3: "c"}
+        return "".join(
+            letters.get(v, "") if skip_special_tokens or v else "<s>"
+            for v in ids
+        )
+
+
+def counting_model(state: torch.Tensor) -> torch.Tensor:
+    """
+    最後の番号の次の番号に最も大きい logits を返すモデル (語彙は 6)
+    """
+    logits = torch.zeros(len(state), 6)
+    logits[torch.arange(len(state)), (state[:, -1] + 1) % 6] = 1.0
+    return logits
+
+
+def test_fixed_start() -> None:
+    """
+    決まった始まりの番号を件数の分だけ並べ, 生成をそこから始められること
+    を確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    state = fixed_start([1, 2], 3)
+    assert state.dtype == torch.int64
+    assert state.tolist() == [[1, 2]] * 3
+    out = run_procedure(
+        "greedy", counting_model, state, 4, make_generator(0), eos=5
+    )
+    # 3, 4, 5 と足して全ての件が終わりの番号を出したので止まる
+    assert out.tolist() == [[1, 2, 3, 4, 5]] * 3
+    for ids, count in (([], 1), ([1, -1], 1), ([1.0], 1), ([True], 1),
+                       ([1], 0), ([1], True), (None, 1)):
+        with pytest.raises(ValueError):
+            fixed_start(ids, count)
+
+
+@pytest.mark.parametrize("name", ["greedy", "sample"])
+def test_suppress(name: str) -> None:
+    """
+    選ばない番号を, greedy と sample のどちらも選ばないことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    state = fixed_start([2], 2)
+    options = {"temperature": 0.01} if name == "sample" else {}
+    out = run_procedure(
+        name, counting_model, state, 1, make_generator(0), suppress=[3, 99],
+        **options
+    )
+    assert 3 not in out[:, -1].tolist()
+    plain = run_procedure(
+        name, counting_model, state, 1, make_generator(0), **options
+    )
+    assert plain[:, -1].tolist() == [3, 3]
+
+
+def test_pretrained_text() -> None:
+    """
+    始まりの番号を除き, 終わりの番号で切って, 特別な番号を外した文に戻す
+    ことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    tokenizer = FakeTokenizer()
+    assert pretrained_text([0, 0, 1, 2, 3], tokenizer, start=2) == "abc"
+    assert pretrained_text([0, 1, 4, 2], tokenizer, start=1, eos=4) == "a"
+    # 始まりの番号の中の終わりの番号では切らない
+    assert pretrained_text([4, 1, 2], tokenizer, start=1, eos=4) == "ab"
+
+
+def test_text_errors() -> None:
+    """
+    文の 1 件ごとの誤った文字の数と正解の文字の数を確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    assert edit_distance("kitten", "sitting") == 3
+    assert edit_distance("", "abc") == 3
+    assert edit_distance("abc", "") == 3
+    errors, lengths = text_errors(
+        ["kitten", "あいう", ""], ["sitting", "あいう", "ab"]
+    )
+    assert errors.dtype == np.float64 and lengths.dtype == np.float64
+    assert errors.tolist() == [3.0, 0.0, 2.0]
+    assert lengths.tolist() == [7.0, 3.0, 2.0]
+    # 大文字と小文字, 句読点はそろえない
+    assert text_errors(["Hello."], ["hello"])[0].tolist() == [2.0]
+    with pytest.raises(ValueError):
+        text_errors(["a"], [])
+
+
+def test_text_rivals() -> None:
+    """
+    常に同じ文を返す相手が, 最も多い正解の文 (同じ数なら先に出た文) を
+    返すことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    assert text_rivals(["b", "a", "a", "b", "c", "a"]) == "a"
+    assert text_rivals(["b", "a", "a", "b"]) == "b"
+    assert text_rivals(["x", "y"]) == "x"
+    with pytest.raises(ValueError):
+        text_rivals([])
+
+
+def test_suppress_in_bundle() -> None:
+    """
+    推論パッケージの手順の設定で, 選ばない番号の形を確かめることを確かめる
+    関数
+
+    Returns
+    ----------
+    None
+    """
+    from ml_inference.bundle import check_procedure
+
+    def errors(suppress: object) -> list[str]:
+        procedure = {"name": "greedy", "steps": 3, "seed": 0,
+                     "options": {"suppress": suppress}}
+        return [
+            error for error in check_procedure(procedure, {})
+            if "suppress" in error
+        ]
+
+    assert errors([1, 2]) == []
+    for wrong in ([-1], [1.0], [True], "1", 3):
+        assert errors(wrong) == [
+            "procedure.options.suppress は 0 以上の整数の並びにしてください。"
+        ]
