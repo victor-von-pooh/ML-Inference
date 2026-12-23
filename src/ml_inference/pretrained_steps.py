@@ -27,7 +27,8 @@ def model_steps(recipe: dict) -> list[dict]:
     ----------
     steps: list[dict]
         当てはめた状態 (state) に model を持つ手順 (手順の名前では選ばない.
-        今は pretrained_tokenizer と pretrained_feature_extractor)
+        今は pretrained_tokenizer, pretrained_feature_extractor,
+        pretrained_image_processor)
     """
     # 当てはめた状態にモデルの名前を残した手順
     steps = [
