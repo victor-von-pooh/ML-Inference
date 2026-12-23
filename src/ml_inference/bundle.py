@@ -78,11 +78,15 @@ SOURCE_NOTES = {
         "音声は既製のモデルの feature extractor", "特徴を取り出します",
         "feature extractor"
     ),
+    "image_processor": (
+        "画像は既製のモデルの image processor", "pixel_values にします",
+        "image processor"
+    ),
 }
 
 # 1 件の配列の行を入力ごとに分けるデータセットの, データの種類の呼び方
 # (エラーの文に使う)
-ROW_KIND_NAMES = {"text": "文", "audio": "音声"}
+ROW_KIND_NAMES = {"text": "文", "audio": "音声", "image": "画像"}
 
 # 群分けの推論パッケージのバージョン (列の符号化か, 既製のモデルの埋め込み. 後ろの 2 つは群の
 # 中心から遠い行の上限を持つバージョン)
@@ -2316,10 +2320,10 @@ def source_notes(found: list) -> list[str]:
     Returns
     ----------
     notes: list[str]
-        tokenizer か feature extractor を使った入力ごとの注意書き (無ければ
-        空)
+        tokenizer, feature extractor, image processor を使った入力ごとの
+        注意書き (無ければ空)
     """
-    # 推論でも同じ tokenizer か feature extractor を読むための注意書き
+    # 推論でも同じ前処理器を読むための注意書き
     notes = []
     for item in found:
         for key, what in SOURCE_NOTES.items():
