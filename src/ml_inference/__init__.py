@@ -47,8 +47,8 @@ if TYPE_CHECKING:
     )
     from ml_inference.price import make_price_bundle
     from ml_inference.procedures import (
-        PROCEDURES, get_procedure, make_generator, procedure_options,
-        register_procedure, run_procedure, start_noise
+        PROCEDURES, fixed_start, get_procedure, make_generator,
+        procedure_options, register_procedure, run_procedure, start_noise
     )
     from ml_inference.ranking import make_rank_bundle, rank_metrics
     from ml_inference.ready import READY_LIBRARIES
@@ -60,7 +60,7 @@ if TYPE_CHECKING:
     from ml_inference.samples import make_sample_bundle
     from ml_inference.scores import (
         CLASS_OUTPUT_KINDS, ITEM_SCORE_METRICS, class_rivals, item_scores,
-        value_rivals
+        text_errors, text_rivals, value_rivals
     )
     from ml_inference.search import make_search_bundle
     from ml_inference.units import UnregisteredUnitError, register_units
@@ -133,6 +133,7 @@ SOURCES = {
     "unused_columns": "ml_inference.predict",
     "make_price_bundle": "ml_inference.price",
     "PROCEDURES": "ml_inference.procedures",
+    "fixed_start": "ml_inference.procedures",
     "get_procedure": "ml_inference.procedures",
     "make_generator": "ml_inference.procedures",
     "procedure_options": "ml_inference.procedures",
@@ -156,6 +157,8 @@ SOURCES = {
     "ITEM_SCORE_METRICS": "ml_inference.scores",
     "class_rivals": "ml_inference.scores",
     "item_scores": "ml_inference.scores",
+    "text_errors": "ml_inference.scores",
+    "text_rivals": "ml_inference.scores",
     "value_rivals": "ml_inference.scores",
     "make_search_bundle": "ml_inference.search",
     "UnregisteredUnitError": "ml_inference.units",
@@ -216,6 +219,7 @@ __all__ = [
     "describe_items",
     "explain",
     "explain_rows",
+    "fixed_start",
     "forecast",
     "future_rows",
     "lag_columns",
@@ -256,6 +260,8 @@ __all__ = [
     "start_noise",
     "summary_sentences",
     "target_of",
+    "text_errors",
+    "text_rivals",
     "time_keys",
     "unused_columns",
     "value_rivals",

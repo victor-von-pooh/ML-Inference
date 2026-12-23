@@ -1,10 +1,11 @@
 """
-クラスと値の出力の, 1 件ごとの数と学習しない相手の答えを求める
+クラス, 値, 文の出力の, 1 件ごとの数と学習しない相手の答えを求める
 
 学習のスクリプトと推論の段階が同じ数を数えるための関数. 値の予測と
 正解は, データセットの目的変数の単位 (レシピの変換の後) で受ける
 """
-from typing import Optional
+from collections import Counter
+from typing import Optional, Sequence
 
 import numpy as np
 
@@ -278,3 +279,118 @@ def value_rivals(
             rivals.append((name, answer))
 
     return rivals
+
+
+def edit_distance(prediction: str, target: str) -> int:
+    """
+    2 つの文の, 文字の編集の数 (置き換え, 足りない文字, 余分な文字の
+    最も少ない数) を求める関数
+
+    Parameters
+    ----------
+    prediction: str
+        予測した文
+    target: str
+        正解の文
+
+    Returns
+    ----------
+    count: int
+        編集の数 (Levenshtein 距離)
+    """
+    # 1 行ずつ更新する動的計画法
+    previous = list(range(len(target) + 1))
+    for i, letter in enumerate(prediction, 1):
+        current = [i]
+        for j, other in enumerate(target, 1):
+            current.append(min(
+                previous[j] + 1, current[j - 1] + 1,
+                previous[j - 1] + (letter != other),
+            ))
+        previous = current
+    count = previous[-1]
+
+    return count
+
+
+def text_errors(
+    predictions: Sequence[str], targets: Sequence[str]
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    文の出力の 1 件ごとの, 誤った文字の数と正解の文字の数を求める関数
+
+    cer (文字の誤りの率) は比の指標なので, 件ごとの分子と分母を返す. 全体
+    の cer は分子の和を分母の和で割る. 文は渡した文字のまま比べる (大文字
+    と小文字, 句読点, 空白をそろえない. そろえ方は課題で違うため)
+
+    Parameters
+    ----------
+    predictions: Sequence[str]
+        予測した文の並び
+    targets: Sequence[str]
+        正解の文の並び (予測と同じ件数)
+
+    Returns
+    ----------
+    errors: np.ndarray
+        (件数,) の編集の数 (float64)
+    lengths: np.ndarray
+        (件数,) の正解の文字の数 (float64)
+    """
+    if any(
+        isinstance(value, str) or getattr(value, "ndim", 1) == 0
+        for value in (predictions, targets)
+    ):
+        raise ValueError(
+            "予測と正解は文の並びで渡してください (文を 1 つだけ渡すと 1 文字"
+            "ずつ数えてしまいます)。"
+        )
+    predictions, targets = list(predictions), list(targets)
+    if len(predictions) != len(targets):
+        raise ValueError(
+            f"予測の文 ({len(predictions)} 件) と正解の文 ({len(targets)} 件)"
+            " の件数を同じにしてください。"
+        )
+    # 文でない値 (None, NaN など) は黙って文字にせずに止める
+    if not all(isinstance(v, str) for v in [*predictions, *targets]):
+        raise ValueError(
+            "予測と正解は文 (str) で渡してください (None や欠損は、数える前に"
+            "除くか空の文にしてください)。"
+        )
+    errors = np.array([
+        edit_distance(p, t) for p, t in zip(predictions, targets)
+    ], dtype=np.float64)
+    lengths = np.array([len(t) for t in targets], dtype=np.float64)
+
+    return errors, lengths
+
+
+def text_rivals(targets: Sequence[str]) -> str:
+    """
+    学習用の分割の正解の文から, 常に同じ文を返す相手の答えを返す関数
+
+    Parameters
+    ----------
+    targets: Sequence[str]
+        学習用の分割の正解の文
+
+    Returns
+    ----------
+    answer: str
+        最も多い正解の文 (同じ数なら先に出た文. どれも 1 回なら最初の文)
+    """
+    if isinstance(targets, str) or getattr(targets, "ndim", 1) == 0:
+        raise ValueError("正解は文 (str) の並びで渡してください。")
+    if len(targets) == 0:
+        raise ValueError("学習用の分割に件が無いので、相手を決められません。")
+    if not all(isinstance(t, str) for t in targets):
+        raise ValueError(
+            "正解は文 (str) の並びで渡してください (None や欠損は、先に除く"
+            "か空の文にしてください)。"
+        )
+    texts = [str(t) for t in targets]
+    counts = Counter(texts)
+    top = max(counts.values())
+    answer = next(t for t in texts if counts[t] == top)
+
+    return answer

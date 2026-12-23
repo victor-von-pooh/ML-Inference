@@ -1773,6 +1773,24 @@ def check_options(name: str, options: dict, steps: Any) -> list[str]:
     if eos is not None and (not isinstance(eos, int) or isinstance(eos,
                                                                    bool)):
         errors.append("procedure.options.eos は整数にしてください。")
+    for key in ("suppress", "begin_suppress"):
+        listed = options.get(key)
+        if listed is not None and (
+            not isinstance(listed, list) or not all(
+                isinstance(v, int) and not isinstance(v, bool) and v >= 0
+                for v in listed
+            )
+        ):
+            errors.append(
+                f"procedure.options.{key} は 0 以上の整数の並びにしてください。"
+            )
+        elif listed and isinstance(eos, int) and eos in listed and (
+            key == "suppress"
+        ):
+            errors.append(
+                "procedure.options.suppress に終わりの番号 (eos) を入れないで"
+                "ください (文が終わらなくなります)。"
+            )
     limit = options.get("train_steps", 1000)
     if name == "ddim" and isinstance(steps, int) and isinstance(
         limit, (int, float)

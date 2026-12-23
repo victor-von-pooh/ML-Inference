@@ -239,10 +239,12 @@ procedure:
 | --- | --- | --- | --- | --- |
 | `ddim` | 拡散モデルの DDIM によるサンプリング. ノイズから, 予測したノイズを引いて戻していく | `model(x, t)` → 予測したノイズ. `t` は学習の時刻 (整数) | ノイズ | `train_steps` (学習の時刻の数. 整数だけ. 既定 1000), `beta_start`, `beta_end` (線形のノイズスケジュール. 既定 1e-4, 0.02), `eta` (0 なら決定的. 既定 0) |
 | `euler` | フローのモデルに Euler 法を使う. 時刻 0 のノイズから時刻 1 のデータへ速度を足していく | `model(x, t)` → 速度. `t` は 0 から 1 の小数 | ノイズ | `t_start`, `t_end` (既定 0 と 1) |
-| `greedy` | 文の番号の生成. 毎回最も確率の高い番号を足す | `model(ids)` → logits ((件数, 長さ, 語彙) か (件数, 語彙). 3 次元は最後の位置) | 渡した番号の並び | `eos` (終わりの番号. 全ての件が出したら止め, 出した件はその後も `eos` で埋める) |
-| `sample` | 文の番号の生成. 温度で割った確率から引く | 同上 | 同上 | `temperature` (0 より大きい. 既定 1), `eos` |
+| `greedy` | 文の番号の生成. 毎回最も確率の高い番号を足す | `model(ids)` → logits ((件数, 長さ, 語彙) か (件数, 語彙). 3 次元は最後の位置) | 渡した番号の並び | `eos` (終わりの番号. 全ての件が出したら止め, 出した件はその後も `eos` で埋める), `suppress` (どの回でも選ばない番号の並び. 既製のモデルの generate が選ばない番号を, ここでも選ばないようにする. 語彙の外の番号と負の番号は無視する. 終わりの番号を入れると文が終わらないのでエラー), `begin_suppress` (最初に足す 1 つでだけ選ばない番号の並び. 既製のモデルの generate が最初の 1 語でだけ選ばない空白や終わりの番号を, ここでも選ばないようにする). 選べる番号が無くなる並びはエラー |
+| `sample` | 文の番号の生成. 温度で割った確率から引く | 同上 | 同上 | `temperature` (0 より大きい. 既定 1), `eos`, `suppress`, `begin_suppress` |
 
-- 入口: `PROCEDURES` (名前から手順を引く), `get_procedure(name)`, `register_procedure(name, function, start, time, description, overwrite=False)` (自作の手順を登録する. 組み込みの名前は上書きできない), `make_generator(seed)`, `start_noise(shape, generator)`, `run_procedure(name, model, state, steps, generator, **options)`, `procedure_options(name)` (手順の設定の名前と既定値を返す. 画面が設定の欄を作るため). 手順の関数の形は `function(model, state, steps, generator, **options)`. `model` は呼び出せるものなら何でもよい (`nn.Module` に限らない). 乱数は渡した `torch.Generator` (cpu) だけから引くので, 入力と種が同じなら出力も同じになる. 勾配は計算しない
+- 入口: `PROCEDURES` (名前から手順を引く), `get_procedure(name)`, `register_procedure(name, function, start, time, description, overwrite=False)` (自作の手順を登録する. 組み込みの名前は上書きできない), `make_generator(seed)`, `start_noise(shape, generator)`, `fixed_start(ids, count)`, `run_procedure(name, model, state, steps, generator, **options)`, `procedure_options(name)` (手順の設定の名前と既定値を返す. 画面が設定の欄を作るため). 手順の関数の形は `function(model, state, steps, generator, **options)`. `model` は呼び出せるものなら何でもよい (`nn.Module` に限らない). 乱数は渡した `torch.Generator` (cpu) だけから引くので, 入力と種が同じなら出力も同じになる. 勾配は計算しない
+- `fixed_start(ids, count)` は, 決まった始まりの番号 `ids` (0 以上の整数を 1 つ以上) を件数の分だけ並べた int64 の並びを cpu に作る. 既製の文字起こしのモデルの, 言語と課題を表す番号のように, データでなくモデルで決まる番号から文を生成するときに使う. モデルが別の機器にあれば, 呼ぶ側が移す
+- 既製のモデルの generate と同じ文を出すには, 選ばない番号 (`suppress`, `begin_suppress`) を元のモデルの generation_config から 1 回だけ作り, 微調整の前と後のモデルに同じものを渡す. 微調整の後に保存した設定では, 選ばない番号が空になっていることがあるため
 - 設定は, 手順の関数の 5 つ目以降の引数. `procedure_options(name)` は `{"names": [...], "defaults": {...}}` を返す. `names` は設定の名前の並び (設定の無い手順では空. `**kwargs` がある関数と, 引数を読めない関数では `None` で, どんな設定も受け取る. `*args` は除く). `defaults` は名前ごとの既定値. 入れるのは, 有限の数, 真偽値, 文字列の既定値だけ (既定値の無い設定と, 既定値が `None`, inf, NaN, 並びなどの設定は入れない)
 - ML-Found からの使い方の例: `g = make_generator(0); x = start_noise((8, 16), g); samples = run_procedure("ddim", denoiser, x, 50, g)`
 - 推論パッケージで使うとき: モデルの入力の出どころに `state` (繰り返しで変わる中身) と `time` (手順が渡す時刻. `ddim` と `euler` だけ) を足す. 他の入力 (`features`, `items`) は, 条件として毎回同じものを渡す. ノイズから始まる手順では `output.shape` (1 件の形) が必要. 予測する行の数だけ, 種からノイズを引く (手順を動かす前に, 全ての行の分を行の順に 1 行ずつ引く). 文の手順は, `items` の番号の並び (`state` の入力の `prepend` を足したもの) から始める. ML-Inference と PyTorch のバージョン, 推論パッケージ, 入力, `batch_size` が同じなら, 出力も同じになる. 注意点は次の通り. バージョンが違うと, ノイズの引き方が変わりうる. ノイズと乱数は 1 つの生成器から予測する行の順に引くので, 予測できない行 (飛ばす行) が変わると, 他の行の出力も変わる. 手順の中で引く乱数は件数ずつ引くので, `batch_size` に依存する. ノイズから始まる手順の始まりのノイズは, `batch_size` に依存しない. `eos` で止まる位置が件ごとに違う文の手順では, 最も長い文に合わせて `eos` で埋めて並べる
@@ -988,6 +990,9 @@ search:
     - `mean` を渡すと, 平均値の相手はその値を返す (標準化の中心と同じ値で比べるとき). 省くと float64 の平均
     - 相手の 1 件ごとの数は, 答えを全ての件の予測にして `item_scores` で求める
 - どちらの相手も, 学習用の分割に件が無ければエラー
+- 文の出力 (指標 `cer`): `text_errors(predictions, targets)` は, 1 件ごとの誤った文字の数 (置き換え, 足りない文字, 余分な文字の最も少ない数. Levenshtein 距離) と正解の文字の数を, float64 の 2 つの配列で返す. `cer` は比の指標なので, 全体の値は誤った文字の数の和を正解の文字の数の和で割る. 判定の表の 1 件ごとの数は分子 (誤った文字の数) にする (分母は正解で決まり, モデルと相手で同じため). 文は渡した文字のまま比べ, 大文字と小文字, 句読点, 空白をそろえない (そろえ方は課題で違うため). 件数が違うとき, 文 (str) でない値 (None や欠損) があるとき, 並びでなく文を 1 つだけ渡したときはエラー. 正解が全て空の文だと正解の文字の数の和が 0 になり, `cer` を決められないので, 全体の値を割る呼ぶ側が止める
+- `text_rivals(targets)` は, 学習用の分割の正解の文から, 常に同じ文を返す相手の答え (最も多い文. 同じ数なら先に出た文) を返す. 件が無いときと, 文 (str) でない値があるときはエラー. 文字起こしの正解はほぼ全てが違う文なので, 多くは学習用の分割の最初の文が答えになる
+- 既製のモデルの tokenizer で番号を文に戻す処理は `ml_inference.texts` の `pretrained_text(ids, tokenizer, start=0, eos=None)`. 先頭の始まりの番号 `start` 個 (0 以上の整数) を除き, その後で最初に出た終わりの番号から後ろを切る. 残った番号を `tokenizer.decode(..., skip_special_tokens=True)` で文にし, 前後の空白を除いて返す. tokenizer は呼ぶ側が読んで渡す (ML-Inference は transformers を読み込まない. 学習のスクリプトと推論で同じ tokenizer を使うため)
 
 ## 3. 用語
 
