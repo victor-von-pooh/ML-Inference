@@ -18,6 +18,7 @@ from ml_eda import export_dataset, imageprep, load_data, model_inputs
 from ml_eda import targetprep, textunits
 
 from ml_inference import load_bundle, make_bundle, predict
+from ml_inference.bundle import Bundle, source_notes
 from ml_inference.predict import decode
 
 # 画像の一辺の画素の数 (前処理器がそろえる大きさ)
@@ -49,7 +50,7 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> Any:
     transformers: Any
         transformers のモジュール
     """
-    # 手元のディレクトリだけを読む
+    # 手元のディレクトリだけの読み込み
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     pytest.importorskip("PIL")
     transformers = pytest.importorskip("transformers")
@@ -78,7 +79,7 @@ def write_images(root: Path, count: int, table: bool = True) -> None:
     ----------
     None
     """
-    # 大きさをばらつかせ (前処理器がそろえる), 1 枚は灰色にする
+    # ばらつかせた大きさ (前処理器がそろえる) と, 1 枚だけ灰色の画像
     from PIL import Image
 
     root.mkdir(parents=True, exist_ok=True)
@@ -239,7 +240,7 @@ def caption_spec(saved: Path) -> dict:
     spec: dict
         モデルの定義 (ML-ModelControl の形)
     """
-    # 既製の画像から文へのモデルの logits をそのまま出す
+    # 既製の画像から文へのモデルの logits をそのまま出力に
     spec = {
         "format_version": 1,
         "inputs": {
@@ -259,13 +260,84 @@ def caption_spec(saved: Path) -> dict:
     return spec
 
 
+def greedy_rows(model: Any, pixels: torch.Tensor, prefix: list[int],
+                eos: int) -> list[list[int]]:
+    """
+    始まりの番号から, 最も確率の高い番号を 1 つずつ手で足した並びを返す
+    関数 (全ての件が終わりの番号を出したら止め, 出した件はその後を終わりの
+    番号で埋める)
+
+    Parameters
+    ----------
+    model: Any
+        画像と番号の並びから logits を出すモデル
+    pixels: torch.Tensor
+        (件数, チャンネル, 高さ, 幅) の pixel_values
+    prefix: list[int]
+        始まりの番号
+    eos: int
+        終わりの番号
+
+    Returns
+    ----------
+    rows: list[list[int]]
+        件ごとの番号の並び (始まりの番号を含む)
+    """
+    # 手順 greedy と同じ止め方
+    ids = torch.tensor([prefix] * len(pixels), dtype=torch.long)
+    done = torch.zeros(len(pixels), dtype=torch.bool)
+    with torch.no_grad():
+        for _ in range(STEPS):
+            step = model(pixels, ids)[:, -1].argmax(dim=1)
+            step = torch.where(done, torch.full_like(step, eos), step)
+            done = done | (step == eos)
+            ids = torch.cat([ids, step[:, None]], dim=1)
+            if bool(done.all()):
+                break
+    rows = [[int(v) for v in row] for row in ids]
+
+    return rows
+
+
+def expected_texts(tokenizer: Any, rows: list[list[int]], prefix: list[int],
+                   eos: int) -> list[str]:
+    """
+    番号の並びから始まりの番号を除き, 最初の終わりの番号で切って文に戻す
+    関数
+
+    Parameters
+    ----------
+    tokenizer: Any
+        正解の文の tokenizer
+    rows: list[list[int]]
+        件ごとの番号の並び
+    prefix: list[int]
+        始まりの番号
+    eos: int
+        終わりの番号
+
+    Returns
+    ----------
+    texts: list[str]
+        件ごとの文
+    """
+    # 特別な番号を除いた文
+    texts = []
+    for row in rows:
+        body = row[len(prefix):]
+        body = body[:body.index(eos)] if eos in body else body
+        texts.append(tokenizer.decode(body, skip_special_tokens=True).strip())
+
+    return texts
+
+
 @pytest.mark.parametrize(
     "shape, prefix, eos, start, end",
     [("gpt2", [0], 0, 0, 0), ("bert", [2], 3, None, None)]
 )
 def test_image_caption_bundle(
-    tmp_path: Path, offline: Any, shape: str, prefix: list[int], eos: int,
-    start: Any, end: Any
+    tmp_path: Path, offline: Any, monkeypatch: pytest.MonkeyPatch,
+    shape: str, prefix: list[int], eos: int, start: Any, end: Any
 ) -> None:
     """
     既製のモデルの画像の前処理器で書き出した画像と説明文のデータセット
@@ -283,6 +355,8 @@ def test_image_caption_bundle(
         一時ディレクトリ
     offline: Any
         transformers のモジュール (ネットワークを使わない設定)
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え (モデルに渡す値を見る)
     shape: str
         文を出す側の形 (gpt2 か bert)
     prefix: list[int]
@@ -298,7 +372,7 @@ def test_image_caption_bundle(
     ----------
     None
     """
-    # 画像は前処理器で, 説明文は同じモデルの tokenizer で番号にする
+    # 画像は前処理器で, 説明文は同じモデルの tokenizer で番号に
     transformers = offline
     saved = tmp_path / f"tiny-vit-{shape}"
     {"gpt2": save_vit_gpt2, "bert": save_vit_bert}[shape](
@@ -326,7 +400,7 @@ def test_image_caption_bundle(
     assert found[0]["image_processor"]["model"] == str(saved)
 
     # 学習のスクリプトと同じく, 始まりの番号は state.prefix, 終わりの番号は
-    # state.eos を書く
+    # state.eos
     spec = caption_spec(saved)
     weights = save_weights(spec, tmp_path / "w.pt")
     path = tmp_path / "bundle"
@@ -352,13 +426,23 @@ def test_image_caption_bundle(
     assert not any("音声" in note or "feature extractor" in note
                    for note in notes)
 
-    # 新しい画像は, 前処理器を直に呼んだのと同じ pixel_values で, 手で
-    # 始まりの番号から 1 つずつ足した並びと同じになる (全ての件が終わりの
-    # 番号を出したら止め, 出した件は終わりの番号で埋める)
+    # 新しい画像をモデルに渡す pixel_values は, 前処理器を直に呼んだ値と
+    # 同じ (灰色の画像も RGB にしてから前処理器へ)
     from PIL import Image
 
     fresh = tmp_path / "fresh"
     write_images(fresh, 3, table=False)
+    seen: list = []
+    built = Bundle.model
+
+    def spied(self: Bundle) -> Any:
+        model = built(self)
+        model.register_forward_pre_hook(
+            lambda module, args: seen.append(args[0].detach().clone())
+        )
+        return model
+
+    monkeypatch.setattr(Bundle, "model", spied)
     frame = predict(path, str(fresh)).set_index("path").sort_index()
     processor = transformers.AutoImageProcessor.from_pretrained(saved)
     pixels = torch.from_numpy(np.stack([
@@ -366,34 +450,48 @@ def test_image_caption_bundle(
                   return_tensors="np")["pixel_values"][0]
         for file in sorted(fresh.glob("*.png"))
     ]).astype(np.float32))
-    model = bundle.model()
-    ids = torch.tensor([prefix] * len(pixels), dtype=torch.long)
-    done = torch.zeros(len(pixels), dtype=torch.bool)
-    with torch.no_grad():
-        for _ in range(STEPS):
-            step = model(pixels, ids)[:, -1].argmax(dim=1)
-            step = torch.where(done, torch.full_like(step, eos), step)
-            done = done | (step == eos)
-            ids = torch.cat([ids, step[:, None]], dim=1)
-            if bool(done.all()):
-                break
-    rows = [[int(v) for v in row] for row in ids]
+    assert seen and torch.allclose(seen[0], pixels, atol=1e-6)
+    assert not torch.allclose(pixels[0], pixels[1])
+
+    # 生成した並びは, 手で始まりの番号から 1 つずつ足した並びと同じで,
+    # 文は始まりの番号を除いて終わりの番号で切ったもの
+    model = built(bundle)
+    rows = greedy_rows(model, pixels, prefix, eos)
     tokenizer = transformers.AutoTokenizer.from_pretrained(saved)
-    expected = []
-    for row in rows:
-        body = row[len(prefix):]
-        body = body[:body.index(eos)] if eos in body else body
-        expected.append(
-            tokenizer.decode(body, skip_special_tokens=True).strip()
-        )
     assert frame["tokens"].tolist() == [
         " ".join(str(v) for v in row) for row in rows
     ]
-    assert frame["prediction"].tolist() == expected
+    assert frame["prediction"].tolist() == expected_texts(
+        tokenizer, rows, prefix, eos
+    )
 
-    # 文に戻すときは, 先頭の始まりの番号を除いてから最初の終わりの番号で
-    # 切る (GPT-2 の形で始まりと終わりの番号が同じでも空にならない. BERT
-    # の形では [SEP] で切る)
+    # 途中で出る番号を手順の終わりの番号にした推論パッケージでの, 止め方と
+    # 文の切り方 (乱数の重みのモデルは終わりの番号をなかなか出さないため)
+    stop = rows[0][len(prefix) + 1]
+    assert stop not in rows[0][:len(prefix) + 1]
+    early = tmp_path / "early"
+    make_bundle(
+        early, spec, dataset, weights, form="text", role="predict",
+        inputs={"pixel_values": {"source": "items"},
+                "decoder_input_ids": {"source": "state",
+                                      "prepend": list(state["prefix"])}},
+        pretrained={},
+        procedure={"name": "greedy", "steps": STEPS, "seed": 0,
+                   "options": {"eos": stop}}
+    )
+    frame = predict(early, str(fresh)).set_index("path").sort_index()
+    rows = greedy_rows(model, pixels, prefix, stop)
+    assert len(rows[0]) < len(prefix) + STEPS
+    assert frame["tokens"].tolist() == [
+        " ".join(str(v) for v in row) for row in rows
+    ]
+    assert frame["prediction"].tolist() == expected_texts(
+        tokenizer, rows, prefix, stop
+    )
+
+    # 文に戻すときの切り方は, 先頭の始まりの番号を除いた後の最初の終わりの
+    # 番号 (GPT-2 の形で始まりと終わりの番号が同じでも空の文にはならない.
+    # BERT の形では [SEP])
     words = tokenizer(CAPTIONS[0], add_special_tokens=False)["input_ids"]
     other = tokenizer(CAPTIONS[2], add_special_tokens=False)["input_ids"]
     made = np.array([[*prefix, *words, eos, *other]])
@@ -421,7 +519,7 @@ def test_image_caption_eos_from_state(tmp_path: Path, offline: Any) -> None:
     ----------
     None
     """
-    # BERT の形で, 手順の設定に eos を書かない
+    # BERT の形で, 手順の設定に eos の無い推論パッケージ
     transformers = offline
     saved = tmp_path / "tiny-vit-bert"
     save_vit_bert(transformers, saved)
@@ -449,7 +547,7 @@ def test_image_caption_eos_from_state(tmp_path: Path, offline: Any) -> None:
     )
     bundle = load_bundle(path)
 
-    # [CLS] を除き, [SEP] から後ろは文に入れない
+    # [CLS] を除き, [SEP] から後ろを切った文
     tokenizer = transformers.AutoTokenizer.from_pretrained(saved)
     words = tokenizer(CAPTIONS[3], add_special_tokens=False)["input_ids"]
     tail = tokenizer(CAPTIONS[4], add_special_tokens=False)["input_ids"]
@@ -458,5 +556,37 @@ def test_image_caption_eos_from_state(tmp_path: Path, offline: Any) -> None:
     assert columns["prediction"] == [
         tokenizer.decode(words, skip_special_tokens=True).strip()
     ]
-    assert isinstance(columns["tokens"][0], str)
+    assert columns["tokens"] == [" ".join(str(v) for v in made[0])]
     assert pd.Series(columns["prediction"]).str.len().gt(0).all()
+
+
+def test_image_processor_note_from_hub() -> None:
+    """
+    Hugging Face の名前と revision で読む image processor の注意書きが,
+    画像の言い方で名前と revision を書くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 音声の feature extractor の入力と並べても, それぞれの言い方
+    notes = source_notes([
+        {"name": "pixel_values",
+         "image_processor": {"model": "org/vit", "revision": "a" * 40}},
+        {"name": "input_values",
+         "feature_extractor": {"model": "org/w2v", "revision": None}},
+    ])
+    assert notes == [
+        "画像は既製のモデルの image processor (org/vit、revision "
+        f"{'a' * 40}) でモデルに渡す画素の値にします。推論には transformers"
+        " と、この image processor のファイル (手元のキャッシュかネットワーク)"
+        " が要ります。",
+        "音声は既製のモデルの feature extractor (org/w2v、revision 既定の"
+        "ブランチ) で特徴を取り出します。推論には transformers と、この "
+        "feature extractor のファイル (手元のキャッシュかネットワーク) が"
+        "要ります。",
+    ]

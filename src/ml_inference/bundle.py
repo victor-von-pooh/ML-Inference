@@ -79,14 +79,14 @@ SOURCE_NOTES = {
         "feature extractor"
     ),
     "image_processor": (
-        "画像は既製のモデルの image processor", "pixel_values にします",
+        "画像は既製のモデルの image processor", "モデルに渡す画素の値にします",
         "image processor"
     ),
 }
 
 # 1 件の配列の行を入力ごとに分けるデータセットの, データの種類の呼び方
 # (エラーの文に使う)
-ROW_KIND_NAMES = {"text": "文", "audio": "音声", "image": "画像"}
+ROW_KIND_NAMES = {"text": "文", "audio": "音声"}
 
 # 群分けの推論パッケージのバージョン (列の符号化か, 既製のモデルの埋め込み. 後ろの 2 つは群の
 # 中心から遠い行の上限を持つバージョン)
