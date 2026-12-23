@@ -2,12 +2,19 @@
 文を出す課題のための, 決まった番号から始める手順, 既製の tokenizer で文に
 戻す処理, 文の 1 件ごとの数のテスト
 """
+from pathlib import Path
+
 import numpy as np
+import pandas as pd
 import pytest
 import torch
+import yaml
+from conftest import save_weights
+from ml_eda import export_dataset, load_data, textunits
 
 from ml_inference import (
-    fixed_start, make_generator, run_procedure, text_errors, text_rivals
+    fixed_start, load_bundle, make_bundle, make_generator, predict,
+    run_procedure, text_errors, text_rivals
 )
 from ml_inference.scores import edit_distance
 from ml_inference.texts import pretrained_text
@@ -280,10 +287,10 @@ def test_suppress_combined_and_scalars() -> None:
     assert type(text_rivals(np.array(["a", "a"]))) is str
 
 
-def test_audio_text_start_and_decode(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_prepend_start_and_decode(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    文でないデータセットでは始まりの番号から生成を始め, 正解の文の手順の
-    tokenizer で文に戻すことを確かめる関数
+    文を出す側の入力 (ほかにデータの入力がある state) は始まりの番号から
+    生成を始め, 正解の文の手順の tokenizer で文に戻すことを確かめる関数
 
     Returns
     ----------
@@ -295,7 +302,8 @@ def test_audio_text_start_and_decode(monkeypatch: pytest.MonkeyPatch) -> None:
     from ml_inference.predict import step_placeholder
     from ml_inference.texts import target_texts, target_tokenizer_step
 
-    bundle = SimpleNamespace(kind="audio")
+    # データの種類は見ない (音声でも文でも同じ)
+    bundle = SimpleNamespace(kind="audio", state_start="prepend")
     procedure = {"name": "greedy", "steps": 3, "seed": 0}
     state = step_placeholder(
         bundle, {"source": "state", "prepend": [7, 8]}, {}, 2, procedure
@@ -305,6 +313,19 @@ def test_audio_text_start_and_decode(monkeypatch: pytest.MonkeyPatch) -> None:
         step_placeholder(
             bundle, {"source": "state", "prepend": []}, {}, 2, procedure
         )
+    items = {"items": np.array([[3, 4], [5, 6]])}
+    bundle = SimpleNamespace(kind="text", state_start="prepend")
+    state = step_placeholder(
+        bundle, {"source": "state", "prepend": [7]}, items, 2, procedure
+    )
+    assert state.tolist() == [[7], [7]]
+
+    # 続きを書く state は渡した番号の並びに始まりの番号を足したもの
+    bundle = SimpleNamespace(kind="text", state_start="items")
+    state = step_placeholder(
+        bundle, {"source": "state", "prepend": [7]}, items, 2, procedure
+    )
+    assert state.tolist() == [[7, 3, 4], [7, 5, 6]]
 
     # 手順の状態の言語と課題で tokenizer を読み, 始まりの番号と終わりの
     # 番号から後ろを除いて文に戻す
@@ -327,3 +348,261 @@ def test_audio_text_start_and_decode(monkeypatch: pytest.MonkeyPatch) -> None:
                                 "task": "transcribe"})]
     assert target_tokenizer_step({"target_steps": [{"op": "x"}]}) is None
     assert target_tokenizer_step({}) is None
+
+
+def test_decode_text_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    出した番号を, 続きならレシピの語彙, 他は正解の文の tokenizer で文に
+    戻し, 文を出す側の入力から出した並びは入力の語彙で戻さないことを
+    確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    from types import SimpleNamespace
+
+    import ml_eda
+    from ml_inference.predict import decode_text
+
+    monkeypatch.setattr(
+        ml_eda, "target_tokenizer", lambda model, revision, params: (
+            FakeTokenizer()
+        )
+    )
+    vocabulary = {"op": "vocabulary", "unit": "char", "length": 3,
+                  "state": {"vocabulary": ["<pad>", "<unk>", "x", "y"]}}
+    target = {"op": "pretrained_tokenizer", "model": "m",
+              "state": {"model": "m", "revision": None}}
+    procedure = {"name": "greedy", "steps": 1, "seed": 0}
+    plan = {"ids": {"source": "state", "prepend": []}}
+
+    def stub(start: object, recipe: dict) -> SimpleNamespace:
+        return SimpleNamespace(
+            state_start=start, procedure=None if start is None else procedure,
+            input_plan=lambda: plan, dataset=SimpleNamespace(recipe=recipe)
+        )
+
+    outputs = np.array([[2, 3, 2]])
+    both = {"item_steps": [vocabulary], "target_steps": [target]}
+
+    # 手順の無いものは正解の文の tokenizer を先に, 続きは語彙だけ
+    assert decode_text(stub(None, both), outputs)["prediction"] == ["bcb"]
+    assert decode_text(stub("items", both), outputs)["prediction"] == [
+        "xyx"
+    ]
+    assert decode_text(stub(None, {"item_steps": [vocabulary]}), outputs)[
+        "prediction"
+    ] == ["xyx"]
+
+    # 文を出す側の入力から出した並びは, 正解の文の手順が無ければ番号のまま
+    assert decode_text(stub("prepend", both), outputs)["prediction"] == [
+        "bcb"
+    ]
+    assert decode_text(
+        stub("prepend", {"item_steps": [vocabulary]}), outputs
+    )["prediction"] == ["2 3 2"]
+
+
+# 小さな文から文のモデルの語彙 (0 は始まり, 1 は埋め草, 2 は終わり)
+PAIR_VOCAB = {
+    "<s>": 0, "<pad>": 1, "</s>": 2, "<unk>": 3,
+    "good": 4, "morning": 5, "cat": 6, "thank": 7, "you": 8,
+}
+
+# 文から文のデータセットの入力の文と正解の文
+PAIRS = [
+    ("good morning", "morning good"), ("cat", "cat cat"),
+    ("thank you", "you thank"), ("good cat", "cat good"),
+] * 3
+
+
+def save_tiny_pair_model(root: Path) -> Path:
+    """
+    層を 1 つにした BART と語だけの tokenizer を手元に保存する関数
+    (ネットワークを使わない)
+
+    Parameters
+    ----------
+    root: Path
+        保存先の親のディレクトリ
+
+    Returns
+    ----------
+    saved: Path
+        モデルと tokenizer を保存したディレクトリ
+    """
+    # 前後に始まりと終わりの番号を足す tokenizer と, 乱数の重みの BART
+    import transformers
+    from tokenizers import Tokenizer, models, pre_tokenizers, processors
+
+    core = Tokenizer(models.WordLevel(dict(PAIR_VOCAB), unk_token="<unk>"))
+    core.pre_tokenizer = pre_tokenizers.Whitespace()
+    core.post_processor = processors.TemplateProcessing(
+        single="<s> $A </s>", special_tokens=[("<s>", 0), ("</s>", 2)]
+    )
+    saved = root / "tiny-bart"
+    transformers.PreTrainedTokenizerFast(
+        tokenizer_object=core, bos_token="<s>", pad_token="<pad>",
+        eos_token="</s>", unk_token="<unk>"
+    ).save_pretrained(saved)
+    config = transformers.BartConfig(
+        vocab_size=len(PAIR_VOCAB), d_model=16, encoder_layers=1,
+        decoder_layers=1, encoder_attention_heads=1,
+        decoder_attention_heads=1, encoder_ffn_dim=16, decoder_ffn_dim=16,
+        max_position_embeddings=32, pad_token_id=1, bos_token_id=0,
+        eos_token_id=2, decoder_start_token_id=0, init_std=0.5,
+    )
+    # 始まり, 埋め草, 語彙に無い語は出さない (乱数の重みでも, 入力の文
+    # ごとに違う語を出す)
+    torch.manual_seed(3)
+    model = transformers.BartForConditionalGeneration(config)
+    model.final_logits_bias[0, [0, 1, 3]] = -1e4
+    model.save_pretrained(saved)
+
+    return saved
+
+
+def pair_spec(saved: Path, length: int, target: int) -> dict:
+    """
+    文と注意のマスクを受け, 文を出す側の番号の並びから次の番号の logits
+    を出す文から文のモデルの定義を返す関数
+
+    Parameters
+    ----------
+    saved: Path
+        既製のモデルのディレクトリ
+    length: int
+        入力の文の番号の並びの長さ
+    target: int
+        正解の文の番号の並びの長さ
+
+    Returns
+    ----------
+    spec: dict
+        モデルの定義 (ML-ModelControl の形)
+    """
+    # 既製の文から文のモデルの logits をそのまま出す
+    spec = {
+        "format_version": 1,
+        "inputs": {
+            "input_ids": {"shape": [2, length], "dtype": "int64"},
+            "attention_mask": {"shape": [2, length], "dtype": "int64"},
+            "decoder_input_ids": {"shape": [2, target], "dtype": "int64"},
+        },
+        "nodes": {"seq2seq": {
+            "unit": "hf.AutoModelForSeq2SeqLM",
+            "params": {"model_name": str(saved)},
+            "inputs": {"input_ids": "input_ids",
+                       "attention_mask": "attention_mask",
+                       "decoder_input_ids": "decoder_input_ids"},
+        }},
+        "outputs": {"logits": "seq2seq:logits"},
+    }
+
+    return spec
+
+
+def test_text_to_text_bundle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    文のデータセットで, 文を出す側の入力 (source が state) を別に持つ
+    推論パッケージが, 始まりの番号から文を生成し, 正解の文の tokenizer で
+    文に戻すことを確かめる関数 (transformers が無ければ飛ばす.
+    ネットワークを使わない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    # 手元に保存した小さな BART で, 入力の文と正解の文を番号にする
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    pytest.importorskip("transformers")
+    monkeypatch.setattr(textunits, "PRETRAINED_CACHE", {})
+    saved = save_tiny_pair_model(tmp_path)
+    source = tmp_path / "pairs.csv"
+    pd.DataFrame(PAIRS, columns=["text", "translation"]).to_csv(
+        source, index=False
+    )
+    recipe = {
+        "format_version": 1, "target": "translation", "task": "none",
+        "steps": [],
+        "item_steps": [{"op": "pretrained_tokenizer", "model": str(saved),
+                        "length": 6}],
+        "target_steps": [{"op": "pretrained_tokenizer",
+                          "model": str(saved), "length": 6}],
+        "split": {"method": "random", "valid": 0.25, "test": 0.0, "seed": 0},
+    }
+    dataset = tmp_path / "dataset"
+    export_dataset(load_data(source, text_column="text"), recipe, dataset)
+    written = yaml.safe_load((dataset / "recipe.yaml").read_text("utf-8"))
+    state = written["target_steps"][-1]["state"]
+    assert state["prefix"] == [0] and state["eos"] == 2
+
+    # 入力の文は 2 つの入力に, 文を出す側の入力は始まりの番号から
+    spec = pair_spec(saved, 6, 6)
+    weights = save_weights(spec, tmp_path / "w.pt")
+    path = tmp_path / "bundle"
+    inputs = {
+        "input_ids": {"source": "items", "row": 0},
+        "attention_mask": {"source": "items", "row": 1},
+        "decoder_input_ids": {"source": "state",
+                              "prepend": list(state["prefix"])},
+    }
+    make_bundle(
+        path, spec, dataset, weights, form="text", role="predict",
+        inputs=inputs, pretrained={},
+        procedure={"name": "greedy", "steps": 4, "seed": 0,
+                   "options": {"eos": 2}}
+    )
+    bundle = load_bundle(path)
+    assert bundle.kind == "text" and bundle.state_start == "prepend"
+
+    # 手で始まりの番号から 1 つずつ足した並び (全ての件が終わりの番号を
+    # 出したら止める) と同じで, 始まりの番号は文に残さない
+    frame = pd.DataFrame({"text": ["good morning", "cat"]})
+    result = predict(path, frame)
+    items = np.stack(
+        [bundle.dataset.transform_item(t) for t in frame["text"]]
+    )
+    model = bundle.model()
+    state_ids = torch.zeros((2, 1), dtype=torch.long)
+    with torch.no_grad():
+        for _ in range(4):
+            logits = model(
+                torch.from_numpy(items[:, 0]), torch.from_numpy(items[:, 1]),
+                state_ids
+            )
+            step = logits[:, -1].argmax(dim=1, keepdim=True)
+            state_ids = torch.cat([state_ids, step], dim=1)
+            if bool((state_ids[:, 1:] == 2).any(dim=1).all()):
+                break
+    rows = [[int(v) for v in row] for row in state_ids]
+    expected_tokens = [" ".join(str(v) for v in row) for row in rows]
+    words = {v: k for k, v in PAIR_VOCAB.items()}
+    expected = []
+    for row in rows:
+        body = row[1:]
+        body = body[:body.index(2)] if 2 in body else body
+        expected.append(" ".join(
+            words[v] for v in body if v not in (0, 1, 2)
+        ))
+    assert result["tokens"].tolist() == expected_tokens
+    assert result["prediction"].tolist() == expected
+    assert len(set(expected)) == 2
+
+    # 始まりの番号が無ければ読み込みで止める
+    file = path / "inference.yaml"
+    info = yaml.safe_load(file.read_text("utf-8"))
+    info["inputs"]["decoder_input_ids"]["prepend"] = []
+    file.write_text(yaml.safe_dump(info, allow_unicode=True), "utf-8")
+    with pytest.raises(ValueError, match="prepend"):
+        load_bundle(path)

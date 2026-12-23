@@ -1173,13 +1173,15 @@ def step_placeholder(
     ----------
     tensor: torch.Tensor
         時刻は (件数,) の 0. 中身は, 雑音から始まる手順なら 1 件の形の 0
-        (雑音は推論のときに引く), 渡した中身から始まる手順なら items の
+        (雑音は推論のときに引く). 番号の並びから始まる手順では, ほかに
+        データの入力があれば始まりの番号 (prepend) だけ, 無ければ items の
         番号の並び (prepend を足したもの)
 
     Raises
     ----------
     ValueError
-        渡した中身から始まる手順で items が無い場合
+        始まりの番号から始める入力に prepend が無い場合, 続きを書く手順で
+        items が無い場合
     """
     # 時刻は手順が渡すので保存場所だけ
     if item["source"] == "time" or procedure is None:
@@ -1190,18 +1192,19 @@ def step_placeholder(
         tensor = torch.zeros((count, *shape))
         return tensor
 
-    # 文のデータセットでなければ, 決まった始まりの番号から (音声を条件に
-    # 文を生成するときの, 既製のモデルの言語と課題の番号など)
-    if bundle.kind != "text":
+    # 文を出す側の入力 (ほかにデータの入力がある) は, 決まった始まりの
+    # 番号から (音声や文を条件に文を生成するときの, 既製のモデルの始まりの
+    # 番号など. データの種類は問わない)
+    if bundle.state_start == "prepend":
         if not item["prepend"]:
             raise ValueError(
-                f"手順 {procedure['name']} を文でないデータセットで使うには、"
-                "source が state の入力に始まりの番号 (prepend) が必要です。"
+                f"手順 {procedure['name']} は、state の入力に始まりの番号 "
+                "(prepend) が必要です。"
             )
         tensor = fixed_start(item["prepend"], count)
         return tensor
 
-    # 文の手順は渡した番号の並びから
+    # state の入力がデータの入力そのものなら, 渡した番号の並びの続き
     if "items" not in sources:
         raise ValueError(
             f"手順 {procedure['name']} は始まりの番号の並び (items) が必要です。"
@@ -1875,8 +1878,8 @@ def decode_text(bundle: Bundle, outputs: np.ndarray) -> dict:
     Returns
     ----------
     columns: dict
-        prediction (文. レシピに語彙が無ければ番号) と tokens (番号を
-        空白でつないだ文字) の列
+        prediction (文. 戻す語彙と tokenizer が無ければ番号) と tokens
+        (番号を空白でつないだ文字) の列
 
     Raises
     ----------
@@ -1894,17 +1897,19 @@ def decode_text(bundle: Bundle, outputs: np.ndarray) -> dict:
     rows = [[int(v) for v in row] for row in outputs]
     tokens = [" ".join(str(v) for v in row) for row in rows]
 
-    # 番号はレシピの語彙で文に. 文でないデータセットで正解の文の手順が
-    # あれば, その既製の tokenizer で文に (どちらも無ければ番号のまま. 文の
-    # データセットの並びは渡した文の番号も含むため)
+    # 渡した番号の並びの続きはレシピの語彙で文に. 他は正解の文の手順が
+    # あれば, その既製の tokenizer で文に. 無ければレシピの語彙で文に.
+    # ただし文を出す側の入力から出した並びは正解の文の番号なので, 入力の
+    # 語彙では戻さない (戻せなければ番号のまま)
     decoding, prepend, eos = text_settings(bundle)
+    start = bundle.state_start
     step = target_tokenizer_step(bundle.dataset.recipe or {}) if (
-        bundle.kind != "text"
+        start != "items"
     ) else None
-    if decoding is not None:
-        texts = [ids_to_text(row, decoding, prepend, eos) for row in rows]
-    elif step is not None:
+    if step is not None:
         texts = target_texts(rows, step, prepend, eos)
+    elif decoding is not None and start != "prepend":
+        texts = [ids_to_text(row, decoding, prepend, eos) for row in rows]
     else:
         texts = tokens
     columns = {"prediction": texts, "tokens": tokens}
@@ -2119,10 +2124,8 @@ def predict(
     sources: dict = {}
     reasons = [""] * count
     plan = {item["source"] for item in bundle.input_plan().values()}
-    if "state" in plan and bundle.procedure and get_procedure(
-        str(bundle.procedure["name"])
-    ).start == "given" and bundle.kind == "text":
-        # 文の手順の始まりは渡した番号の並び
+    if bundle.state_start == "items":
+        # 続きを書く手順の始まりは渡した番号の並び
         plan.add("items")
     learned = None
     if "features" in plan:

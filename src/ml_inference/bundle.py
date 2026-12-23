@@ -767,6 +767,45 @@ class Bundle:
 
         return plan
 
+    @property
+    def state_start(self) -> Optional[str]:
+        """
+        番号の並びから始まる手順で, source が state の入力を何から始めるかを
+        返す関数
+
+        データセットの種類ではなく入力の出どころで決める. state の入力の
+        ほかにデータの入力 (features, items) があれば, モデルはデータを
+        条件として受け, 文を出す側の入力を別に持つ (encoder-decoder の
+        decoder_input_ids など). このときは始まりの番号 (prepend) だけから
+        生成する. 無ければ state の入力がデータの入力そのもので, 渡した
+        番号の並びの続きを書く (文の続きを書くモデル). データの入力を
+        受けながら続きを書くモデル (attention_mask を items で受ける
+        CausalLM など) は, この見分け方では表せない
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        start: Optional[str]
+            prepend (始まりの番号から), items (渡した番号の並びの続き).
+            番号の並びから始まる手順でなければ None
+        """
+        # 手順が無いか, 雑音から始まる手順なら決めない
+        procedure = self.procedure
+        if not procedure or get_procedure(
+            str(procedure["name"])
+        ).start != "given":
+            return None
+        others = [
+            item for item in self.input_plan().values()
+            if item["source"] not in NOISE_SOURCES
+        ]
+        start = "prepend" if others else "items"
+
+        return start
+
     def require_column(self, what: str) -> None:
         """
         列の出力 (クラスか値) の推論パッケージでなければエラーにする関数
@@ -1922,18 +1961,25 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
             f"出力の形 {form} は {bundle.task or 'タスクの無い'} の"
             f"データセットに使えません ({'、'.join(FORM_TASKS[form])} だけ)。"
         )
+    # 番号の並びから始まる手順は, 文を出す側の入力なら始まりの番号が要り,
+    # 渡した並びの続きを書くなら文のデータセットが要る
     procedure = info.get("procedure")
     started = any(
         item["source"] == "state" and item["prepend"]
         for item in bundle.input_plan().values()
     )
-    if procedure and get_procedure(str(procedure["name"])).start == (
-        "given"
-    ) and bundle.kind != "text" and not started:
+    if bundle.state_start == "prepend" and not started:
         raise ValueError(
-            f"手順 {procedure['name']} は番号の並びから始めるので、文でない"
-            f"データセット (今は {bundle.kind}) では、source が state の入力に"
-            "始まりの番号 (prepend) が必要です。"
+            f"手順 {procedure['name']} でデータを条件に文を出すには、source が"
+            " state の入力に始まりの番号 (prepend) が必要です。"
+        )
+    if bundle.state_start == "items" and bundle.kind != "text":
+        raise ValueError(
+            f"手順 {procedure['name']} で source が state の入力だけを持つ"
+            "推論パッケージは、渡した文の続きを書くので、文のデータセット"
+            f"だけに使えます (今は {bundle.kind})。データを条件に文を出すには、"
+            "データの入力を足し、state の入力に始まりの番号 (prepend) を"
+            "書いてください。"
         )
     check_items_bundle(bundle)
     check_ready_spec(bundle)
