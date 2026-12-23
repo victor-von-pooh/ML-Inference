@@ -155,7 +155,98 @@ def test_suppress_in_bundle() -> None:
         ]
 
     assert errors([1, 2]) == []
+    procedure = {"name": "greedy", "steps": 3, "seed": 0,
+                 "options": {"eos": 2, "suppress": [1, 2],
+                             "begin_suppress": [2, "x"]}}
+    found = check_procedure(procedure, {})
+    assert any("終わりの番号 (eos)" in error for error in found)
+    assert any("begin_suppress" in error for error in found)
     for wrong in ([-1], [1.0], [True], "1", 3):
         assert errors(wrong) == [
             "procedure.options.suppress は 0 以上の整数の並びにしてください。"
         ]
+
+
+def test_suppress_every_step() -> None:
+    """
+    選ばない番号が全ての回で効き, 最初の 1 つでだけ選ばない番号は最初の
+    回にだけ効くことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    state = fixed_start([0], 1)
+    # 1 と 3 はどの回でも選ばないので, 0 → 2 → (3 の代わりに 0) と進む
+    out = run_procedure(
+        "greedy", counting_model, state, 3, make_generator(0),
+        suppress=[1, 3]
+    )
+    assert out.tolist() == [[0, 0, 0, 0]]
+    # 最初の回だけ 1 を選ばない. 2 回目からは 1 を選べる
+    out = run_procedure(
+        "greedy", counting_model, state, 2, make_generator(0),
+        begin_suppress=[1]
+    )
+    assert out[0, 1].item() != 1
+    assert out[0, 2].item() == out[0, 1].item() + 1
+
+
+def test_suppress_errors() -> None:
+    """
+    選ばない番号の誤った渡し方を止め, 配列や tensor は受けることを確かめる
+    関数
+
+    Returns
+    ----------
+    None
+    """
+    from ml_inference.procedures import suppressed
+
+    logits = torch.zeros(2, 4)
+    # 終わりの番号は選ばない番号に入れられない
+    with pytest.raises(ValueError):
+        suppressed(logits, [1, 3], eos=3)
+    # 全ての番号を選ばないと選べる番号が無い
+    with pytest.raises(ValueError):
+        suppressed(logits, [0, 1, 2, 3])
+    for wrong in ([True], [1.5], "1", 3):
+        with pytest.raises(ValueError):
+            suppressed(logits, wrong)
+    # numpy の配列と tensor も受け, 負の番号と語彙の外の番号は無視する
+    for ids in (np.array([1, -1, 9]), torch.tensor([1]), [np.int64(1)]):
+        masked = suppressed(logits, ids)
+        assert torch.isinf(masked[:, 1]).all()
+        assert not torch.isinf(masked[:, [0, 2, 3]]).any()
+    # 元の logits は変えない
+    assert not torch.isinf(logits).any()
+    # 3 次元の logits は最後の位置を使ってから選ばない番号を掛ける
+    state = fixed_start([2], 1)
+
+    def sequence_model(state: torch.Tensor) -> torch.Tensor:
+        return counting_model(state).unsqueeze(1).repeat(1, 2, 1)
+
+    out = run_procedure(
+        "greedy", sequence_model, state, 1, make_generator(0), suppress=[3]
+    )
+    assert out[0, -1].item() != 3
+
+
+def test_text_value_errors() -> None:
+    """
+    文でない値を黙って文字にしないことと, 配列も受けることを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    for wrong in ([None], [float("nan")], [1]):
+        with pytest.raises(ValueError):
+            text_errors(wrong, ["a"])
+    errors, _ = text_errors(np.array(["ab"]), np.array(["ac"]))
+    assert errors.tolist() == [1.0]
+    assert text_rivals(np.array(["a", "b", "b"])) == "b"
+    with pytest.raises(ValueError):
+        text_rivals(np.array([], dtype=str))
+    with pytest.raises(ValueError):
+        pretrained_text([0, 1], FakeTokenizer(), start=-1)

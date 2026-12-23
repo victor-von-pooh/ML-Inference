@@ -262,7 +262,9 @@ def pretrained_text(
         前後の空白を除いた文 (特別な番号は除く)
     """
     # 始まりの番号を除き, 終わりの番号から後ろを切る
-    kept = [int(v) for v in ids[start:]]
+    if isinstance(start, bool) or not isinstance(start, int) or start < 0:
+        raise ValueError("始まりの番号の数 start は 0 以上の整数にしてください。")
+    kept = [int(v) for v in list(ids)[start:]]
     if eos is not None and int(eos) in kept:
         kept = kept[:kept.index(int(eos))]
     text = str(tokenizer.decode(kept, skip_special_tokens=True)).strip()

@@ -337,15 +337,22 @@ def text_errors(
     lengths: np.ndarray
         (件数,) の正解の文字の数 (float64)
     """
+    predictions, targets = list(predictions), list(targets)
     if len(predictions) != len(targets):
         raise ValueError(
             f"予測の文 ({len(predictions)} 件) と正解の文 ({len(targets)} 件)"
             " の件数を同じにしてください。"
         )
+    # 文でない値 (None, NaN など) は黙って文字にせずに止める
+    if not all(isinstance(v, str) for v in [*predictions, *targets]):
+        raise ValueError(
+            "予測と正解は文 (str) で渡してください (None や欠損は、数える前に"
+            "除くか空の文にしてください)。"
+        )
     errors = np.array([
-        edit_distance(str(p), str(t)) for p, t in zip(predictions, targets)
+        edit_distance(p, t) for p, t in zip(predictions, targets)
     ], dtype=np.float64)
-    lengths = np.array([len(str(t)) for t in targets], dtype=np.float64)
+    lengths = np.array([len(t) for t in targets], dtype=np.float64)
 
     return errors, lengths
 
@@ -364,10 +371,11 @@ def text_rivals(targets: Sequence[str]) -> str:
     answer: str
         最も多い正解の文 (同じ数なら先に出た文. どれも 1 回なら最初の文)
     """
-    if not targets:
+    if len(targets) == 0:
         raise ValueError("学習用の分割に件が無いので、相手を決められません。")
-    counts = Counter(str(t) for t in targets)
+    texts = [str(t) for t in targets]
+    counts = Counter(texts)
     top = max(counts.values())
-    answer = next(str(t) for t in targets if counts[str(t)] == top)
+    answer = next(t for t in texts if counts[t] == top)
 
     return answer

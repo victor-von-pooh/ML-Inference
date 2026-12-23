@@ -2085,7 +2085,7 @@ def test_procedure_options() -> None:
                      "beta_end": 0.02, "eta": 0.0},
     }
     assert procedure_options("greedy") == {
-        "names": ["eos", "suppress"], "defaults": {}
+        "names": ["eos", "suppress", "begin_suppress"], "defaults": {}
     }
     assert procedure_options("sample")["defaults"] == {"temperature": 1.0}
 

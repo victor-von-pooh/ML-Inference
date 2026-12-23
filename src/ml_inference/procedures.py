@@ -7,6 +7,7 @@ PyTorch だけを使う純粋な関数で, 推論の推論パッケージ, ML-ED
 from dataclasses import dataclass
 import inspect
 import math
+import operator
 from typing import Any, Callable, Optional
 
 import torch
@@ -239,6 +240,38 @@ def euler(
     return x
 
 
+def token_ids(ids: Any) -> Optional[list[int]]:
+    """
+    番号の並びを int の list にする関数
+
+    Parameters
+    ----------
+    ids: Any
+        番号の並び (list, tuple, numpy の配列, 1 次元の tensor. 要素は
+        整数. 真偽値は受けない)
+
+    Returns
+    ----------
+    values: Optional[list[int]]
+        int の list (並びでないか, 整数でない要素があれば None)
+    """
+    if isinstance(ids, torch.Tensor):
+        ids = ids.tolist()
+    if isinstance(ids, (str, bytes, dict)) or not hasattr(ids, "__iter__"):
+        return None
+    values = []
+    for value in ids:
+        dtype = str(getattr(value, "dtype", ""))
+        if isinstance(value, bool) or dtype == "bool":
+            return None
+        try:
+            values.append(operator.index(value))
+        except TypeError:
+            return None
+
+    return values
+
+
 def fixed_start(ids: Any, count: int) -> torch.Tensor:
     """
     決まった始まりの番号を, 件数の分だけ並べる関数
@@ -256,14 +289,13 @@ def fixed_start(ids: Any, count: int) -> torch.Tensor:
     Returns
     ----------
     state: torch.Tensor
-        (件数, 始まりの番号の数) の番号の並び (int64)
+        (件数, 始まりの番号の数) の番号の並び (int64. cpu に置くので,
+        モデルが別の機器にあれば呼ぶ側が移す)
     """
-    # 番号は 0 以上の整数だけ (真偽値と小数は受けない)
-    values = list(ids) if isinstance(ids, (list, tuple)) else None
-    if not values or not all(
-        isinstance(v, int) and not isinstance(v, bool) and v >= 0
-        for v in values
-    ):
+    # 番号は 0 以上の整数だけ (真偽値と小数は受けない. numpy の整数は
+    # 受ける)
+    values = token_ids(ids)
+    if not values or min(values) < 0:
         raise ValueError(
             "始まりの番号は 0 以上の整数を 1 つ以上並べてください。"
         )
@@ -274,7 +306,9 @@ def fixed_start(ids: Any, count: int) -> torch.Tensor:
     return state
 
 
-def suppressed(logits: torch.Tensor, suppress: Any) -> torch.Tensor:
+def suppressed(
+    logits: torch.Tensor, suppress: Any, eos: Any = None
+) -> torch.Tensor:
     """
     選ばない番号の logits を -inf にする関数
 
@@ -283,17 +317,33 @@ def suppressed(logits: torch.Tensor, suppress: Any) -> torch.Tensor:
     logits: torch.Tensor
         (件数, 語彙) の logits
     suppress: Any
-        選ばない番号の並び (None なら何もしない. 語彙の外の番号は無視)
+        選ばない番号の並び (None か空なら何もしない. 語彙の外の番号と負の
+        番号は無視)
+    eos: Any = None
+        終わりの番号 (選ばない番号に入っていればエラー. 入れると文が
+        終わらないため)
 
     Returns
     ----------
     masked: torch.Tensor
         選ばない番号を -inf にした logits (元の tensor は変えない)
     """
-    if not suppress:
+    if suppress is None:
         return logits
+    values = token_ids(suppress)
+    if values is None:
+        raise ValueError("選ばない番号は整数の並びにしてください。")
+    if not values:
+        return logits
+    if eos is not None and int(eos) in values:
+        raise ValueError(
+            "終わりの番号は選ばない番号に入れないでください (文が終わらなく"
+            "なります)。"
+        )
     width = logits.shape[-1]
-    kept = [int(v) for v in suppress if 0 <= int(v) < width]
+    kept = sorted({v for v in values if 0 <= v < width})
+    if len(kept) == width:
+        raise ValueError("選ばない番号が語彙の全てなので、選べる番号がありません。")
     masked = logits.clone()
     masked[:, kept] = float("-inf")
 
@@ -364,7 +414,8 @@ def extend_tokens(
 
 def greedy(
     model: Callable[..., torch.Tensor], state: torch.Tensor, steps: int,
-    generator: torch.Generator, eos: Any = None, suppress: Any = None
+    generator: torch.Generator, eos: Any = None, suppress: Any = None,
+    begin_suppress: Any = None
 ) -> torch.Tensor:
     """
     毎回最も確率の高い番号を足して, 文の番号の並びを作る関数
@@ -382,7 +433,10 @@ def greedy(
     eos: Any = None
         終わりの番号 (全ての件が出したら止める)
     suppress: Any = None
-        選ばない番号の並び (既製のモデルが生成で出さない番号など)
+        選ばない番号の並び (既製のモデルの generate が選ばない番号など)
+    begin_suppress: Any = None
+        最初に足す 1 つでだけ選ばない番号の並び (既製のモデルの generate
+        が最初の 1 語でだけ選ばない空白や終わりの番号など)
 
     Returns
     ----------
@@ -393,10 +447,11 @@ def greedy(
     if steps < 1:
         raise ValueError("greedy の回数は 1 以上にしてください。")
     done = torch.zeros(len(state), dtype=torch.bool, device=state.device)
-    for _ in range(steps):
-        chosen = suppressed(
-            last_logits(model(state)), suppress
-        ).argmax(dim=-1)
+    for step in range(steps):
+        logits = suppressed(last_logits(model(state)), suppress, eos)
+        if step == 0:
+            logits = suppressed(logits, begin_suppress)
+        chosen = logits.argmax(dim=-1)
         state, done = extend_tokens(state, chosen, done, eos)
         if eos is not None and bool(done.all()):
             break
@@ -407,7 +462,7 @@ def greedy(
 def sample(
     model: Callable[..., torch.Tensor], state: torch.Tensor, steps: int,
     generator: torch.Generator, temperature: float = 1.0, eos: Any = None,
-    suppress: Any = None
+    suppress: Any = None, begin_suppress: Any = None
 ) -> torch.Tensor:
     """
     温度で割った確率から番号を引いて, 文の番号の並びを作る関数
@@ -427,7 +482,10 @@ def sample(
     eos: Any = None
         終わりの番号 (全ての件が出したら止める)
     suppress: Any = None
-        選ばない番号の並び (既製のモデルが生成で出さない番号など)
+        選ばない番号の並び (既製のモデルの generate が選ばない番号など)
+    begin_suppress: Any = None
+        最初に足す 1 つでだけ選ばない番号の並び (既製のモデルの generate
+        が最初の 1 語でだけ選ばない空白や終わりの番号など)
 
     Returns
     ----------
@@ -440,10 +498,12 @@ def sample(
     if not temperature > 0:
         raise ValueError("sample の temperature は 0 より大きくしてください。")
     done = torch.zeros(len(state), dtype=torch.bool, device=state.device)
-    for _ in range(steps):
+    for step in range(steps):
         logits = suppressed(
-            last_logits(model(state)).detach().double().cpu(), suppress
+            last_logits(model(state)).detach().double().cpu(), suppress, eos
         )
+        if step == 0:
+            logits = suppressed(logits, begin_suppress)
         probability = torch.softmax(logits / float(temperature), dim=-1)
         chosen = torch.multinomial(
             probability, 1, generator=generator
