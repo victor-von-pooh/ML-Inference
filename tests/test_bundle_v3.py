@@ -627,7 +627,7 @@ def test_array_decoders() -> None:
 
     # 文は位置ごとに最も大きい番号を空白でつなぐ (語彙が無ければ文も番号)
     stub = SimpleNamespace(
-        form="text", output_kind="logits", procedure=None,
+        form="text", output_kind="logits", procedure=None, kind="text",
         dataset=SimpleNamespace(recipe={})
     )
     tokens = np.zeros((1, 2, 4))
