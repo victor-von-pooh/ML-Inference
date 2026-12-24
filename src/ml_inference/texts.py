@@ -383,6 +383,85 @@ def target_tokenizer_step(recipe: dict) -> Optional[dict]:
     return step
 
 
+def step_tokenizer(step: dict) -> Any:
+    """
+    正解の文の手順と同じ tokenizer を読む関数
+
+    Parameters
+    ----------
+    step: dict
+        正解の文の手順 (target_tokenizer_step の結果)
+
+    Returns
+    ----------
+    tokenizer: Any
+        ML-EDA の target_tokenizer が返す tokenizer (言語と課題があれば
+        先頭の番号を付けたもの)
+    """
+    # tokenizer の読み込みと言語と課題の番号の付け方は ML-EDA と同じにする
+    # (学習のデータセットを書き出したときと同じ番号の付け方にするため).
+    # 言語と課題は当てはめた値. 当てはめた値に無い古いレシピでは手順の引数
+    from ml_eda import target_tokenizer
+
+    state = step["state"]
+    params = {
+        "language": state.get("language", step.get("language")),
+        "task": state.get("task", step.get("task")),
+    }
+    tokenizer = target_tokenizer(state["model"], state.get("revision"), params)
+
+    return tokenizer
+
+
+def truth_texts(texts: list[Any], step: dict) -> list[str]:
+    """
+    正解の文を正解の文の手順で番号にし, 学習のスクリプトと同じ決まりで
+    文に戻す関数
+
+    学習のスクリプト (ML-Quest の出力の部品「文」) は, 書き出した正解の
+    番号の並びを文に戻してから予測と比べる. tokenizer が表せない文字は
+    番号にすると消えるので, 渡したデータの文のまま比べると学習のときと
+    値が変わる. そのため同じ番号の付け方 (ML-EDA の正解の文の手順) で
+    番号にしてから戻す
+
+    Parameters
+    ----------
+    texts: list[Any]
+        正解の文の並び (文でない値は文字にする)
+    step: dict
+        正解の文の手順 (target_tokenizer_step の結果)
+
+    Returns
+    ----------
+    found: list[str]
+        件ごとの戻した文. CTC (state の decoding が ctc) は全ての番号を
+        縮めずに戻し, 他は先頭の始まりの番号 (state の prefix) を除いて
+        終わりの番号 (state の eos) で切ってから戻す
+    """
+    # 番号の付け方は ML-EDA の正解の文の手順と同じ (正解の側の語彙を使う
+    # text_target で渡し, 当てはめた始まりと終わりの番号を前後に足す)
+    state = step["state"]
+    tokenizer = step_tokenizer(step)
+    begin, end = state.get("start"), state.get("end")
+    ctc = state.get("decoding") == "ctc"
+    prefix = list(state.get("prefix") or [])
+    found = []
+    for text in texts:
+        ids = [int(number)
+               for number in tokenizer(text_target=str(text))["input_ids"]]
+        if begin is not None:
+            ids = [int(begin), *ids]
+        if end is not None:
+            ids = [*ids, int(end)]
+        found.append(
+            pretrained_text(ids, tokenizer) if ctc else pretrained_text(
+                ids, tokenizer, start=len(prefix), eos=state.get("eos")
+            )
+        )
+
+    return found
+
+
 def target_texts(
     rows: list[list[int]], step: dict, prepend: list[int], eos: Any,
     blank: Optional[int] = None
@@ -408,16 +487,9 @@ def target_texts(
     texts: list[str]
         件ごとの文
     """
-    # tokenizer の読み込みと言語と課題の番号の付け方は ML-EDA と同じにする
-    # (学習のデータセットを書き出したときと同じ番号の付け方にするため)
-    from ml_eda import target_tokenizer
-
+    # 正解の文の手順と同じ tokenizer で, 始まりの番号を除いて文に
     state = step["state"]
-    params = {
-        "language": state.get("language", step.get("language")),
-        "task": state.get("task", step.get("task")),
-    }
-    tokenizer = target_tokenizer(state["model"], state.get("revision"), params)
+    tokenizer = step_tokenizer(step)
     stop = state.get("eos") if eos is None else eos
     texts = [
         pretrained_text(

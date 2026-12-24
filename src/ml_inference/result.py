@@ -31,6 +31,7 @@ from ml_inference.price import conclude_price
 from ml_inference.ranking import conclude_ranking, request_users
 from ml_inference.search import conclude_search
 from ml_inference.shaped import SHAPED, shaped_sentence
+from ml_inference.truth import TRUTH_METRICS, truth_metric
 from ml_inference.uplift import conclude_uplift
 
 # 結果のファイル (result.yaml) の形のバージョン (入力が書き出したデータセットの
@@ -43,6 +44,9 @@ MIXED_FORMAT_VERSION = 4
 
 # 入力の分割の記録の項目 (dataset と name)
 SPLIT_KEY = "split"
+
+# 文と時間の区間の, 渡したデータの正解と比べた数の項目
+TRUTH_KEY = "truth_metric"
 
 # 列の型を残す結果のバージョン (混ざる列の無い結果)
 COLUMN_TYPES_FORMAT_VERSION = 3
@@ -190,7 +194,9 @@ def infer(
         無ければ None), newest_lag (newest_lag() が返す, 最も新しい値が
         何期前か), added_rows (extend で足した行の数) も. 表を整える手順
         のある推論パッケージで表を整えたときは, shaped (steps, input,
-        rows) も
+        rows) も. データセットから作った文と時間の区間の推論パッケージ
+        では, truth_metric (truth_metric() が返す, 渡したデータの正解と
+        比べた数) も
     """
     # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     if not isinstance(bundle, Bundle):
@@ -226,7 +232,9 @@ def infer(
         return result
 
     # 列の出力でない推論パッケージは, 推論と件数だけ (ランキングの推論パッケージはユーザーの人数,
-    # 群分けの推論パッケージは群の要約, 時間の区間は区間の数とクラスごとの秒の合計も)
+    # 群分けの推論パッケージは群の要約, 時間の区間は区間の数とクラスごとの秒の合計も).
+    # データセットから作った文と時間の区間の推論パッケージは, 渡したデータの
+    # 正解と比べた数も
     if not bundle.column_output:
         if given or decision or forecast:
             bundle.require_column("結論の決め方、意思決定、何期も先の予測")
@@ -244,6 +252,8 @@ def infer(
                if bundle.form == "segments"
                else conclude_outputs(prediction)),
         }
+        if bundle.form in TRUTH_METRICS and bundle.dataset is not None:
+            result[TRUTH_KEY] = truth_metric(bundle, prediction)
         return result
     if k is not None or seen is not None:
         raise ValueError(
