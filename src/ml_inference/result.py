@@ -13,7 +13,9 @@ from ml_eda import Data
 
 from ml_inference.anomaly import conclude_anomaly
 from ml_inference.bundle import Bundle, inside, load_bundle
-from ml_inference.conclude import conclude, conclude_outputs, origin_sentence
+from ml_inference.conclude import (
+    conclude, conclude_outputs, conclude_segments, origin_sentence
+)
 from ml_inference.decision import decide
 from ml_inference.forecast import forecast as forecast_rows
 from ml_inference.future import (
@@ -224,7 +226,7 @@ def infer(
         return result
 
     # 列の出力でない推論パッケージは, 推論と件数だけ (ランキングの推論パッケージはユーザーの人数,
-    # 群分けの推論パッケージは群の要約も)
+    # 群分けの推論パッケージは群の要約, 時間の区間は区間の数とクラスごとの秒の合計も)
     if not bundle.column_output:
         if given or decision or forecast:
             bundle.require_column("結論の決め方、意思決定、何期も先の予測")
@@ -238,6 +240,8 @@ def infer(
             "form": bundle.form,
             **(conclude_ranking(prediction) if bundle.from_rank
                else conclude_groups(bundle, prediction) if bundle.from_group
+               else conclude_segments(prediction, bundle.classes)
+               if bundle.form == "segments"
                else conclude_outputs(prediction)),
         }
         return result

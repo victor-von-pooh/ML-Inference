@@ -35,6 +35,7 @@ from ml_inference.price import predict_price, price_of_bundle
 from ml_inference.ranking import predict_rank, rank_of_bundle
 from ml_inference.ready import folder_options, read_images, weights_file
 from ml_inference.search import predict_search, search_of_bundle
+from ml_inference.segments import segments_from_logits
 from ml_inference.sentences import inner
 from ml_inference.shaped import SHAPED, shape_table, transform_shaped
 from ml_inference.tables import decode_table_rows, table_width
@@ -47,6 +48,10 @@ from ml_inference.weights import weight_licenses
 
 # 予測しなかった行の目印
 OK, SKIPPED = "ok", "skipped"
+
+# 時間の区間の予測の表で, 1 つの区間を 1 行にしたときに足す列 (渡したデータの
+# 件の番号, 区間の始まりと終わりの秒, クラスの名前, 区間の確率の平均)
+SEGMENT_COLUMNS = ("item", "start", "end", "label", "score")
 
 # 予測の値が数でない行の理由
 NOT_FINITE = "予測の値が数ではありません (入力に無限大などが無いか)。"
@@ -1574,7 +1579,7 @@ def decode(bundle: Bundle, outputs: np.ndarray) -> dict:
     columns: dict
         出力の形ごとの列 (分類は prediction, confidence, p:<クラス>, 値は
         prediction, 分布は prediction と q:<水準>, 配列の形は output, 文は
-        prediction, 表は列の符号化の列の名前)
+        prediction, 表は列の符号化の列の名前, 時間の区間は segments)
 
     Raises
     ----------
@@ -1983,6 +1988,96 @@ def decode_class(bundle: Bundle, outputs: np.ndarray) -> dict:
     return columns
 
 
+def decode_segments(bundle: Bundle, outputs: np.ndarray) -> dict:
+    """
+    時間の区間の出力を, 1 件ごとの区間の並びにする関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    outputs: np.ndarray
+        (件数, 刻みの数, クラスの数) の logits
+
+    Returns
+    ----------
+    columns: dict
+        segments (1 件ごとの, start, end, label, score の辞書の並び) の列
+
+    Raises
+    ----------
+    ValueError
+        出力の形がクラスの数と合わない場合
+    """
+    # 出力の設定 (クラス, 1 刻みの秒, 境目, 除く秒) で 1 件ずつ区間に戻す.
+    # 数でない値のある件は空にし, 後で予測しなかった行にする
+    info = bundle.output_info
+    classes = [str(name) for name in info["classes"]]
+    if outputs.ndim != 3 or outputs.shape[2] != len(classes):
+        raise ValueError(
+            "時間の区間の出力は (件数, 刻みの数, クラスの数) にしてください "
+            f"(クラスの数は {len(classes)}、今の形は {tuple(outputs.shape)})。"
+        )
+    columns = {"segments": [
+        segments_from_logits(
+            row, classes, info["step"], info["threshold"],
+            info["min_seconds"]
+        ) if np.isfinite(row).all() else []
+        for row in outputs
+    ]}
+
+    return columns
+
+
+def segment_rows(frame: pd.DataFrame) -> pd.DataFrame:
+    """
+    1 件を 1 行にした時間の区間の予測の表を, 1 つの区間を 1 行にする関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        元の列, status, reason と segments (1 件ごとの区間の並び) の列を
+        持つ表
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        元の列, status, reason と, item (渡したデータの件の番号. 0 から),
+        start, end, label, score の列を持つ, 1 行が 1 つの区間の表. 区間の
+        無い件と予測しなかった件は, 区間の列が空の 1 行にする (件ごとの
+        区間の数を数えられるように)
+    """
+    # 区間の列と同じ名前の元の列は「(入力)」を付けて残す
+    renamed = frame.rename(columns={
+        c: f"{c} (入力)" for c in frame.columns if c in SEGMENT_COLUMNS
+    })
+
+    # 件ごとに区間の数だけ行を並べる (区間が無ければ空の区間の 1 行)
+    positions: list[int] = []
+    found: list[Optional[dict]] = []
+    for position, segments in enumerate(renamed["segments"]):
+        for segment in segments or [None]:
+            positions.append(position)
+            found.append(segment)
+    result = renamed.drop(columns="segments").iloc[positions].reset_index(
+        drop=True
+    )
+    result["item"] = np.asarray(positions, dtype=np.int64)
+    for name in ("start", "end"):
+        result[name] = pd.Series(
+            [np.nan if s is None else s[name] for s in found],
+            dtype="float64"
+        )
+    result["label"] = pd.Series(
+        [None if s is None else s["label"] for s in found], dtype=object
+    )
+    result["score"] = pd.Series(
+        [np.nan if s is None else s["score"] for s in found], dtype="float64"
+    )
+
+    return result
+
+
 # 出力の形ごとの読み方
 DECODERS = {
     "class": decode_class,
@@ -1995,6 +2090,7 @@ DECODERS = {
     "image": decode_array,
     "text": decode_text,
     "table": decode_table,
+    "segments": decode_segments,
 }
 
 
@@ -2043,7 +2139,9 @@ def predict(
         elasticity. 需要の推論パッケージは商品ごとの発注を決める日の行の元の列と
         status, reason, order_date, on_hand, previous_demand, prediction,
         q:<水準>. 検索の推論パッケージは問いと順位ごとの画像の読み込みの表の列と
-        status, reason, rank, item, label, similarity, latency_ms)
+        status, reason, rank, item, label, similarity, latency_ms. 時間の区間の
+        推論パッケージは区間ごとの元の列と status, reason, item, start, end,
+        label, score)
 
     Raises
     ----------
@@ -2169,6 +2267,10 @@ def predict(
     if times is not None:
         result = result.rename(columns={"target_time": "target_time (入力)"})
         result["target_time"] = times
+
+    # 時間の区間は 1 つの区間を 1 行に
+    if bundle.form == "segments":
+        result = segment_rows(result)
     result.attrs["unused_columns"] = unused_columns(
         bundle, list(data.frame.columns)
     )
@@ -2272,7 +2374,7 @@ def attach_columns(
     )
     result["status"] = np.where(keep, OK, SKIPPED)
     result["reason"] = reasons
-    texts = ("output", "tokens") + (
+    texts = ("output", "tokens", "segments") + (
         ("prediction",) if bundle.form in ("class", "text") else ()
     )
     types = table_types(bundle)
@@ -2475,6 +2577,9 @@ def finite_rows(bundle: Bundle, columns: dict) -> np.ndarray:
         )
     elif bundle.form == "text":
         finite = np.ones(len(columns["prediction"]), dtype=bool)
+    elif bundle.form == "segments":
+        # 区間は数でない値の無い件だけから作る (読む前の出力で確認する)
+        finite = np.ones(len(columns["segments"]), dtype=bool)
     elif len(bundle.targets) > 1 and bundle.form in ("value", "position"):
         # 正解の列が複数なら全ての列が数の行 (座標の成分が 1 つでも欠けた
         # 行は予測しなかった行)
@@ -2514,6 +2619,8 @@ def empty_output(bundle: Bundle) -> np.ndarray:
         shape = (0, len(bundle.output_info["quantiles"]))
     elif form in ("point_cloud", "mask"):
         shape = (0, 1, 1)
+    elif form == "segments":
+        shape = (0, 1, len(bundle.classes))
     elif form == "table":
         shape = (0, table_width(bundle.output_info["columns"]))
     elif bundle.embedding_width is not None:
