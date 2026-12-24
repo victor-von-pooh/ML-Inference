@@ -55,8 +55,8 @@ from ml_inference.weights import (
 # した文と, 注意のマスクも書いた音声が当たる. 文の出力に CTC の空白の番号
 # (output.blank) を持つ推論パッケージは, 行を選ぶ入力があってもバージョン 20 で書く.
 # 出力の形が時間の区間 (segments) の推論パッケージは, 行を選ぶ入力があっても
-# バージョン 21 で書く. 出力の形が音声 (audio) の推論パッケージはバージョン 22
-# で書く)
+# バージョン 21 で書く. 出力の形が音声 (audio) の推論パッケージは, 行を選ぶ入力が
+# あってもバージョン 22 で書く)
 BUNDLE_FORMAT_VERSION = 22
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
@@ -134,9 +134,9 @@ UPLIFT_VERSIONS = (UPLIFT_BUNDLE_VERSION, SINGLE_UPLIFT_BUNDLE_VERSION)
 EFFECT_VERSIONS = (*UPLIFT_VERSIONS, PRICE_BUNDLE_VERSION)
 
 # 1 件の配列の行を選ぶ入力を持てる推論パッケージのバージョン (行を選ぶ入力, CTC の
-# 空白の番号, 時間の区間)
+# 空白の番号, 時間の区間, 音声)
 ROW_VERSIONS = (ROW_BUNDLE_VERSION, CTC_BUNDLE_VERSION,
-                SEGMENTS_BUNDLE_VERSION)
+                SEGMENTS_BUNDLE_VERSION, AUDIO_BUNDLE_VERSION)
 
 # inference.yaml の一番上の項目
 TOP_KEYS = (
@@ -244,8 +244,8 @@ SEGMENTS_ONLY = (
     "だけに使えます。"
 )
 
-# 音声の出力の形を, 音声の 1 件ごとの配列のデータセットでない推論パッケージに
-# 渡したときのエラー
+# 音声の出力の形を, 音声を 1 件ごとの配列にしたデータセットの無い推論
+# パッケージかファイルの組のデータセットに渡したときのエラー
 AUDIO_ONLY = (
     "音声の出力の形 (audio) は、データの分析の段階で音声を 1 件ごとの配列に"
     "書き出したデータセット (ファイルの組ではないもの) から作る推論パッケージ"
@@ -1219,8 +1219,8 @@ def check_info(info: Any) -> list[str]:
             errors.append(f"inputs.{name}.prepend は整数の並びにしてください。")
         errors.extend(check_row(name, item))
 
-    # 行を選ぶ入力とバージョン 19 は必ずセットにする (バージョン 20 と 21 も
-    # 行を選ぶ入力を持てる)
+    # 行を選ぶ入力とバージョン 19 は必ずセットにする (バージョン 20, 21, 22
+    # も行を選ぶ入力を持てる)
     rows = any(
         isinstance(item, dict) and item.get("row") is not None
         for item in inputs.values()
@@ -2645,8 +2645,8 @@ def make_bundle(
         predict. 雑音だけの推論パッケージは generate)
     form: Optional[str] = None
         出力の形 (class, value, distribution, mask, point_cloud, vector,
-        text, image, table. 省略するとタスクから. 雑音だけの推論パッケージは要る.
-        table は雑音だけの推論パッケージだけ)
+        text, image, table, position, segments, audio. 省略するとタスクから.
+        雑音だけの推論パッケージは要る. table は雑音だけの推論パッケージだけ)
     output_options: Optional[dict] = None
         出力の形ごとの欄 (distribution の quantiles, 雑音から始まる手順の
         shape, mask の classes, table の columns (列の符号化の並びか, その

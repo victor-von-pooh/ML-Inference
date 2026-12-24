@@ -555,7 +555,7 @@ def conclude_segments(prediction: pd.DataFrame, classes: list[str]) -> dict:
 
 def conclude_audio(prediction: pd.DataFrame) -> dict:
     """
-    音声の予測から, 件数と出力の音声の合計の秒の結論を出す関数
+    音声の予測から, 件数と, 出力の音声の秒の合計を結論にする関数
 
     Parameters
     ----------
@@ -569,7 +569,7 @@ def conclude_audio(prediction: pd.DataFrame) -> dict:
         なし), summary (rows, predicted, skipped, seconds (推論した件の
         出力の秒の合計)), sentences, rules (空)
     """
-    # 件数は conclude_outputs と同じ数え方で, 推論した件の秒を足す
+    # conclude_outputs と同じ数え方の件数と, 推論した件の秒の合計
     conclusion = conclude_outputs(prediction)
     ok = conclusion["frame"]["status"] == OK_STATUS
     seconds = 0.0

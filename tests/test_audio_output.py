@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import torch
 import yaml
+import pandas as pd
 from ml_eda import export_dataset, load_data
 
 from ml_inference import (
@@ -32,24 +33,26 @@ ITEM_STEPS = [
 
 def write_wave(path: Path, samples: np.ndarray) -> None:
     """
-    1 チャンネルの 16 bit の PCM の音を書く関数
+    16 bit の PCM の音を書く関数
 
     Parameters
     ----------
     path: Path
         書くファイル
     samples: np.ndarray
-        (サンプル数,) の -1 から 1 の値
+        (サンプル数,) か (サンプル数, チャンネル数) の -1 から 1 の値
 
     Returns
     ----------
     None
     """
-    # 16 bit の整数にして, 標準ライブラリの wave で書く
+    # チャンネルの軸をそろえ, 16 bit の整数にして標準ライブラリの wave で
+    # 書く
     path.parent.mkdir(parents=True, exist_ok=True)
-    numbers = np.round(np.clip(samples, -1, 1) * 32767).astype("<i2")
+    values = samples.reshape(len(samples), -1)
+    numbers = np.round(np.clip(values, -1, 1) * 32767).astype("<i2")
     with wave.open(str(path), "wb") as stream:
-        stream.setnchannels(1)
+        stream.setnchannels(values.shape[1])
         stream.setsampwidth(2)
         stream.setframerate(RATE)
         stream.writeframes(numbers.tobytes())
@@ -274,10 +277,22 @@ def test_si_sdr() -> None:
         pytest.approx([20.0], abs=1e-6)
     )
 
-    # 形が違う, 1 件が波形でない, 数でない値
+    # 無音の推定と無音の正解は -80 dB (無音の出力を良く見せない)
+    silent = np.zeros_like(target)
+    assert si_sdr([silent, target, silent], [target, silent, silent]) == (
+        pytest.approx([-80.0] * 3, abs=1e-6)
+    )
+
+    # 勾配を持つテンソルも受ける
+    tensor = torch.tensor(stereo, requires_grad=True)
+    assert si_sdr(tensor, stereo)[0] > 100
+
+    # 形が違う, 1 件が波形でない, 件かサンプルが無い, 数でない値
     cases = [
         ([target], [target[:-1]], "形"),
         (target, target, "件数"),
+        (np.zeros((0, 4)), np.zeros((0, 4)), "件かサンプル"),
+        (np.zeros((2, 0)), np.zeros((2, 0)), "件かサンプル"),
         ([target * np.nan], [target], "数でない"),
     ]
     for estimates, targets, message in cases:
@@ -346,65 +361,103 @@ def test_audio_bundle(tmp_path: Path) -> None:
     assert load_bundle(path).audio_rate == RATE
     assert describe_bundle(path)["column_output"] is False
 
-    # 長さの違う件 (長さをそろえる), 2 チャンネルの件, 推論できない件
+    # 長さの違う件 (長さをそろえる), 2 チャンネルの件 (1 チャンネルに
+    # そろえる), 推論できない件
     fresh = tmp_path / "fresh"
     write_wave(fresh / "a.wav", tone(0, 0.5))
     write_wave(fresh / "b.wav", tone(1, 0.1))
-    (fresh / "c.wav").write_bytes(b"RIFF....WAVEjunk")
+    write_wave(fresh / "c.wav", np.stack([tone(2), tone(2)], axis=1))
+    (fresh / "d.wav").write_bytes(b"RIFF....WAVEjunk")
     result = predict(path, fresh)
-    assert result["status"].tolist() == ["ok", "ok", "skipped"]
-    assert result["reason"][2]
+    assert result["status"].tolist() == ["ok", "ok", "ok", "skipped"]
+    assert result["reason"][3]
     assert result["output"][0].shape == (1, LENGTH)
+    assert result["output"][2].shape == (1, LENGTH)
     assert result["output"][0].dtype == np.float32
     assert result["output"][0][0] == pytest.approx(
         0.5 * tone(0)[:LENGTH], abs=1e-3
     )
-    assert result["seconds"].tolist()[:2] == pytest.approx([SECONDS] * 2)
-    assert np.isnan(result["seconds"][2]) and result["output"][2] is None
+    assert result["output"][2][0] == pytest.approx(0.5 * tone(2), abs=1e-3)
+    assert result["seconds"].tolist()[:3] == pytest.approx([SECONDS] * 3)
+    assert np.isnan(result["seconds"][3]) and result["output"][3] is None
 
-    # 結論は件数と合計の秒, 結果にサンプリング周波数. 正解の音声の手順の
-    # 無いデータセットなので, 正解とは比べない
+    # 結論は件数と合計の秒, 結果に出力のサンプリング周波数. 正解の音声の
+    # 手順の無いデータセットなので, 正解とは比べない
     found = infer(path, fresh)
-    assert found["form"] == "audio" and found["sample_rate"] == RATE
+    assert found["form"] == "audio" and found["output_rate"] == RATE
     assert found["summary"] == {
-        "rows": 3, "predicted": 2, "skipped": 1,
-        "seconds": pytest.approx(2 * SECONDS),
+        "rows": 4, "predicted": 3, "skipped": 1,
+        "seconds": pytest.approx(3 * SECONDS),
     }
     assert found["sentences"] == [
-        "3 件のうち 2 件を推論 (1 件は推論できず)。",
-        "出力の音声は合計 0.50 秒。",
+        "4 件のうち 3 件を推論 (1 件は推論できず)。",
+        "出力の音声は合計 0.75 秒。",
     ]
-    assert found["frame"]["decision"].tolist() == ["", "", "予測なし"]
+    assert found["frame"]["decision"].tolist() == ["", "", "", "予測なし"]
     assert found["truth_metric"]["metric"] == "si_sdr"
     assert "正解の音声を入力にそろえる手順が無い" in (
         found["truth_metric"]["reason"]
     )
 
-    # 書き出すと 1 件ごとの wav と, 表の場所と秒
+    # 書き出すと, 結果の形のバージョン 6 で, 1 件ごとの wav と表の場所と秒
     root = write_result(found, tmp_path / "result")
     meta = yaml.safe_load((root / "result.yaml").read_text("utf-8"))
+    assert meta["format_version"] == 6
     assert meta["artifacts"] == {
         "directory": "artifacts", "column": "artifact", "format": "wav",
-        "count": 2, "rate": RATE, "form": "audio",
+        "count": 3, "rate": RATE, "form": "audio",
     }
-    assert meta["sample_rate"] == RATE
+    assert meta["output_rate"] == RATE
     back = read_result(root)
     frame = back["frame"]
     assert back["form"] == "audio"
     assert frame["artifact"].tolist() == [
-        "artifacts/000000.wav", "artifacts/000001.wav", ""
+        "artifacts/000000.wav", "artifacts/000001.wav",
+        "artifacts/000002.wav", "",
     ]
-    assert frame["seconds"].tolist()[:2] == pytest.approx([SECONDS] * 2)
+    assert frame["seconds"].tolist()[:3] == pytest.approx([SECONDS] * 3)
     samples, rate = read_wave(root / "artifacts" / "000000.wav")
     assert rate == RATE and samples.shape == (1, LENGTH)
     assert samples[0] == pytest.approx(0.5 * tone(0)[:LENGTH], abs=1e-3)
 
-    # 読んだ結果を別の場所に書き直すと wav を写す
+    # 読んだ結果を別の場所に書き直すと wav を写し, 同じ場所ならそのまま.
+    # どちらもバージョン 6 のまま
     again = write_result(back, tmp_path / "copied")
     meta = yaml.safe_load((again / "result.yaml").read_text("utf-8"))
+    assert meta["format_version"] == 6
     assert meta["artifacts"]["format"] == "wav"
     assert meta["artifacts"]["rate"] == RATE
     assert (again / "artifacts" / "000001.wav").is_file()
+    write_result(read_result(root), root)
+    assert read_wave(root / "artifacts" / "000002.wav")[1] == RATE
+    meta = yaml.safe_load((root / "result.yaml").read_text("utf-8"))
+    assert meta["format_version"] == 6 and meta["artifacts"]["count"] == 3
+
+    # 一番上の周波数が無くても, artifacts の記録の周波数で書き直せる. どちら
+    # も無ければ止める
+    kept = {k: v for k, v in back.items() if k != "output_rate"}
+    write_result(kept, tmp_path / "kept")
+    assert read_wave(tmp_path / "kept" / "artifacts" / "000000.wav")[1] == (
+        RATE
+    )
+    bare = {k: v for k, v in found.items() if k != "output_rate"}
+    with pytest.raises(ValueError, match="output_rate"):
+        write_result(bare, tmp_path / "bare")
+
+    # 1 件も推論できなかった結果も, wav の結果として書ける
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / "x.wav").write_bytes(b"RIFF....WAVEjunk")
+    empty = infer(path, broken)
+    assert empty["summary"] == {"rows": 1, "predicted": 0, "skipped": 1,
+                                "seconds": 0.0}
+    assert empty["sentences"] == ["1 件のうち 0 件を推論 (1 件は推論できず)。"]
+    meta = yaml.safe_load(
+        (write_result(empty, tmp_path / "none") / "result.yaml").read_text(
+            "utf-8"
+        )
+    )
+    assert meta["format_version"] == 6 and meta["artifacts"]["count"] == 0
 
     # 予測の表からも同じ結論
     assert conclude_audio(predict(path, fresh))["summary"] == (
@@ -441,6 +494,15 @@ def test_audio_bundle_checks(tmp_path: Path) -> None:
     }, "outputs": {"waveform": "flat"}}
     with pytest.raises(ValueError, match="チャンネル数, サンプル数"):
         make_bundle(tmp_path / "bad", flat, dataset, weights, form="audio")
+    shorter = {**spec, "nodes": {"gain": {
+        **spec["nodes"]["gain"],
+        "params": {"in_channels": 1, "out_channels": 1, "kernel_size": 2},
+    }}}
+    torch.save({"nodes.gain.weight": torch.full((1, 1, 2), 0.5),
+                "nodes.gain.bias": torch.zeros(1)}, tmp_path / "w2.pt")
+    with pytest.raises(ValueError, match="入力の 1 件の形"):
+        make_bundle(tmp_path / "bad", shorter, dataset, tmp_path / "w2.pt",
+                    form="audio")
     assert not (tmp_path / "bad").exists()
 
     # 読むとき: バージョンと出力の形の組, 手順, レシピの resample,
@@ -455,6 +517,8 @@ def test_audio_bundle_checks(tmp_path: Path) -> None:
         ({"procedure": {"name": "greedy", "steps": 2, "seed": 0}},
          "procedure"),
         ({"model": {**original["model"], "kind": "logits"}}, "model.kind"),
+        ({"dataset": None}, "dataset"),
+        ({"items": {"input": "x", "prepare": "image"}}, "items"),
     ]
     for change, message in cases:
         file.write_text(yaml.safe_dump({**original, **change},
@@ -527,7 +591,7 @@ def test_audio_truth(tmp_path: Path) -> None:
     assert metric["value"] == pytest.approx(expected.mean(), abs=1e-3)
     assert metric["reason"] is None
 
-    # 定数倍しても同じ値 (SI-SDR は正解の定数倍に左右されない)
+    # 出力を定数倍しても同じ値 (SI-SDR は推定の大きさに左右されない)
     half = tmp_path / "half"
     make_bundle(half, gain_spec(), dataset, gain_weights(tmp_path / "h.pt",
                                                          0.25),
@@ -540,10 +604,19 @@ def test_audio_truth(tmp_path: Path) -> None:
     assert trained["learned"] > 0
     assert trained["rows"] + trained["learned"] == 8
 
-    # 比べられないとき: 渡したデータが無い, 書き出した結果の表, 読めない
-    # 正解の音声, 形の違う出力
+    # ML-EDA で読んだデータも渡せる
     prediction = predict(path, fresh)
+    data = load_data(fresh, loader="audio_folder")
+    assert truth_metric(path, prediction, data)["value"] == pytest.approx(
+        metric["value"]
+    )
+
+    # 比べられないとき: 渡したデータが無い, 音声のフォルダでない, 書き出した
+    # 結果の表, 読めない正解の音声, 形の違う出力
     assert "source を渡して" in truth_metric(path, prediction)["reason"]
+    assert "音声のフォルダではない" in truth_metric(
+        path, prediction, pd.DataFrame({"a": [1]})
+    )["reason"]
     write_result(result, tmp_path / "result")
     written = read_result(tmp_path / "result")["frame"]
     assert "output の列" in truth_metric(path, written, fresh)["reason"]

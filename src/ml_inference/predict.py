@@ -2049,14 +2049,26 @@ def decode_audio(bundle: Bundle, outputs: np.ndarray) -> dict:
     Raises
     ----------
     ValueError
-        出力が (件数, チャンネル数, サンプル数) でない場合
+        出力が (件数, チャンネル数, サンプル数) でない場合と, 1 件の形が
+        学習の入力の 1 件の形と違う場合
     """
-    # 1 件の波形の秒は, 入力をそろえた周波数で数える
+    # 出力の 1 件は, 学習の正解と同じく入力の 1 件と同じ形
     if outputs.ndim != 3:
         raise ValueError(
             "音声の出力は (件数, チャンネル数, サンプル数) にしてください "
             f"(今は {tuple(outputs.shape)})。"
         )
+    trained = trained_shape(bundle)
+    if len(outputs) and trained is not None and (
+        tuple(outputs.shape[1:]) != trained
+    ):
+        raise ValueError(
+            f"音声の出力の 1 件の形 {tuple(outputs.shape[1:])} が、入力の 1 件"
+            f"の形 {trained} と違います。入力と同じ (チャンネル数, サンプル数)"
+            " の波形を出すモデルにしてください。"
+        )
+
+    # 1 件の波形の秒は, 入力をそろえた周波数での長さ
     seconds = outputs.shape[2] / float(bundle.audio_rate)
     columns = {
         "output": [np.asarray(o, dtype=np.float32) for o in outputs],

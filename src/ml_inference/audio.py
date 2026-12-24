@@ -1,9 +1,9 @@
 """
 音声の出力. 出力の波形を正解と比べる SI-SDR と, 波形の wav への書き出し
 
-SI-SDR は雑音の除去のように, 入力も出力も音声の課題の判定の数. 推論の
-段階 (truth_metric) と学習のスクリプト (ML-Quest の音声の出力の部品) が
-同じ関数で数える
+SI-SDR は, 雑音の除去のように入力も出力も音声の課題で, 判定に使う数.
+推論の段階 (truth_metric) と学習のスクリプト (ML-Quest の音声の出力の
+部品) が同じ関数で数える
 """
 import wave
 from pathlib import Path
@@ -11,12 +11,35 @@ from typing import Any, Union
 
 import numpy as np
 
-# 0 での割り算を避けるために, 正解と雑音の強さに足す小さな値
+# 0 での割り算と 0 の対数を避けるために足す小さな値 (無音の推定と無音の
+# 正解は -80 dB)
 SI_SDR_EPS = 1e-8
 
 # wav に書く 1 サンプルのバイトの数 (16 bit の PCM) と, 最大の値
 WAV_WIDTH = 2
 WAV_PEAK = 32767
+
+
+def waveform_array(values: Any) -> np.ndarray:
+    """
+    波形の並びを float64 の配列にする関数
+
+    Parameters
+    ----------
+    values: Any
+        numpy の配列にできる波形 (勾配を持つテンソルと GPU のテンソルも)
+
+    Returns
+    ----------
+    array: np.ndarray
+        float64 の配列
+    """
+    # テンソルは計算の記録を外して CPU に移してから
+    if hasattr(values, "detach"):
+        values = values.detach().cpu()
+    array = np.asarray(values, dtype=np.float64)
+
+    return array
 
 
 def si_sdr(estimates: Any, targets: Any) -> np.ndarray:
@@ -27,7 +50,7 @@ def si_sdr(estimates: Any, targets: Any) -> np.ndarray:
     ----------
     estimates: Any
         (件数, ..., サンプル数) の推定の波形 (numpy の配列にできるもの.
-        CPU のテンソルも)
+        テンソルも)
     targets: Any
         estimates と同じ形の正解の波形
 
@@ -35,19 +58,21 @@ def si_sdr(estimates: Any, targets: Any) -> np.ndarray:
     ----------
     values: np.ndarray
         (件数,) の float64 の SI-SDR (dB. 大きいほど正解に近い). 1 件の
-        波形はチャンネルごとに平均を引いてから 1 本につなぎ, 正解を
-        定数倍した成分の強さと残りの強さの比を dB にする (どちらにも小さな
-        値を足すので, 推定が正解と同じでも有限の値)
+        波形はチャンネルごとに平均を引いてから 1 本につなぎ, 推定のうち
+        正解の定数倍で表せる成分と, 残りの成分の強さの比を dB にする
+        (チャンネルごとの音量の違いも残りに入る). 残りの強さと比に小さな
+        値を足すので, 推定が正解と同じでも有限の値で, 無音の推定と無音の
+        正解は -80 dB
 
     Raises
     ----------
     ValueError
         2 つの形が違う場合, 1 件が波形でない (次元が 2 より少ない) 場合,
-        数でない値がある場合
+        件かサンプルが無い場合, 数でない値がある場合
     """
     # 同じ形の, 件の軸とサンプルの軸を持つ波形
-    estimate = np.asarray(estimates, dtype=np.float64)
-    target = np.asarray(targets, dtype=np.float64)
+    estimate = waveform_array(estimates)
+    target = waveform_array(targets)
     if estimate.shape != target.shape:
         raise ValueError(
             f"推定の波形の形 {estimate.shape} と正解の波形の形 "
@@ -57,6 +82,10 @@ def si_sdr(estimates: Any, targets: Any) -> np.ndarray:
         raise ValueError(
             "波形は (件数, サンプル数) か (件数, チャンネル数, サンプル数) "
             f"の並びにしてください (今は {estimate.shape})。"
+        )
+    if estimate.size == 0:
+        raise ValueError(
+            f"波形に件かサンプルがありません (今の形は {estimate.shape})。"
         )
     if not (np.isfinite(estimate).all() and np.isfinite(target).all()):
         raise ValueError("波形に数でない値 (無限大や欠損) があります。")
@@ -68,15 +97,15 @@ def si_sdr(estimates: Any, targets: Any) -> np.ndarray:
     estimate = estimate.reshape(count, -1)
     target = target.reshape(count, -1)
 
-    # 正解を定数倍した成分と残りの強さの比
+    # 正解の定数倍で表せる成分と, 残りの成分の強さの比
     scale = (estimate * target).sum(axis=1) / (
         (target ** 2).sum(axis=1) + SI_SDR_EPS
     )
     projected = scale[:, None] * target
     residual = estimate - projected
     values = 10.0 * np.log10(
-        ((projected ** 2).sum(axis=1) + SI_SDR_EPS)
-        / ((residual ** 2).sum(axis=1) + SI_SDR_EPS)
+        (projected ** 2).sum(axis=1)
+        / ((residual ** 2).sum(axis=1) + SI_SDR_EPS) + SI_SDR_EPS
     )
 
     return values
@@ -123,7 +152,7 @@ def write_wav(path: Union[str, Path], waveform: Any, rate: int) -> Path:
             f"サンプリング周波数は正の整数にしてください (今は {rate})。"
         )
 
-    # 端で切って 16 bit の整数にし, チャンネルを交互に並べて書く
+    # 端で切った 16 bit の整数を, チャンネルが交互の並びで書き込み
     pcm = np.round(np.clip(samples, -1.0, 1.0) * WAV_PEAK).astype("<i2")
     path = Path(path)
     with wave.open(str(path), "wb") as file:

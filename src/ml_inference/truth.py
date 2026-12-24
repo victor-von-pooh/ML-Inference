@@ -10,7 +10,7 @@
 import json
 import math
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Callable, Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -58,6 +58,8 @@ NO_DENOMINATOR = {
     "text": "正解の文を番号にして戻すと全て空になるので (モデルの語彙に無い"
             "文字だけの文など)、文字の誤り率 (CER) を出せません。",
     "segments": "正解の区間が 1 つも無いので、区間の誤り率を出せません。",
+    # 音声の分母は比べた件の数で, 比べた件があれば 1 以上なので, 表を
+    # そろえるためだけの文
     "audio": "比べた件が無いので、SI-SDR の平均を出せません。",
 }
 
@@ -357,19 +359,16 @@ def truth_segments(
     return segments
 
 
-def truth_audio(
-    bundle: Bundle, places: list[Any], source: Any,
-    options: Optional[dict]
-) -> list[np.ndarray]:
+def audio_loader(
+    bundle: Bundle, source: Any, options: Optional[dict]
+) -> Callable[[str], Any]:
     """
-    正解の音声の場所の並びから, 入力と同じ形にそろえた正解の波形を返す関数
+    推論に渡したデータから, 正解の音声を場所で読む関数を返す関数
 
     Parameters
     ----------
     bundle: Bundle
         出力の形が audio の推論パッケージ
-    places: list[Any]
-        件ごとの正解の音声の場所 (音声のフォルダからの相対パス)
     source: Any
         推論に渡したデータ (音声のフォルダの場所か ML-EDA で読んだデータ)
     options: Optional[dict]
@@ -377,17 +376,17 @@ def truth_audio(
 
     Returns
     ----------
-    targets: list[np.ndarray]
-        件ごとの (チャンネル数, サンプル数) の正解の波形 (ML-EDA の
-        align_target_audio で, レシピの 1 件ごとの前処理と同じ値でそろえる)
+    loader: Callable[[str], Any]
+        読み込みが返す Data の file_loader (音声のフォルダからの相対パス
+        で, フォルダの中の音声を読む)
 
     Raises
     ----------
     ValueError
-        正解の音声を読めない場合 (理由の文をそのまま truth_metric の理由に
-        する)
+        渡したデータから正解の音声を読めない場合 (理由の文をそのまま
+        truth_metric の理由にする)
     """
-    # 正解の音声は推論に渡したデータの場所から, 読み込みと同じ読み方で読む
+    # 正解の音声は, 推論に渡したデータの場所から読み込みと同じ読み方で
     # (書き出したデータセットの分割と表には場所が無い)
     if source is None:
         raise ValueError(
@@ -399,27 +398,53 @@ def truth_audio(
             "音声のフォルダではないデータを推論したので、正解の音声を読めず、"
             "正解と比べていません。"
         )
-    data = read_source(bundle, source, options)
-    loader = data.file_loader
+    loader = read_source(bundle, source, options).file_loader
     if loader is None:
         raise ValueError(
             "渡したデータから正解の音声を読めないので、正解と比べていません "
             "(音声のフォルダの場所を渡してください)。"
         )
 
-    # 1 件ずつ読み, 1 件ごとの前処理と同じ値で入力の形に
-    steps = list((bundle.dataset.recipe or {}).get("item_steps") or [])
-    targets = []
-    for place in places:
-        try:
-            targets.append(align_target_audio(loader(str(place)), steps))
-        except Exception as error:
-            raise ValueError(
-                f"正解の音声 {place} を読めないので、正解と比べていません "
-                f"({inner(error)})。"
-            ) from error
+    return loader
 
-    return targets
+
+def aligned_target(
+    loader: Callable[[str], Any], steps: list, place: Any
+) -> np.ndarray:
+    """
+    正解の音声を 1 件読み, 入力と同じ形にそろえる関数
+
+    Parameters
+    ----------
+    loader: Callable[[str], Any]
+        正解の音声を場所で読む関数 (audio_loader が返すもの)
+    steps: list
+        レシピの 1 件ごとの前処理 (item_steps)
+    place: Any
+        正解の音声の場所 (音声のフォルダからの相対パス)
+
+    Returns
+    ----------
+    target: np.ndarray
+        (チャンネル数, サンプル数) の正解の波形 (ML-EDA の
+        align_target_audio で, 1 件ごとの前処理と同じ値でそろえる)
+
+    Raises
+    ----------
+    ValueError
+        正解の音声を読めない場合 (理由の文をそのまま truth_metric の理由に
+        する)
+    """
+    # 読む処理とそろえる処理のどちらの失敗も, 場所を添えた理由に
+    try:
+        target = align_target_audio(loader(str(place)), steps)
+    except Exception as error:
+        raise ValueError(
+            f"正解の音声 {place} を読めないので、正解と比べていません "
+            f"({inner(error)})。"
+        ) from error
+
+    return target
 
 
 def no_column_reason(bundle: Bundle) -> str:
@@ -477,30 +502,34 @@ def audio_scores(
     found: Union[tuple[np.ndarray, np.ndarray], str]
         1 件ごとの SI-SDR (dB) と 1 の並び. 比べられなければその理由の文
     """
-    # 波形は推論したばかりの表だけにある (書き出した結果は wav の場所)
+    # 波形は推論したばかりの表だけ (書き出した結果は wav の場所)
     if "output" not in picked.columns:
         found: Union[tuple[np.ndarray, np.ndarray], str] = (
             "予測の表に出力の波形 (output の列) が無いので、正解と比べて"
             "いません (infer か predict の表を渡してください)。"
         )
         return found
+    # 1 件ずつ読んで比べた値だけ (全ての件の波形を一度に持たない). 読めない
+    # 正解と, 形の違う出力が 1 件でもあれば理由だけ
+    values = np.zeros(len(picked))
+    steps = list((bundle.dataset.recipe or {}).get("item_steps") or [])
     try:
-        targets = truth_audio(bundle, list(picked[column]), source, options)
+        loader = audio_loader(bundle, source, options)
+        for position, (place, output) in enumerate(
+            zip(picked[column], picked["output"])
+        ):
+            target = aligned_target(loader, steps, place)
+            estimate = np.asarray(output, dtype=np.float32)
+            if estimate.shape != target.shape:
+                found = (
+                    f"出力の波形の形 {estimate.shape} が、そろえた正解の音声の"
+                    f"形 {target.shape} と違うので、正解と比べていません。"
+                )
+                return found
+            values[position] = si_sdr(estimate[None], target[None])[0]
     except ValueError as error:
         found = str(error)
         return found
-
-    # 出力と正解の形が 1 件でも違えば比べない
-    estimates = [np.asarray(value, dtype=np.float32)
-                 for value in picked["output"]]
-    for estimate, target in zip(estimates, targets):
-        if estimate.shape != target.shape:
-            found = (
-                f"出力の波形の形 {estimate.shape} が、そろえた正解の音声の形 "
-                f"{target.shape} と違うので、正解と比べていません。"
-            )
-            return found
-    values = si_sdr(np.stack(estimates), np.stack(targets))
     found = (values, np.ones(len(values)))
 
     return found

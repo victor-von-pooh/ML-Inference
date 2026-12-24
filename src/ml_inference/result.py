@@ -12,8 +12,8 @@ import yaml
 from ml_eda import Data
 
 from ml_inference.anomaly import conclude_anomaly
-from ml_inference.bundle import Bundle, inside, load_bundle
 from ml_inference.audio import write_wav
+from ml_inference.bundle import Bundle, inside, load_bundle
 from ml_inference.conclude import (
     conclude, conclude_audio, conclude_outputs, conclude_segments,
     origin_sentence
@@ -83,8 +83,9 @@ ARTIFACT_COLUMN = "artifact"
 # 1 件の出力をファイルに書く出力の形 (配列は npy, 音声は wav)
 FILE_FORMS = (*ARRAY_FORMS, "audio")
 
-# 音声の出力の結果の, 出力の音声のサンプリング周波数の項目
-RATE_KEY = "sample_rate"
+# 音声の結果に入れる, 出力のサンプリング周波数の項目 (予測の表の
+# sample_rate の列は, 読み込みが作る入力のファイルの周波数)
+RATE_KEY = "output_rate"
 
 # 文の出力の番号の並びの列 (この列のある表は文の出力)
 TOKENS_COLUMN = "tokens"
@@ -205,7 +206,7 @@ def infer(
         無ければ None), newest_lag (newest_lag() が返す, 最も新しい値が
         何期前か), added_rows (extend で足した行の数) も. 表を整える手順
         のある推論パッケージで表を整えたときは, shaped (steps, input,
-        rows) も. 音声の推論パッケージでは, sample_rate (出力の音声の
+        rows) も. 音声の推論パッケージでは, output_rate (出力の音声の
         サンプリング周波数) も. データセットから作った文, 時間の区間, 音声
         の推論パッケージでは, truth_metric (truth_metric() が返す, 渡した
         データの正解と比べた数) も
@@ -552,7 +553,7 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
     FileExistsError
         書き出し先に前の結果のものでない artifacts/ がある場合
     ValueError
-        音声の出力の結果にサンプリング周波数 (sample_rate) が無い場合
+        音声の出力の結果にサンプリング周波数 (output_rate) が無い場合
     """
     # 出力の形 (infer の結果か, read_result で読んだ結果の記録から)
     root = Path(path).expanduser()
@@ -678,7 +679,7 @@ def place_artifacts(
     if form == "audio" and rate is None:
         raise ValueError(
             "音声の出力の結果に、出力の音声のサンプリング周波数 "
-            "(sample_rate) がありません。"
+            "(output_rate) がありません。"
         )
     if "output" in frame.columns:
         clear_artifacts(root)
@@ -689,7 +690,7 @@ def place_artifacts(
         return frame, artifacts
     if ARTIFACT_COLUMN not in frame.columns or source is None:
         raise ValueError(
-            "配列の出力の結果に output の列も、読んだ結果の artifact の列も"
+            "配列か音声の出力の結果に output の列も、読んだ結果の artifact の列も"
             "ありません。"
         )
 
