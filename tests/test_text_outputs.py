@@ -830,6 +830,32 @@ def test_ctc_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(ValueError, match="output.blank"):
             load_bundle(path)
 
+    # レシピの戻し方と空白の番号が食い違えば, 作る前に止める (自動では
+    # 埋めない)
+    for options, match in (({}, "blank \\(0\\) を書いて"),
+                           ({"blank": 3}, "blank 3 が")):
+        with pytest.raises(ValueError, match=match):
+            make_bundle(
+                tmp_path / "bad", spec, dataset, weights, form="text",
+                role="predict", pretrained={}, output_options=options
+            )
+    recipe_file = dataset / "recipe.yaml"
+    written["target_steps"][-1]["state"]["decoding"] = "autoregressive"
+    recipe_file.write_text(yaml.safe_dump(written, allow_unicode=True),
+                           "utf-8")
+    with pytest.raises(ValueError, match="CTC の戻し方ではない"):
+        make_bundle(
+            tmp_path / "bad", spec, dataset, weights, form="text",
+            role="predict", pretrained={}, output_options={"blank": 0}
+        )
+    del written["target_steps"]
+    recipe_file.write_text(yaml.safe_dump(written, allow_unicode=True),
+                           "utf-8")
+    assert make_bundle(
+        tmp_path / "plain", spec, dataset, weights, form="text",
+        role="predict", pretrained={}, output_options={"blank": 0}
+    )["format_version"] == 20
+
     # 空白の番号は text の出力だけで, 0 以上の整数
     for options, form, match in (({"blank": -1}, "text", "0 以上"),
                                  ({"blank": 0}, "class", "text だけ")):

@@ -172,7 +172,7 @@ make_bundle(
 )
 ```
 
-CTC の出力の縮め方 (続く同じ番号を 1 つにし, 空白の番号を除く) は `ctc_collapse(ids, blank)` で, 学習のスクリプトも同じ関数を使う. 既製の tokenizer で番号を文に戻す `pretrained_text(ids, tokenizer, start=0, eos=None, blank=None)` は tokenizer の縮め方を効かせないので, 正解の文は `blank` を渡さずに戻せば縮まない.
+CTC の出力の縮め方 (続く同じ番号を 1 つにし, 空白の番号を除く) は `ctc_collapse(ids, blank)` で, 学習のスクリプトも同じ関数を使う. `make_bundle` は, レシピの正解の文の手順の `state.decoding` が `ctc` なら `blank` が `state.blank` と同じかを確かめ, `ctc` でないのに `blank` があれば止める. 既製の tokenizer で番号を文に戻す `pretrained_text(ids, tokenizer, start=0, eos=None, blank=None)` は tokenizer の縮め方を効かせないので, 正解の文は `blank` を渡さずに戻せば縮まない.
 
 表の出力 (`table`) では, エンコードした行 (数値の列は標準化, カテゴリの列はワンホット) を元の値に戻す. 数値の列は 値 × `std` + `mean` で戻し (整数の列は丸める), カテゴリの列は区間の中で値が最も大きいカテゴリに戻す (DESIGN の「表の出力のノイズだけの推論パッケージ」). 結果は配列が無いので, 書き出すのは `predictions.csv` だけ.
 

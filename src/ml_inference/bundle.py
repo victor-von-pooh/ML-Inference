@@ -35,6 +35,7 @@ from ml_inference.sentences import inner
 from ml_inference.tables import (
     check_table_columns, read_table_columns, table_width
 )
+from ml_inference.texts import target_tokenizer_step
 from ml_inference.units import check_units
 from ml_inference.weights import (
     INFO_KEYS, PLACES, external_records, layers_weights, place_weights,
@@ -2617,6 +2618,7 @@ def make_bundle(
             str(full.info.get("task", "")), role, form, output_options,
             target
         )
+        check_ctc_blank(full.recipe or {}, kinds["output"].get("blank"))
 
     # 学習済みの重みを読むノードの置き方 (無ければ丸ごとのコピー)
     spec_dict, records, kept, weight_notes, external = plan_weights(
@@ -3149,6 +3151,64 @@ def check_ready_sample(bundle: Bundle) -> None:
     sample_inference(bundle, tensors)
     if bundle.form == "vector":
         check_head(bundle.model(), crop)
+
+
+def check_ctc_blank(recipe: dict, blank: Any) -> None:
+    """
+    出力の空白の番号が, データセットのレシピの正解の文の手順の戻し方と
+    合うかを確かめる関数
+
+    戻し方を決めるのはレシピの 1 か所だけなので, 推論パッケージがそれと
+    食い違ったまま作られないようにする. 足りない値を自動では埋めない
+
+    Parameters
+    ----------
+    recipe: dict
+        データセットのレシピ
+    blank: Any
+        出力の空白の番号 (output.blank. 無ければ None)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        戻し方が ctc なのに空白の番号が無い場合, 空白の番号がレシピの
+        state の blank と違う場合, 戻し方が ctc でないのに空白の番号が
+        ある場合
+    """
+    # 正解の文の手順が無ければ照らさない. decoding の無い古い state は
+    # 1 語ずつ生成する戻し方
+    step = target_tokenizer_step(recipe)
+    if step is None:
+        return
+    state = step["state"]
+    decoding = str(state.get("decoding") or "autoregressive")
+    if decoding != "ctc":
+        if blank is not None:
+            raise ValueError(
+                "データセットのレシピの正解の文の手順は CTC の戻し方ではない "
+                f"(decoding: {decoding}) ので、output_options に空白の番号 "
+                "blank は書かないでください。書くと、生成した文を縮めて"
+                "壊してしまいます。"
+            )
+        return
+    expected = state.get("blank")
+    if blank is None:
+        raise ValueError(
+            "データセットのレシピの正解の文の手順は CTC の戻し方 "
+            "(decoding: ctc) なので、output_options に空白の番号 blank "
+            f"({expected}) を書いてください。書かないと、刻みごとの番号を"
+            "縮めずに文へ戻してしまいます。"
+        )
+    if blank != expected:
+        raise ValueError(
+            f"output_options の空白の番号 blank {blank} が、データセットの"
+            f"レシピの正解の文の手順の空白の番号 {expected} と違います。"
+            f"blank を {expected} にしてください。"
+        )
 
 
 def bundle_version(
