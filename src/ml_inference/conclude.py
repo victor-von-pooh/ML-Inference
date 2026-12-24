@@ -3,6 +3,8 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
+from ml_inference.segments import segment_seconds
+
 # 判断の名前
 UNDECIDED, NO_PREDICTION = "保留", "予測なし"
 
@@ -474,6 +476,71 @@ def conclude_outputs(prediction: pd.DataFrame) -> dict:
         "frame": frame,
         "summary": summary,
         "sentences": [f"{head}。"],
+        "rules": {},
+    }
+
+    return conclusion
+
+
+def conclude_segments(prediction: pd.DataFrame, classes: list[str]) -> dict:
+    """
+    時間の区間の予測から, 件数, 区間の数, クラスごとの秒の合計の結論を出す
+    関数
+
+    Parameters
+    ----------
+    prediction: pd.DataFrame
+        predict の表 (1 行が 1 つの区間. 区間の無い件と予測しなかった件は
+        区間の列が空の 1 行)
+    classes: list[str]
+        推論パッケージのクラスの名前の並び
+
+    Returns
+    ----------
+    conclusion: dict
+        frame (decision を足した表. 推論した行は空, しなかった行は予測
+        なし), summary (rows (渡した件の数), predicted, skipped, segments
+        (区間の数), seconds (クラスごとの秒の合計)), sentences, rules (空)
+    """
+    # 件ごとに 1 度だけ数える (区間ごとの行を件の番号でまとめる)
+    frame = prediction.copy()
+    ok = frame["status"] == OK_STATUS
+    frame["decision"] = np.where(ok, "", NO_PREDICTION)
+    first = ~frame["item"].duplicated()
+    rows = int(first.sum())
+    predicted = int((first & ok).sum())
+
+    # 推論した件の区間から, クラスごとの秒の合計
+    found = frame[ok & frame["label"].notna()]
+    items = [
+        group[["start", "end", "label"]].to_dict("records")
+        for _, group in found.groupby("item", sort=True)
+    ]
+    seconds = segment_seconds(items, classes)
+    summary = {
+        "rows": rows,
+        "predicted": predicted,
+        "skipped": rows - predicted,
+        "segments": int(len(found)),
+        "seconds": seconds,
+    }
+    head = f"{rows:,} 件のうち {predicted:,} 件を推論"
+    if summary["skipped"]:
+        head += f" ({summary['skipped']:,} 件は推論できず)"
+    sentences = [f"{head}。"]
+    if len(found):
+        parts = "、".join(
+            f"{name} {value:,.2f} 秒" for name, value in seconds.items()
+        )
+        sentences.append(
+            f"区間は {len(found):,} 個で、クラスごとの秒の合計は {parts}。"
+        )
+    elif predicted:
+        sentences.append("推論した件に区間は 1 つも無かった。")
+    conclusion = {
+        "frame": frame,
+        "summary": summary,
+        "sentences": sentences,
         "rules": {},
     }
 

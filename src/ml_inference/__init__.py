@@ -17,7 +17,8 @@ if TYPE_CHECKING:
     )
     from ml_inference.conclude import (
         NO_PREDICTION, RULE_KEYS, UNDECIDED, check_rules, conclude,
-        conclude_outputs, origin_sentence, summary_sentences
+        conclude_outputs, conclude_segments, origin_sentence,
+        summary_sentences
     )
     from ml_inference.decision import (
         GUARD_COUNTS, GUARD_PER_PERIOD, GUARD_UNCOUNTED, backtest,
@@ -63,6 +64,9 @@ if TYPE_CHECKING:
         text_errors, text_rivals, value_rivals
     )
     from ml_inference.search import make_search_bundle
+    from ml_inference.segments import (
+        segment_error, segment_seconds, segments_from_logits
+    )
     from ml_inference.texts import ctc_collapse, pretrained_text
     from ml_inference.units import UnregisteredUnitError, register_units
     from ml_inference.uplift import make_uplift_bundle
@@ -89,6 +93,7 @@ SOURCES = {
     "check_rules": "ml_inference.conclude",
     "conclude": "ml_inference.conclude",
     "conclude_outputs": "ml_inference.conclude",
+    "conclude_segments": "ml_inference.conclude",
     "origin_sentence": "ml_inference.conclude",
     "summary_sentences": "ml_inference.conclude",
     "GUARD_COUNTS": "ml_inference.decision",
@@ -162,6 +167,9 @@ SOURCES = {
     "text_rivals": "ml_inference.scores",
     "value_rivals": "ml_inference.scores",
     "make_search_bundle": "ml_inference.search",
+    "segment_error": "ml_inference.segments",
+    "segment_seconds": "ml_inference.segments",
+    "segments_from_logits": "ml_inference.segments",
     "ctc_collapse": "ml_inference.texts",
     "pretrained_text": "ml_inference.texts",
     "UnregisteredUnitError": "ml_inference.units",
@@ -216,6 +224,7 @@ __all__ = [
     "class_rivals",
     "conclude",
     "conclude_outputs",
+    "conclude_segments",
     "ctc_collapse",
     "current_from_baseline",
     "decide",
@@ -262,6 +271,9 @@ __all__ = [
     "remeasure",
     "restore_uncertainty",
     "run_procedure",
+    "segment_error",
+    "segment_seconds",
+    "segments_from_logits",
     "start_noise",
     "summary_sentences",
     "target_of",

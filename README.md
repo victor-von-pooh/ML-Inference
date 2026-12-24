@@ -5,7 +5,7 @@
 ## できること
 
 - **推論パッケージ**: 次の 3 つを 1 つのディレクトリにまとめる: モデルの定義 (ML-ModelControl), 学習した重み (ML-Found の実験), 前処理 (ML-EDA のデータセット). 作るときに, 見本を推論できることを確認する
-- **予測**: 新しいデータに学習時と同じ前処理をかけて推論し, クラスの名前と確率, または元の単位の値で返す. 予測できない行 (前処理の後に欠損がある行, 中身を読めない行) は, 理由を付けて飛ばす. 領域, 点群, ベクトル, 文, 生成した表などの出力も扱う. 拡散モデルのサンプリングのような繰り返しの手順も扱う
+- **予測**: 新しいデータに学習時と同じ前処理をかけて推論し, クラスの名前と確率, または元の単位の値で返す. 予測できない行 (前処理の後に欠損がある行, 中身を読めない行) は, 理由を付けて飛ばす. 領域, 点群, ベクトル, 文, 生成した表, 音声の中の時間の区間などの出力も扱う. 拡散モデルのサンプリングのような繰り返しの手順も扱う
 - **結論**: 次の決め方で予測をまとめる: 信頼度の低い予測を保留にする, 決めた確率のしきい値で陽性と判定する, 値を区間に分ける, 列の値ごとに集計する. 全体のまとめは日本語の文でも返す
 - **何期も先の予測と列の重要度**: 予測した値を次の入力に使い, 先の行を順に埋める. また, どの列が予測を動かしているかを, 列の値の並べ替えで求める
 - **意思決定**: 予測から, 次の行動 (量, 選ぶ対象, 人が確認する対象) と, 見込みの利益と損を出す. 過去のデータでバックテストし, 単純な方法や今のやり方と比べる (今のやり方は, 問題の設定と同じ決まりでも書ける). 新しい実績が貯まったら, その実績で予測誤差を測り直す
@@ -134,7 +134,7 @@ result = infer("bundles/churn", {"dataset": "outputs/dataset", "split": "test"})
 
 ### 構造のある出力, ベクトル, 繰り返しの手順 (推論パッケージのバージョン 3)
 
-推論パッケージは, 役割 (`role`) と出力の形 (`form`: `class`, `value`, `distribution`, `mask`, `point_cloud`, `vector`, `text`, `image`, `table`) があり, 出力の形ごとに読み方を変える. 省略すると, タスクから決める (分類は `class`, 回帰と予測は `value`). バージョン 1 と 2 の推論パッケージも, そのまま読める.
+推論パッケージは, 役割 (`role`) と出力の形 (`form`: `class`, `value`, `distribution`, `mask`, `point_cloud`, `vector`, `text`, `image`, `table`, `segments` など) があり, 出力の形ごとに読み方を変える. 省略すると, タスクから決める (分類は `class`, 回帰と予測は `value`). バージョン 1 と 2 の推論パッケージも, そのまま読める.
 
 ```python
 from ml_inference import infer, make_bundle, predict, write_result
@@ -170,9 +170,20 @@ make_bundle(
     "bundles/ctc", spec, "outputs/dataset", weights, form="text",
     output_options={"blank": 0},
 )
+
+# 音声の中の時間の区間 (話している区間など) を出すモデル. 出力は刻みごとの
+# クラスの logits で, 出力の設定にクラスの名前と 1 刻みの秒を書く (バージョン 21)
+make_bundle(
+    "bundles/speech", spec, "outputs/dataset", weights, form="segments",
+    output_options={"classes": ["speech"], "step": 0.02,
+                    "threshold": 0.5, "min_seconds": 0.1},
+)
+rows = predict("bundles/speech", "new_sounds/")   # 1 行が 1 つの区間: item, start, end, label, score
 ```
 
 CTC の出力の縮め方 (続く同じ番号を 1 つにし, 空白の番号を除く) は `ctc_collapse(ids, blank)` で, 学習のスクリプトも同じ関数を使う. `make_bundle` は, レシピの正解の文の手順の `state.decoding` が `ctc` なら `blank` が `state.blank` と同じかを確かめ, `ctc` でないのに `blank` があれば止める. 既製の tokenizer で番号を文に戻す `pretrained_text(ids, tokenizer, start=0, eos=None, blank=None)` は tokenizer の縮め方を効かせないので, 正解の文は `blank` を渡さずに戻せば縮まない.
+
+時間の区間 (`segments`) では, 刻みごとの logits をシグモイドで確率にし, クラスごとに `threshold` 以上の刻みが続く所を区間にする. `min_seconds` より短い隙間を埋めてから, `min_seconds` より短い区間を除き, 秒に戻す (`threshold` と `min_seconds` は省くと 0.5 と 0.1). 予測の表は 1 行が 1 つの区間で, 区間の無い件と予測しなかった件も, 区間の列が空の 1 行で残る. 結論は件数, 区間の数, クラスごとの秒の合計を返す. 学習のスクリプトも同じ関数を使う: 1 件の logits を区間に戻す `segments_from_logits(logits, classes, step, threshold=0.5, min_seconds=0.1)`, 件ごとの誤った秒と正解の区間の秒を返す `segment_error(predictions, targets)` (全体の値は分子の和を分母の和で割る), クラスごとの秒の合計を返す `segment_seconds(segments, classes=None)`. どれもクラスごとに区間で数え, 同じクラスの重なる区間は 1 つにつないで数える (DESIGN の「役割と出力の形」と「1 件ごとの数と学習しない相手」).
 
 表の出力 (`table`) では, エンコードした行 (数値の列は標準化, カテゴリの列はワンホット) を元の値に戻す. 数値の列は 値 × `std` + `mean` で戻し (整数の列は丸める), カテゴリの列は区間の中で値が最も大きいカテゴリに戻す (DESIGN の「表の出力のノイズだけの推論パッケージ」). 結果は配列が無いので, 書き出すのは `predictions.csv` だけ.
 

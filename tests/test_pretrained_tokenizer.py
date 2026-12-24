@@ -357,7 +357,7 @@ def test_tokenizer_row_checks(tmp_path: Path, fake_hub: list) -> None:
     # 行を選ぶ入力とバージョン 19 は必ずセットにする
     for version, inputs, message in (
         (19, {}, "行 \\(row\\) を選ぶ入力が必要"),
-        (3, original["inputs"], "バージョン 19 か 20 にしてください"),
+        (3, original["inputs"], "バージョン 19、20、21 のどれかにしてください"),
     ):
         info = {**original, "format_version": version, "inputs": inputs}
         file.write_text(yaml.safe_dump(info, allow_unicode=True), "utf-8")

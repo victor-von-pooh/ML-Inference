@@ -64,6 +64,7 @@ FORM_NAMES = {
     "cluster": "グループ",
     "effect": "行動ごとの差",
     "position": "座標",
+    "segments": "時間の区間",
     "action": "行動",
     "boxes": "バウンディングボックス",
     "structured": "構造化された生成物",

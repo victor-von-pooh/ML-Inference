@@ -31,6 +31,7 @@ from ml_inference.ready import (
     READY_FORMS, READY_LIBRARIES, ReadyEmbedding, check_head, check_ready,
     ready_license
 )
+from ml_inference.segments import check_segment_settings, segment_output
 from ml_inference.sentences import inner
 from ml_inference.tables import (
     check_table_columns, read_table_columns, table_width
@@ -52,8 +53,10 @@ from ml_inference.weights import (
 # 入力に入れる効果の推論パッケージはバージョン 18 で書く. inputs.<名前>.row で 1 件の配列の行
 # を選ぶ入力がある推論パッケージはバージョン 19 で書く. 既製のモデルの tokenizer で番号に
 # した文と, 注意のマスクも書いた音声が当たる. 文の出力に CTC の空白の番号
-# (output.blank) を持つ推論パッケージは, 行を選ぶ入力があってもバージョン 20 で書く)
-BUNDLE_FORMAT_VERSION = 20
+# (output.blank) を持つ推論パッケージは, 行を選ぶ入力があってもバージョン 20 で書く.
+# 出力の形が時間の区間 (segments) の推論パッケージは, 行を選ぶ入力があっても
+# バージョン 21 で書く)
+BUNDLE_FORMAT_VERSION = 21
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -72,6 +75,7 @@ READY_FAR_GROUP_BUNDLE_VERSION = 17
 SINGLE_UPLIFT_BUNDLE_VERSION = 18
 ROW_BUNDLE_VERSION = 19
 CTC_BUNDLE_VERSION = 20
+SEGMENTS_BUNDLE_VERSION = 21
 
 # 既製のモデルの前処理 (ML-EDA の model_inputs の入力が持つキー) ごとの,
 # 推論に必要なものの注意書きの主語, 述語, ファイルの呼び方
@@ -127,6 +131,11 @@ UPLIFT_VERSIONS = (UPLIFT_BUNDLE_VERSION, SINGLE_UPLIFT_BUNDLE_VERSION)
 # 出力の形 effect の推論パッケージのバージョン (効果の推論パッケージと値段の推論パッケージ)
 EFFECT_VERSIONS = (*UPLIFT_VERSIONS, PRICE_BUNDLE_VERSION)
 
+# 1 件の配列の行を選ぶ入力を持てる推論パッケージのバージョン (行を選ぶ入力, CTC の
+# 空白の番号, 時間の区間)
+ROW_VERSIONS = (ROW_BUNDLE_VERSION, CTC_BUNDLE_VERSION,
+                SEGMENTS_BUNDLE_VERSION)
+
 # inference.yaml の一番上の項目
 TOP_KEYS = (
     "format_version", "name", "created_at", "role", "output", "target",
@@ -158,6 +167,7 @@ FORM_KINDS = {
     "cluster": ("value",),
     "effect": ("value",),
     "position": ("value",),
+    "segments": ("logits",),
 }
 FORMS = tuple(FORM_KINDS)
 
@@ -223,6 +233,14 @@ EFFECT_ONLY = (
     "make_price_bundle で作ってください。"
 )
 
+# 時間の区間の出力の形を, データセットの無い推論パッケージかファイルの組の
+# データセットに渡したときのエラー
+SEGMENTS_ONLY = (
+    "時間の区間の出力の形 (segments) は、データの分析の段階で 1 件ごとの配列に"
+    "書き出したデータセット (ファイルの組ではないもの) から作る推論パッケージ"
+    "だけに使えます。"
+)
+
 
 @dataclass
 class Bundle:
@@ -274,8 +292,8 @@ class Bundle:
             クラスの名前 (分類でなければ空)
         """
         # データセットの説明の classes (既製のモデルの推論パッケージは出力の形の
-        # classes. 重みの説明の種類の名前の表)
-        if self.from_ready:
+        # classes. 重みの説明の種類の名前の表. 時間の区間も出力の形の classes)
+        if self.from_ready or self.form == "segments":
             classes = [
                 str(c) for c in self.output_info.get("classes") or []
             ]
@@ -645,7 +663,8 @@ class Bundle:
         ----------
         form: str
             class, value, distribution, mask, point_cloud, vector, text,
-            image, table, ranking, cluster, effect, position のどれか
+            image, table, ranking, cluster, effect, position, segments の
+            どれか
         """
         # 出力の形の説明の form
         form = str(self.output_info["form"])
@@ -1164,16 +1183,16 @@ def check_info(info: Any) -> list[str]:
             errors.append(f"inputs.{name}.prepend は整数の並びにしてください。")
         errors.extend(check_row(name, item))
 
-    # 行を選ぶ入力とバージョン 19 は必ずセットにする (バージョン 20 も行を
-    # 選ぶ入力を持てる)
+    # 行を選ぶ入力とバージョン 19 は必ずセットにする (バージョン 20 と 21 も
+    # 行を選ぶ入力を持てる)
     rows = any(
         isinstance(item, dict) and item.get("row") is not None
         for item in inputs.values()
     )
-    if rows and version not in (ROW_BUNDLE_VERSION, CTC_BUNDLE_VERSION):
+    if rows and version not in ROW_VERSIONS:
         errors.append(
             "1 件の配列の行 (row) を選ぶ入力がある推論パッケージはバージョン "
-            f"{ROW_BUNDLE_VERSION} か {CTC_BUNDLE_VERSION} にしてください。"
+            f"{'、'.join(map(str, ROW_VERSIONS))} のどれかにしてください。"
         )
     elif not rows and version == ROW_BUNDLE_VERSION:
         errors.append(
@@ -1204,6 +1223,17 @@ def check_info(info: Any) -> list[str]:
         errors.append(
             f"バージョン {CTC_BUNDLE_VERSION} の推論パッケージには、CTC の空白の"
             "番号 (output.blank) が必要です。"
+        )
+
+    # 時間の区間の出力の形とバージョン 21 は必ずセットにする (知らない読む側が
+    # 区間に戻さずに読み違えないため)
+    if (output.get("form") == "segments") != (
+        version == SEGMENTS_BUNDLE_VERSION
+    ):
+        errors.append(
+            f"出力の形 segments はバージョン {SEGMENTS_BUNDLE_VERSION} の推論"
+            f"パッケージだけで、バージョン {SEGMENTS_BUNDLE_VERSION} の推論パッケージ"
+            "の出力の形は segments だけです。"
         )
     if (output.get("form") == "table") != (version == TABLE_BUNDLE_VERSION):
         errors.append(
@@ -1640,6 +1670,21 @@ def check_kinds(info: dict) -> list[str]:
             errors.extend(check_table_output(output))
         elif output.get("columns") is not None:
             errors.append("output.columns は出力の形 table だけに使えます。")
+        if form == "segments":
+            # 区間に戻す 4 つの設定は省けない (作るときに既定を書く)
+            errors.extend(check_segment_settings(
+                output.get("classes"), output.get("step"),
+                output.get("threshold"), output.get("min_seconds"),
+                "output."
+            ))
+        elif any(
+            output.get(name) is not None
+            for name in ("step", "threshold", "min_seconds")
+        ):
+            errors.append(
+                "output.step、output.threshold、output.min_seconds は出力の形 "
+                "segments だけに使えます。"
+            )
 
     # 正解の種類と出どころ
     target = info.get("target")
@@ -1738,6 +1783,15 @@ def check_procedure(procedure: Any, info: dict) -> list[str]:
         if "state" in sources or "time" in sources:
             errors.append("入力の state と time は procedure が必要です。")
         return errors
+
+    # 時間の区間は 1 回の推論の刻みごとの logits から戻すので手順を持たない
+    output = info.get("output") if isinstance(info.get("output"), dict) else {}
+    if output.get("form") == "segments":
+        errors.append(
+            "出力の形 segments の推論パッケージは繰り返しの手順 (procedure) を"
+            "持てません。"
+        )
+        return errors
     if not isinstance(procedure, dict):
         errors.append("procedure は name、steps、seed の辞書にしてください。")
         return errors
@@ -1782,7 +1836,6 @@ def check_procedure(procedure: Any, info: dict) -> list[str]:
         errors.append(f"手順 {name} は時刻を渡さないので time の入力を使えません。")
     if found.time and sources.count("time") != 1:
         errors.append(f"手順 {name} には、source が time の入力が 1 つ必要です。")
-    output = info.get("output") if isinstance(info.get("output"), dict) else {}
     if found.start == "noise" and not output.get("shape"):
         errors.append(
             f"手順 {name} はノイズから始まるので output.shape (1 件の形) が"
@@ -3234,15 +3287,15 @@ def bundle_version(
     Returns
     ----------
     version: int
-        表の出力は 7, 他の雑音だけの推論パッケージは 5, CTC の空白の番号が
-        あれば 20, 1 件の配列の行を選ぶ入力があれば 19, バージョン 2 の
-        データセットの推論パッケージは 4, 他は 3
+        表の出力は 7, 他の雑音だけの推論パッケージは 5, 時間の区間の出力は
+        21, CTC の空白の番号があれば 20, 1 件の配列の行を選ぶ入力があれば
+        19, バージョン 2 のデータセットの推論パッケージは 4, 他は 3
 
     Raises
     ----------
     ValueError
         バージョン 2 のデータセットの推論パッケージに CTC の空白の番号が
-        ある場合
+        ある場合と, 時間の区間の出力がある場合
     """
     # 読む側が知る古いバージョンで書けるものは古いバージョンで (表の出力の形を持つバージョンは
     # 雑音だけの推論パッケージでなくても 7 にし, 読むときのエラーにする)
@@ -3250,6 +3303,10 @@ def bundle_version(
         version = TABLE_BUNDLE_VERSION
     elif data_dir is None:
         version = NOISE_BUNDLE_VERSION
+    elif form == "segments" and item_info is not None:
+        raise ValueError(SEGMENTS_ONLY)
+    elif form == "segments":
+        version = SEGMENTS_BUNDLE_VERSION
     elif blank and item_info is not None:
         raise ValueError(
             "バージョン 2 のデータセットの推論パッケージには、CTC の空白の番号 "
@@ -3334,6 +3391,8 @@ def noise_fields(
         raise ValueError(GROUP_ONLY)
     if form == "effect":
         raise ValueError(EFFECT_ONLY)
+    if form == "segments":
+        raise ValueError(SEGMENTS_ONLY)
 
     # 出力の形 (役割は省くと生成する. 正解は無し. 表の列の符号化は
     # 推論パッケージにコピーし, 1 件の形は省くと符号化した行の幅)
@@ -3562,6 +3621,9 @@ def output_fields(
     output = {"form": form, **plain(dict(options or {}))}
     if "form" in (options or {}):
         raise ValueError("output_options に form は書けません (form で選ぶ)。")
+    if form == "segments":
+        # 時間の区間は省いた境目と除く秒に既定を書く
+        output = segment_output(output)
 
     # 省略した正解は, 列の出力なら列, 他は不明
     if target is None and form in COLUMN_FORMS:
