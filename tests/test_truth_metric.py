@@ -5,6 +5,7 @@
 import json
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -29,6 +30,7 @@ from ml_inference import (
     write_result
 )
 from ml_inference.texts import pretrained_text
+from ml_inference.truth import truth_step
 
 
 def write_segments(folder: Path, rows: list[tuple]) -> None:
@@ -105,7 +107,7 @@ def segment_bundle(root: Path) -> tuple[Path, Path]:
 
 def counted_target(segments: list[list[dict]], seconds: float) -> list:
     """
-    ML-Quest の区間の出力の部品の count_target のコピー (比べる相手) の
+    ML-Quest の count_target (区間の出力の部品が正解を作る関数) を写した
     関数
 
     Parameters
@@ -270,7 +272,9 @@ def test_segments_without_values(tmp_path: Path) -> None:
     metric = infer(path, used)["truth_metric"]
     assert metric["rows"] == 0 and metric["learned"] == 1
     assert metric["value"] is None and metric["numerator"] is None
-    assert metric["reason"] == "正解と比べられる件は、全て学習に使った件です。"
+    assert metric["reason"] == (
+        "正解のある件は全て学習に使った件なので、正解と比べていません。"
+    )
     broken = tmp_path / "broken"
     broken.mkdir()
     (broken / "c.wav").write_bytes(b"RIFF....WAVEjunk")
@@ -287,7 +291,7 @@ def test_segments_without_values(tmp_path: Path) -> None:
     assert metric["numerator"] == pytest.approx(0.4)
     assert metric["denominator"] == 0.0
     assert metric["reason"] == (
-        "正解の区間が 1 つも無いので、誤った秒の比を決められません。"
+        "正解の区間が 1 つも無いので、区間の誤り率を出せません。"
     )
 
     # learned の列が無い表は外さずに比べ, learned は None
@@ -298,10 +302,20 @@ def test_segments_without_values(tmp_path: Path) -> None:
     metric = truth_metric(path, frame)
     assert metric["learned"] is None and metric["rows"] == 1
 
-    # 読めない正解の区間はエラー
-    frame["segments (入力)"] = "not json"
-    with pytest.raises(ValueError, match="1 件目を区間の並びとして読めません"):
-        truth_metric(path, frame)
+    # 読めない正解の区間は止めずに理由だけ (正解の表の列 segments など)
+    frame["segments (入力)"] = "メモ"
+    metric = truth_metric(path, frame)
+    assert metric["rows"] == 0 and metric["value"] is None
+    assert metric["numerator"] is None
+    assert metric["reason"] == (
+        "列 segments (入力) を区間の並びとして読めないので、正解と比べて"
+        "いません。"
+    )
+
+    # 空白だけの正解は正解の無い件
+    frame["segments (入力)"] = "  "
+    metric = truth_metric(path, frame)
+    assert metric["missing"] == 1 and metric["rows"] == 0
 
 
 def test_segments_without_step(tmp_path: Path) -> None:
@@ -443,19 +457,53 @@ def test_ctc_match_training(
         float(errors.sum()) / float(lengths.sum())
     )
 
-    # 語彙に無い文字 (x) は番号にすると消えるので, 消した文と比べる. 空の
-    # 正解は外す. 学習に使った件の目印を消して全てを比べる
+    # 語彙に無い文字 (x) は番号にすると消えるので, 消した文と比べる. 空と
+    # 空白だけの正解は外す. 学習に使った件の目印を消して全てを比べる
     frame = predict(path, tmp_path / "sounds")
     frame["learned"] = ""
-    frame["text"] = ["fox", None, *frame["text"][2:]]
+    frame["text"] = ["fox", None, " ", *frame["text"][3:]]
     metric = truth_metric(path, frame)
-    assert metric["rows"] == len(frame) - 1 and metric["missing"] == 1
+    assert metric["rows"] == len(frame) - 2 and metric["missing"] == 2
     expected = text_errors(
-        [frame["prediction"][0], *frame["prediction"][2:]],
-        ["fo", *frame["text"][2:]]
+        [frame["prediction"][0], *frame["prediction"][3:]],
+        ["fo", *frame["text"][3:]]
     )
     assert metric["numerator"] == float(expected[0].sum())
     assert metric["denominator"] == float(expected[1].sum())
+
+    # 書き出して読み直した表でも同じ (空の正解は読み直すと欠損になる)
+    frame["text"] = ["fox", "", " ", *frame["text"][3:]]
+    write_result({"frame": frame, "form": "text"}, tmp_path / "result")
+    back = read_result(tmp_path / "result")["frame"]
+    assert truth_metric(path, back) == truth_metric(path, frame) == metric
+
+    # 語彙に無い文字だけの正解は戻すと空になるので, 比は出さない
+    only = frame.iloc[[0]].copy()
+    only["text"] = "xyz"
+    metric = truth_metric(path, only)
+    assert metric["rows"] == 1 and metric["denominator"] == 0.0
+    assert metric["value"] is None
+    assert metric["reason"] == (
+        "正解の文を番号にして戻すと全て空になるので (モデルの語彙に無い文字"
+        "だけの文など)、文字の誤り率 (CER) を出せません。"
+    )
+
+    # 表の手順で正解の列を書き換えたデータセットは比べない (auto は目的
+    # 変数を選ばないので比べる)
+    bundle = load_bundle(path)
+    bundle.dataset.recipe["steps"] = [
+        {"op": "normalize_text", "columns": "auto", "lowercase": True}
+    ]
+    assert truth_metric(bundle, frame)["value"] is not None
+    bundle.dataset.recipe["steps"] = [
+        {"op": "normalize_text", "columns": ["text"], "lowercase": True}
+    ]
+    metric = truth_metric(bundle, frame)
+    assert metric["rows"] == 0 and metric["value"] is None
+    assert metric["reason"] == (
+        "学習のデータセットで正解の列 text を前処理の手順で書き換えている"
+        "ので、学習のときと同じ比べ方ができません。"
+    )
 
     # 正解の文の列が無ければ比べない
     metric = truth_metric(path, frame.drop(columns="text"))
@@ -559,6 +607,35 @@ def test_text_to_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert metric["numerator"] == float(errors.sum())
     assert metric["denominator"] == float(lengths.sum())
+
+
+def test_truth_step() -> None:
+    """
+    渡した番号の並びの続きを書く推論パッケージの文は, 学習のときと同じ
+    比べ方ができない理由を返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 正解の文の手順を持つレシピ
+    step = {"op": "pretrained_tokenizer", "model": "m",
+            "state": {"model": "m"}}
+    dataset = SimpleNamespace(recipe={"target_steps": [step]},
+                              target="text")
+    found = truth_step(SimpleNamespace(form="text", state_start=None,
+                                       dataset=dataset))
+    assert found == (step, None)
+    found = truth_step(SimpleNamespace(form="text", state_start="items",
+                                       dataset=dataset))
+    assert found[0] is None and found[1] == (
+        "渡した番号の並びの続きを書く推論パッケージは、正解の文の tokenizer"
+        " で文に戻さないので、学習のときと同じ比べ方ができません。"
+    )
 
 
 def test_other_forms(tmp_path: Path, table_dataset: Path) -> None:

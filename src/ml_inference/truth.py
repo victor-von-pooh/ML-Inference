@@ -21,24 +21,32 @@ from ml_inference.scores import text_errors
 from ml_inference.segments import segment_error
 from ml_inference.texts import target_tokenizer_step, truth_texts
 
-# 正解と比べる出力の形と, 形ごとの指標の名前 (ML-Quest の出力の部品の
-# 指標の名前と同じ)
+# 正解と比べる出力の形と, 形ごとの指標の名前 (学習のスクリプトの指標と
+# 同じ名前)
 TRUTH_METRICS = {"text": "cer", "segments": "segment_error"}
 
-# 区間の正解の手順の名前 (ML-EDA のレシピの target_steps の op)
+# 区間の正解の手順の名前 (レシピの target_steps に書く op)
 SEGMENT_STEP = "segment_frames"
+
+# 列の値を書き換える表の手順 (目的変数の列を名前で選ぶと, 学習の正解が
+# 読み込みの列と違う値になる. 列の選び方 auto は目的変数を選ばない)
+REWRITING_STEPS = (
+    "normalize_text", "cast", "impute", "clip", "log", "standardize",
+    "minmax", "one_hot", "label_encode", "datetime_parts"
+)
 
 # 予測の列と同じ名前の元の列に付く印 (predict と同じ)
 INPUT_MARK = " (入力)"
 
 # 比べる数の分母の和が 0 のときの理由 (出力の形ごと)
 NO_DENOMINATOR = {
-    "text": "正解の文が全て空なので、誤った文字の割合を決められません。",
-    "segments": "正解の区間が 1 つも無いので、誤った秒の比を決められません。",
+    "text": "正解の文を番号にして戻すと全て空になるので (モデルの語彙に無い"
+            "文字だけの文など)、文字の誤り率 (CER) を出せません。",
+    "segments": "正解の区間が 1 つも無いので、区間の誤り率を出せません。",
 }
 
 
-def segment_step(recipe: Optional[dict]) -> Optional[dict]:
+def segment_frames_step(recipe: Optional[dict]) -> Optional[dict]:
     """
     レシピの区間の正解の手順 (target_steps の segment_frames) を返す関数
 
@@ -64,7 +72,39 @@ def segment_step(recipe: Optional[dict]) -> Optional[dict]:
     return step
 
 
-def truth_step(bundle: Bundle) -> Optional[dict]:
+def rewritten_target(recipe: dict, target: Optional[str]) -> bool:
+    """
+    レシピの表の手順が, 目的変数の列の値を書き換えるかを返す関数
+
+    Parameters
+    ----------
+    recipe: dict
+        当てはめたレシピ
+    target: Optional[str]
+        目的変数の列の名前
+
+    Returns
+    ----------
+    rewritten: bool
+        値を書き換える手順の columns に目的変数の列の名前があれば True
+    """
+    # 値を書き換える手順の列の名前 (1 つの文字か名前の並び)
+    rewritten = False
+    for step in recipe.get("steps") or []:
+        if not isinstance(step, dict) or step.get("op") not in (
+            REWRITING_STEPS
+        ):
+            continue
+        columns = step.get("columns")
+        names = [columns] if isinstance(columns, str) else (
+            list(columns) if isinstance(columns, (list, tuple)) else []
+        )
+        rewritten = rewritten or target in names
+
+    return rewritten
+
+
+def truth_step(bundle: Bundle) -> tuple[Optional[dict], Optional[str]]:
     """
     学習のときと同じ比べ方に使う, レシピの正解の手順を返す関数
 
@@ -75,21 +115,40 @@ def truth_step(bundle: Bundle) -> Optional[dict]:
 
     Returns
     ----------
-    step: Optional[dict]
-        文は正解の文の手順, 区間は区間の正解の手順 (無ければ None. 渡した
-        番号の並びの続きを書く推論パッケージの文も None)
+    found: tuple[Optional[dict], Optional[str]]
+        文は正解の文の手順, 区間は区間の正解の手順と, 学習のときと同じ
+        比べ方ができない理由 (できれば None. できなければ手順は None)
     """
-    # 続きを書く推論パッケージの文は正解の文の tokenizer で戻さないので
-    # (decode_text と同じ), 学習のときの正解と比べられない
+    # 手順の無いレシピ
     recipe = bundle.dataset.recipe or {}
-    if bundle.form == "segments":
-        step = segment_step(recipe)
-        return step
-    step = target_tokenizer_step(recipe) if (
-        bundle.state_start != "items"
-    ) else None
+    segments = bundle.form == "segments"
+    step = segment_frames_step(recipe) if segments else (
+        target_tokenizer_step(recipe)
+    )
+    if step is None:
+        found = (None, "学習のデータセットに"
+                 + ("区間の正解の手順" if segments else "正解の文の手順")
+                 + "が無いので、学習のときと同じ比べ方ができません。")
+        return found
 
-    return step
+    # 正解の文の tokenizer で戻さない, 続きを書く推論パッケージの文
+    # (decode_text と同じ)
+    if not segments and bundle.state_start == "items":
+        found = (None, "渡した番号の並びの続きを書く推論パッケージは、正解の"
+                 "文の tokenizer で文に戻さないので、学習のときと同じ比べ方が"
+                 "できません。")
+        return found
+
+    # 表の手順で書き換えた正解 (読み込みの列と値が違う)
+    target = bundle.dataset.target
+    if rewritten_target(recipe, target):
+        found = (None, f"学習のデータセットで正解の列 {target} を前処理の"
+                 "手順で書き換えているので、学習のときと同じ比べ方が"
+                 "できません。")
+        return found
+    found = (step, None)
+
+    return found
 
 
 def truth_column(bundle: Bundle, prediction: pd.DataFrame) -> Optional[str]:
@@ -134,17 +193,18 @@ def is_blank(value: Any) -> bool:
     Returns
     ----------
     blank: bool
-        None, pandas の欠損, NaN なら True
+        None, pandas の欠損, NaN, 空か空白だけの文字なら True
     """
-    # 並び (区間の辞書の並びなど) は空でない値
+    # 空か空白だけの文字も空の値 (ML-EDA の読み込みと, 書き出した表の
+    # 読み直しで欠損になるため). 並び (区間の辞書の並びなど) は空でない値
     blank = value is None or value is pd.NA or (
         isinstance(value, float) and math.isnan(value)
-    )
+    ) or (isinstance(value, str) and not value.strip())
 
     return blank
 
 
-def item_rows(bundle: Bundle, prediction: pd.DataFrame) -> pd.DataFrame:
+def item_frame(bundle: Bundle, prediction: pd.DataFrame) -> pd.DataFrame:
     """
     予測の表を, 1 件が 1 行の表にする関数
 
@@ -228,9 +288,10 @@ def truth_segments(
     Raises
     ----------
     ValueError
-        区間の並びとして読めない値がある場合
+        区間の並びとして読めない値がある場合 (理由の文は truth_metric が
+        作る)
     """
-    # 1 件ずつ読み, 0 秒とそろえた秒の間に切る
+    # 1 件ずつ読み, 0 秒とそろえた秒の間に切った区間
     segments = []
     for position, value in enumerate(values):
         try:
@@ -247,41 +308,30 @@ def truth_segments(
         except (TypeError, KeyError, ValueError) as error:
             raise ValueError(
                 f"{column} の {position + 1} 件目を区間の並びとして読めません"
-                f" ({type(error).__name__})。区間の表 segments.csv を置いた"
-                "フォルダを、そのまま推論に渡してください。"
+                "。"
             ) from error
 
     return segments
 
 
-def missing_reason(bundle: Bundle, has_step: bool) -> str:
+def no_column_reason(bundle: Bundle) -> str:
     """
-    比べる正解の列か手順が無いときの理由を返す関数
+    渡したデータに正解の列が無いときの理由を返す関数
 
     Parameters
     ----------
     bundle: Bundle
         出力の形が text か segments の推論パッケージ
-    has_step: bool
-        レシピに学習のときの比べ方の手順があるか
 
     Returns
     ----------
     reason: str
-        手順が無ければその理由, 手順があれば正解の列が無い理由
+        区間は区間の表が無いこと, 文は目的変数の列が無いことを述べた文
     """
-    # 手順が無ければ, 正解があっても学習のときと同じ比べ方ができない
-    segments = bundle.form == "segments"
-    if not has_step:
-        reason = (
-            "学習のデータセットに"
-            + ("区間の正解の手順" if segments else "正解の文の手順")
-            + "が無いので、学習のときと同じ比べ方ができません。"
-        )
-        return reason
+    # 区間の列は, 区間の表から読み込みが作る列
     reason = (
         "渡したデータに区間の表 segments.csv が無いので、正解と比べて"
-        "いません。" if segments else
+        "いません。" if bundle.form == "segments" else
         f"渡したデータに正解の文の列 {bundle.dataset.target} が無いので、"
         "正解と比べていません。"
     )
@@ -317,7 +367,7 @@ def truth_metric(
     ----------
     ValueError
         出力の形が text か segments でない推論パッケージか, データセットの
-        無い推論パッケージの場合と, 正解の区間を読めない場合
+        無い推論パッケージの場合
     """
     # データセットから作った, 文か区間の推論パッケージだけ
     if not isinstance(bundle, Bundle):
@@ -329,16 +379,16 @@ def truth_metric(
         )
 
     # 件ごとに, 予測したか, 正解があるか, 学習に使った件か
-    items = item_rows(bundle, prediction)
-    step = truth_step(bundle)
+    items = item_frame(bundle, prediction)
+    step, problem = truth_step(bundle)
     column = truth_column(bundle, prediction)
     ok = (items["status"] == OK).to_numpy()
     has = np.zeros(len(items), dtype=bool) if column is None else np.array(
         [not is_blank(value) for value in items[column]], dtype=bool
     )
-    learned = None if "learned" not in items.columns else (
-        items["learned"].fillna("").astype(str).str.len() > 0
-    ).to_numpy()
+    learned = None if "learned" not in items.columns else np.array(
+        [not is_blank(value) for value in items["learned"]], dtype=bool
+    )
     used = ok & has & (False if learned is None else learned)
     chosen = ok & has & ~used
     metric = {
@@ -349,10 +399,13 @@ def truth_metric(
         "reason": None,
     }
 
-    # 比べられなければ理由だけ (手順か正解の列が無い, 予測した件が無い,
-    # 正解のある件が無い, 全て学習に使った件)
-    if step is None or column is None:
-        metric["reason"] = missing_reason(bundle, step is not None)
+    # 比べられなければ理由だけ (学習のときの比べ方ができない, 正解の列が
+    # 無い, 予測した件が無い, 正解のある件が無い, 全て学習に使った件)
+    if problem is not None:
+        metric["reason"] = problem
+        return metric
+    if column is None:
+        metric["reason"] = no_column_reason(bundle)
         return metric
     if not ok.any():
         metric["reason"] = "予測できた件が無いので、正解と比べていません。"
@@ -361,25 +414,36 @@ def truth_metric(
         metric["reason"] = "予測できた件に正解が無いので、正解と比べていません。"
         return metric
     if not chosen.any():
-        metric["reason"] = "正解と比べられる件は、全て学習に使った件です。"
+        metric["reason"] = (
+            "正解のある件は全て学習に使った件なので、正解と比べていません。"
+        )
         return metric
 
-    # 学習のスクリプトと同じ比べ方の 1 件ごとの分子と分母
+    # 学習のスクリプトと同じ比べ方の 1 件ごとの分子と分母 (読めない正解の
+    # 区間は, 推論を止めずに理由だけ)
     picked = items[chosen]
     if bundle.form == "segments":
+        try:
+            truth = truth_segments(list(picked[column]),
+                                   float(step["state"]["seconds"]), column)
+        except ValueError:
+            metric["reason"] = (
+                f"列 {column} を区間の並びとして読めないので、正解と比べて"
+                "いません。"
+            )
+            return metric
         errors, totals = segment_error(
-            predicted_segments(prediction, picked["item"]),
-            truth_segments(list(picked[column]),
-                           float(step["state"]["seconds"]), column)
+            predicted_segments(prediction, picked["item"]), truth
         )
     else:
-        guesses = ["" if is_blank(v) else str(v)
+        # (予測の文は欠損だけを空の文にし, 空白は残す)
+        guesses = ["" if not isinstance(v, str) and pd.isna(v) else str(v)
                    for v in picked["prediction"]]
         errors, totals = text_errors(
             guesses, truth_texts(list(picked[column]), step)
         )
 
-    # 和の比 (分母の和が 0 なら決めない)
+    # 和の比 (分母の和が 0 なら値は空)
     numerator, denominator = float(errors.sum()), float(totals.sum())
     metric.update({"rows": int(chosen.sum()), "numerator": numerator,
                    "denominator": denominator})

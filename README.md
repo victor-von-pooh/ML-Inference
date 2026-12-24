@@ -180,8 +180,8 @@ make_bundle(
 )
 rows = predict("bundles/speech", "new_sounds/")   # 1 行が 1 つの区間: item, start, end, label, score
 
-# 渡したデータに正解 (metadata.csv の文の列, segments.csv の区間) があれば,
-# 学習に使った件を外して正解と比べた数も返す
+# 音声のフォルダに区間の表 segments.csv があれば, 学習に使った件を外して
+# 正解と比べた数も返す
 result = infer("bundles/speech", "labeled_sounds/")
 result["truth_metric"]   # metric, rows, learned, numerator, denominator, value, reason など
 ```
@@ -190,7 +190,7 @@ CTC の出力の縮め方 (続く同じ番号を 1 つにし, 空白の番号を
 
 時間の区間 (`segments`) では, 刻みごとの logits をシグモイドで確率にし, クラスごとに `threshold` 以上の刻みが続く所を区間にする. `min_seconds` より短い隙間を埋めてから, `min_seconds` より短い区間を除き, 秒に戻す (`threshold` と `min_seconds` は省くと 0.5 と 0.1). 予測の表は 1 行が 1 つの区間で, 区間の無い件と予測しなかった件も, 区間の列が空の 1 行で残る. 結論は件数, 区間の数, 区間の無い件の数, クラスごとの秒の合計を返す. 学習のスクリプトも同じ関数を使う: 1 件の logits を区間に戻す `segments_from_logits(logits, classes, step, threshold=0.5, min_seconds=0.1)`, 件ごとの誤った秒と正解の区間の秒を返す `segment_error(predictions, targets)` (全体の値は分子の和を分母の和で割る), クラスごとの秒の合計を返す `segment_seconds(segments, classes=None)`. どれもクラスごとに区間で数え, 同じクラスの重なる区間は 1 つにつないで数える (DESIGN の「役割と出力の形」と「1 件ごとの数と学習しない相手」).
 
-文と時間の区間の推論パッケージは, 渡したデータに正解 (音声と画像のフォルダの `metadata.csv` の文の列, 音声のフォルダの区間の表 `segments.csv`) があれば, 予測を正解と比べた数を `infer` の結果の `truth_metric` に入れる. 比べ方は学習のスクリプトと同じにする. 文は, 正解の文を正解の文の手順で番号にしてから文に戻し, `text_errors` で比べる. 区間は, 正解の区間をそろえた秒で切ってから `segment_error` で比べる. どちらも分子の和を分母の和で割る. 予測できなかった件, 正解の無い件, 学習に使った件 (予測の表の `learned` の列) は外し, 外した件の数も返す. 比べられないときは値を空にし, 理由を `reason` に入れる. 予測の表から同じ数を求める関数は `truth_metric(bundle, prediction)` (DESIGN の「渡したデータの正解と比べる」).
+データセットから作った文と時間の区間の推論パッケージでは, `infer` の結果に `truth_metric` が入る. 渡したデータに正解 (音声と画像のフォルダの `metadata.csv` の文の列, 音声のフォルダの区間の表 `segments.csv`) があれば, 予測を正解と比べた数を返す. 比べ方は学習のスクリプトと同じにする. 文は, 正解の文を正解の文の手順で番号にしてから文に戻し, `text_errors` で比べる. 区間は, 正解の区間をそろえた秒で切ってから `segment_error` で比べる. どちらも分子の和を分母の和で割る. 予測できなかった件, 正解の無い件, 学習に使った件 (予測の表の `learned` の列) は外し, 外した件の数も返す. 正解が無いなどで比べられないときは, 値を空にし, 理由を `reason` に入れる. 予測の表から同じ数を求める関数は `truth_metric(bundle, prediction)` (DESIGN の「渡したデータの正解と比べる」).
 
 表の出力 (`table`) では, エンコードした行 (数値の列は標準化, カテゴリの列はワンホット) を元の値に戻す. 数値の列は 値 × `std` + `mean` で戻し (整数の列は丸める), カテゴリの列は区間の中で値が最も大きいカテゴリに戻す (DESIGN の「表の出力のノイズだけの推論パッケージ」). 結果は配列が無いので, 書き出すのは `predictions.csv` だけ.
 
