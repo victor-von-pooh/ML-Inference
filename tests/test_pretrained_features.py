@@ -558,7 +558,7 @@ def test_transformers_version(
     monkeypatch.setattr(
         pretrained_steps, "installed_transformers", lambda: None
     )
-    with pytest.raises(ValueError, match=r"ml-inference\[huggingface\]"):
+    with pytest.raises(ValueError, match="sentencepiece>=0.2"):
         load_bundle(path)
 
 
