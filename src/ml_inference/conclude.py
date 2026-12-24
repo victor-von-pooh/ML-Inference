@@ -553,6 +553,38 @@ def conclude_segments(prediction: pd.DataFrame, classes: list[str]) -> dict:
     return conclusion
 
 
+def conclude_audio(prediction: pd.DataFrame) -> dict:
+    """
+    音声の予測から, 件数と出力の音声の合計の秒の結論を出す関数
+
+    Parameters
+    ----------
+    prediction: pd.DataFrame
+        predict の表 (1 行が 1 件. 推論した行の seconds が出力の秒)
+
+    Returns
+    ----------
+    conclusion: dict
+        frame (decision を足した表. 推論した行は空, しなかった行は予測
+        なし), summary (rows, predicted, skipped, seconds (推論した件の
+        出力の秒の合計)), sentences, rules (空)
+    """
+    # 件数は conclude_outputs と同じ数え方で, 推論した件の秒を足す
+    conclusion = conclude_outputs(prediction)
+    ok = conclusion["frame"]["status"] == OK_STATUS
+    seconds = 0.0
+    if "seconds" in prediction.columns:
+        values = pd.to_numeric(prediction.loc[ok, "seconds"])
+        seconds = float(values.fillna(0.0).sum())
+    conclusion["summary"]["seconds"] = seconds
+    if conclusion["summary"]["predicted"]:
+        conclusion["sentences"].append(
+            f"出力の音声は合計 {seconds:,.2f} 秒。"
+        )
+
+    return conclusion
+
+
 def origin_sentence(target: Optional[dict]) -> Optional[str]:
     """
     正解が今の処理の出力の場合に, 超えられないことを述べる文を返す関数

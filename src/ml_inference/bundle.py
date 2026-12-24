@@ -55,8 +55,9 @@ from ml_inference.weights import (
 # した文と, 注意のマスクも書いた音声が当たる. 文の出力に CTC の空白の番号
 # (output.blank) を持つ推論パッケージは, 行を選ぶ入力があってもバージョン 20 で書く.
 # 出力の形が時間の区間 (segments) の推論パッケージは, 行を選ぶ入力があっても
-# バージョン 21 で書く)
-BUNDLE_FORMAT_VERSION = 21
+# バージョン 21 で書く. 出力の形が音声 (audio) の推論パッケージはバージョン 22
+# で書く)
+BUNDLE_FORMAT_VERSION = 22
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -76,6 +77,7 @@ SINGLE_UPLIFT_BUNDLE_VERSION = 18
 ROW_BUNDLE_VERSION = 19
 CTC_BUNDLE_VERSION = 20
 SEGMENTS_BUNDLE_VERSION = 21
+AUDIO_BUNDLE_VERSION = 22
 
 # 既製のモデルの前処理 (ML-EDA の model_inputs の入力が持つキー) ごとの,
 # 推論に必要なものの注意書きの主語, 述語, ファイルの呼び方
@@ -168,6 +170,7 @@ FORM_KINDS = {
     "effect": ("value",),
     "position": ("value",),
     "segments": ("logits",),
+    "audio": ("value",),
 }
 FORMS = tuple(FORM_KINDS)
 
@@ -237,6 +240,14 @@ EFFECT_ONLY = (
 # データセットに渡したときのエラー
 SEGMENTS_ONLY = (
     "時間の区間の出力の形 (segments) は、データの分析の段階で 1 件ごとの配列に"
+    "書き出したデータセット (ファイルの組ではないもの) から作る推論パッケージ"
+    "だけに使えます。"
+)
+
+# 音声の出力の形を, 音声の 1 件ごとの配列のデータセットでない推論パッケージに
+# 渡したときのエラー
+AUDIO_ONLY = (
+    "音声の出力の形 (audio) は、データの分析の段階で音声を 1 件ごとの配列に"
     "書き出したデータセット (ファイルの組ではないもの) から作る推論パッケージ"
     "だけに使えます。"
 )
@@ -663,8 +674,8 @@ class Bundle:
         ----------
         form: str
             class, value, distribution, mask, point_cloud, vector, text,
-            image, table, ranking, cluster, effect, position, segments の
-            どれか
+            image, table, ranking, cluster, effect, position, segments,
+            audio のどれか
         """
         # 出力の形の説明の form
         form = str(self.output_info["form"])
@@ -693,6 +704,31 @@ class Bundle:
         )
 
         return column
+
+    @property
+    def audio_rate(self) -> Optional[int]:
+        """
+        出力の音声のサンプリング周波数を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        rate: Optional[int]
+            レシピの 1 件ごとの前処理の最後の resample の rate (無ければ
+            None)
+        """
+        # 入力の音声をそろえた周波数 (出力の波形も同じ周波数)
+        steps = (self.dataset.recipe or {}).get("item_steps") or []
+        rates = [
+            step.get("rate") for step in steps
+            if isinstance(step, dict) and step.get("op") == "resample"
+        ]
+        rate = int(rates[-1]) if rates and rates[-1] is not None else None
+
+        return rate
 
     @property
     def procedure(self) -> Optional[dict]:
@@ -1234,6 +1270,15 @@ def check_info(info: Any) -> list[str]:
             f"出力の形 segments はバージョン {SEGMENTS_BUNDLE_VERSION} の推論"
             f"パッケージだけで、バージョン {SEGMENTS_BUNDLE_VERSION} の推論パッケージ"
             "の出力の形は segments だけです。"
+        )
+
+    # 音声の出力の形とバージョン 22 は必ずセットにする (音声を知らない古い
+    # 読む側が, 形のエラーでなく, 読めないバージョンとして止まるように)
+    if (output.get("form") == "audio") != (version == AUDIO_BUNDLE_VERSION):
+        errors.append(
+            f"出力の形 audio はバージョン {AUDIO_BUNDLE_VERSION} の推論"
+            f"パッケージだけで、バージョン {AUDIO_BUNDLE_VERSION} の推論パッケージ"
+            "の出力の形は audio だけです。"
         )
     if (output.get("form") == "table") != (version == TABLE_BUNDLE_VERSION):
         errors.append(
@@ -1784,12 +1829,13 @@ def check_procedure(procedure: Any, info: dict) -> list[str]:
             errors.append("入力の state と time は procedure が必要です。")
         return errors
 
-    # 時間の区間は 1 回の推論の刻みごとの logits から戻すので手順を持たない
+    # 時間の区間は 1 回の推論の刻みごとの logits から戻し, 音声は 1 回の推論
+    # の波形なので, 手順を持たない
     output = info.get("output") if isinstance(info.get("output"), dict) else {}
-    if output.get("form") == "segments":
+    if output.get("form") in ("segments", "audio"):
         errors.append(
-            "出力の形 segments の推論パッケージは繰り返しの手順 (procedure) を"
-            "持てません。"
+            f"出力の形 {output['form']} の推論パッケージは繰り返しの手順 "
+            "(procedure) を持てません。"
         )
         return errors
     if not isinstance(procedure, dict):
@@ -2068,6 +2114,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
             "書いてください。"
         )
     check_items_bundle(bundle)
+    check_audio_bundle(bundle)
     check_ready_spec(bundle)
     if bundle.from_rank:
         from ml_inference.ranking import check_rank_bundle
@@ -2159,6 +2206,43 @@ def check_ready_spec(bundle: Bundle) -> None:
                 f"ready.{key} の {ready[key]} が定義の model のノードの "
                 f"{name} ({params.get(name)}) と違います。"
             )
+
+
+def check_audio_bundle(bundle: Bundle) -> None:
+    """
+    出力の形 audio の推論パッケージが, 音声のデータセットとサンプリング周波数
+    を持つかを確かめる関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        読んだ推論パッケージ
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        出力の形 audio の推論パッケージのデータセットが音声でない場合と,
+        レシピに resample が無い場合
+    """
+    # 出力の波形を書くサンプリング周波数はレシピの resample から
+    if bundle.form != "audio":
+        return
+    kind = bundle.dataset.info.get("kind")
+    if kind != "audio":
+        raise ValueError(
+            "音声の出力の形 (audio) は、音声のデータセットから作る推論"
+            f"パッケージだけに使えます (今のデータセットの種類は {kind})。"
+        )
+    if bundle.audio_rate is None:
+        raise ValueError(
+            "出力の形 audio の推論パッケージには、1 件ごとの前処理に "
+            "resample (サンプリング周波数をそろえる手順) のあるレシピが"
+            "必要です (出力の音声を同じ周波数で書くため)。"
+        )
 
 
 def check_items_bundle(bundle: Bundle) -> None:
@@ -3287,15 +3371,16 @@ def bundle_version(
     Returns
     ----------
     version: int
-        表の出力は 7, 他の雑音だけの推論パッケージは 5, 時間の区間の出力は
-        21, CTC の空白の番号があれば 20, 1 件の配列の行を選ぶ入力があれば
-        19, バージョン 2 のデータセットの推論パッケージは 4, 他は 3
+        表の出力は 7, 他の雑音だけの推論パッケージは 5, 音声の出力は 22,
+        時間の区間の出力は 21, CTC の空白の番号があれば 20, 1 件の配列の
+        行を選ぶ入力があれば 19, バージョン 2 のデータセットの推論パッケージ
+        は 4, 他は 3
 
     Raises
     ----------
     ValueError
         バージョン 2 のデータセットの推論パッケージに CTC の空白の番号が
-        ある場合と, 時間の区間の出力がある場合
+        ある場合と, 時間の区間か音声の出力がある場合
     """
     # 読む側が知る古いバージョンで書けるものは古いバージョンで (表の出力の形を持つバージョンは
     # 雑音だけの推論パッケージでなくても 7 にし, 読むときのエラーにする)
@@ -3307,6 +3392,10 @@ def bundle_version(
         raise ValueError(SEGMENTS_ONLY)
     elif form == "segments":
         version = SEGMENTS_BUNDLE_VERSION
+    elif form == "audio" and item_info is not None:
+        raise ValueError(AUDIO_ONLY)
+    elif form == "audio":
+        version = AUDIO_BUNDLE_VERSION
     elif blank and item_info is not None:
         raise ValueError(
             "バージョン 2 のデータセットの推論パッケージには、CTC の空白の番号 "
@@ -3393,6 +3482,8 @@ def noise_fields(
         raise ValueError(EFFECT_ONLY)
     if form == "segments":
         raise ValueError(SEGMENTS_ONLY)
+    if form == "audio":
+        raise ValueError(AUDIO_ONLY)
 
     # 出力の形 (役割は省くと生成する. 正解は無し. 表の列の符号化は
     # 推論パッケージにコピーし, 1 件の形は省くと符号化した行の幅)

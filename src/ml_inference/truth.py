@@ -1,10 +1,11 @@
 """
-文と時間の区間の予測を, 推論に渡したデータの正解と比べる
+文, 時間の区間, 音声の予測を, 推論に渡したデータの正解と比べる
 
 渡したデータ (正解の表を置いた音声のフォルダなど) に正解があれば, 学習の
 スクリプト (ML-Quest の出力の部品) と同じ比べ方で 1 件ごとの数を求め,
-分子の和を分母の和で割る. 正解は ML-EDA の読み込みが作る列から読み,
-学習に使った件 (予測の表の learned の列) は比べない
+分子の和を分母の和で割る. 正解は ML-EDA の読み込みが作る列から読み (音声
+は列が指す正解の音声を読み直して入力と同じ形にそろえ), 学習に使った件
+(予測の表の learned の列) は比べない
 """
 import json
 import math
@@ -13,20 +14,34 @@ from typing import Any, Optional, Union
 
 import numpy as np
 import pandas as pd
-from ml_eda import SEGMENTS_COLUMN
+from ml_eda import SEGMENTS_COLUMN, align_target_audio
 
+from ml_inference.audio import si_sdr
 from ml_inference.bundle import Bundle, load_bundle
-from ml_inference.predict import OK
+from ml_inference.predict import OK, is_split, read_source
 from ml_inference.scores import text_errors
 from ml_inference.segments import segment_error
+from ml_inference.sentences import inner
 from ml_inference.texts import target_tokenizer_step, truth_texts
 
 # 正解と比べる出力の形と, 形ごとの指標の名前 (学習のスクリプトの指標と
 # 同じ名前)
-TRUTH_METRICS = {"text": "cer", "segments": "segment_error"}
+TRUTH_METRICS = {"text": "cer", "segments": "segment_error",
+                 "audio": "si_sdr"}
 
 # 区間の正解の手順の名前 (レシピの target_steps に書く op)
 SEGMENT_STEP = "segment_frames"
+
+# 正解の音声を入力にそろえる正解の手順の名前 (レシピの target_steps に書く
+# op)
+ALIGN_STEP = "align_audio"
+
+# 正解と比べる手順の無いときの, 手順の呼び方 (出力の形ごと)
+STEP_NAMES = {
+    "text": "正解の文の手順",
+    "segments": "区間の正解の手順",
+    "audio": "正解の音声を入力にそろえる手順",
+}
 
 # 列の値を書き換える表の手順 (目的変数の列を名前で選ぶと, 学習の正解が
 # 読み込みの列と違う値になる. 列の選び方 auto は目的変数を選ばない)
@@ -43,6 +58,7 @@ NO_DENOMINATOR = {
     "text": "正解の文を番号にして戻すと全て空になるので (モデルの語彙に無い"
             "文字だけの文など)、文字の誤り率 (CER) を出せません。",
     "segments": "正解の区間が 1 つも無いので、区間の誤り率を出せません。",
+    "audio": "比べた件が無いので、SI-SDR の平均を出せません。",
 }
 
 
@@ -66,6 +82,31 @@ def segment_frames_step(recipe: Optional[dict]) -> Optional[dict]:
         if isinstance(step, dict) and step.get("op") == SEGMENT_STEP
         and isinstance(step.get("state"), dict)
         and step["state"].get("seconds") is not None
+    ]
+    step = steps[-1] if steps else None
+
+    return step
+
+
+def align_audio_step(recipe: Optional[dict]) -> Optional[dict]:
+    """
+    レシピの正解の音声をそろえる手順 (target_steps の align_audio) を返す
+    関数
+
+    Parameters
+    ----------
+    recipe: Optional[dict]
+        当てはめたレシピ
+
+    Returns
+    ----------
+    step: Optional[dict]
+        最後の align_audio の手順 (無ければ None)
+    """
+    # そろえる値は 1 件ごとの前処理から読むので, 手順があるかだけ
+    steps = [
+        step for step in (recipe or {}).get("target_steps") or []
+        if isinstance(step, dict) and step.get("op") == ALIGN_STEP
     ]
     step = steps[-1] if steps else None
 
@@ -111,29 +152,30 @@ def truth_step(bundle: Bundle) -> tuple[Optional[dict], Optional[str]]:
     Parameters
     ----------
     bundle: Bundle
-        出力の形が text か segments の推論パッケージ
+        出力の形が text, segments, audio のどれかの推論パッケージ
 
     Returns
     ----------
     found: tuple[Optional[dict], Optional[str]]
-        文は正解の文の手順, 区間は区間の正解の手順と, 学習のときと同じ
-        比べ方ができない理由 (できれば None. できなければ手順は None)
+        文は正解の文の手順, 区間は区間の正解の手順, 音声は正解の音声を
+        そろえる手順と, 学習のときと同じ比べ方ができない理由 (できれば
+        None. できなければ手順は None)
     """
     # 手順の無いレシピ
     recipe = bundle.dataset.recipe or {}
-    segments = bundle.form == "segments"
-    step = segment_frames_step(recipe) if segments else (
-        target_tokenizer_step(recipe)
+    form = bundle.form
+    step = segment_frames_step(recipe) if form == "segments" else (
+        align_audio_step(recipe) if form == "audio"
+        else target_tokenizer_step(recipe)
     )
     if step is None:
-        found = (None, "学習のデータセットに"
-                 + ("区間の正解の手順" if segments else "正解の文の手順")
-                 + "が無いので、学習のときと同じ比べ方ができません。")
+        found = (None, f"学習のデータセットに{STEP_NAMES[form]}が無いので、"
+                 "学習のときと同じ比べ方ができません。")
         return found
 
     # 正解の文の tokenizer で戻さない, 続きを書く推論パッケージの文
     # (decode_text と同じ)
-    if not segments and bundle.state_start == "items":
+    if form == "text" and bundle.state_start == "items":
         found = (None, "渡した番号の並びの続きを書く推論パッケージは、正解の"
                  "文の tokenizer で文に戻さないので、学習のときと同じ比べ方が"
                  "できません。")
@@ -158,15 +200,16 @@ def truth_column(bundle: Bundle, prediction: pd.DataFrame) -> Optional[str]:
     Parameters
     ----------
     bundle: Bundle
-        出力の形が text か segments の推論パッケージ
+        出力の形が text, segments, audio のどれかの推論パッケージ
     prediction: pd.DataFrame
         predict の表 (read_result で読んだ表も)
 
     Returns
     ----------
     column: Optional[str]
-        文は目的変数の列, 区間は区間の表から読み込みが作る列 (予測の列と
-        同じ名前で「(入力)」が付いた列を先に探す. 無ければ None)
+        文と音声は目的変数の列 (音声は正解の音声の場所), 区間は区間の表
+        から読み込みが作る列 (予測の列と同じ名前で「(入力)」が付いた列を
+        先に探す. 無ければ None)
     """
     # 区間の列は予測の segments と重なるので, 予測の表では「(入力)」付き
     name = SEGMENTS_COLUMN if bundle.form == "segments" else (
@@ -211,15 +254,15 @@ def item_frame(bundle: Bundle, prediction: pd.DataFrame) -> pd.DataFrame:
     Parameters
     ----------
     bundle: Bundle
-        出力の形が text か segments の推論パッケージ
+        出力の形が text, segments, audio のどれかの推論パッケージ
     prediction: pd.DataFrame
         predict の表
 
     Returns
     ----------
     items: pd.DataFrame
-        文はそのまま, 区間は件ごとの最初の行 (元の列, status, learned は
-        件の中で同じ)
+        文と音声はそのまま, 区間は件ごとの最初の行 (元の列, status,
+        learned は件の中で同じ)
     """
     # 区間は 1 行が 1 つの区間なので, 件の番号の最初の行
     if bundle.form != "segments":
@@ -314,6 +357,71 @@ def truth_segments(
     return segments
 
 
+def truth_audio(
+    bundle: Bundle, places: list[Any], source: Any,
+    options: Optional[dict]
+) -> list[np.ndarray]:
+    """
+    正解の音声の場所の並びから, 入力と同じ形にそろえた正解の波形を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        出力の形が audio の推論パッケージ
+    places: list[Any]
+        件ごとの正解の音声の場所 (音声のフォルダからの相対パス)
+    source: Any
+        推論に渡したデータ (音声のフォルダの場所か ML-EDA で読んだデータ)
+    options: Optional[dict]
+        読み込みの設定 (推論に渡したもの)
+
+    Returns
+    ----------
+    targets: list[np.ndarray]
+        件ごとの (チャンネル数, サンプル数) の正解の波形 (ML-EDA の
+        align_target_audio で, レシピの 1 件ごとの前処理と同じ値でそろえる)
+
+    Raises
+    ----------
+    ValueError
+        正解の音声を読めない場合 (理由の文をそのまま truth_metric の理由に
+        する)
+    """
+    # 正解の音声は推論に渡したデータの場所から, 読み込みと同じ読み方で読む
+    # (書き出したデータセットの分割と表には場所が無い)
+    if source is None:
+        raise ValueError(
+            "正解の音声を読むには推論に渡したデータが要るので、正解と比べて"
+            "いません (truth_metric に source を渡してください)。"
+        )
+    if is_split(source) or isinstance(source, (dict, pd.DataFrame)):
+        raise ValueError(
+            "音声のフォルダではないデータを推論したので、正解の音声を読めず、"
+            "正解と比べていません。"
+        )
+    data = read_source(bundle, source, options)
+    loader = data.file_loader
+    if loader is None:
+        raise ValueError(
+            "渡したデータから正解の音声を読めないので、正解と比べていません "
+            "(音声のフォルダの場所を渡してください)。"
+        )
+
+    # 1 件ずつ読み, 1 件ごとの前処理と同じ値で入力の形に
+    steps = list((bundle.dataset.recipe or {}).get("item_steps") or [])
+    targets = []
+    for place in places:
+        try:
+            targets.append(align_target_audio(loader(str(place)), steps))
+        except Exception as error:
+            raise ValueError(
+                f"正解の音声 {place} を読めないので、正解と比べていません "
+                f"({inner(error)})。"
+            ) from error
+
+    return targets
+
+
 def no_column_reason(bundle: Bundle) -> str:
     """
     渡したデータに正解の列が無いときの理由を返す関数
@@ -321,41 +429,109 @@ def no_column_reason(bundle: Bundle) -> str:
     Parameters
     ----------
     bundle: Bundle
-        出力の形が text か segments の推論パッケージ
+        出力の形が text, segments, audio のどれかの推論パッケージ
 
     Returns
     ----------
     reason: str
-        区間は区間の表が無いこと, 文は目的変数の列が無いことを述べた文
+        区間は区間の表が無いこと, 文と音声は目的変数の列が無いことを述べた
+        文
     """
     # 区間の列は, 区間の表から読み込みが作る列
+    target = bundle.dataset.target
     reason = (
         "渡したデータに区間の表 segments.csv が無いので、正解と比べて"
         "いません。" if bundle.form == "segments" else
-        f"渡したデータに正解の文の列 {bundle.dataset.target} が無いので、"
+        f"渡したデータに正解の音声の列 {target} が無いので、正解と比べて"
+        "いません。" if bundle.form == "audio" else
+        f"渡したデータに正解の文の列 {target} が無いので、"
         "正解と比べていません。"
     )
 
     return reason
 
 
+def audio_scores(
+    bundle: Bundle, picked: pd.DataFrame, column: str, source: Any,
+    options: Optional[dict]
+) -> Union[tuple[np.ndarray, np.ndarray], str]:
+    """
+    比べる件の出力の波形と正解の音声から, 1 件ごとの SI-SDR と件の数を返す
+    関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        出力の形が audio の推論パッケージ
+    picked: pd.DataFrame
+        比べる件の予測の表 (output の列に波形)
+    column: str
+        正解の音声の場所の列
+    source: Any
+        推論に渡したデータ
+    options: Optional[dict]
+        推論に渡した読み込みの設定
+
+    Returns
+    ----------
+    found: Union[tuple[np.ndarray, np.ndarray], str]
+        1 件ごとの SI-SDR (dB) と 1 の並び. 比べられなければその理由の文
+    """
+    # 波形は推論したばかりの表だけにある (書き出した結果は wav の場所)
+    if "output" not in picked.columns:
+        found: Union[tuple[np.ndarray, np.ndarray], str] = (
+            "予測の表に出力の波形 (output の列) が無いので、正解と比べて"
+            "いません (infer か predict の表を渡してください)。"
+        )
+        return found
+    try:
+        targets = truth_audio(bundle, list(picked[column]), source, options)
+    except ValueError as error:
+        found = str(error)
+        return found
+
+    # 出力と正解の形が 1 件でも違えば比べない
+    estimates = [np.asarray(value, dtype=np.float32)
+                 for value in picked["output"]]
+    for estimate, target in zip(estimates, targets):
+        if estimate.shape != target.shape:
+            found = (
+                f"出力の波形の形 {estimate.shape} が、そろえた正解の音声の形 "
+                f"{target.shape} と違うので、正解と比べていません。"
+            )
+            return found
+    values = si_sdr(np.stack(estimates), np.stack(targets))
+    found = (values, np.ones(len(values)))
+
+    return found
+
+
 def truth_metric(
-    bundle: Union[str, Path, Bundle], prediction: pd.DataFrame
+    bundle: Union[str, Path, Bundle], prediction: pd.DataFrame,
+    source: Any = None, options: Optional[dict] = None
 ) -> dict:
     """
-    文か時間の区間の予測を, 渡したデータの正解と比べる関数
+    文, 時間の区間, 音声の予測を, 渡したデータの正解と比べる関数
 
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        出力の形が text か segments の推論パッケージかそのディレクトリ
+        出力の形が text, segments, audio のどれかの推論パッケージかその
+        ディレクトリ
     prediction: pd.DataFrame
-        predict の表 (read_result で読んだ表も)
+        predict の表 (文と区間は read_result で読んだ表も. 音声は波形の
+        output の列を持つ predict の表)
+    source: Any = None
+        推論に渡したデータ (音声だけで使う. 列が指す正解の音声を読む)
+    options: Optional[dict] = None
+        推論に渡した読み込みの設定 (音声だけで使う)
 
     Returns
     ----------
     metric: dict
-        metric (指標の名前. cer か segment_error), column (正解を読んだ
+        metric (指標の名前. cer, segment_error, si_sdr のどれか. si_sdr
+        は分子が 1 件ごとの SI-SDR (dB) の和, 分母が件数なので, value は
+        SI-SDR の平均で大きいほど正解に近い), column (正解を読んだ
         列. 無ければ None), rows (比べた件の数), skipped (予測できずに
         外した件の数), missing (正解が空で外した件の数), learned (学習に
         使った件として外した件の数. 予測の表に learned の列が無ければ
@@ -366,16 +542,16 @@ def truth_metric(
     Raises
     ----------
     ValueError
-        出力の形が text か segments でない推論パッケージか, データセットの
-        無い推論パッケージの場合
+        出力の形が text, segments, audio のどれでもない推論パッケージか,
+        データセットの無い推論パッケージの場合
     """
-    # データセットから作った, 文か区間の推論パッケージだけ
+    # データセットから作った, 文, 区間, 音声の推論パッケージだけ
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
     if bundle.form not in TRUTH_METRICS or bundle.dataset is None:
         raise ValueError(
-            "truth_metric は、データセットから作った、出力の形が text か "
-            "segments の推論パッケージだけに使えます。"
+            "truth_metric は、データセットから作った、出力の形が text、"
+            "segments、audio のどれかの推論パッケージだけに使えます。"
         )
 
     # 件ごとに, 予測したか, 正解があるか, 学習に使った件か
@@ -420,9 +596,15 @@ def truth_metric(
         return metric
 
     # 学習のスクリプトと同じ比べ方の 1 件ごとの分子と分母 (読めない正解の
-    # 区間は, 推論を止めずに理由だけ)
+    # 区間と音声は, 推論を止めずに理由だけ)
     picked = items[chosen]
-    if bundle.form == "segments":
+    if bundle.form == "audio":
+        found = audio_scores(bundle, picked, column, source, options)
+        if isinstance(found, str):
+            metric["reason"] = found
+            return metric
+        errors, totals = found
+    elif bundle.form == "segments":
         try:
             truth = truth_segments(list(picked[column]),
                                    float(step["state"]["seconds"]), column)

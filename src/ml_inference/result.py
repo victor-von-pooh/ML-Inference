@@ -13,8 +13,10 @@ from ml_eda import Data
 
 from ml_inference.anomaly import conclude_anomaly
 from ml_inference.bundle import Bundle, inside, load_bundle
+from ml_inference.audio import write_wav
 from ml_inference.conclude import (
-    conclude, conclude_outputs, conclude_segments, origin_sentence
+    conclude, conclude_audio, conclude_outputs, conclude_segments,
+    origin_sentence
 )
 from ml_inference.decision import decide
 from ml_inference.forecast import forecast as forecast_rows
@@ -34,10 +36,13 @@ from ml_inference.shaped import SHAPED, shaped_sentence
 from ml_inference.truth import TRUTH_METRICS, truth_metric
 from ml_inference.uplift import conclude_uplift
 
-# 結果のファイル (result.yaml) の形のバージョン (入力が書き出したデータセットの
-# 分割なら 5, 混ざる列を残せば 4, 列の型を残せば 3, 表に収まらない中身が
-# あれば 2, どれも無ければ 1)
-RESULT_FORMAT_VERSION = 5
+# 結果のファイル (result.yaml) の形のバージョン (音声の出力を wav で書けば 6,
+# 入力が書き出したデータセットの分割なら 5, 混ざる列を残せば 4, 列の型を
+# 残せば 3, 表に収まらない中身があれば 2, どれも無ければ 1)
+RESULT_FORMAT_VERSION = 6
+
+# 入力が書き出したデータセットの分割の結果のバージョン (wav の無い結果)
+SPLIT_FORMAT_VERSION = 5
 
 # 混ざる列を残す結果のバージョン (入力が分割でない結果)
 MIXED_FORMAT_VERSION = 4
@@ -74,6 +79,12 @@ INT64 = np.iinfo(np.int64)
 # 表に収まらない中身の保存場所と, 表の列
 ARTIFACTS_DIR = "artifacts"
 ARTIFACT_COLUMN = "artifact"
+
+# 1 件の出力をファイルに書く出力の形 (配列は npy, 音声は wav)
+FILE_FORMS = (*ARRAY_FORMS, "audio")
+
+# 音声の出力の結果の, 出力の音声のサンプリング周波数の項目
+RATE_KEY = "sample_rate"
 
 # 文の出力の番号の並びの列 (この列のある表は文の出力)
 TOKENS_COLUMN = "tokens"
@@ -194,9 +205,10 @@ def infer(
         無ければ None), newest_lag (newest_lag() が返す, 最も新しい値が
         何期前か), added_rows (extend で足した行の数) も. 表を整える手順
         のある推論パッケージで表を整えたときは, shaped (steps, input,
-        rows) も. データセットから作った文と時間の区間の推論パッケージ
-        では, truth_metric (truth_metric() が返す, 渡したデータの正解と
-        比べた数) も
+        rows) も. 音声の推論パッケージでは, sample_rate (出力の音声の
+        サンプリング周波数) も. データセットから作った文, 時間の区間, 音声
+        の推論パッケージでは, truth_metric (truth_metric() が返す, 渡した
+        データの正解と比べた数) も
     """
     # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     if not isinstance(bundle, Bundle):
@@ -232,9 +244,9 @@ def infer(
         return result
 
     # 列の出力でない推論パッケージは, 推論と件数だけ (ランキングの推論パッケージはユーザーの人数,
-    # 群分けの推論パッケージは群の要約, 時間の区間は区間の数とクラスごとの秒の合計も).
-    # データセットから作った文と時間の区間の推論パッケージは, 渡したデータの
-    # 正解と比べた数も
+    # 群分けの推論パッケージは群の要約, 時間の区間は区間の数とクラスごとの秒の合計,
+    # 音声は出力の秒の合計も). データセットから作った文, 時間の区間, 音声の
+    # 推論パッケージは, 渡したデータの正解と比べた数も
     if not bundle.column_output:
         if given or decision or forecast:
             bundle.require_column("結論の決め方、意思決定、何期も先の予測")
@@ -250,10 +262,14 @@ def infer(
                else conclude_groups(bundle, prediction) if bundle.from_group
                else conclude_segments(prediction, bundle.classes)
                if bundle.form == "segments"
+               else conclude_audio(prediction) if bundle.form == "audio"
                else conclude_outputs(prediction)),
         }
+        if bundle.form == "audio":
+            result[RATE_KEY] = bundle.audio_rate
         if bundle.form in TRUTH_METRICS and bundle.dataset is not None:
-            result[TRUTH_KEY] = truth_metric(bundle, prediction)
+            result[TRUTH_KEY] = truth_metric(bundle, prediction, source,
+                                             options)
         return result
     if k is not None or seen is not None:
         raise ValueError(
@@ -535,13 +551,15 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
     ----------
     FileExistsError
         書き出し先に前の結果のものでない artifacts/ がある場合
+    ValueError
+        音声の出力の結果にサンプリング周波数 (sample_rate) が無い場合
     """
     # 出力の形 (infer の結果か, read_result で読んだ結果の記録から)
     root = Path(path).expanduser()
     form = result.get("form") or (result.get("artifacts") or {}).get("form")
     frame, artifacts = result["frame"], None
-    if form in ARRAY_FORMS:
-        frame, artifacts = place_artifacts(result, frame, root)
+    if form in FILE_FORMS:
+        frame, artifacts = place_artifacts(result, frame, root, form)
         artifacts["form"] = form
     else:
         root.mkdir(parents=True, exist_ok=True)
@@ -551,11 +569,13 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
     frame.to_csv(root / "predictions.csv", index=False, encoding="utf-8-sig")
     types, rows = column_types(frame, root / "predictions.csv")
 
-    # 表以外の説明 (形のバージョンを先頭に. 入力が分割ならバージョン 5, 混ざる列があれば
-    # バージョン 4, 型も中身も無ければバージョン 1 のまま. 読んだ結果のバージョンと中身と型の記録
-    # は書き直し)
-    if result.get(SPLIT_KEY):
+    # 表以外の説明 (形のバージョンを先頭に. wav を書けばバージョン 6, 入力が分割ならバージョン 5,
+    # 混ざる列があればバージョン 4, 型も中身も無ければバージョン 1 のまま. 読んだ結果のバージョンと
+    # 中身と型の記録は書き直し)
+    if artifacts and artifacts.get("format") == "wav":
         version = RESULT_FORMAT_VERSION
+    elif result.get(SPLIT_KEY):
+        version = SPLIT_FORMAT_VERSION
     elif MIXED in types.values():
         version = MIXED_FORMAT_VERSION
     elif types:
@@ -616,10 +636,11 @@ def clear_artifacts(root: Path) -> None:
 
 
 def place_artifacts(
-    result: dict, frame: pd.DataFrame, root: Path
+    result: dict, frame: pd.DataFrame, root: Path,
+    form: Optional[str] = None
 ) -> tuple[pd.DataFrame, dict]:
     """
-    配列の出力の結果の artifacts/ を書き出し先にそろえる関数
+    配列と音声の出力の結果の artifacts/ を書き出し先にそろえる関数
 
     Parameters
     ----------
@@ -629,28 +650,42 @@ def place_artifacts(
         予測と判断の表
     root: Path
         書き出すディレクトリ
+    form: Optional[str] = None
+        出力の形 (audio は wav に書く)
 
     Returns
     ----------
     frame: pd.DataFrame
         artifact の列 (相対パス) を持つ表
     artifacts: dict
-        directory, column, format, count
+        directory, column, format (npy か wav), count. 音声は rate
+        (サンプリング周波数) も
 
     Raises
     ----------
     ValueError
-        表に output の列も artifact の列も無い場合
+        表に output の列も artifact の列も無い場合と, 音声の出力の結果に
+        サンプリング周波数が無い場合
     """
-    # 推論したばかりの配列は書き出し, 読んだ結果は配列を持ち越す
+    # 推論したばかりの配列は書き出し, 読んだ結果は配列を持ち越す (音声は
+    # 結果のサンプリング周波数で wav に書く)
     source = result.get("directory")
     same = source is not None and Path(source).expanduser().resolve() == (
         root.resolve()
     )
+    kept = result.get("artifacts") or {}
+    rate = result.get(RATE_KEY) or kept.get("rate")
+    if form == "audio" and rate is None:
+        raise ValueError(
+            "音声の出力の結果に、出力の音声のサンプリング周波数 "
+            "(sample_rate) がありません。"
+        )
     if "output" in frame.columns:
         clear_artifacts(root)
         root.mkdir(parents=True, exist_ok=True)
-        frame, artifacts = write_artifacts(frame, root)
+        frame, artifacts = write_artifacts(
+            frame, root, rate if form == "audio" else None
+        )
         return frame, artifacts
     if ARTIFACT_COLUMN not in frame.columns or source is None:
         raise ValueError(
@@ -669,15 +704,17 @@ def place_artifacts(
     artifacts = {
         "directory": ARTIFACTS_DIR,
         "column": ARTIFACT_COLUMN,
-        "format": "npy",
+        "format": kept.get("format") or "npy",
         "count": len(paths),
     }
+    if form == "audio":
+        artifacts["rate"] = int(rate)
 
     return frame, artifacts
 
 
 def write_artifacts(
-    frame: pd.DataFrame, root: Path
+    frame: pd.DataFrame, root: Path, rate: Optional[int] = None
 ) -> tuple[pd.DataFrame, dict]:
     """
     表の output の列の配列を artifacts/ に書き, 相対パスの列にする関数
@@ -688,13 +725,16 @@ def write_artifacts(
         予測と判断の表
     root: Path
         結果のディレクトリ
+    rate: Optional[int] = None
+        音声の出力のサンプリング周波数 (渡すと (チャンネル数, サンプル数)
+        の波形を 16 bit の PCM の wav に書く. 省くと npy)
 
     Returns
     ----------
     frame: pd.DataFrame
         output の列を artifact (相対パス. 無い行は空) に替えた表
     artifacts: dict
-        directory, column, format, count
+        directory, column, format (npy か wav), count. wav は rate も
     """
     # 配列の列が無ければ, 中身の無い記録
     if "output" not in frame.columns:
@@ -702,13 +742,17 @@ def write_artifacts(
         frame["output"] = None
     folder = root / ARTIFACTS_DIR
     folder.mkdir(parents=True, exist_ok=True)
+    suffix = "npy" if rate is None else "wav"
     paths = []
     for row, value in enumerate(frame["output"]):
         if value is None or (np.isscalar(value) and pd.isna(value)):
             paths.append("")
             continue
-        relative = f"{ARTIFACTS_DIR}/{row:06d}.npy"
-        np.save(root / relative, np.asarray(value), allow_pickle=False)
+        relative = f"{ARTIFACTS_DIR}/{row:06d}.{suffix}"
+        if rate is None:
+            np.save(root / relative, np.asarray(value), allow_pickle=False)
+        else:
+            write_wav(root / relative, value, rate)
         paths.append(relative)
     position = list(frame.columns).index("output")
     frame = frame.drop(columns=["output"])
@@ -716,9 +760,11 @@ def write_artifacts(
     artifacts = {
         "directory": ARTIFACTS_DIR,
         "column": ARTIFACT_COLUMN,
-        "format": "npy",
+        "format": suffix,
         "count": sum(1 for p in paths if p),
     }
+    if rate is not None:
+        artifacts["rate"] = int(rate)
 
     return frame, artifacts
 
@@ -1218,9 +1264,9 @@ def read_result(
     ----------
     result: dict
         result.yaml の中身と, frame (予測と判断の表. column_types の列は
-        その型. mixed の列は値ごとの型. 配列は artifact の列の相対パスのまま. 読むのは
-        artifact_path と numpy.load), form
-        (配列の出力の形. 無ければ None), directory (読んだ場所. 書き直す
+        その型. mixed の列は値ごとの型. 配列と音声は artifact の列の相対パスのまま.
+        読むのは artifact_path と, 配列は numpy.load, 音声は wav の読み込み), form
+        (配列か音声の出力の形. 無ければ None), directory (読んだ場所. 書き直す
         ときに配列を持ち越すため)
 
     Raises

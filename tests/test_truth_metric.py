@@ -640,8 +640,8 @@ def test_truth_step() -> None:
 
 def test_other_forms(tmp_path: Path, table_dataset: Path) -> None:
     """
-    文と時間の区間でない推論パッケージには使えず, infer の結果にも項目を
-    足さないことを確かめる関数
+    文, 時間の区間, 音声でない推論パッケージには使えず, infer の結果にも
+    項目を足さないことを確かめる関数
 
     Parameters
     ----------
@@ -659,5 +659,5 @@ def test_other_forms(tmp_path: Path, table_dataset: Path) -> None:
     frame = pd.DataFrame({"id": [1], "a": [0.1], "b": [9.5],
                           "color": ["赤"], "label": ["犬"]})
     assert "truth_metric" not in infer(path, frame)
-    with pytest.raises(ValueError, match="text か segments"):
+    with pytest.raises(ValueError, match="text、segments、audio のどれか"):
         truth_metric(path, predict(path, frame))
