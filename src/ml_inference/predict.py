@@ -2029,6 +2029,55 @@ def decode_segments(bundle: Bundle, outputs: np.ndarray) -> dict:
     return columns
 
 
+def decode_audio(bundle: Bundle, outputs: np.ndarray) -> dict:
+    """
+    音声の出力を, 1 件ごとの波形と秒にする関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    outputs: np.ndarray
+        (件数, チャンネル数, サンプル数) の波形
+
+    Returns
+    ----------
+    columns: dict
+        output (1 件ごとの (チャンネル数, サンプル数) の波形) と seconds
+        (1 件の秒. サンプル数 ÷ レシピの resample の周波数) の列
+
+    Raises
+    ----------
+    ValueError
+        出力が (件数, チャンネル数, サンプル数) でない場合と, 1 件の形が
+        学習の入力の 1 件の形と違う場合
+    """
+    # 出力の 1 件は, 学習の正解と同じく入力の 1 件と同じ形
+    if outputs.ndim != 3:
+        raise ValueError(
+            "音声の出力は (件数, チャンネル数, サンプル数) にしてください "
+            f"(今は {tuple(outputs.shape)})。"
+        )
+    trained = trained_shape(bundle)
+    if len(outputs) and trained is not None and (
+        tuple(outputs.shape[1:]) != trained
+    ):
+        raise ValueError(
+            f"音声の出力の 1 件の形 {tuple(outputs.shape[1:])} が、入力の 1 件"
+            f"の形 {trained} と違います。入力と同じ (チャンネル数, サンプル数)"
+            " の波形を出すモデルにしてください。"
+        )
+
+    # 1 件の波形の秒は, 入力をそろえた周波数での長さ
+    seconds = outputs.shape[2] / float(bundle.audio_rate)
+    columns = {
+        "output": [np.asarray(o, dtype=np.float32) for o in outputs],
+        "seconds": [seconds] * len(outputs),
+    }
+
+    return columns
+
+
 def segment_rows(frame: pd.DataFrame) -> pd.DataFrame:
     """
     1 件を 1 行にした時間の区間の予測の表を, 1 つの区間を 1 行にする関数
@@ -2091,6 +2140,7 @@ DECODERS = {
     "text": decode_text,
     "table": decode_table,
     "segments": decode_segments,
+    "audio": decode_audio,
 }
 
 
@@ -2141,7 +2191,8 @@ def predict(
         q:<水準>. 検索の推論パッケージは問いと順位ごとの画像の読み込みの表の列と
         status, reason, rank, item, label, similarity, latency_ms. 時間の区間の
         推論パッケージは区間ごとの元の列と status, reason, item, start, end,
-        label, score)
+        label, score. 音声の推論パッケージは元の列と status, reason, output
+        (1 件ごとの波形), seconds)
 
     Raises
     ----------
@@ -2562,9 +2613,9 @@ def finite_rows(bundle: Bundle, columns: dict) -> np.ndarray:
     finite: np.ndarray
         行ごとの真偽値
     """
-    # 配列の出力は全ての値, 他は確信か値. 文は番号の並びから作るので数で
-    # ない値は無い (戻した文が空でも予測した行)
-    if bundle.form in ARRAY_FORMS:
+    # 配列と音声の出力は全ての値, 他は確信か値. 文は番号の並びから作るので
+    # 数でない値は無い (戻した文が空でも予測した行)
+    if bundle.form in ARRAY_FORMS or bundle.form == "audio":
         finite = np.array(
             [bool(np.isfinite(a).all()) for a in columns["output"]],
             dtype=bool
@@ -2617,7 +2668,7 @@ def empty_output(bundle: Bundle) -> np.ndarray:
         shape: tuple = (0, len(bundle.classes))
     elif form == "distribution":
         shape = (0, len(bundle.output_info["quantiles"]))
-    elif form in ("point_cloud", "mask"):
+    elif form in ("point_cloud", "mask", "audio"):
         shape = (0, 1, 1)
     elif form == "segments":
         shape = (0, 1, len(bundle.classes))

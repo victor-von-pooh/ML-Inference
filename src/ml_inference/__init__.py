@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 # 読まない)
 if TYPE_CHECKING:
     from ml_inference.anomaly import make_anomaly_bundle
+    from ml_inference.audio import si_sdr
     from ml_inference.baseline import (
         BASELINE_TYPES, check_baseline, current_from_baseline
     )
@@ -17,8 +18,8 @@ if TYPE_CHECKING:
     )
     from ml_inference.conclude import (
         NO_PREDICTION, RULE_KEYS, UNDECIDED, check_rules, conclude,
-        conclude_outputs, conclude_segments, origin_sentence,
-        summary_sentences
+        conclude_audio, conclude_outputs, conclude_segments,
+        origin_sentence, summary_sentences
     )
     from ml_inference.decision import (
         GUARD_COUNTS, GUARD_PER_PERIOD, GUARD_UNCOUNTED, backtest,
@@ -78,6 +79,7 @@ if TYPE_CHECKING:
 # 読まずに使えるように)
 SOURCES = {
     "make_anomaly_bundle": "ml_inference.anomaly",
+    "si_sdr": "ml_inference.audio",
     "BASELINE_TYPES": "ml_inference.baseline",
     "check_baseline": "ml_inference.baseline",
     "current_from_baseline": "ml_inference.baseline",
@@ -93,6 +95,7 @@ SOURCES = {
     "UNDECIDED": "ml_inference.conclude",
     "check_rules": "ml_inference.conclude",
     "conclude": "ml_inference.conclude",
+    "conclude_audio": "ml_inference.conclude",
     "conclude_outputs": "ml_inference.conclude",
     "conclude_segments": "ml_inference.conclude",
     "origin_sentence": "ml_inference.conclude",
@@ -225,6 +228,7 @@ __all__ = [
     "check_rules",
     "class_rivals",
     "conclude",
+    "conclude_audio",
     "conclude_outputs",
     "conclude_segments",
     "ctc_collapse",
@@ -276,6 +280,7 @@ __all__ = [
     "segment_error",
     "segment_seconds",
     "segments_from_logits",
+    "si_sdr",
     "start_noise",
     "summary_sentences",
     "target_of",
