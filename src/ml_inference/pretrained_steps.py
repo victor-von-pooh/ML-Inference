@@ -10,8 +10,11 @@ from ml_modelcontrol import get_unit
 # コミットのハッシュ (Hugging Face の revision を固定した値)
 HASH_PATTERN = re.compile(r"[0-9a-f]{40}")
 
-# transformers の入れ方 (既製のモデルの前処理で書き出した推論パッケージに必要)
-PRETRAINED_INSTALL = 'pip install "ml-inference[huggingface]"'
+# transformers の入れ方 (既製のモデルの前処理で書き出した推論パッケージに必要).
+# extra の名前ではなくパッケージを挙げる. ML-Inference を submodule の path
+# や git から入れたアプリの環境では, extra の形で入れ直しても何も入らない
+# ため. 中身は extra huggingface と同じ
+PRETRAINED_INSTALL = 'pip install "transformers>=4.40" "sentencepiece>=0.2"'
 
 
 def model_steps(recipe: dict) -> list[dict]:
