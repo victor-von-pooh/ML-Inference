@@ -39,7 +39,8 @@ from ml_inference.sentences import inner
 from ml_inference.shaped import SHAPED, shape_table, transform_shaped
 from ml_inference.tables import decode_table_rows, table_width
 from ml_inference.texts import (
-    ids_to_text, target_texts, target_tokenizer_step, text_vocabulary
+    ctc_collapse, ids_to_text, target_texts, target_tokenizer_step,
+    text_vocabulary
 )
 from ml_inference.uplift import predict_uplift, uplift_of_bundle
 from ml_inference.weights import weight_licenses
@@ -1878,8 +1879,9 @@ def decode_text(bundle: Bundle, outputs: np.ndarray) -> dict:
     Returns
     ----------
     columns: dict
-        prediction (文. 戻す語彙と tokenizer が無ければ番号) と tokens
-        (番号を空白でつないだ文字) の列
+        prediction (文. 戻す語彙と tokenizer が無ければ番号. output.blank
+        があれば CTC の縮め方で縮めてから戻す) と tokens (番号を空白で
+        つないだ文字. 縮めない) の列
 
     Raises
     ----------
@@ -1900,16 +1902,21 @@ def decode_text(bundle: Bundle, outputs: np.ndarray) -> dict:
     # 渡した番号の並びの続きはレシピの語彙で文に. 他は正解の文の手順が
     # あれば, その既製の tokenizer で文に. 無ければレシピの語彙で文に.
     # ただし文を出す側の入力から出した並びは正解の文の番号なので, 入力の
-    # 語彙では戻さない (戻せなければ番号のまま)
+    # 語彙では戻さない (戻せなければ番号のまま). 出力の設定に CTC の空白の
+    # 番号があれば, 刻みごとの番号を縮めてから文に (番号の列は縮めない)
     decoding, prepend, eos = text_settings(bundle)
+    blank = bundle.output_info.get("blank")
     start = bundle.state_start
     step = target_tokenizer_step(bundle.dataset.recipe or {}) if (
         start != "items"
     ) else None
     if step is not None:
-        texts = target_texts(rows, step, prepend, eos)
+        texts = target_texts(rows, step, prepend, eos, blank)
     elif decoding is not None and start != "prepend":
-        texts = [ids_to_text(row, decoding, prepend, eos) for row in rows]
+        kept = rows if blank is None else [
+            ctc_collapse(row, int(blank)) for row in rows
+        ]
+        texts = [ids_to_text(row, decoding, prepend, eos) for row in kept]
     else:
         texts = tokens
     columns = {"prediction": texts, "tokens": tokens}

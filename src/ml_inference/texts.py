@@ -3,11 +3,13 @@
 
 語彙と分け方 (語, 文字, 部分語) は ML-EDA のレシピの最後の vocabulary の
 手順が当てはめた状態 (state.vocabulary か, 部分語の区切りの JSON) と設定
-(unit, length) から読む
+(unit, length) から読む. 既製のモデルの tokenizer で戻す関数と, CTC の
+出力を縮める関数も置く
 """
+import inspect
 import json
 import re
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 # 埋め草の番号 (ML-EDA の語彙の 0)
 PAD = 0
@@ -234,15 +236,89 @@ def ids_to_text(
     return text
 
 
+def ctc_collapse(ids: Iterable[Any], blank: int) -> list[int]:
+    """
+    CTC の出力の番号の並びを縮める関数 (続く同じ番号を 1 つにし, 空白の
+    番号を除く)
+
+    学習のスクリプトと推論で同じ縮め方にするため, 両方がこの関数を使う.
+    正解の文の番号の並びには使わない (続く同じ文字が 1 つになるため)
+
+    Parameters
+    ----------
+    ids: Iterable[Any]
+        1 件の, 刻みごとの番号の並び (整数の並びか 1 次元の配列)
+    blank: int
+        空白の番号 (ML-EDA の正解の文の手順の state の blank)
+
+    Returns
+    ----------
+    kept: list[int]
+        縮めた番号の並び (空白を挟んだ同じ番号は 2 つ残る)
+
+    Raises
+    ----------
+    ValueError
+        blank が 0 以上の整数でない場合
+    """
+    # 空白の番号は 0 以上の整数だけ
+    if isinstance(blank, bool) or not isinstance(blank, int) or blank < 0:
+        raise ValueError("空白の番号 blank は 0 以上の整数にしてください。")
+
+    # 先に続く同じ番号をまとめ, 後で空白を除く (a 空白 a は a a のまま)
+    kept: list[int] = []
+    previous = None
+    for number in (int(v) for v in ids):
+        if number != previous and number != blank:
+            kept.append(number)
+        previous = number
+
+    return kept
+
+
+def plain_decode(tokenizer: Any, ids: list[int]) -> str:
+    """
+    番号の並びを, tokenizer の縮め方を効かせずに文にする関数
+
+    Parameters
+    ----------
+    tokenizer: Any
+        decode を持つ tokenizer
+    ids: list[int]
+        番号の並び
+
+    Returns
+    ----------
+    text: str
+        特別な番号を除いた文 (前後の空白はそのまま)
+    """
+    # Wav2Vec2CTCTokenizer の decode は既定で続く同じ番号を 1 つにする
+    # (group_tokens). 縮めるかは ctc_collapse で決めるので, この引数を
+    # 持つ tokenizer には常に止めて渡す
+    options: dict = {"skip_special_tokens": True}
+    inner = getattr(type(tokenizer), "_decode", None)
+    try:
+        names = inspect.signature(inner).parameters if inner else {}
+    except (TypeError, ValueError):
+        names = {}
+    if "group_tokens" in names:
+        options["group_tokens"] = False
+    text = str(tokenizer.decode(ids, **options))
+
+    return text
+
+
 def pretrained_text(
-    ids: list[int], tokenizer: Any, start: int = 0, eos: Any = None
+    ids: list[int], tokenizer: Any, start: int = 0, eos: Any = None,
+    blank: Optional[int] = None
 ) -> str:
     """
     1 件の番号の並びを, 既製のモデルの tokenizer で文に戻す関数
 
     tokenizer は transformers の tokenizer のように decode を持つもの.
     ML-Inference は transformers を読み込まず, 呼ぶ側が読んだものを渡す
-    (学習のスクリプトと推論で同じ tokenizer を使うため)
+    (学習のスクリプトと推論で同じ tokenizer を使うため). tokenizer の
+    縮め方 (group_tokens) は効かせない. 正解の文は blank を渡さずに呼ぶ
 
     Parameters
     ----------
@@ -255,11 +331,19 @@ def pretrained_text(
     eos: Any = None
         終わりの番号 (始まりの番号の後で最初に出た所から後ろを除く.
         None なら切らない)
+    blank: Optional[int] = None
+        CTC の空白の番号. 渡すと, 切った後の並びを ctc_collapse で縮めて
+        から文にする. None なら縮めない
 
     Returns
     ----------
     text: str
         前後の空白を除いた文 (特別な番号は除く)
+
+    Raises
+    ----------
+    ValueError
+        start が 0 以上の整数でない場合と, blank が 0 以上の整数でない場合
     """
     # 始まりの番号を除き, 終わりの番号から後ろを切る
     if isinstance(start, bool) or not isinstance(start, int) or start < 0:
@@ -267,7 +351,9 @@ def pretrained_text(
     kept = [int(v) for v in list(ids)[start:]]
     if eos is not None and int(eos) in kept:
         kept = kept[:kept.index(int(eos))]
-    text = str(tokenizer.decode(kept, skip_special_tokens=True)).strip()
+    if blank is not None:
+        kept = ctc_collapse(kept, blank)
+    text = plain_decode(tokenizer, kept).strip()
 
     return text
 
@@ -298,7 +384,8 @@ def target_tokenizer_step(recipe: dict) -> Optional[dict]:
 
 
 def target_texts(
-    rows: list[list[int]], step: dict, prepend: list[int], eos: Any
+    rows: list[list[int]], step: dict, prepend: list[int], eos: Any,
+    blank: Optional[int] = None
 ) -> list[str]:
     """
     生成した番号の並びを, 正解の文の手順と同じ tokenizer で文に戻す関数
@@ -312,7 +399,9 @@ def target_texts(
     prepend: list[int]
         生成の始まりの番号 (先頭が合えば除く)
     eos: Any
-        終わりの番号 (None なら手順の状態の eos)
+        終わりの番号 (None なら手順の状態の eos. CTC の状態の eos は None)
+    blank: Optional[int] = None
+        CTC の空白の番号 (渡すと縮めてから文にする)
 
     Returns
     ----------
@@ -334,7 +423,7 @@ def target_texts(
         pretrained_text(
             row, tokenizer,
             start=len(prepend) if row[:len(prepend)] == prepend else 0,
-            eos=stop
+            eos=stop, blank=blank
         )
         for row in rows
     ]

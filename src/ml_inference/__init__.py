@@ -63,6 +63,7 @@ if TYPE_CHECKING:
         text_errors, text_rivals, value_rivals
     )
     from ml_inference.search import make_search_bundle
+    from ml_inference.texts import ctc_collapse, pretrained_text
     from ml_inference.units import UnregisteredUnitError, register_units
     from ml_inference.uplift import make_uplift_bundle
     from ml_inference.weights import weight_licenses
@@ -161,6 +162,8 @@ SOURCES = {
     "text_rivals": "ml_inference.scores",
     "value_rivals": "ml_inference.scores",
     "make_search_bundle": "ml_inference.search",
+    "ctc_collapse": "ml_inference.texts",
+    "pretrained_text": "ml_inference.texts",
     "UnregisteredUnitError": "ml_inference.units",
     "register_units": "ml_inference.units",
     "make_uplift_bundle": "ml_inference.uplift",
@@ -213,6 +216,7 @@ __all__ = [
     "class_rivals",
     "conclude",
     "conclude_outputs",
+    "ctc_collapse",
     "current_from_baseline",
     "decide",
     "describe_bundle",
@@ -245,6 +249,7 @@ __all__ = [
     "newest_lag",
     "origin_sentence",
     "predict",
+    "pretrained_text",
     "procedure_options",
     "rank_metrics",
     "read_policy_spec",

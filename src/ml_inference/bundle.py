@@ -50,8 +50,9 @@ from ml_inference.weights import (
 # バージョン 15 で書き, 群の中心から遠い行の上限を持つ群分けの推論パッケージはバージョン 16 (既製の埋め込みはバージョン 17), 処置の列を
 # 入力に入れる効果の推論パッケージはバージョン 18 で書く. inputs.<名前>.row で 1 件の配列の行
 # を選ぶ入力がある推論パッケージはバージョン 19 で書く. 既製のモデルの tokenizer で番号に
-# した文と, 注意のマスクも書いた音声が当たる)
-BUNDLE_FORMAT_VERSION = 19
+# した文と, 注意のマスクも書いた音声が当たる. 文の出力に CTC の空白の番号
+# (output.blank) を持つ推論パッケージは, 行を選ぶ入力があってもバージョン 20 で書く)
+BUNDLE_FORMAT_VERSION = 20
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -69,6 +70,7 @@ FAR_GROUP_BUNDLE_VERSION = 16
 READY_FAR_GROUP_BUNDLE_VERSION = 17
 SINGLE_UPLIFT_BUNDLE_VERSION = 18
 ROW_BUNDLE_VERSION = 19
+CTC_BUNDLE_VERSION = 20
 
 # 既製のモデルの前処理 (ML-EDA の model_inputs の入力が持つキー) ごとの,
 # 推論に必要なものの注意書きの主語, 述語, ファイルの呼び方
@@ -1161,15 +1163,16 @@ def check_info(info: Any) -> list[str]:
             errors.append(f"inputs.{name}.prepend は整数の並びにしてください。")
         errors.extend(check_row(name, item))
 
-    # 行を選ぶ入力とバージョン 19 は必ずセットにする
+    # 行を選ぶ入力とバージョン 19 は必ずセットにする (バージョン 20 も行を
+    # 選ぶ入力を持てる)
     rows = any(
         isinstance(item, dict) and item.get("row") is not None
         for item in inputs.values()
     )
-    if rows and version != ROW_BUNDLE_VERSION:
+    if rows and version not in (ROW_BUNDLE_VERSION, CTC_BUNDLE_VERSION):
         errors.append(
             "1 件の配列の行 (row) を選ぶ入力がある推論パッケージはバージョン "
-            f"{ROW_BUNDLE_VERSION} にしてください。"
+            f"{ROW_BUNDLE_VERSION} か {CTC_BUNDLE_VERSION} にしてください。"
         )
     elif not rows and version == ROW_BUNDLE_VERSION:
         errors.append(
@@ -1187,6 +1190,20 @@ def check_info(info: Any) -> list[str]:
     if version in (NOISE_BUNDLE_VERSION, TABLE_BUNDLE_VERSION):
         errors.extend(check_noise(info))
     output = info.get("output") if isinstance(info.get("output"), dict) else {}
+
+    # CTC の空白の番号とバージョン 20 は必ずセットにする (知らない読む側が
+    # 縮めずに文へ戻さないため)
+    blank = output.get("blank") is not None
+    if blank and version != CTC_BUNDLE_VERSION:
+        errors.append(
+            "CTC の空白の番号 (output.blank) を持つ推論パッケージはバージョン "
+            f"{CTC_BUNDLE_VERSION} にしてください。"
+        )
+    elif not blank and version == CTC_BUNDLE_VERSION:
+        errors.append(
+            f"バージョン {CTC_BUNDLE_VERSION} の推論パッケージには、CTC の空白の"
+            "番号 (output.blank) が必要です。"
+        )
     if (output.get("form") == "table") != (version == TABLE_BUNDLE_VERSION):
         errors.append(
             f"出力の形 table はバージョン {TABLE_BUNDLE_VERSION} のノイズだけの推論パッケージ"
@@ -1607,6 +1624,17 @@ def check_kinds(info: dict) -> list[str]:
             )
         ):
             errors.append("output.shape は正の整数の並びにしてください。")
+        blank = output.get("blank")
+        if blank is not None and form != "text":
+            errors.append("output.blank は出力の形 text だけに使えます。")
+        elif blank is not None and (
+            isinstance(blank, bool) or not isinstance(blank, int)
+            or blank < 0
+        ):
+            errors.append(
+                "output.blank (CTC の空白の番号) は 0 以上の整数にして"
+                "ください。"
+            )
         if form == "table":
             errors.extend(check_table_output(output))
         elif output.get("columns") is not None:
@@ -2484,7 +2512,8 @@ def make_bundle(
     output_options: Optional[dict] = None
         出力の形ごとの欄 (distribution の quantiles, 雑音から始まる手順の
         shape, mask の classes, table の columns (列の符号化の並びか, その
-        JSON のファイル. shape は省くと符号化した行の幅))
+        JSON のファイル. shape は省くと符号化した行の幅), text の blank
+        (CTC の空白の番号. 渡すと文に戻す前に縮める))
     target: Optional[dict] = None
         正解の種類 (kind) と出どころ (origin. ML-EDA のバージョン 2 の
         target.origin の形). 省略すると列の出力は kind: column, 他は null
@@ -2628,7 +2657,8 @@ def make_bundle(
             shutil.copy(source, writing / "final_model.pt")
         info = {
             "format_version": bundle_version(
-                data_dir, item_info, kinds["output"]["form"], inputs
+                data_dir, item_info, kinds["output"]["form"], inputs,
+                kinds["output"].get("blank") is not None
             ),
             "name": name or final.name,
             "created_at": dt.datetime.now().astimezone().isoformat(),
@@ -3123,7 +3153,7 @@ def check_ready_sample(bundle: Bundle) -> None:
 
 def bundle_version(
     data_dir: Optional[Path], item_info: Optional[dict], form: str,
-    inputs: Optional[dict] = None
+    inputs: Optional[dict] = None, blank: bool = False
 ) -> int:
     """
     書く推論パッケージの形のバージョンを決める関数
@@ -3138,12 +3168,21 @@ def bundle_version(
         出力の形
     inputs: Optional[dict] = None
         モデルの入力ごとの出どころ
+    blank: bool = False
+        出力に CTC の空白の番号 (output.blank) があるか
 
     Returns
     ----------
     version: int
-        表の出力は 7, 他の雑音だけの推論パッケージは 5, 1 件の配列の行を選ぶ
-        入力があれば 19, バージョン 2 のデータセットの推論パッケージは 4, 他は 3
+        表の出力は 7, 他の雑音だけの推論パッケージは 5, CTC の空白の番号が
+        あれば 20, 1 件の配列の行を選ぶ入力があれば 19, バージョン 2 の
+        データセットの推論パッケージは 4, 他は 3
+
+    Raises
+    ----------
+    ValueError
+        バージョン 2 のデータセットの推論パッケージに CTC の空白の番号が
+        ある場合
     """
     # 読む側が知る古いバージョンで書けるものは古いバージョンで (表の出力の形を持つバージョンは
     # 雑音だけの推論パッケージでなくても 7 にし, 読むときのエラーにする)
@@ -3151,6 +3190,13 @@ def bundle_version(
         version = TABLE_BUNDLE_VERSION
     elif data_dir is None:
         version = NOISE_BUNDLE_VERSION
+    elif blank and item_info is not None:
+        raise ValueError(
+            "バージョン 2 のデータセットの推論パッケージには、CTC の空白の番号 "
+            "(output_options の blank) は使えません。"
+        )
+    elif blank:
+        version = CTC_BUNDLE_VERSION
     elif any(
         isinstance(item, dict) and item.get("row") is not None
         for item in (inputs or {}).values()
@@ -3231,6 +3277,11 @@ def noise_fields(
 
     # 出力の形 (役割は省くと生成する. 正解は無し. 表の列の符号化は
     # 推論パッケージにコピーし, 1 件の形は省くと符号化した行の幅)
+    if (options or {}).get("blank") is not None:
+        raise ValueError(
+            "ノイズだけの推論パッケージ (データセット無し) に、CTC の空白の番号 "
+            "(output_options の blank) は使えません。"
+        )
     output = {"form": form, **plain(dict(options or {}))}
     if "form" in (options or {}):
         raise ValueError("output_options に form は書けません (form で選ぶ)。")
