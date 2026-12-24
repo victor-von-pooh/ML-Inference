@@ -68,6 +68,7 @@ if TYPE_CHECKING:
         segment_error, segment_seconds, segments_from_logits
     )
     from ml_inference.texts import ctc_collapse, pretrained_text
+    from ml_inference.truth import truth_metric
     from ml_inference.units import UnregisteredUnitError, register_units
     from ml_inference.uplift import make_uplift_bundle
     from ml_inference.weights import weight_licenses
@@ -172,6 +173,7 @@ SOURCES = {
     "segments_from_logits": "ml_inference.segments",
     "ctc_collapse": "ml_inference.texts",
     "pretrained_text": "ml_inference.texts",
+    "truth_metric": "ml_inference.truth",
     "UnregisteredUnitError": "ml_inference.units",
     "register_units": "ml_inference.units",
     "make_uplift_bundle": "ml_inference.uplift",
@@ -280,6 +282,7 @@ __all__ = [
     "text_errors",
     "text_rivals",
     "time_keys",
+    "truth_metric",
     "unused_columns",
     "value_rivals",
     "weight_licenses",

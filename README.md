@@ -26,7 +26,7 @@
 
 | 相手 | 使うもの |
 | --- | --- |
-| ML-Provide (推論) | 推論パッケージの作成と確認 (種類ごとの関数は, ランキングが `make_rank_bundle` と `rank_metrics`, グループ分けが `make_group_bundle`, `group_summary`, `group_representatives`, `group_far`, 異常スコアが `make_anomaly_bundle`, 効果が `make_uplift_bundle`, 値段が `make_price_bundle`, 需要が `make_demand_bundle`). 人の確認の記録 (`record_review`, `read_reviews`). バージョン 2 のデータセットの説明 (`describe_items`). 予測と同じ方法でのデータの読み込み (`read_source`). 正解の種類と出どころ (`target_of`, `origin_sentence`). 答えに使った最も新しい値が何期前か (`newest_lag`) と, 手元の値で出せる先の行の追加 (`future_rows`, `blank_future`, `time_keys`). 結論 (決め方の項目 `RULE_KEYS`, 件数だけの結論 `conclude_outputs`, 要約から作る文 `summary_sentences`). 撮影の深度から点への変換 (`backproject`). 意思決定. 先の予測と列の重要度. 方策パッケージ. 自作の繰り返しの手順 (`register_procedure`, `PROCEDURES`) と自作の部品 (`register_units`) の登録. 問題の設定 (ML-Quest) で決めた損得と今のやり方は, 画面が引数で渡す |
+| ML-Provide (推論) | 推論パッケージの作成と確認 (種類ごとの関数は, ランキングが `make_rank_bundle` と `rank_metrics`, 文と時間の区間が `truth_metric`, グループ分けが `make_group_bundle`, `group_summary`, `group_representatives`, `group_far`, 異常スコアが `make_anomaly_bundle`, 効果が `make_uplift_bundle`, 値段が `make_price_bundle`, 需要が `make_demand_bundle`). 人の確認の記録 (`record_review`, `read_reviews`). バージョン 2 のデータセットの説明 (`describe_items`). 予測と同じ方法でのデータの読み込み (`read_source`). 正解の種類と出どころ (`target_of`, `origin_sentence`). 答えに使った最も新しい値が何期前か (`newest_lag`) と, 手元の値で出せる先の行の追加 (`future_rows`, `blank_future`, `time_keys`). 結論 (決め方の項目 `RULE_KEYS`, 件数だけの結論 `conclude_outputs`, 要約から作る文 `summary_sentences`). 撮影の深度から点への変換 (`backproject`). 意思決定. 先の予測と列の重要度. 方策パッケージ. 自作の繰り返しの手順 (`register_procedure`, `PROCEDURES`) と自作の部品 (`register_units`) の登録. 問題の設定 (ML-Quest) で決めた損得と今のやり方は, 画面が引数で渡す |
 | ML-Found の学習スクリプト (ML-Quest の雛形を含む) | 学習の後に `make_bundle` で, 実験のディレクトリの中に推論パッケージを作る |
 
 ## 導入
@@ -179,11 +179,18 @@ make_bundle(
                     "threshold": 0.5, "min_seconds": 0.1},
 )
 rows = predict("bundles/speech", "new_sounds/")   # 1 行が 1 つの区間: item, start, end, label, score
+
+# 渡したデータに正解 (metadata.csv の文の列, segments.csv の区間) があれば,
+# 学習に使った件を外して正解と比べた数も返す
+result = infer("bundles/speech", "labeled_sounds/")
+result["truth_metric"]   # metric, rows, learned, numerator, denominator, value, reason など
 ```
 
 CTC の出力の縮め方 (続く同じ番号を 1 つにし, 空白の番号を除く) は `ctc_collapse(ids, blank)` で, 学習のスクリプトも同じ関数を使う. `make_bundle` は, レシピの正解の文の手順の `state.decoding` が `ctc` なら `blank` が `state.blank` と同じかを確かめ, `ctc` でないのに `blank` があれば止める. 既製の tokenizer で番号を文に戻す `pretrained_text(ids, tokenizer, start=0, eos=None, blank=None)` は tokenizer の縮め方を効かせないので, 正解の文は `blank` を渡さずに戻せば縮まない.
 
 時間の区間 (`segments`) では, 刻みごとの logits をシグモイドで確率にし, クラスごとに `threshold` 以上の刻みが続く所を区間にする. `min_seconds` より短い隙間を埋めてから, `min_seconds` より短い区間を除き, 秒に戻す (`threshold` と `min_seconds` は省くと 0.5 と 0.1). 予測の表は 1 行が 1 つの区間で, 区間の無い件と予測しなかった件も, 区間の列が空の 1 行で残る. 結論は件数, 区間の数, 区間の無い件の数, クラスごとの秒の合計を返す. 学習のスクリプトも同じ関数を使う: 1 件の logits を区間に戻す `segments_from_logits(logits, classes, step, threshold=0.5, min_seconds=0.1)`, 件ごとの誤った秒と正解の区間の秒を返す `segment_error(predictions, targets)` (全体の値は分子の和を分母の和で割る), クラスごとの秒の合計を返す `segment_seconds(segments, classes=None)`. どれもクラスごとに区間で数え, 同じクラスの重なる区間は 1 つにつないで数える (DESIGN の「役割と出力の形」と「1 件ごとの数と学習しない相手」).
+
+文と時間の区間の推論パッケージは, 渡したデータに正解 (音声と画像のフォルダの `metadata.csv` の文の列, 音声のフォルダの区間の表 `segments.csv`) があれば, 予測を正解と比べた数を `infer` の結果の `truth_metric` に入れる. 比べ方は学習のスクリプトと同じにする. 文は, 正解の文を正解の文の手順で番号にしてから文に戻し, `text_errors` で比べる. 区間は, 正解の区間をそろえた秒で切ってから `segment_error` で比べる. どちらも分子の和を分母の和で割る. 予測できなかった件, 正解の無い件, 学習に使った件 (予測の表の `learned` の列) は外し, 外した件の数も返す. 比べられないときは値を空にし, 理由を `reason` に入れる. 予測の表から同じ数を求める関数は `truth_metric(bundle, prediction)` (DESIGN の「渡したデータの正解と比べる」).
 
 表の出力 (`table`) では, エンコードした行 (数値の列は標準化, カテゴリの列はワンホット) を元の値に戻す. 数値の列は 値 × `std` + `mean` で戻し (整数の列は丸める), カテゴリの列は区間の中で値が最も大きいカテゴリに戻す (DESIGN の「表の出力のノイズだけの推論パッケージ」). 結果は配列が無いので, 書き出すのは `predictions.csv` だけ.
 
