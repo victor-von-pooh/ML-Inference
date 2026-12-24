@@ -380,7 +380,8 @@ def test_decode_text_order(monkeypatch: pytest.MonkeyPatch) -> None:
     def stub(start: object, recipe: dict) -> SimpleNamespace:
         return SimpleNamespace(
             state_start=start, procedure=None if start is None else procedure,
-            input_plan=lambda: plan, dataset=SimpleNamespace(recipe=recipe)
+            input_plan=lambda: plan, dataset=SimpleNamespace(recipe=recipe),
+            output_info={}
         )
 
     outputs = np.array([[2, 3, 2]])
@@ -606,3 +607,260 @@ def test_text_to_text_bundle(
     file.write_text(yaml.safe_dump(info, allow_unicode=True), "utf-8")
     with pytest.raises(ValueError, match="prepend"):
         load_bundle(path)
+
+
+def test_ctc_collapse() -> None:
+    """
+    続く同じ番号を 1 つにしてから空白の番号を除き, 空白を挟んだ同じ番号は
+    2 つ残すことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    from ml_inference import ctc_collapse
+
+    assert ctc_collapse([5, 5, 0, 5, 6, 6, 0, 0], 0) == [5, 5, 6]
+    assert ctc_collapse(np.array([0, 0, 7, 7]), 0) == [7]
+    assert ctc_collapse([], 3) == []
+    for blank in (-1, 1.0, True, None):
+        with pytest.raises(ValueError, match="blank"):
+            ctc_collapse([1], blank)  # type: ignore[arg-type]
+
+
+# 文字の CTC の語彙 (0 は空白を兼ねる詰め物, 4 は語の区切り)
+CTC_WORDS = ["<pad>", "<s>", "</s>", "<unk>", "|", *"abcdefghijklmnop"]
+
+
+def save_tiny_ctc_model(root: Path) -> Path:
+    """
+    層を 1 つにした wav2vec2 の CTC のモデル, 文字の tokenizer, 特徴の
+    抽出器を手元に保存する関数 (ネットワークを使わない)
+
+    Parameters
+    ----------
+    root: Path
+        保存先の親のディレクトリ
+
+    Returns
+    ----------
+    saved: Path
+        モデル, tokenizer, 特徴の抽出器を保存したディレクトリ
+    """
+    # 語の表から作った tokenizer と, 乱数の重みの小さな Wav2Vec2ForCTC
+    import json
+
+    import transformers
+
+    saved = root / "tiny-ctc"
+    saved.mkdir()
+    (saved / "vocab.json").write_text(
+        json.dumps({word: k for k, word in enumerate(CTC_WORDS)}), "utf-8"
+    )
+    transformers.Wav2Vec2CTCTokenizer(
+        str(saved / "vocab.json")
+    ).save_pretrained(saved)
+    transformers.Wav2Vec2FeatureExtractor(
+        return_attention_mask=False, do_normalize=True
+    ).save_pretrained(saved)
+    config = transformers.Wav2Vec2Config(
+        vocab_size=len(CTC_WORDS), hidden_size=8, num_hidden_layers=1,
+        num_attention_heads=1, intermediate_size=8, conv_dim=(8, 8),
+        conv_kernel=(10, 3), conv_stride=(5, 2), num_conv_pos_embeddings=4,
+        num_conv_pos_embedding_groups=1, pad_token_id=0,
+        architectures=["Wav2Vec2ForCTC"]
+    )
+    torch.manual_seed(0)
+    transformers.Wav2Vec2ForCTC(config).save_pretrained(saved)
+
+    return saved
+
+
+def test_ctc_text(tmp_path: Path) -> None:
+    """
+    tokenizer の縮め方を効かせずに文に戻し, 正解の文は縮めず, 空白の番号を
+    渡した出力だけを縮めることを確かめる関数 (transformers が無ければ
+    飛ばす. ネットワークを使わない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # Wav2Vec2CTCTokenizer の decode の既定は hello を helo にする
+    pytest.importorskip("transformers")
+    from transformers import AutoTokenizer
+
+    saved = save_tiny_ctc_model(tmp_path)
+    tokenizer = AutoTokenizer.from_pretrained(saved)
+    label = tokenizer("hello hello")["input_ids"]
+    assert tokenizer.decode(label, skip_special_tokens=True) == "helo helo"
+    assert pretrained_text(label, tokenizer) == "hello hello"
+
+    # 刻みごとの出力は空白の番号を渡して縮める. eos が None でもよい
+    h, e, l, o = (CTC_WORDS.index(c) for c in "helo")
+    frames = [0, h, h, e, 0, l, l, 0, l, o, 4, 4, 0, h, 0]
+    assert pretrained_text(frames, tokenizer, eos=None, blank=0) == "hello h"
+    assert pretrained_text([0, 1, 2, 2, 3], FakeTokenizer(), blank=0) == (
+        "abc"
+    )
+
+
+def write_ctc_sounds(root: Path, texts: list[str]) -> None:
+    """
+    16 kHz の短い音と, 音ごとの正解の文を書いた metadata.csv を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ
+    texts: list[str]
+        音ごとの正解の文
+
+    Returns
+    ----------
+    None
+    """
+    # 長さと音の高さを変えた正弦波
+    import wave
+
+    root.mkdir(parents=True)
+    lines = ["file_name,text"]
+    for index, text in enumerate(texts):
+        times = np.arange(2000 + 300 * index) / 16000
+        numbers = np.round(
+            0.5 * np.sin(2 * np.pi * (200 + 50 * index) * times) * 32767
+        )
+        with wave.open(str(root / f"{index}.wav"), "wb") as stream:
+            stream.setnchannels(1)
+            stream.setsampwidth(2)
+            stream.setframerate(16000)
+            stream.writeframes(numbers.astype("<i2").tobytes())
+        lines.append(f"{index}.wav,{text}")
+    (root / "metadata.csv").write_text("\n".join(lines) + "\n", "utf-8")
+
+
+def test_ctc_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    CTC のモデルの推論パッケージが, 手順の無い文の出力を受け, 出力の設定の
+    空白の番号で縮めてから文に戻すことを確かめる関数 (transformers が
+    無ければ飛ばす. ネットワークを使わない)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+
+    Returns
+    ----------
+    None
+    """
+    # 正解の文の手順は戻し方 ctc と空白の番号を残す
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    pytest.importorskip("transformers")
+    from transformers import AutoTokenizer
+
+    monkeypatch.setattr(textunits, "PRETRAINED_CACHE", {})
+    saved = save_tiny_ctc_model(tmp_path)
+    texts = ["abc", "bad cab", "face", "dog", "egg", "fig", "hop", "ink"]
+    write_ctc_sounds(tmp_path / "sounds", texts)
+    recipe = {
+        "format_version": 1, "target": "text",
+        "item_steps": [{"op": "resample", "rate": 16000},
+                       {"op": "pretrained_feature_extractor",
+                        "model": str(saved), "seconds": 0.25}],
+        "target_steps": [{"op": "pretrained_tokenizer",
+                          "model": str(saved), "length": 8}],
+        "split": {"method": "random", "valid": 0.25, "test": 0.0, "seed": 0},
+    }
+    dataset = tmp_path / "dataset"
+    export_dataset(load_data(tmp_path / "sounds"), recipe, dataset)
+    written = yaml.safe_load((dataset / "recipe.yaml").read_text("utf-8"))
+    state = written["target_steps"][-1]["state"]
+    assert state["decoding"] == "ctc" and state["eos"] is None
+
+    # 手順を持たず, 出力の設定に空白の番号を書く
+    spec = {
+        "format_version": 1,
+        "inputs": {"input_values": {"shape": [2, 4000],
+                                    "dtype": "float32"}},
+        "nodes": {"ctc": {
+            "unit": "hf.AutoModelForCTC",
+            "params": {"model_name": str(saved), "local_files_only": True},
+            "inputs": {"input_values": "input_values"},
+        }},
+        "outputs": {"logits": "ctc:logits"},
+    }
+    weights = save_weights(spec, tmp_path / "w.pt")
+    path = tmp_path / "bundle"
+    info = make_bundle(
+        path, spec, dataset, weights, form="text", role="predict",
+        pretrained={}, output_options={"blank": state["blank"]}
+    )
+    assert info["output"] == {"form": "text", "blank": 0}
+    assert info["format_version"] == 20 and info["procedure"] is None
+
+    # 文は番号の列 (刻みごとの最も大きい番号. 縮めない) を縮めて戻した
+    # もの
+    from ml_inference import ctc_collapse
+
+    result = predict(path, tmp_path / "sounds")
+    assert len(result) == len(texts)
+    tokenizer = AutoTokenizer.from_pretrained(saved)
+    tokens = [[int(v) for v in row.split()] for row in result["tokens"]]
+    assert any(len(ctc_collapse(row, 0)) < len(row) for row in tokens)
+    expected = [pretrained_text(row, tokenizer, blank=0) for row in tokens]
+    assert result["prediction"].tolist() == expected
+
+    # 空白の番号とバージョン 20 はセットで, 片方だけなら読み込みで止まる
+    file = path / "inference.yaml"
+    written_info = yaml.safe_load(file.read_text("utf-8"))
+    for version, output in ((19, {"form": "text", "blank": 0}),
+                            (20, {"form": "text"})):
+        file.write_text(yaml.safe_dump(
+            {**written_info, "format_version": version, "output": output},
+            allow_unicode=True
+        ), "utf-8")
+        with pytest.raises(ValueError, match="output.blank"):
+            load_bundle(path)
+
+    # レシピの戻し方と空白の番号が食い違えば, 作る前に止める (自動では
+    # 埋めない)
+    for options, match in (({}, "blank \\(0\\) を書いて"),
+                           ({"blank": 3}, "blank 3 が")):
+        with pytest.raises(ValueError, match=match):
+            make_bundle(
+                tmp_path / "bad", spec, dataset, weights, form="text",
+                role="predict", pretrained={}, output_options=options
+            )
+    recipe_file = dataset / "recipe.yaml"
+    written["target_steps"][-1]["state"]["decoding"] = "autoregressive"
+    recipe_file.write_text(yaml.safe_dump(written, allow_unicode=True),
+                           "utf-8")
+    with pytest.raises(ValueError, match="CTC の戻し方ではない"):
+        make_bundle(
+            tmp_path / "bad", spec, dataset, weights, form="text",
+            role="predict", pretrained={}, output_options={"blank": 0}
+        )
+    del written["target_steps"]
+    recipe_file.write_text(yaml.safe_dump(written, allow_unicode=True),
+                           "utf-8")
+    assert make_bundle(
+        tmp_path / "plain", spec, dataset, weights, form="text",
+        role="predict", pretrained={}, output_options={"blank": 0}
+    )["format_version"] == 20
+
+    # 空白の番号は text の出力だけで, 0 以上の整数
+    for options, form, match in (({"blank": -1}, "text", "0 以上"),
+                                 ({"blank": 0}, "class", "text だけ")):
+        with pytest.raises(ValueError, match=match):
+            make_bundle(
+                tmp_path / "bad", spec, dataset, weights, form=form,
+                role="predict", pretrained={}, output_options=options
+            )
