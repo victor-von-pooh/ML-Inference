@@ -13,8 +13,9 @@ import yaml
 from ml_eda import export_dataset, load_data
 
 from ml_inference import (
-    describe_bundle, infer, load_bundle, make_bundle, predict, read_result,
-    segment_error, segment_seconds, segments_from_logits, write_result
+    conclude_segments, describe_bundle, infer, load_bundle, make_bundle,
+    predict, read_result, segment_error, segment_seconds,
+    segments_from_logits, write_result
 )
 
 # 区間にする刻みとしない刻みの logits
@@ -538,30 +539,45 @@ def test_segments_conclusion(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 2 つの区間を持つ件, 1 つの区間の件, 推論できない件
+    # 2 つの区間を持つ件, 1 つの区間の件, 推論できない件, 区間の無い件
+    # (どちらのクラスも確率 0.5 で境目 0.9 より下)
     dataset = level_dataset(tmp_path)
     path = tmp_path / "bundle"
     make_bundle(
         path, level_spec(), dataset, level_weights(tmp_path / "w.pt"),
         form="segments",
         output_options={"classes": ["loud", "quiet"], "step": 0.01,
-                        "threshold": 0.5, "min_seconds": 0.02}
+                        "threshold": 0.9, "min_seconds": 0.02}
     )
     fresh = tmp_path / "fresh"
     write_level(fresh / "a.wav", [0.5] * 15 + [0.0] * (STEPS - 15))
     write_level(fresh / "b.wav", [0.0] * STEPS)
     (fresh / "c.wav").write_bytes(b"RIFF....WAVEjunk")
+    write_level(fresh / "d.wav", [0.25] * STEPS)
     result = infer(path, fresh)
     assert result["form"] == "segments"
     summary = result["summary"]
     assert {k: summary[k] for k in ("rows", "predicted", "skipped")} == {
-        "rows": 3, "predicted": 2, "skipped": 1
+        "rows": 4, "predicted": 3, "skipped": 1
     }
-    assert summary["segments"] == 3
+    assert summary["segments"] == 3 and summary["empty"] == 1
     assert summary["seconds"] == pytest.approx({"loud": 0.15, "quiet": 0.65})
-    assert result["sentences"][0] == "3 件のうち 2 件を推論 (1 件は推論できず)。"
+    assert result["sentences"][0] == "4 件のうち 3 件を推論 (1 件は推論できず)。"
     assert "loud 0.15 秒、quiet 0.65 秒" in result["sentences"][1]
-    assert result["frame"]["decision"].tolist() == ["", "", "", "予測なし"]
+    assert result["sentences"][2] == "区間が 1 つも無かった件は 1 件。"
+    assert result["frame"]["decision"].tolist() == [
+        "", "", "", "予測なし", ""
+    ]
+
+    # 予測の表から同じ結論. 区間の無い件だけなら, 区間の無い件の数を
+    # 別の文にしない
+    again = conclude_segments(predict(path, fresh), ["loud", "quiet"])
+    assert again["summary"] == summary
+    none = conclude_segments(predict(path, fresh / "d.wav"), ["loud", "quiet"])
+    assert none["summary"]["empty"] == 1 and none["summary"]["segments"] == 0
+    assert none["sentences"] == [
+        "1 件のうち 1 件を推論。", "推論した件に区間は 1 つも無かった。"
+    ]
 
 
 def test_segments_bundle_checks(tmp_path: Path) -> None:

@@ -500,15 +500,18 @@ def conclude_segments(prediction: pd.DataFrame, classes: list[str]) -> dict:
     conclusion: dict
         frame (decision を足した表. 推論した行は空, しなかった行は予測
         なし), summary (rows (渡した件の数), predicted, skipped, segments
-        (区間の数), seconds (クラスごとの秒の合計)), sentences, rules (空)
+        (区間の数), empty (推論した件のうち区間の無い件の数), seconds
+        (クラスごとの秒の合計)), sentences, rules (空)
     """
-    # 件ごとに 1 度だけ数える (区間ごとの行を件の番号でまとめる)
+    # 件ごとに 1 度だけ数える (区間ごとの行を件の番号でまとめる). 区間の
+    # 無い件は, 推論した件の区間の列が空の 1 行
     frame = prediction.copy()
     ok = frame["status"] == OK_STATUS
     frame["decision"] = np.where(ok, "", NO_PREDICTION)
     first = ~frame["item"].duplicated()
     rows = int(first.sum())
     predicted = int((first & ok).sum())
+    empty = int((first & ok & frame["label"].isna()).sum())
 
     # 推論した件の区間から, クラスごとの秒の合計
     found = frame[ok & frame["label"].notna()]
@@ -522,6 +525,7 @@ def conclude_segments(prediction: pd.DataFrame, classes: list[str]) -> dict:
         "predicted": predicted,
         "skipped": rows - predicted,
         "segments": int(len(found)),
+        "empty": empty,
         "seconds": seconds,
     }
     head = f"{rows:,} 件のうち {predicted:,} 件を推論"
@@ -535,6 +539,8 @@ def conclude_segments(prediction: pd.DataFrame, classes: list[str]) -> dict:
         sentences.append(
             f"区間は {len(found):,} 個で、クラスごとの秒の合計は {parts}。"
         )
+        if empty:
+            sentences.append(f"区間が 1 つも無かった件は {empty:,} 件。")
     elif predicted:
         sentences.append("推論した件に区間は 1 つも無かった。")
     conclusion = {
