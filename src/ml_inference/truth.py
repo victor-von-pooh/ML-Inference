@@ -436,7 +436,7 @@ def truth_metric(
             predicted_segments(prediction, picked["item"]), truth
         )
     else:
-        # (予測の文は欠損だけを空の文にし, 空白は残す)
+        # 予測の文は欠損だけを空の文にし, 空白は残す
         guesses = ["" if not isinstance(v, str) and pd.isna(v) else str(v)
                    for v in picked["prediction"]]
         errors, totals = text_errors(
