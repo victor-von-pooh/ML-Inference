@@ -2159,10 +2159,13 @@ def predict(
     bundle: Union[str, Path, Bundle]
         推論の推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict, list]
-        推論するデータ (雑音だけの推論パッケージは件数と種の辞書 {"count": n,
-        "seed": s}. ランキングの推論パッケージはユーザーの値の並びかユーザーの列を持つ表.
+        推論するデータ. 学習のときと同じ列を持つファイルか表 (目的の列は
+        無くてよい) か, 画像, 点群, 音声のファイルかディレクトリ (雑音
+        だけの推論パッケージは件数と種の辞書 {"count": n, "seed": s}.
+        ランキングの推論パッケージはユーザーの値の並びかユーザーの列を持つ表.
         書き出したデータセットの分割は {"dataset": 場所, "split": 名前}
-        で, 前処理をかけずに推論する)
+        で, 前処理をかけずに推論する. 分割を渡せるのは表と時系列の推論
+        パッケージだけで, 作ったときと同じ前処理のデータセットに限る)
     options: Optional[dict] = None
         読み込みの設定 (学習のときの設定に上書きする)
     batch_size: int = 256
@@ -2180,18 +2183,23 @@ def predict(
     result: pd.DataFrame
         元の列 (雑音だけの推論パッケージは sample と seed) と, status, reason,
         prediction (分類は confidence と p:<クラス> も) か output の列
-        (表の出力は列の符号化の列. ランキングの推論パッケージはユーザーと順位ごとの user,
+        (領域の output はデータセットと同じ領域の値で, 元の画像を渡すと
+        元の画像の大きさに戻す. 点群の output は元の撮影の座標.
+        表の出力は列の符号化の列. ランキングの推論パッケージはユーザーと順位ごとの user,
         status, reason, rank, item, score. 群分けの推論パッケージは元の列と status,
-        reason, group, distance. 異常の度合いの推論パッケージは元の列と status,
+        reason, group, distance と, 遠さの上限を持つ推論パッケージは far
+        (群の中心から学習のときの上限より遠い行の目印). 異常の度合いの推論パッケージは元の列と status,
         reason, score, rank, column, column_share. 効果の推論パッケージは元の列と
         status, reason, effect, treated, control, rank. 値段の推論パッケージは元の列
         と status, reason, current_price, cost, units, current_profit,
         elasticity. 需要の推論パッケージは商品ごとの発注を決める日の行の元の列と
         status, reason, order_date, on_hand, previous_demand, prediction,
         q:<水準>. 検索の推論パッケージは問いと順位ごとの画像の読み込みの表の列と
-        status, reason, rank, item, label, similarity, latency_ms. 時間の区間の
+        status, reason, rank, item, label, similarity, latency_ms (問いと
+        中身が同じ索引の写真は並べない). 時間の区間の
         推論パッケージは区間ごとの元の列と status, reason, item, start, end,
-        label, score. 音声の推論パッケージは元の列と status, reason, output
+        label, score (区間の無い件と予測しなかった件も, 区間の列が空の
+        1 行で残る). 音声の推論パッケージは元の列と status, reason, output
         (1 件ごとの波形), seconds)
 
     Raises
@@ -2827,8 +2835,13 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
     description: dict
         名前, 種類, タスク, 目的の列, クラス, 学習に使う列, 読み込み,
         前処理の手順, モデルの入力, 実験, 結論の既定値, 何期も先まで
-        予測できるか, 実験の記録との比べ, 予測誤差の記録の要約, 注意,
-        既製の重みのライセンス (licenses)
+        予測できるか, 実験の記録との比べ (check), 予測誤差の記録の要約
+        (uncertainty), 確率の補正の前と後のずれ (calibrate. 補正して
+        いなければ None), 注意 (notes), 既製の重みのライセンス
+        (licenses). 種類ごとの欄 (items, ready, rank, group, anomaly,
+        uplift, price, demand, search) は, その種類の推論パッケージで
+        なければ None. ready には, 重みのファイルを置く場所
+        (weights_file) とそこにあるか (weights_cached) も入る
     """
     # 画面が推論パッケージを選ぶときに要ること (バージョン 2 のデータセットの target は
     # 正解の種類の辞書なので, 目的の列の名前は無し)

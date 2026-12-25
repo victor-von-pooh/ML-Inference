@@ -503,8 +503,9 @@ def explain_rows(
     result: dict
         measure (分類は probability, 回帰と予測は value), frame (predict
         の表に, 列ごとの effect:<名前> と, 効きの大きい 3 列の文 reason
-        を足したもの), columns (effect の列の名前の並び), errors (並べ
-        替えると推論できない列と時刻の列の, 名前から理由)
+        を足したもの. effect が正なら, その行の列の値が予測を上げた),
+        columns (effect の列の名前の並び), errors (並べ替えると推論
+        できない列と時刻の列の, 名前から理由)
 
     Raises
     ----------

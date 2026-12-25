@@ -559,6 +559,10 @@ def make_rank_bundle(
     ユーザーごとに上位 K 件の品物を並べる推論パッケージを, 品物の埋め込みの索引ととも
     に作る関数
 
+    モデルは, ユーザーと品物の番号のワンホットを入力 user と item で
+    受け, 点数 score と埋め込み user_embedding, item_embedding を出す
+    もの. 点数は埋め込みの内積の正の定数倍でなければならない
+
     Parameters
     ----------
     path: Union[str, Path]
