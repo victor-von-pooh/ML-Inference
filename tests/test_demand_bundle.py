@@ -23,8 +23,7 @@ from ml_inference import (
 )
 
 # 商品の数, 日の数, 先の期間の日数, 学ぶ水準, 損と上限 (期間と水準は
-# ML-Quest の既定, 損と上限は ML-Quest の docs/DESIGN.md の発注の判断の
-# 例と同じ値)
+# ML-Quest の既定)
 PRODUCTS = 4
 DAYS = 70
 HORIZON = 7
@@ -43,7 +42,7 @@ SKELETON_OUTPUT = Path(__file__).parent / "demand_skeleton"
 FEATURES = ["category", "units_lag1", "units_lag7", "units_mean7",
             "date_weekday"]
 
-# ML-Found の docs/DESIGN.md の pinball loss の照合の見本 (実際の値, 予測,
+# ML-Found のテストと同じ pinball loss の照合の見本 (実際の値, 予測,
 # 水準, 水準ごとの loss, 平均)
 PINBALL_SAMPLES = [
     ([10, 4, 7], [[8], [6], [7]], [0.5], [2 / 3], 2 / 3),

@@ -76,7 +76,7 @@ make_bundle(
 )
 ```
 
-作るときには, 学習用の見本を推論し, 入力の形と出力の次元を確認する. また, 検証用の分割で評価し, 実験の記録と比べる (合わなければ `notes` に注意を書く). 次の項目の書き方は, [docs/DESIGN.md](docs/DESIGN.md) の「推論パッケージの形」にある: 入力が複数あるモデルや, 系列の先頭に番号を足すモデルの入力 (`inputs`), 使う出力 (`output`), 目的変数の標準化 (`target_scale`).
+作るときには, 学習用の見本を推論し, 入力の形と出力の次元を確認する. また, 検証用の分割で評価し, 実験の記録と比べる (合わなければ `notes` に注意を書く).
 
 ### 学習スクリプトの最後に作る (推奨)
 
@@ -124,7 +124,7 @@ write_result(result, "results/reviews")   # predictions.csv と result.yaml
 | `bands` | 回帰, 予測 | `[{label: 少ない, upper: 100}, {label: 多い}]` のような値の区間 |
 | `group_by` | 全て | 列の値ごとに, 件数, 判断の内訳, 値の合計などを集計する |
 
-書き出した結果は `read_result(path)` で読み込み直せる (表は `frame`). 数に見える文字列 (`"001"`) や, 欠損のある整数の列は, そのまま読み込み直すと値が変わる. そこで `write_result` はその列の型を `result.yaml` の `column_types` に残し (結果の形のバージョン 3), `read_result` は文字列か, 欠損を持てる整数型 (`Int64`) で読む. 数と文字列が混ざる列 (`962.8` と `"abc"` など) には `mixed` を残し (結果の形のバージョン 4), 値ごとの型 (数は数, 文字列は文字列) で読む. これは, どの種類の推論パッケージの結果でも同じ (DESIGN の「書き出し」). 呼び出し側の都合で列の型を決めたい場合は, `read_result(path, override_types={"status": "text"}, fallback_types={"rank": "integer"})` のように渡す. `override_types` は `column_types` より優先して当て, `fallback_types` は `column_types` に無い列だけに当てる. 型は `text` か `integer`.
+書き出した結果は `read_result(path)` で読み込み直せる (表は `frame`). 数に見える文字列 (`"001"`) や, 欠損のある整数の列は, そのまま読み込み直すと値が変わる. そこで `write_result` はその列の型を `result.yaml` の `column_types` に残し (結果の形のバージョン 3), `read_result` は文字列か, 欠損を持てる整数型 (`Int64`) で読む. 数と文字列が混ざる列 (`962.8` と `"abc"` など) には `mixed` を残し (結果の形のバージョン 4), 値ごとの型 (数は数, 文字列は文字列) で読む. これは, どの種類の推論パッケージの結果でも同じ. 呼び出し側の都合で列の型を決めたい場合は, `read_result(path, override_types={"status": "text"}, fallback_types={"rank": "integer"})` のように渡す. `override_types` は `column_types` より優先して当て, `fallback_types` は `column_types` に無い列だけに当てる. 型は `text` か `integer`.
 
 書き出したデータセットの分割 (学習に使わなかったテスト用の分割など) は, 名前で指定すれば, 前処理をかけずに推論できる. これは表と時系列の推論パッケージだけの機能で, 推論パッケージを作ったときと同じ前処理のデータセットに限る. 目的変数の列は元の値に戻るので, 同じ辞書を `remeasure` と `backtest` にも渡せる. 結果には, `split` に分割の名前を残す (結果の形のバージョン 5).
 
@@ -193,15 +193,15 @@ write_result(result, "outputs/denoised")   # artifacts/000000.wav, ...
 
 CTC の出力の縮め方 (続く同じ番号を 1 つにし, 空白の番号を除く) は `ctc_collapse(ids, blank)` で, 学習のスクリプトも同じ関数を使う. `make_bundle` は, レシピの正解の文の手順の `state.decoding` が `ctc` なら `blank` が `state.blank` と同じかを確かめ, `ctc` でないのに `blank` があれば止める. 既製の tokenizer で番号を文に戻す `pretrained_text(ids, tokenizer, start=0, eos=None, blank=None)` は tokenizer の縮め方を効かせないので, 正解の文は `blank` を渡さずに戻せば縮まない.
 
-時間の区間 (`segments`) では, 刻みごとの logits をシグモイドで確率にし, クラスごとに `threshold` 以上の刻みが続く所を区間にする. `min_seconds` より短い隙間を埋めてから, `min_seconds` より短い区間を除き, 秒に戻す (`threshold` と `min_seconds` は省くと 0.5 と 0.1). 予測の表は 1 行が 1 つの区間で, 区間の無い件と予測しなかった件も, 区間の列が空の 1 行で残る. 結論は件数, 区間の数, 区間の無い件の数, クラスごとの秒の合計を返す. 学習のスクリプトも同じ関数を使う: 1 件の logits を区間に戻す `segments_from_logits(logits, classes, step, threshold=0.5, min_seconds=0.1)`, 件ごとの誤った秒と正解の区間の秒を返す `segment_error(predictions, targets)` (全体の値は分子の和を分母の和で割る), クラスごとの秒の合計を返す `segment_seconds(segments, classes=None)`. どれもクラスごとに区間で数え, 同じクラスの重なる区間は 1 つにつないで数える (DESIGN の「役割と出力の形」と「1 件ごとの数と学習しない相手」).
+時間の区間 (`segments`) では, 刻みごとの logits をシグモイドで確率にし, クラスごとに `threshold` 以上の刻みが続く所を区間にする. `min_seconds` より短い隙間を埋めてから, `min_seconds` より短い区間を除き, 秒に戻す (`threshold` と `min_seconds` は省くと 0.5 と 0.1). 予測の表は 1 行が 1 つの区間で, 区間の無い件と予測しなかった件も, 区間の列が空の 1 行で残る. 結論は件数, 区間の数, 区間の無い件の数, クラスごとの秒の合計を返す. 学習のスクリプトも同じ関数を使う: 1 件の logits を区間に戻す `segments_from_logits(logits, classes, step, threshold=0.5, min_seconds=0.1)`, 件ごとの誤った秒と正解の区間の秒を返す `segment_error(predictions, targets)` (全体の値は分子の和を分母の和で割る), クラスごとの秒の合計を返す `segment_seconds(segments, classes=None)`. どれもクラスごとに区間で数え, 同じクラスの重なる区間は 1 つにつないで数える.
 
 音声 (`audio`) では, 1 件ごとの出力の波形を `output` に, その秒を `seconds` に入れる. 結論は件数と出力の音声の秒の合計を返し, 結果の `output_rate` に出力の音声のサンプリング周波数 (レシピの `resample` の値) を入れる. 書き出すと, 1 件ごとに `artifacts/` に 16 bit の wav を書く (結果の形のバージョン 6). 学習のスクリプトも同じ関数で数える: 1 件ごとの SI-SDR (dB. 大きいほど正解に近い) を返す `si_sdr(estimates, targets)`.
 
-データセットから作った文, 時間の区間, 音声の推論パッケージでは, `infer` の結果に `truth_metric` が入る. 渡したデータに正解 (音声と画像のフォルダの `metadata.csv` の文の列, 音声のフォルダの区間の表 `segments.csv`, 音声のフォルダの `metadata.csv` が指す正解の音声) があれば, 予測を正解と比べた数を返す. 比べ方は学習のスクリプトと同じにする. 文は, 正解の文を正解の文の手順で番号にしてから文に戻し, `text_errors` で比べる. 区間は, 正解の区間をそろえた秒で切ってから `segment_error` で比べる. 音声は, 正解の音声を ML-EDA の `align_target_audio` で入力と同じ形にそろえてから `si_sdr` で比べる. どれも分子の和を分母の和で割る (音声は SI-SDR の平均). 予測できなかった件, 正解の無い件, 学習に使った件 (予測の表の `learned` の列) は外し, 外した件の数も返す. 正解が無いなどで比べられないときは, 値を空にし, 理由を `reason` に入れる. 予測の表から同じ数を求める関数は `truth_metric(bundle, prediction, source=None, options=None)` で, 音声では正解の音声を読むために推論に渡したデータも渡す (DESIGN の「渡したデータの正解と比べる」).
+データセットから作った文, 時間の区間, 音声の推論パッケージでは, `infer` の結果に `truth_metric` が入る. 渡したデータに正解 (音声と画像のフォルダの `metadata.csv` の文の列, 音声のフォルダの区間の表 `segments.csv`, 音声のフォルダの `metadata.csv` が指す正解の音声) があれば, 予測を正解と比べた数を返す. 比べ方は学習のスクリプトと同じにする. 文は, 正解の文を正解の文の手順で番号にしてから文に戻し, `text_errors` で比べる. 区間は, 正解の区間をそろえた秒で切ってから `segment_error` で比べる. 音声は, 正解の音声を ML-EDA の `align_target_audio` で入力と同じ形にそろえてから `si_sdr` で比べる. どれも分子の和を分母の和で割る (音声は SI-SDR の平均). 予測できなかった件, 正解の無い件, 学習に使った件 (予測の表の `learned` の列) は外し, 外した件の数も返す. 正解が無いなどで比べられないときは, 値を空にし, 理由を `reason` に入れる. 予測の表から同じ数を求める関数は `truth_metric(bundle, prediction, source=None, options=None)` で, 音声では正解の音声を読むために推論に渡したデータも渡す.
 
-表の出力 (`table`) では, エンコードした行 (数値の列は標準化, カテゴリの列はワンホット) を元の値に戻す. 数値の列は 値 × `std` + `mean` で戻し (整数の列は丸める), カテゴリの列は区間の中で値が最も大きいカテゴリに戻す (DESIGN の「表の出力のノイズだけの推論パッケージ」). 結果は配列が無いので, 書き出すのは `predictions.csv` だけ.
+表の出力 (`table`) では, エンコードした行 (数値の列は標準化, カテゴリの列はワンホット) を元の値に戻す. 数値の列は 値 × `std` + `mean` で戻し (整数の列は丸める), カテゴリの列は区間の中で値が最も大きいカテゴリに戻す. 結果は配列が無いので, 書き出すのは `predictions.csv` だけ.
 
-繰り返しの手順 (`ddim`, `euler`, `greedy`, `sample`) と学習済みの重みの置き方は, DESIGN の「繰り返しの手順」と「学習済みの重みの置き方」にある. 学習済みの重みは, 再配布できるものだけを推論パッケージにコピーする. これは, モデルの定義の最上位のノードにも, 部分モデル (`subgraphs`) の中のノードにも当てはまる. 再配布できないものは, 出どころから読んで hash で確認する. 次の重みは, 注意を付けて推論パッケージに残す: 外部の重みを重ねたもの, 学習で変わったもの, ライセンスかリビジョンを読めなかったもの (DESIGN の「学習済みの重みの置き方」). 部分モデルの中のノードの情報を `pretrained` で渡すときは, `block.inner.fc` のように外側のノードの名前とつなぐ. 研究で自作した部品を使う推論パッケージは, 読み込む前に `ml_inference.register_units(["my_lab.units"])` で部品を登録する (ML-Provide では, 起動時の `--units` か `ML_PROVIDE_UNITS` で登録する. DESIGN の「自作の部品」).
+学習済みの重みは, 再配布できるものだけを推論パッケージにコピーする. これは, モデルの定義の最上位のノードにも, 部分モデル (`subgraphs`) の中のノードにも当てはまる. 再配布できないものは, 出どころから読んで hash で確認する. 次の重みは, 注意を付けて推論パッケージに残す: 外部の重みを重ねたもの, 学習で変わったもの, ライセンスかリビジョンを読めなかったもの. 部分モデルの中のノードの情報を `pretrained` で渡すときは, `block.inner.fc` のように外側のノードの名前とつなぐ. 研究で自作した部品を使う推論パッケージは, 読み込む前に `ml_inference.register_units(["my_lab.units"])` で部品を登録する (ML-Provide では, 起動時の `--units` か `ML_PROVIDE_UNITS` で登録する).
 
 ### 領域と点群 (ML-EDA のバージョン 2 と 3 のデータセット. 推論パッケージのバージョン 4)
 
@@ -226,7 +226,7 @@ write_result(result, "results/shape")   # 点群は artifacts/000000.npy など
 
 推論パッケージを作る前に, データセットの項目と `items` の既定を見るには `describe_items("outputs/clouds")` を使う (推論パッケージを作れないデータセットでは, `problem` に理由が入る). 点を選ぶ入力の項目の種類は `POINT_KINDS` にある.
 
-推論パッケージを作るときに, 検証用の分割で IoU (領域) か Chamfer 距離 (点群) を求め, 実験で監視した指標 (`valid/iou` か `valid/miou`, `valid/chamfer`) と比べる (DESIGN の「バージョン 2 のデータセットの推論パッケージ」).
+推論パッケージを作るときに, 検証用の分割で IoU (領域) か Chamfer 距離 (点群) を求め, 実験で監視した指標 (`valid/iou` か `valid/miou`, `valid/chamfer`) と比べる.
 
 ### 学習しない既製のモデル (推論パッケージのバージョン 6)
 
@@ -450,7 +450,7 @@ for item in result["columns"]:
 # sales (過去の値) 123262, store 117509, date 99698, temperature 40959, promo 33882
 ```
 
-列を 1 つずつ行の間で並べ替えて推論し直し, 予測の変化の平均をその列の重要度とする (表と時系列の推論パッケージだけ. DESIGN の「列の重要度」).
+列を 1 つずつ行の間で並べ替えて推論し直し, 予測の変化の平均をその列の重要度とする (表と時系列の推論パッケージだけ).
 
 1 行ごとの理由は `explain_rows` で求める. 予測の表に, 列ごとの重要度 (`effect:<列>`. 正ならその行の値が予測を上げた) と, 重要度の大きい 3 列を並べた文 (`reason`) を足して返す.
 
@@ -488,7 +488,7 @@ print(backtest("bundles/sales", "last_month.csv", decision)["sentences"])
 | `select` | 引き止め, 営業先, 点検 | `positive`, `value` (当たり 1 件の価値), `cost` (行動の費用), `effect` (行動で防げる割合. 仮定の値), `effect_kind` (`uplift` なら, `effect` は 行動したとき − しないときの当たりの確率), `effect_goal` (`uplift` の向き. `reduce` か `raise`), `budget` か `budget_cost` |
 | `triage` | 人の確認, 再検査 | `positive`, `miss_cost` (見逃しの損), `false_alarm_cost` (誤検知の損), `capacity` (確認できる件数) |
 
-今のやり方 (`current`) は, 列の名前で指すか, 問題の設定 (ML-Quest) と同じ決まりで書く. 決まりで書いた場合は, バックテストが行ごとの値を作って比べる (`current_from_baseline` で, その列だけを作ることもできる. DESIGN の「今のやり方を決まりで書く」).
+今のやり方 (`current`) は, 列の名前で指すか, 問題の設定 (ML-Quest) と同じ決まりで書く. 決まりで書いた場合は, バックテストが行ごとの値を作って比べる (`current_from_baseline` で, その列だけを作ることもできる).
 
 ```python
 import pandas as pd
@@ -503,7 +503,7 @@ frame = pd.read_csv("last_month.csv")
 now = current_from_baseline(frame, rule, target="sales")   # 行ごとの今のやり方の量
 ```
 
-ガードレール指標 (引き換えに悪化させてはならない指標. 問題の設定の受け渡しの `guard`) は, バックテストで数えられる. 型ごとに数えられる量 (`GUARD_COUNTS`) のどれを指すかを `counted` に書いて渡すと, バックテストがこの方針の行動で数え, 決めた線を守れたかと並べて示す. どれも指していなければ, 「過去のデータでは数えられない. 課題の場で数える」と並べる (DESIGN の「ガードレール指標を数える」).
+ガードレール指標 (引き換えに悪化させてはならない指標. 問題の設定の受け渡しの `guard`) は, バックテストで数えられる. 型ごとに数えられる量 (`GUARD_COUNTS`) のどれを指すかを `counted` に書いて渡すと, バックテストがこの方針の行動で数え, 決めた線を守れたかと並べて示す. どれも指していなければ, 「過去のデータでは数えられない. 課題の場で数える」と並べる.
 
 ```python
 from ml_inference import GUARD_COUNTS, backtest
@@ -516,11 +516,11 @@ result = backtest("bundles/sales", "last_month.csv", decision, guard=guard)
 print(result["guard"]["value"], result["guard"]["kept"])
 ```
 
-損得の値は, 数か, 予測の表の列の名前で渡す. 出す文は「書いた損得と予測誤差の記録が正しいとすれば」という前提を先に述べるので, 実際の差は `backtest` で確認する. 価格の最適化は, ここでは扱わない (DESIGN の「意思決定」).
+損得の値は, 数か, 予測の表の列の名前で渡す. 出す文は「書いた損得と予測誤差の記録が正しいとすれば」という前提を先に述べるので, 実際の差は `backtest` で確認する. 価格の最適化は, ここでは扱わない.
 
-選ぶ型 (`select`) と振り分ける型 (`triage`) は, 確率を額面どおりに使う. 分類の確率がずれている推論パッケージ (説明の `uncertainty.ece` が大きいもの) は, 作るときに検証用の分割で確率を補正できる (`make_bundle(..., calibrate="platt")` か `"isotonic"`). 補正の前と後のずれは, `calibrate.before` と `calibrate.after` に残る. 予測と意思決定は, 補正した確率を使う (DESIGN の「確率の補正」).
+選ぶ型 (`select`) と振り分ける型 (`triage`) は, 確率を額面どおりに使う. 分類の確率がずれている推論パッケージ (説明の `uncertainty.ece` が大きいもの) は, 作るときに検証用の分割で確率を補正できる (`make_bundle(..., calibrate="platt")` か `"isotonic"`). 補正の前と後のずれは, `calibrate.before` と `calibrate.after` に残る. 予測と意思決定は, 補正した確率を使う.
 
-新しい実績が貯まったら, その実績で予測誤差を測り直し, 推論パッケージに反映する (`restore_uncertainty` で元に戻せる). 何期も先の量では, `horizon` で期ごとの予測誤差も測る. 店やアイテムごとに予測誤差が違うなら, `groups` で行の種類ごとの予測誤差も測る. 確率の補正はやり直さない (やり直すには, 推論パッケージを作り直す. DESIGN の「予測誤差の測り直し」).
+新しい実績が貯まったら, その実績で予測誤差を測り直し, 推論パッケージに反映する (`restore_uncertainty` で元に戻せる). 何期も先の量では, `horizon` で期ごとの予測誤差も測る. 店やアイテムごとに予測誤差が違うなら, `groups` で行の種類ごとの予測誤差も測る. 確率の補正はやり直さない (やり直すには, 推論パッケージを作り直す).
 
 ```python
 from ml_inference import remeasure
@@ -532,7 +532,7 @@ print(result["sentences"])
 
 ### 強化学習の方策に安全上の制約を当てる
 
-ML-Found が書き出した方策パッケージ (`policy/`) を読み, 観測から行動を返す. 安全上の制約を当てた結果 (`ok`, `clipped`, `fallback`, `stop`, `handover`) も返す. モデルは, 方策パッケージにコピーしたモデルの定義 (`metadata.model.spec`) から組み立てるか, 同じ組み立てのモデルを渡す (DESIGN の「方策パッケージ」).
+ML-Found が書き出した方策パッケージ (`policy/`) を読み, 観測から行動を返す. 安全上の制約を当てた結果 (`ok`, `clipped`, `fallback`, `stop`, `handover`) も返す. モデルは, 方策パッケージにコピーしたモデルの定義 (`metadata.model.spec`) から組み立てるか, 同じ組み立てのモデルを渡す.
 
 ```python
 from ml_inference import load_policy
@@ -546,7 +546,7 @@ policy.act([2.5, 0.0, 0.0, 0.0])
 
 ### 画面で試す見本の推論パッケージ
 
-表か文のデータのファイルと ML-EDA のレシピから, 小さなモデルをその場で学習して推論パッケージを作る (操作を試すためのもので, 課題に使うモデルではない. DESIGN の「見本の推論パッケージ」).
+表か文のデータのファイルと ML-EDA のレシピから, 小さなモデルをその場で学習して推論パッケージを作る (操作を試すためのもので, 課題に使うモデルではない).
 
 ```python
 from ml_inference import make_sample_bundle
@@ -559,7 +559,6 @@ make_sample_bundle("bundles/sample", "train.csv", recipe,
 
 ## 文書
 
-- [docs/DESIGN.md](docs/DESIGN.md): 今の設計と決まり, 他のリポジトリとの約束 (推論パッケージの形, 結果の形, バージョン)
 - [CODING_STYLE.md](CODING_STYLE.md): コードの書き方
 - [CLAUDE.md](CLAUDE.md): このリポジトリで作業するときの方針
 

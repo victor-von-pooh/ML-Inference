@@ -18,8 +18,7 @@ from ml_inference import (
     make_bundle, make_price_bundle, predict, read_result, write_result
 )
 
-# 行の数, 値段の候補と変える幅の上限 (ML-Quest の docs/DESIGN.md の 5 節
-# の値段の判断の例)
+# 行の数, 値段の候補と変える幅の上限
 ROWS = 60
 CANDIDATES = [-0.1, -0.05, 0, 0.05, 0.1]
 MAX_CHANGE = 0.1
@@ -33,7 +32,7 @@ SKELETON_ROWS = Path(__file__).parent / "price_skeleton_rows"
 # 予測に使う列 (最後が値段の列)
 FEATURES = ["category", "weekday", "price"]
 
-# ML-Found の docs/DESIGN.md の弾力性の照合の見本 (今の値段と 1 % 上げた
+# ML-Found のテストと同じ弾力性の照合の見本 (今の値段と 1 % 上げた
 # 値段での予測した数, 弾力性, 平均, 平均に数えた数)
 ELASTICITY_SAMPLES = [
     ([100, 50, 0, 20, 0], [98, 50.5, 3, 0, 0],
