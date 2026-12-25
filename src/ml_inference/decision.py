@@ -1477,7 +1477,32 @@ def decide(
     prediction: pd.DataFrame
         predict (か forecast) の表
     decision: dict
-        意思決定の決め方 (type と型ごとの損得と制約)
+        意思決定の決め方. type で型を選び, 型ごとの損得と制約を書く. 損得
+        の値は数か予測の表の列の名前で, 列なら行ごとの値を使う.
+        quantity (回帰と予測) は under_cost と over_cost (1 単位あたりの
+        不足の損と余りの損), stock (今ある量), step (量の刻み) を書く.
+        足す量は, stock と合わせてありうる値の under_cost / (under_cost
+        + over_cost) の分位点に届く量にする. select (2 クラスの分類)
+        は positive, value (当たり 1 件の価値), cost (行動の費用),
+        effect (行動で防げる割合. 仮定の値), budget (件数の上限) か
+        budget_cost (費用の上限) を書く. effect_kind を uplift にすると,
+        effect は行動したときとしないときの当たりの確率の差になり,
+        effect_goal (reduce か raise) で向きを書く. triage (2 クラスの
+        分類) は positive, miss_cost (見逃しの損), false_alarm_cost
+        (誤検知の損), capacity (確認できる件数) を書く. この 3 つの型は
+        current (今のやり方. backtest で比べる) も書ける. 異常スコア,
+        効果, 値段, 需要, 検索の推論パッケージは型が決まっている. 異常
+        スコアは triage で capacity だけを書き, 異常スコアの高い順に
+        回す. 効果は treat で budget (配る数の上限) を書き, 効果の高い
+        順に配る (効果が 0 以下の行には配らない). 値段は price で
+        candidates (今の値段に対する変更の割合の候補. 0 を含む) と
+        max_change (変更幅の上限. 省けない) を書き, 見込みの利益 ((値段
+        − 原価) × 予測した数. 原価の列が無ければ売上) が最も大きい候補を
+        選ぶ. 需要は order で,
+        shortage_cost, holding_cost (商品 1 つあたりの品切れの損と売れ
+        残りの損), max_order (発注数の上限. 省けない) を書く. 発注数は,
+        水準 shortage_cost / (shortage_cost + holding_cost) の分位点から
+        在庫を引いた数にする. 検索は search で k (返す件数) を書く
 
     Returns
     ----------

@@ -2621,7 +2621,9 @@ def make_bundle(
         重み (state_dict) のファイルか, ML-Found の実験のディレクトリ
         (final_model.pt を使い, 実験の状態を記録する)
     inputs: Optional[dict] = None
-        モデルの入力ごとの source と prepend (入力が 1 つなら省略可)
+        モデルの入力ごとの source と prepend (入力が 1 つなら省略可).
+        source は features, items, state, time のどれかで, state と time
+        は繰り返しの手順の中身と時刻
     output: Optional[str] = None
         出力が辞書のモデルで使う出力の名前
     kind: Optional[str] = None
@@ -2631,13 +2633,17 @@ def make_bundle(
         場合の center と scale (出力を元に戻す). "train" は, データセット
         の学習用の分割の目的の値の平均と標準偏差 (よくある決め方)
     conclusion: Optional[dict] = None
-        結論の決め方の既定値
+        結論の決め方の既定値 (項目は conclude の rules)
     decision: Optional[dict] = None
-        意思決定の決め方の既定値 (損得と制約. 将来は問題の設定から)
+        意思決定の決め方の既定値 (型と項目は decide の decision)
     name: Optional[str] = None
         推論パッケージの名前 (省略するとディレクトリの名前)
     copy_weights: bool = True
-        重みを推論パッケージに写すか (コピーしない場合は絶対パスで指す)
+        重みを推論パッケージに写すか (コピーしない場合は絶対パスで指す).
+        写す場合も, 再配布できないと分かっていて学習で変わっていない
+        学習済みの重みは写さず, 使うときに出どころから読んで hash で
+        確かめる (写さなかった重みと, 再配布できるか分からずに写した重み
+        は notes に書く)
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     role: Optional[str] = None
@@ -2651,7 +2657,12 @@ def make_bundle(
         出力の形ごとの欄 (distribution の quantiles, 雑音から始まる手順の
         shape, mask の classes, table の columns (列の符号化の並びか, その
         JSON のファイル. shape は省くと符号化した行の幅), text の blank
-        (CTC の空白の番号. 渡すと文に戻す前に縮める))
+        (CTC の空白の番号. 渡すと文に戻す前に縮める), segments の
+        classes, step (1 刻みの秒), threshold, min_seconds (省くと 0.5
+        と 0.1. 意味は segments_from_logits と同じ)). データセットの
+        レシピで正解の文の手順が CTC の戻し方 (decoding: ctc) なら,
+        blank は state.blank と同じ値で必ず書く. CTC の戻し方でなければ
+        書かない (どちらも違えば止まる)
     target: Optional[dict] = None
         正解の種類 (kind) と出どころ (origin. ML-EDA のバージョン 2 の
         target.origin の形). 省略すると列の出力は kind: column, 他は null
@@ -2667,12 +2678,18 @@ def make_bundle(
         扱い方は options.points が要る)
     calibrate: Optional[str] = None
         分類の確率の補正の選び方 (platt か isotonic. 検証用の分割で当て
-        はめる). 省くと補正しない
+        はめる). 補正すると, 予測と意思決定は補正した確率を使う. 省くと
+        補正しない
 
     Returns
     ----------
     info: dict
-        書き出した inference.yaml の中身
+        書き出した inference.yaml の中身. check は, 検証用の分割を推論
+        した評価 (accuracy, MAE, IoU, Chamfer 距離のどれか) と実験の記録
+        との比べ (比べられなければ None). check の matches が False
+        なら, 学習のスクリプトが前処理の外でしたこと (目的の値の標準化
+        など) を書き忘れたか, 指標の計算方法が違うことを疑う. 気付いた
+        ことは notes に書く
 
     Raises
     ----------
@@ -2951,7 +2968,10 @@ def make_ready_bundle(
     学習しない既製のモデルの推論パッケージを, 重みのバージョンと hash を固定して作る関数
 
     重みは推論パッケージに写さず, 使うときに出どころ (ライブラリ) から読む (ユーザー
-    が置いたファイルか, 初回に取りに行ったもの)
+    が置いたファイルか, 初回に取りに行ったもの). ネットワークを使えない
+    場合は, 重みのファイルを PyTorch の保存場所 (torch.hub.get_dir() の
+    checkpoints) に置く. 置いたファイルは hash を確かめる前に読み込まれる
+    ので, 信頼できるものだけを置く
 
     Parameters
     ----------

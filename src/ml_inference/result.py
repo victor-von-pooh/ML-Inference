@@ -173,7 +173,9 @@ def infer(
         ユーザーの値の並びかユーザーの列を持つ表. 書き出したデータセットの
         分割は {"dataset": 場所, "split": 名前})
     rules: Optional[dict] = None
-        結論の決め方 (推論パッケージの既定値に上書きする. 値を None にすると消す)
+        結論の決め方 (項目は conclude の rules). 推論パッケージの既定値に
+        上書きし, 値を None にした項目は既定値を消す. 一緒に使えない
+        positive と min_confidence は, 渡した方を使う
     options: Optional[dict] = None
         読み込みの設定 (学習のときの設定に上書きする)
     batch_size: int = 256
@@ -184,14 +186,19 @@ def infer(
         目的の列が空の先の行を順に予測し, 先の行だけの結論を出すか
         (何期も先の予測)
     decision: Optional[dict] = None
-        意思決定の決め方 (渡すと, 行ごとの行動と見込みも出す. 省略すると
-        推論パッケージの既定値. 空の辞書で意思決定しない)
+        意思決定の決め方 (型と項目は decide の decision. 渡すと, 行ごとの
+        行動と見込みも出す. 省略すると推論パッケージの既定値. 空の辞書で
+        意思決定しない)
     k: Optional[int] = None
         ランキングの推論パッケージの, ユーザーごとに並べる件数 (省くとパッケージの rank.k). 検索
         の推論パッケージの, 問いごとに返す件数 (省くと検索の判断の k か推論パッケージの
         search.k. 渡すと推論パッケージの既定の判断の k も同じ値)
     seen: Union[str, Path, pd.DataFrame, None] = None
         ランキングの推論パッケージの, 前に反応した品物の表 (渡すと除いて並べる)
+    extend: bool = False
+        時刻でずらす列を使う推論パッケージで, 手元の値だけで答えを出せる
+        先の行 (newest_lag の期の数) を系列ごとに足して予測するか.
+        forecast とは一緒に使えない
 
     Returns
     ----------
@@ -535,6 +542,10 @@ def infer_ranked(
 def write_result(result: dict, path: Union[str, Path]) -> Path:
     """
     予測と結論をディレクトリに書き出す関数
+
+    予測と判断の表は predictions.csv に, 結論と列の型 (column_types) は
+    result.yaml に書く. 配列の出力は artifacts/ に npy で, 音声の出力は
+    16 bit の wav で書き, 表の artifact の列から指す
 
     Parameters
     ----------

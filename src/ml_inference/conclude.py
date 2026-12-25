@@ -400,8 +400,14 @@ def conclude(
     classes: list[str]
         分類のクラスの名前
     rules: Optional[dict] = None
-        結論の決め方 (min_confidence, positive, threshold, bands,
-        group_by)
+        結論の決め方. min_confidence は, 予測したクラスの確率がこれより
+        低い行を保留にする (分類だけ). positive と threshold は, positive
+        のクラスの確率が threshold 以上の行を positive に, 他の行をもう
+        一方のクラスにする (2 クラスの分類だけ. min_confidence とは一緒に
+        使えない). bands は {label, upper} の並びで, 値を upper より小さい
+        最初の区分の label にする (回帰と予測だけ. upper の小さい順に並べ,
+        最後の区分は upper を書かない). group_by は, 値ごとにも件数と判断
+        の内訳をまとめる列の名前
 
     Returns
     ----------
