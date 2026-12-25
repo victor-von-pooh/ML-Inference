@@ -561,7 +561,7 @@ def make_rank_bundle(
 
     モデルは, ユーザーと品物の番号のワンホットを入力 user と item で
     受け, 点数 score と埋め込み user_embedding, item_embedding を出す
-    もの. 点数は埋め込みの内積の定数倍でなければならない
+    もの. 点数は埋め込みの内積の正の定数倍でなければならない
 
     Parameters
     ----------

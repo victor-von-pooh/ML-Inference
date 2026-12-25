@@ -171,7 +171,8 @@ def infer(
     source: Union[str, Path, pd.DataFrame, Data, dict, list]
         推論するデータ (雑音だけの推論パッケージは件数と種の辞書. ランキングの推論パッケージは
         ユーザーの値の並びかユーザーの列を持つ表. 書き出したデータセットの
-        分割は {"dataset": 場所, "split": 名前})
+        分割は {"dataset": 場所, "split": 名前}. 渡せるデータの種類は
+        predict の source)
     rules: Optional[dict] = None
         結論の決め方 (項目は conclude の rules). 推論パッケージの既定値に
         上書きし, 値を None にした項目は既定値を消す. 一緒に使えない

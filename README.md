@@ -8,6 +8,7 @@
 - **予測する**: 新しいデータに学習のときと同じ前処理をかけて推論する. 表, 時系列, 文, 画像, 点群, 音声を扱い, 予測できない行は理由を付けて飛ばす
 - **結論を出す**: 信頼度の低い予測の保留や値の区分など, 決めた基準で予測をまとめ, 全体の様子を日本語の文で返す
 - **意思決定の材料を出す**: 予測から次の行動を決め, 見込みの得と損を出す. その方針を過去のデータで確かめられる
+- **先の予測と予測の理由**: 予測した値を次の入力に使って何期も先まで予測する. どの列が予測を動かしているかも求める. 新しい実績が貯まったら, その実績で予測誤差を測り直す
 - 自分で学習したモデルのほかに, 既製のモデル, 強化学習の方策, ML-Quest の雛形が書き出す成果物 (ランキング, グループ分けなど) も推論できる
 
 前処理には [ML-EDA](https://github.com/victor-von-pooh/ML-EDA) を, モデルの組み立てには [ML-ModelControl](https://github.com/victor-von-pooh/ML-ModelControl) を使い, [ML-Found](https://github.com/victor-von-pooh/ML-Found) で学習した重みを読む.
@@ -51,26 +52,30 @@ pytest
 
 ## 使い方
 
-学習のスクリプトの最後で推論パッケージを作り, 新しいデータを推論する例. 学習のスクリプトが前処理の外でしたこと (目的の値の標準化など) は, ここで推論パッケージに書く.
+学習のスクリプトの最後で, 推論パッケージを作る. 学習のスクリプトが前処理の外でしたこと (目的の値の標準化など) は, ここで推論パッケージに書く.
 
 ```python
 from pathlib import Path
 
-from ml_inference import infer, make_bundle, write_result
+from ml_inference import make_bundle
 
 # 学習のスクリプトの最後 (fit の後)
-bundle = Path(experiment.run_dir) / "inference"
 info = make_bundle(
-    bundle,
+    Path(experiment.run_dir) / "inference",
     spec="models/regressor.yaml",
     dataset="outputs/dataset",                         # ML-EDA で書き出したデータセット
     weights=experiment.run_dir,                        # final_model.pt と run.json
     target_scale={"center": center, "scale": scale},   # 目的の値を標準化して学習した場合
 )
 experiment.logger.info(f"検証用の分割の評価: {info['check']}")
+```
 
-# 新しいデータを推論して結論を出す
-result = infer(bundle, "new_sales.csv")
+作った推論パッケージで新しいデータを推論し, 結論を出す. ML-Provide の画面からも同じことができる.
+
+```python
+from ml_inference import infer, write_result
+
+result = infer("outputs/regressor/2026-11-16/10-00-00/inference", "new_sales.csv")
 print("\n".join(result["sentences"]))
 write_result(result, "results/sales")   # predictions.csv と result.yaml
 ```
