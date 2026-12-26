@@ -4,7 +4,7 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
-from ml_inference.arrays import by_channels, channel_first
+from ml_inference.arrays import by_channels, output_first
 from ml_inference.segments import segment_seconds
 
 # 判断の名前
@@ -648,7 +648,7 @@ def conclude_array(prediction: pd.DataFrame, output: dict) -> dict:
     # conclude_outputs と同じ数え方の件数と, 推論した件の値の範囲
     conclusion = conclude_outputs(prediction)
     ok = conclusion["frame"]["status"] == OK_STATUS
-    arrays = [channel_first(array, output)
+    arrays = [output_first(array, output)
               for array in prediction.loc[ok, "output"]]
     names = output["channels"]
     apart = by_channels(names)

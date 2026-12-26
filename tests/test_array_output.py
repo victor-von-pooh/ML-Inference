@@ -431,6 +431,10 @@ def test_array_errors() -> None:
     """
     1 件ごとの誤差と, 全ての件の値へのまとめ方を確かめる関数
 
+    Parameters
+    ----------
+    None
+
     Returns
     ----------
     None
@@ -496,6 +500,10 @@ def test_relative_l2_note() -> None:
     """
     0 から離れた値のチャンネルだけを挙げて, 相対 L2 誤差の読み方を述べる
     ことを確かめる関数
+
+    Parameters
+    ----------
+    None
 
     Returns
     ----------
@@ -697,8 +705,8 @@ def test_array_bundle(tmp_path: Path) -> None:
         "予測の値の範囲は、temperature が "
     )
     assert "speed が 0.00" in result["sentences"][1]
-    assert "正解の配列の列 target が無い" in (
-        result["truth_metric"]["reason"]
+    assert result["truth_metric"]["reason"].startswith(
+        "渡したデータに正解の配列「y」が無いので、正解と比べていません。"
     )
     assert "rmse" not in result["frame"].columns
 
@@ -839,8 +847,12 @@ def test_array_truth(tmp_path: Path) -> None:
 
 def test_array_truth_reasons(tmp_path: Path) -> None:
     """
-    正解の形や値が合わないときは, 推論を止めずに理由だけを返すことを
-    確かめる関数
+    正解の形が学習と違うときは, 推論を止めずに理由だけを返すことを確かめる
+    関数
+
+    数でない値のある正解と, 入力と件数の違う正解は, ML-EDA の読み込みが
+    推論の前に止める (test_array_reading.py). ここで数でない値も比べない
+    のは, 読み込みを通さずに作ったデータが渡されたときのため
 
     Parameters
     ----------
@@ -859,9 +871,9 @@ def test_array_truth_reasons(tmp_path: Path) -> None:
     broken = inputs.copy()
     broken[1, 0, 0, 0] = np.nan
     cases = [
-        (other, r"正解の配列 y\[0\] を読めない.*空間の 1 番目の軸の長さが 4 "
-         r"\(学習は 6\)"),
-        (inputs[:, :1], r"チャンネルの数が 1 \(学習は 2\)"),
+        (other, r"正解の配列 y\[0\] は、学習のときと形が違うので、.*空間の "
+         r"1 番目の軸の長さが 4 \(学習は 6\)です。.*\(2, 6, 5\) の形で"),
+        (inputs[:, :1], r"形が違うので、.*チャンネルの数が 1 \(学習は 2\)"),
         (broken, r"y\[1\] を読めない.*数でない値"),
     ]
     for targets, message in cases:
@@ -900,7 +912,7 @@ def test_array_input_shape(tmp_path: Path) -> None:
     fresh = save_fields(tmp_path / "fresh.npz", make_fields(2, 1, (9, 5)))
     with pytest.raises(ValueError, match=(
         r"入力の配列の形が、学習と違います。空間の 1 番目の軸の長さが 9 "
-        r"\(学習は 6\)です。"
+        r"\(学習は 6\)です。.*\(件数, 2, 6, 5\) の配列で保存し直して"
     )):
         predict(path, fresh)
 
@@ -1032,6 +1044,10 @@ def test_conclude_array_single() -> None:
     """
     チャンネルが 1 つか多すぎる配列は, 値の範囲を全体の 1 つで述べることを
     確かめる関数
+
+    Parameters
+    ----------
+    None
 
     Returns
     ----------

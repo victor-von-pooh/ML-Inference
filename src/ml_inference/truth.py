@@ -17,8 +17,9 @@ import numpy as np
 import pandas as pd
 from ml_eda import SEGMENTS_COLUMN, align_target_audio
 
+from ml_inference.arrayinput import missing_target, raw_shape
 from ml_inference.arrays import (
-    array_errors, by_channels, channel_first, error_means, relative_l2_note,
+    array_errors, by_channels, error_means, output_first, relative_l2_note,
     shape_gap, spread_note, zero_target_note
 )
 from ml_inference.audio import si_sdr
@@ -473,7 +474,9 @@ def aligned_target(
     return target
 
 
-def no_column_reason(bundle: Bundle) -> str:
+def no_column_reason(
+    bundle: Bundle, source: Any, options: Optional[dict]
+) -> str:
     """
     渡したデータに正解の列が無いときの理由を返す関数
 
@@ -481,12 +484,22 @@ def no_column_reason(bundle: Bundle) -> str:
     ----------
     bundle: Bundle
         出力の形が text, segments, audio, array のどれかの推論パッケージ
+    source: Any
+        推論に渡したデータ (数値の配列だけで使う)
+    options: Optional[dict]
+        推論に渡した読み込みの設定 (数値の配列だけで使う)
 
     Returns
     ----------
     reason: str
-        区間は区間の表が無いこと, 他は目的変数の列が無いことを述べた文
+        区間は区間の表が無いこと, 数値の配列は正解の配列が無いことと直し方,
+        他は目的変数の列が無いことを述べた文
     """
+    # 数値の配列の列 target は読み込みが作る名前で, ユーザーは知らない
+    if bundle.form == "array":
+        reason = missing_target(source, bundle.dataset.info, options or {})
+        return reason
+
     # 区間の列は, 区間の表から読み込みが作る列
     target = bundle.dataset.target
     reason = (
@@ -562,34 +575,27 @@ def audio_scores(
     return found
 
 
-def numeric_target(raw: Any, output: dict) -> np.ndarray:
+def numeric_target(raw: Any) -> np.ndarray:
     """
-    読んだ正解の配列の形と値を, 学習のときの正解と比べられるかを確かめて
-    返す関数
+    読んだ正解の配列を, 学習の正解と同じ型にして返す関数
 
     Parameters
     ----------
     raw: Any
         読み込みが返した正解の 1 件 ((チャンネル, 空間...) の並びで, 元の
         単位. ML-EDA の読み込みが軸の並びをそろえて返す)
-    output: dict
-        推論パッケージの出力の欄 (target_shape)
 
     Returns
     ----------
     target: np.ndarray
-        float32 の配列 (学習の正解と同じ型)
+        float32 の配列
 
     Raises
     ----------
     ValueError
-        形が学習のときと違う場合と, 数でない値がある場合
+        数でない値がある場合
     """
-    # 形の違いは, どの軸がどう違うかまで
     target = np.asarray(raw, dtype=np.float32)
-    expected = tuple(output["target_shape"])
-    if target.shape != expected:
-        raise ValueError(f"{shape_gap(target.shape, expected, '学習')}です。")
     if not np.isfinite(target).all():
         raise ValueError("数でない値 (無限大や欠損) があります。")
 
@@ -634,14 +640,26 @@ def array_scores(
     # 1 件ずつ読んで比べた値だけ (全ての件の正解を一度に持たない). 読めない
     # 正解と, 形の違う正解が 1 件でもあれば理由だけ
     output = bundle.output_info
-    align = partial(numeric_target, output=output)
+    expected = tuple(output["target_shape"])
     kinds = (False, True) if by_channels(output["channels"]) else (False,)
     parts: list[list[dict]] = [[] for _ in kinds]
     try:
         loader = truth_loader(bundle, source, options)
         for place, array in zip(picked[column], picked["output"]):
-            target = aligned_target(loader, align, place, "正解の配列")
-            estimate = channel_first(array, output)
+            target = aligned_target(
+                loader, numeric_target, place, "正解の配列"
+            )
+            if target.shape != expected:
+                raw = raw_shape({**output, "shape": expected})
+                found = (
+                    f"正解の配列 {place} は、学習のときと形が違うので、正解と"
+                    "比べていません。"
+                    f"{shape_gap(target.shape, expected, '学習')}です。比べる"
+                    f"ときは、1 件の正解を学習と同じ {raw} の形で保存し直して"
+                    "ください。"
+                )
+                return found
+            estimate = output_first(array, output)
             for by_channel, part in zip(kinds, parts):
                 part.append(array_errors(estimate[None], target[None],
                                          by_channel))
@@ -849,7 +867,7 @@ def truth_metric(
         metric["reason"] = problem
         return metric
     if column is None:
-        metric["reason"] = no_column_reason(bundle)
+        metric["reason"] = no_column_reason(bundle, source, options)
         return metric
     if not ok.any():
         metric["reason"] = "予測できた件が無いので、正解と比べていません。"

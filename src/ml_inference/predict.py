@@ -15,6 +15,7 @@ from ml_eda import (
 )
 
 from ml_inference.anomaly import anomaly_of_bundle, predict_anomaly
+from ml_inference.arrayinput import read_arrays, same_axes, shape_advice
 from ml_inference.arrays import original_axes, shape_gap
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
@@ -353,6 +354,10 @@ def load_source(
 
     # 読んだデータと表はそのまま (文は文の列を持つ表)
     kind = bundle.kind
+    if isinstance(source, Data) and source.kind == kind == "array":
+        # 画面で読んだデータも, チャンネルの軸は学習のときにそろえる
+        data = same_axes(source, bundle.dataset.info["arrays"]["input"])
+        return data
     if isinstance(source, Data):
         return source
     if isinstance(source, pd.DataFrame):
@@ -385,6 +390,9 @@ def load_source(
             f"{path} はディレクトリです。{kind} の推論パッケージにはファイルを選んで"
             "ください。"
         )
+    if kind == "array":
+        data = read_arrays(path, bundle.dataset.info, options or {})
+        return data
     recorded = bundle.dataset.info.get("source") or {}
     merged = {**(recorded.get("options") or {}), **(options or {})}
     # 画像のディレクトリは置いた表をラベルに使わない (学習のときの設定
@@ -1181,10 +1189,10 @@ def items_of(
                 # (どの軸がどう違うかを理由に書くため)
                 arrays.append(None)
                 misfits += 1
-                reasons.append(
-                    "入力の配列の形が、学習と違います。"
-                    f"{shape_gap(np.shape(item), trained, '学習')}です。"
-                )
+                gap = shape_gap(np.shape(item), trained, "学習")
+                side = bundle.dataset.info["arrays"]["input"]
+                reasons.append(f"入力の配列の形が、学習と違います。{gap}です。"
+                               f"{shape_advice(data, side)}")
                 continue
             # 手順の前に学習のチャンネル数へそろえる処理 (カラーや透明度の
             # ある PNG を飛ばさないため)
@@ -2413,7 +2421,8 @@ def predict(
         推論の推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict, list]
         推論するデータ. 学習のときと同じ列を持つファイルか表 (目的の列は
-        無くてよい) か, 画像, 点群, 音声のファイルかディレクトリ (雑音
+        無くてよい) か, 画像, 点群, 音声, 数値の配列のファイルか
+        ディレクトリ (数値の配列は, 学習の 1 件と同じ形の .npy も. 雑音
         だけの推論パッケージは件数と種の辞書 {"count": n, "seed": s}.
         ランキングの推論パッケージはユーザーの値の並びかユーザーの列を持つ表.
         書き出したデータセットの分割は {"dataset": 場所, "split": 名前}

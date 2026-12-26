@@ -243,9 +243,53 @@ def is_count(value: Any) -> bool:
     return count
 
 
-def channel_first(array: Any, output: dict) -> np.ndarray:
+def channel_first(values: np.ndarray, axis: Optional[int]) -> np.ndarray:
     """
     元の軸の並びの 1 件を, (チャンネル, 空間...) の並びにする関数
+
+    Parameters
+    ----------
+    values: np.ndarray
+        元の軸の並びの 1 件
+    axis: Optional[int]
+        元の配列でのチャンネルの軸 (無ければ None)
+
+    Returns
+    ----------
+    first: np.ndarray
+        (チャンネル, 空間...) の配列 (チャンネルの軸の無い配列は, 長さ 1 の
+        軸を先頭に足したもの)
+    """
+    first = values[None] if axis is None else np.moveaxis(values, axis, 0)
+
+    return first
+
+
+def raw_axes(values: np.ndarray, axis: Optional[int]) -> np.ndarray:
+    """
+    (チャンネル, 空間...) の並びの 1 件を, 元の軸の並びに戻す関数
+
+    Parameters
+    ----------
+    values: np.ndarray
+        (チャンネル, 空間...) の配列
+    axis: Optional[int]
+        元の配列でのチャンネルの軸 (無ければ None)
+
+    Returns
+    ----------
+    raw: np.ndarray
+        元の軸の並びの配列 (チャンネルの軸の無かった配列は, 先頭の長さ 1 の
+        軸を除いたもの. 型はそのまま)
+    """
+    raw = values[0] if axis is None else np.moveaxis(values, 0, axis)
+
+    return raw
+
+
+def output_first(array: Any, output: dict) -> np.ndarray:
+    """
+    書き出す並びの 1 件の出力を, (チャンネル, 空間...) の並びにする関数
 
     Parameters
     ----------
@@ -257,8 +301,7 @@ def channel_first(array: Any, output: dict) -> np.ndarray:
     Returns
     ----------
     first: np.ndarray
-        (チャンネル, 空間...) の配列 (チャンネルの軸の無い配列は, 長さ 1 の
-        軸を先頭に足したもの)
+        (チャンネル, 空間...) の配列
 
     Raises
     ----------
@@ -272,14 +315,14 @@ def channel_first(array: Any, output: dict) -> np.ndarray:
         raise ValueError(
             f"軸の数が {values.ndim} で、学習のときの {count} と違います。"
         )
-    first = values[None] if axis is None else np.moveaxis(values, axis, 0)
+    first = channel_first(values, axis)
 
     return first
 
 
 def original_axes(array: np.ndarray, output: dict) -> np.ndarray:
     """
-    (チャンネル, 空間...) の並びの 1 件を, 元の軸の並びに戻す関数
+    (チャンネル, 空間...) の並びの 1 件の出力を, 書き出す配列にする関数
 
     Parameters
     ----------
@@ -291,13 +334,12 @@ def original_axes(array: np.ndarray, output: dict) -> np.ndarray:
     Returns
     ----------
     original: np.ndarray
-        元の軸の並びの float32 の配列 (チャンネルの軸の無かった配列は,
-        先頭の長さ 1 の軸を除いたもの)
+        元の軸の並びの float32 の配列
     """
     # npy を読む側が並びを気にせずに読めるよう, メモリーの並びもそろえる
-    axis = output["channel_axis"]
-    moved = array[0] if axis is None else np.moveaxis(array, 0, axis)
-    original = np.ascontiguousarray(moved, dtype=np.float32)
+    original = np.ascontiguousarray(
+        raw_axes(array, output["channel_axis"]), dtype=np.float32
+    )
 
     return original
 
