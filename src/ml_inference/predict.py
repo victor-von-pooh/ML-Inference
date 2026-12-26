@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+import math
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Optional, Union
@@ -49,6 +50,13 @@ from ml_inference.weights import weight_licenses
 
 # 予測しなかった行の目印
 OK, SKIPPED = "ok", "skipped"
+
+# 1 回にモデルへ渡す件数の既定と, 数値の配列で 1 回に渡す値の数の上限
+# (1 件の値の数 × 件数). 大きい場をまとめて渡すと, 途中の特徴がメモリに
+# 載りきらず, 1 件ずつより何倍も遅くなるため. 件数を変えても, 予測は丸めの
+# 差を除いて同じ
+BATCH_ITEMS = 256
+BATCH_VALUES = 65536
 
 # 時間の区間の予測の表で, 1 つの区間を 1 行にしたときに足す列 (渡したデータの
 # 件の番号, 区間の始まりと終わりの秒, クラスの名前, 区間の確率の平均)
@@ -1567,6 +1575,30 @@ def finite_raw(raw: np.ndarray) -> np.ndarray:
     return finite
 
 
+def default_batch(bundle: Bundle) -> int:
+    """
+    1 回にモデルへ渡す件数の既定の値を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+
+    Returns
+    ----------
+    count: int
+        256. 数値の配列の出力では, 入力と出力の 1 件の値の数の大きい方が
+        多いほど減らした件数 (1 以上)
+    """
+    if bundle.form != "array":
+        return BATCH_ITEMS
+    shapes = (trained_shape(bundle), bundle.output_info["target_shape"])
+    largest = max(math.prod(shape) for shape in shapes if shape)
+    count = min(BATCH_ITEMS, max(1, BATCH_VALUES // largest))
+
+    return count
+
+
 def run_model(
     bundle: Bundle, tensors: list, batch_size: int, device: str,
     seed: Optional[int] = None
@@ -2368,7 +2400,7 @@ def read_inputs(
 def predict(
     bundle: Union[str, Path, Bundle],
     source: Union[str, Path, pd.DataFrame, Data, dict, list],
-    options: Optional[dict] = None, batch_size: int = 256,
+    options: Optional[dict] = None, batch_size: Optional[int] = None,
     device: str = "cpu", k: Optional[int] = None,
     seen: Union[str, Path, pd.DataFrame, None] = None
 ) -> pd.DataFrame:
@@ -2389,8 +2421,9 @@ def predict(
         パッケージだけで, 作ったときと同じ前処理のデータセットに限る)
     options: Optional[dict] = None
         読み込みの設定 (学習のときの設定に上書きする)
-    batch_size: int = 256
-        1 回に渡す件数
+    batch_size: Optional[int] = None
+        1 回に渡す件数 (省くと 256. 数値の配列は, 1 件の値の数が多いほど
+        減らす)
     device: str = "cpu"
         使うデバイス
     k: Optional[int] = None
@@ -2431,10 +2464,12 @@ def predict(
     """
     # データの読み込みと, 種類に合わせた中身 (バージョン 2 のデータセットの推論パッケージは
     # 1 件の扱いで)
-    if batch_size < 1:
+    if batch_size is not None and batch_size < 1:
         raise ValueError("batch_size は 1 以上にしてください。")
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
+    if batch_size is None:
+        batch_size = default_batch(bundle)
     if is_preprocessed(source):
         require_split_bundle(bundle)
         if isinstance(source, Data):

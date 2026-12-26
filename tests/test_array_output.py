@@ -2,7 +2,9 @@
 数値の配列の出力 (array) の, 誤差, 推論パッケージ, npy の書き出し, 渡した
 データの正解と比べた数のテスト
 """
+from importlib import import_module
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Optional
 
 import numpy as np
@@ -20,6 +22,7 @@ from ml_inference import (
     infer, load_bundle, make_bundle, predict, read_result, relative_l2_note,
     truth_metric, write_result
 )
+from ml_inference.predict import default_batch, run_model
 
 # 単位の違う 2 つのチャンネル (温度 K と流速 m/s) の, 平均と標準偏差
 CENTER = np.array([300.0, 0.01])
@@ -503,6 +506,58 @@ def test_relative_l2_note() -> None:
     assert note.startswith("temperature の値は、") and "speed" not in note
     assert relative_l2_note({"center": [0.0], "scale": [1.0]}, ["a"]) is None
     assert relative_l2_note(None, ["a"]) is None
+
+
+def test_array_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    1 件の値の数が多い配列では 1 回に渡す件数を減らし, 件数を渡したときは
+    それに従い, どちらでも予測が同じことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        モデルを動かす関数を, 件数を記録するものに替える道具
+
+    Returns
+    ----------
+    None
+    """
+    # 2 チャンネルの 64 × 128 は 16384 個の値なので, 4 件ずつ
+    space = (64, 128)
+    path = field_bundle(tmp_path, space=space)
+    fresh = save_fields(tmp_path / "fresh.npz", make_fields(6, 1, space))
+    used = []
+    monkeypatch.setattr(
+        import_module("ml_inference.predict"), "run_model",
+        lambda bundle, tensors, batch_size, *rest: used.append(batch_size)
+        or run_model(bundle, tensors, batch_size, *rest)
+    )
+    tables = [predict(path, fresh), infer(path, fresh)["frame"],
+              predict(path, fresh, batch_size=6),
+              infer(path, fresh, batch_size=5)["frame"]]
+    assert used == [4, 4, 6, 5]
+    for table in tables[1:]:
+        for first, other in zip(tables[0]["output"], table["output"]):
+            assert other == pytest.approx(first, rel=1e-5, abs=1e-6)
+
+    # 入力と出力の大きい方で決め, 小さい配列と, 配列でない出力は 256 件
+    for form, given, wanted, count in (
+        ("array", [1, 16, 16], [1, 256, 256], 1),
+        ("array", [1, 512, 512], [1, 4, 4], 1),
+        ("array", [1, 16, 12], [1, 16, 12], 256),
+        ("image", [1, 512, 512], [1, 512, 512], 256),
+    ):
+        bundle = SimpleNamespace(
+            form=form, output_info={"target_shape": wanted},
+            dataset=SimpleNamespace(info={"splits": {
+                "train": {"rows": 3, "shape": [3, *given]},
+            }})
+        )
+        assert default_batch(bundle) == count
 
 
 def test_array_bundle(tmp_path: Path) -> None:

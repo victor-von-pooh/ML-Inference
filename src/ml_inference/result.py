@@ -25,8 +25,8 @@ from ml_inference.future import (
     blank_future, future_rows, newest_lag, time_keys, time_lag
 )
 from ml_inference.predict import (
-    ARRAY_FORMS, OK, is_preprocessed, lead_step, noise_request, predict,
-    read_source, split_record, target_of
+    ARRAY_FORMS, OK, default_batch, is_preprocessed, lead_step,
+    noise_request, predict, read_source, split_record, target_of
 )
 from ml_inference.demand import conclude_demand
 from ml_inference.grouping import conclude_groups
@@ -163,8 +163,9 @@ def infer(
     bundle: Union[str, Path, Bundle],
     source: Union[str, Path, pd.DataFrame, Data, dict],
     rules: Optional[dict] = None, options: Optional[dict] = None,
-    batch_size: int = 256, device: str = "cpu", forecast: bool = False,
-    decision: Optional[dict] = None, k: Optional[int] = None,
+    batch_size: Optional[int] = None, device: str = "cpu",
+    forecast: bool = False, decision: Optional[dict] = None,
+    k: Optional[int] = None,
     seen: Union[str, Path, pd.DataFrame, None] = None,
     extend: bool = False
 ) -> dict:
@@ -186,8 +187,9 @@ def infer(
         positive と min_confidence は, 渡した方を使う
     options: Optional[dict] = None
         読み込みの設定 (学習のときの設定に上書きする)
-    batch_size: int = 256
-        1 回に渡す件数
+    batch_size: Optional[int] = None
+        1 回に渡す件数 (省くと 256. 数値の配列は, 1 件の値の数が多いほど
+        減らす)
     device: str = "cpu"
         使うデバイス
     forecast: bool = False
@@ -230,9 +232,12 @@ def infer(
         なく表の列に入れる (rmse, mae, relative_l2 と, チャンネルごとの
         rmse:<チャンネル> など. 比べなかった件は空)
     """
-    # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
+    if batch_size is None:
+        batch_size = default_batch(bundle)
+
+    # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     # (陽性のクラスを消した場合は, しきい値も消す. 一緒に使えない陽性の
     # クラスと確信の下限は, 渡した方を使う)
     given = dict(rules or {})
