@@ -26,7 +26,9 @@ from ml_inference.conclude import NO_PREDICTION, is_number, plain
 from ml_inference.grouping import read_table
 from ml_inference.names import SPLIT_NAMES
 from ml_inference.sentences import inner
-from ml_inference.shaped import SHAPED, shape_table
+from ml_inference.shaped import (
+    SHAPED, copied_marks, note_copied, shape_table
+)
 from ml_inference.units import check_units
 
 # 実験の中の成果物 (ML-Quest の効果の見積もりの骨組みが書く名前)
@@ -930,6 +932,9 @@ def predict_uplift(
     result["rank"] = pd.array(ranks, dtype="Int64")
     if record:
         result.attrs[SHAPED] = record
+    note_copied(result, copied_marks(
+        bundle.cache["uplift_dataset"], frame, bool(record)
+    ))
 
     return result
 

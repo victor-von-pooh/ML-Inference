@@ -1,9 +1,10 @@
 """
 表を整える手順 (行の集計, 記録の無い日の 0 埋め) のあるレシピの推論で,
-整えた後の表をそろえる関数
+整えた後の表をそろえる関数と, 前処理をかける関数
 """
 from typing import Any, Optional
 
+import numpy as np
 import pandas as pd
 from ml_eda import STEP_NAMES
 
@@ -14,6 +15,10 @@ SHAPE_OPS = ("aggregate_rows", "fill_dates")
 # 整えた記録を入れるキーの名前 (Data.source と予測の表の attrs. 中身は
 # 手順の名前, 入力の行の数, 整えた後の行の数)
 SHAPED = "shaped"
+
+# 重複とみなした行のうち, 自分と違う行の値で予測した行の数を入れるキーの
+# 名前 (予測の表の attrs と infer の結果. 無ければ入れない)
+COPIED = "copied_rows"
 
 
 def shape_steps(dataset: Any) -> list[str]:
@@ -106,6 +111,65 @@ def transform_shaped(
     result = dataset.transform(frame)
 
     return result
+
+
+def copied_marks(
+    dataset: Any, frame: pd.DataFrame, shaped: bool
+) -> np.ndarray:
+    """
+    前処理が重複とみなし, 自分と違う行の値で予測する行を返す関数
+
+    重複を除いてから過去の値の列 (lag) を作るレシピでは, 過去の値を学習の
+    ときとそろえるために推論でも重複を除き, 除いた行は残した行の値で予測
+    する
+
+    Parameters
+    ----------
+    dataset: Any
+        ML-EDA の Dataset
+    frame: pd.DataFrame
+        推論する表
+    shaped: bool
+        shape_table で整えた後の表か
+
+    Returns
+    ----------
+    marks: np.ndarray
+        行ごとの真偽値 (使う値が残した行と同じ行は偽)
+    """
+    # 当てはまるレシピは少ないので, その場合だけ前処理をかけ直して調べる
+    marks = np.zeros(len(frame), dtype=bool)
+    ops = [spec["op"] for spec in dataset.recipe.get("steps") or []]
+    if "drop_duplicates" not in ops or (
+        "lag" not in ops[ops.index("drop_duplicates"):]
+    ):
+        return marks
+    result = transform_shaped(dataset, frame, shaped)
+    marks[list(result.attrs.get("copied") or {})] = True
+
+    return marks
+
+
+def note_copied(result: pd.DataFrame, marks: np.ndarray) -> None:
+    """
+    自分と違う行の値で予測した行の数を, 予測の表の attrs に入れる関数
+
+    Parameters
+    ----------
+    result: pd.DataFrame
+        予測の表 (status の列を持つ. attrs を書き換える)
+    marks: np.ndarray
+        copied_marks の結果 (予測の表の行ごと)
+
+    Returns
+    ----------
+    None
+    """
+    # 予測しなかった行は数えない
+    count = int((marks & (result["status"] == "ok").to_numpy()).sum())
+    result.attrs.pop(COPIED, None)
+    if count:
+        result.attrs[COPIED] = count
 
 
 def check_row_marks(

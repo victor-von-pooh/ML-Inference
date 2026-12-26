@@ -1080,11 +1080,10 @@ def test_next_model_uses_earlier_rows(tmp_path: Path) -> None:
     )
 
 
-def test_unlabeled_row_decides_the_values(tmp_path: Path) -> None:
+def test_second_row_is_kept_after_unlabeled_row(tmp_path: Path) -> None:
     """
-    会員の最初の行に正解が無いと, 学習に残った行も最初の行の値で予測される
-    ので, 値が違えばその会員は測らず, 同じなら正解のある行だけを評価に入れる
-    ことを確かめる関数
+    会員の最初の行に正解が無ければ, 学習に残った 2 行目をその行の値で測り,
+    最初の行はどちらの側にも入れずに数えることを確かめる関数
 
     Parameters
     ----------
@@ -1095,14 +1094,13 @@ def test_unlabeled_row_decides_the_values(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 1 人 2 行. 3 人に 2 人は最初の行に正解が無く, その半分は 2 行の x が同じ
-    lines = []
+    # 1 人 2 行で x が違う. 3 人に 2 人は最初の行に正解が無い
+    lines, member = [], {}
     for place, (number, x) in enumerate(signed_rows(200)):
-        kind = place // 2 % 3
-        if place % 2 == 1 and kind == 1:
-            x = float(lines[-1].split(",")[2])
-        blank = place % 2 == 0 and kind < 2
-        lines.append(f"{number},m{place // 2},{x},{'' if blank else 2 * x}")
+        member[place] = place // 2
+        blank = place % 2 == 0 and member[place] % 3 < 2
+        lines.append(f"{number},m{member[place]},{x},"
+                     + ("" if blank else f"{2 * x}"))
     source = write_lines(tmp_path / "data.csv", "id,member,x,y", lines)
     bundle = bundle_from(tmp_path, "members", source, {
         "target": "y", "task": "regression", "steps": [
@@ -1112,14 +1110,29 @@ def test_unlabeled_row_decides_the_values(tmp_path: Path) -> None:
     }, [[2.0]])
     result = set_aside_rows(bundle, source, tmp_path / "aside")
     chosen = [int(number) for number in ids_in(result["evaluation"])]
-    assert {(place // 2 % 3, place % 2) for place in chosen} == {
-        (1, 1), (2, 0)
+    kept = [int(number) for number in ids_in(result["rest"])]
+
+    # 評価には学習のときに残した行だけが入る. 同じ会員のもう 1 行は残りにも
+    # 入れず, 3 つを足すと元の行の数になる
+    assert {(member[place] % 3, place % 2) for place in chosen} == {
+        (0, 1), (1, 1), (2, 0)
     }
-    assert result["excluded"] == len(chosen)
-    measured = measure_bundle(bundle, result["evaluation"]["path"], "mae")
-    assert len(measured["items"]) == len(chosen)
+    left = set(member) - {*chosen, *kept}
+    assert left == {place + 1 - 2 * (place % 2) for place in chosen}
+    assert result["excluded"] == len(left)
+    assert len(chosen) + len(kept) + result["excluded"] == len(lines)
+    splits = load_dataset(tmp_path / "members_dataset").info["splits"]
+    assert splits["test"]["rows"] == len(chosen)
+
+    # 最初の行の値で予測していれば, 正解と合わない
+    measured = measure_bundle(bundle, result["evaluation"]["path"], "mae",
+                              id_column="id")
+    errors = values_of(measured, "mae")
+    assert {int(number) for number in errors} == set(chosen)
     assert all(top == pytest.approx(0, abs=1e-5)
-               for top, _ in values_of(measured, "mae").values())
+               for top, _ in errors.values())
+    whole = predict(bundle, source)
+    assert np.allclose(whole["prediction"], 2 * whole["x"], atol=1e-5)
 
 
 def test_one_row_for_each_answer(tmp_path: Path) -> None:

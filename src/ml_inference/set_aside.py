@@ -36,9 +36,7 @@ from ml_inference.learned_types import is_narrow, learned_marks, shortest
 from ml_inference.measure import (
     file_places, measurable_metrics, timed_source
 )
-from ml_inference.predict import (
-    TABLE_KINDS, features_of, load_source, read_inputs
-)
+from ml_inference.predict import TABLE_KINDS, load_source, read_inputs
 from ml_inference.row_links import (
     DEDUPLICATE, deduplicated_codes, key_codes, linked_rows, loose_codes,
     loose_key, repeated_rows
@@ -169,11 +167,10 @@ def plain_options(options: dict) -> dict:
 
 def dropped_rows(bundle: Bundle, table: ReadTable) -> np.ndarray:
     """
-    前処理が重複として落とし, 1 件として測れない行を返す関数
+    学習のときに前処理が重複として落とした行を返す関数
 
     会員ごとに最初の 1 行だけを残す前処理では, 2 行目からは学習のときの
-    テスト用に入らず, 予測も最初の行の値で行われる. その行の正解と比べると,
-    モデルが悪く見えてしまう
+    テスト用に入らない. 評価に入れると, 1 人を何件にも数えてしまう
 
     Parameters
     ----------
@@ -192,14 +189,13 @@ def dropped_rows(bundle: Bundle, table: ReadTable) -> np.ndarray:
     NotSetAside
         重複した行を落とす前の前処理をかけられない場合
     """
+    # 目的変数の値の無い行は, 重複を落とす前に除かれているので, 会員の最初の
+    # 行に正解が無ければ 2 行目が残る (行を残すかは読んだ順で決まるので,
+    # ファイルの順には最後に戻す)
     dropped = np.zeros(len(table.order), dtype=bool)
     steps = bundle.dataset.recipe.get("steps", [])
-    alone = [spec for spec in steps if spec["op"] != DEDUPLICATE]
-    if len(alone) == len(steps):
+    if all(spec["op"] != DEDUPLICATE for spec in steps):
         return dropped
-
-    # 学習のときに落とした行. 目的変数の値の無い行は, その前に除かれている
-    # (行を残すかは読んだ順で決まるので, ファイルの順には最後に戻す)
     frame = named_frame(table.data.frame)
     known = np.all([
         [not is_blank(value) for value in frame[name]]
@@ -211,17 +207,6 @@ def dropped_rows(bundle: Bundle, table: ReadTable) -> np.ndarray:
         raise NotSetAside(UNSTEPPED) from error
 
     dropped = dropped[table.order]
-
-    # 予測のときは目的変数の値の無い行も残っているので, 学習で残した行でも,
-    # その行の値で予測されることがある. 重複を落とさない前処理をかけた, 自分
-    # の値と比べる
-    if "features" in table.inputs:
-        dataset = replace(bundle.dataset,
-                          recipe={**bundle.dataset.recipe, "steps": alone})
-        own, _ = features_of(replace(bundle, dataset=dataset), table.data)
-        own, used = own[table.order], table.inputs["features"]
-        same = (own == used) | (np.isnan(own) & np.isnan(used))
-        dropped |= ~same.all(axis=1)
 
     return dropped
 
@@ -647,7 +632,7 @@ def counted_rows(
     Returns
     ----------
     counted: np.ndarray
-        行ごとの, 正解があり, その行の値で予測できるか
+        行ごとの, 正解があり, 予測でき, 重複として落とした行でないか
     """
     counted = labeled_rows(bundle, table.rows) & table.ready & ~dropped
     for values in labels.values():
@@ -708,10 +693,11 @@ def side_places(
             f"か、{same}の行が残りの側にあるためです。"
         )
 
-    # 重複のうちどの行の値で予測するかは行の順で決まり, 行の順は読むモデルに
-    # よって変わる. どのモデルでも同じ値で測るように, 重複の中では測る行だけ
-    # を評価に入れる. 外した行を残りに入れると, 評価の会員の行で次のモデルが
-    # 学習してしまうので, どちらにも入れない
+    # 重複の中では, 測る行だけを評価に入れる. 落とした行も入れると, 学習の
+    # ときは 1 件だった会員を何件にも数えてしまう (重複を落としてから lag を
+    # 作る次のモデルでは, 予測に使う行も読む順で変わる). 外した行を残りに
+    # 入れると, 評価の会員の行で次のモデルが学習してしまうので, どちらにも
+    # 入れない
     spare = np.zeros(len(held), dtype=bool)
     for numbers in repeats:
         spare |= ~counted & (np.bincount(numbers) > 1)[numbers]
@@ -1155,10 +1141,10 @@ def set_aside_rows(
           数える (測ると left_out の unlabeled と failed になる)
         - rest: 残りの行の path, rows, options. 元の値のまま
         - excluded: どちらにも入れなかった行の数. 評価に使う会員の 2 行目
-          など, 前処理が重複として落とす行. 評価に入れると, 読む順によって
-          違う行の値で測ることになり, 残りに入れると, 評価の会員の行で次の
-          モデルが学習してしまう. evaluation と rest の rows に足すと, 元の
-          データの行の数になる (取り分けられなければ 0)
+          など, 前処理が重複として落とす行. 評価に入れると, 1 人を何件にも
+          数えることになり, 残りに入れると, 評価の会員の行で次のモデルが
+          学習してしまう. evaluation と rest の rows に足すと, 元のデータの
+          行の数になる (取り分けられなければ 0)
         - reason: 取り分けられない理由の文 (取り分けたら None)
 
         行は, 書いてある文字のまま元の順に並ぶ. ただし目的変数を条件で分ける

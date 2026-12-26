@@ -10,6 +10,7 @@ from ml_inference.predict import (
     NOT_FINITE, lag_settings, lead_step, predict, read_source,
     refuse_preprocessed, rows_source, series_keys
 )
+from ml_inference.shaped import SHAPED, copied_marks, note_copied
 
 # 先の行を予測できなかった理由
 BLOCKED = "前の先の行を予測できないので、過去の値が揃いません。"
@@ -129,7 +130,8 @@ def forecast(
     result: pd.DataFrame
         predict の表に, step (何期先の予測か. 先の行でなければ欠損) を
         足した表. 先の行の目的の列には予測した値が入る. 先の行の目印は
-        result.attrs["ahead"] (行ごとの真偽値)
+        result.attrs["ahead"] (行ごとの真偽値). attrs の copied_rows は
+        先の行だけの数
 
     Raises
     ----------
@@ -165,8 +167,10 @@ def forecast(
 
     # 予測と, 系列ごとに最も前の先の行を埋めることの繰り返し
     recursive = target in settings["columns"]
-    result, step = advance(bundle, frame, target, keys, future, recursive,
-                           batch_size, device, data)
+    result, step, copied = advance(
+        bundle, frame, target, keys, future, recursive, batch_size, device,
+        data
+    )
 
     # 先の行の結果と, 元の並び (同じ名前の元の列は名前を変えて残す)
     if "step" in result.columns:
@@ -182,6 +186,7 @@ def forecast(
         (behind & recursive) | (result["reason"] == "").to_numpy()
     )
     result.loc[blocked, "reason"] = BLOCKED
+    note_copied(result, copied & future)
     result["ahead"] = future
     result.index = order
     result = result.sort_index().reset_index(drop=True)
@@ -196,7 +201,7 @@ def advance(
     bundle: Bundle, frame: pd.DataFrame, target: str, keys: pd.Series,
     future: np.ndarray, recursive: bool, batch_size: int, device: str,
     data: Optional[Data] = None
-) -> tuple[pd.DataFrame, np.ndarray]:
+) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
     """
     先の行を系列ごとに 1 期ずつ予測して, 目的の列に入れる関数
 
@@ -223,20 +228,25 @@ def advance(
 
     Returns
     ----------
-    result: tuple[pd.DataFrame, np.ndarray]
-        最後の予測の表と, 行ごとの何期先か
+    result: tuple[pd.DataFrame, np.ndarray, np.ndarray]
+        最後の予測の表, 行ごとの何期先か, 行ごとの, 重複とみなされて残した
+        行の値で予測したか
     """
     # 過去の値を使わない推論パッケージは 1 回の予測
+    shaped = data is not None and bool(data.source.get(SHAPED))
     table = predict(bundle, rows_source(data, frame), None, batch_size,
                     device)
+    marks = copied_marks(bundle.dataset, frame, shaped)
     step = np.full(len(frame), np.nan)
     if not recursive:
         step[future & (table["status"] == "ok").to_numpy()] = 1.0
-        result = (table, step)
+        result = (table, step, marks)
         return result
 
     # 系列ごとに最も前の, まだ埋めていない先の行 (止まった系列は除く)
+    # (埋めた行の予測は埋めたときの値なので, 印もそのときのものを残す)
     stuck = np.zeros(len(frame), dtype=bool)
+    copied = np.zeros(len(frame), dtype=bool)
     number = 0
     while True:
         open_rows = pd.Series(future & np.isnan(step) & ~stuck)
@@ -251,8 +261,10 @@ def advance(
         number += 1
         frame.loc[fill, target] = values[fill].to_numpy()
         step[fill] = number
+        copied[fill] = marks[fill]
         table = predict(bundle, rows_source(data, frame), None,
                         batch_size, device)
+        marks = copied_marks(bundle.dataset, frame, shaped)
 
     # 埋めた行の予測は埋めた値, 数でない予測の行は理由付き
     filled = ~np.isnan(step)
@@ -260,6 +272,6 @@ def advance(
     odd = stuck & (table["status"] == "ok").to_numpy()
     table.loc[odd, "status"] = "skipped"
     table.loc[odd, "reason"] = NOT_FINITE
-    result = (table, step)
+    result = (table, step, copied)
 
     return result
