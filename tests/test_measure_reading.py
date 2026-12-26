@@ -166,6 +166,64 @@ def test_split_target_is_told(
     assert answers["split_target"] is False
 
 
+@pytest.mark.parametrize("compare, value, truth, saved, refused", [
+    # 5 以上なら 1 に, 分ける前の数と「不明」
+    (">=", 5, ["7", "0", "9", "1", "不明"], True, True),
+    # 1 未満なら 1 に, 分ける前の 0 と 1 と, 数にできない文字か空の文字
+    ("<", 1, ["0", "1", "0", "1", "不明"], True, False),
+    ("<", 1, ["0", "1", "0", "1", ""], False, False),
+])
+def test_split_target_with_words(
+    tmp_path: Path, compare: str, value: int, truth: list[str],
+    saved: bool, refused: bool
+) -> None:
+    """
+    数の条件で分けた目的変数の正解に, 数にできない文字が混ざっていても,
+    分ける前の数を断るか, 分けた後の値として読んだ印を付けることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    compare: str
+        条件の比べ方
+    value: int
+        条件の数
+    truth: list[str]
+        評価のデータの正解
+    saved: bool
+        CSV に書いて渡すか (表のままなら文字の列)
+    refused: bool
+        断るか
+
+    Returns
+    ----------
+    None
+    """
+    # x が正なら 1 と答える. 正しい予測は 1, 0, 1, 0
+    train = pd.DataFrame({"x": [0.5, -0.5, 1.5, -1.5],
+                          "y": [0, 9, 0, 9] if compare == "<"
+                          else [9, 0, 9, 0]})
+    path = fixed_bundle(
+        tmp_path, "split", train,
+        {**CLASSIFY, "steps": [{"op": "condition", "column": "y",
+                                "compare": compare, "value": value}]},
+        SIGNED, [0.0, 0.0]
+    )
+    frame = pd.DataFrame({"x": [1.0, -1.0, 2.0, -2.0, 3.0], "y": truth})
+    source: Any = frame
+    if saved:
+        source = tmp_path / "truth.csv"
+        frame.to_csv(source, index=False)
+    if refused:
+        with pytest.raises(ValueError, match="直す前の値"):
+            measure_bundle(path, source, "accuracy")
+    else:
+        result = measure_bundle(path, source, "accuracy")
+        assert result["split_target"] is True
+
+
 def test_encoded_classes_keep_their_names(tmp_path: Path) -> None:
     """
     目的変数を番号に変えて学習した推論パッケージの答えを, 元の名前に戻して

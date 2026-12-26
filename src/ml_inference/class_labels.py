@@ -251,7 +251,8 @@ def before_split(values: pd.Series, spec: dict) -> pd.Series:
     Returns
     ----------
     before: pd.Series
-        数の条件なら数に, 文字の条件なら文字にした列 (できなければ元のまま)
+        数の条件なら数に, 文字の条件なら文字にした列. 数にできない文字
+        (「不明」など) は空にし, 1 つも数にできなければ元のまま
     """
     compared = compared_values(spec)
     if not compared:
@@ -263,7 +264,7 @@ def before_split(values: pd.Series, spec: dict) -> pd.Series:
         before = pd.Series(label_names(values), index=values.index)
         return before
     numbers = pd.to_numeric(values, errors="coerce")
-    before = numbers if numbers.notna().equals(values.notna()) else values
+    before = numbers if numbers.notna().any() else values
 
     return before
 
@@ -383,11 +384,12 @@ def reads_both_ways(
     both: bool
         どちらとも読めて, 結果が変わるなら True
     """
-    # 分けた後の値と読めるか
+    # 分けた後の値と読めるか. クラスの名前と合わない正解 (「不明」など) が
+    # 混ざっていても, 合う正解だけで見る
     steps = [spec for spec in label_steps(bundle)
              if spec["op"] == "condition"]
-    has = np.array([name is not None for name in truth], dtype=bool)
-    if not steps or not has.any() or not set(truth[has]) <= set(names):
+    has = np.array([name in names for name in truth], dtype=bool)
+    if not steps or not has.any():
         return False
 
     # 分ける前の値と読めるか. 「解約」と比べる条件に 0 と 1 など, 種類の違う
