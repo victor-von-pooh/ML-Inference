@@ -303,20 +303,53 @@ def read_source(
         表で渡せない種類の場合と, 文の列が無い場合, 分割を読めない場合,
         表を整える手順が失敗した場合
     """
+    # 読んでから, レシピの表を整える手順をかける
+    data = shaped_source(bundle, load_source(bundle, source, options))
+
+    return data
+
+
+def load_source(
+    bundle: Bundle, source: Union[str, Path, pd.DataFrame, Data, dict],
+    options: Optional[dict] = None
+) -> Data:
+    """
+    推論するデータを, 学習のときと同じ読み込みで読み, 表を整える手順を
+    かける前の形で返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    source: Union[str, Path, pd.DataFrame, Data, dict]
+        read_source の source
+    options: Optional[dict] = None
+        読み込みの設定 (学習のときの設定に上書きする. 場所を渡した場合
+        だけ使う)
+
+    Returns
+    ----------
+    data: Data
+        読み込んだデータ (分割は前処理を済ませた目印付き)
+
+    Raises
+    ----------
+    ValueError
+        表で渡せない種類の場合と, 文の列が無い場合, 分割を読めない場合
+    """
     # 書き出したデータセットの分割は前処理を済ませた目印付き
     if is_split(source):
         data = read_split(bundle, source, options)
         return data
 
-    # 読んだデータと表はそのまま (文は文の列を持つ表. 表は整える)
+    # 読んだデータと表はそのまま (文は文の列を持つ表)
     kind = bundle.kind
     if isinstance(source, Data):
-        data = shaped_source(bundle, source)
-        return data
+        return source
     if isinstance(source, pd.DataFrame):
         frame = source.reset_index(drop=True)
         if kind in TABLE_KINDS:
-            data = shaped_source(bundle, Data(kind=kind, frame=frame))
+            data = Data(kind=kind, frame=frame)
             return data
         column = bundle.dataset.info.get("text_column")
         if kind != "text" or not column:
@@ -364,9 +397,71 @@ def read_source(
             raise ValueError(
                 f"{path.name} を読めません ({inner(first)})。"
             ) from first
-    data = shaped_source(bundle, data)
+    if kind in TABLE_KINDS:
+        data = reread_table(path, data, recorded.get("columns"), merged)
 
     return data
+
+
+def reread_table(
+    path: Path, data: Data, columns: Optional[list], options: dict
+) -> Data:
+    """
+    学習のときの列が 1 つも無い表を, 判定した形式で読み直す関数
+
+    小さな parquet を CSV として読むと, エラーにならずに崩れた表になることが
+    ある. 学習のときの列が 1 つでもあれば, 学習のときの読み込みで読んだ表を
+    そのまま使う
+
+    Parameters
+    ----------
+    path: Path
+        表のファイル
+    data: Data
+        学習のときの読み込みで読んだ表
+    columns: Optional[list]
+        学習のデータの列の名前 (記録に無ければ None)
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    table: Data
+        読み直した表 (読み直しても学習のときの列が無いか, 読めなければ
+        渡した表のまま)
+    """
+    known = {str(name) for name in columns or []}
+    if not known or known & set(map(str, data.frame.columns)):
+        return data
+    try:
+        again = load_data(path, loader=table_loader(path), **options)
+    except Exception:
+        return data
+    table = again if known & set(map(str, again.frame.columns)) else data
+
+    return table
+
+
+def table_loader(path: Path) -> str:
+    """
+    ファイルを表として読む読み込みの名前を, ML-EDA の判定で決める関数
+
+    Parameters
+    ----------
+    path: Path
+        表のファイル
+
+    Returns
+    ----------
+    loader: str
+        表の読み込みのうち最も確からしいもの. 列が 1 つだけか値の中にカンマの
+        ある .txt は文のファイルとしか判定されないので, 候補が無ければ csv
+    """
+    found = [item["loader"] for item in detect(path)
+             if item["kind"] in TABLE_KINDS]
+    loader = found[0] if found else "csv"
+
+    return loader
 
 
 def chosen_loader(
@@ -666,9 +761,9 @@ def read_split(
 
     # 目的の列は元の値 (分類はクラスの名前, 数はレシピの変換を戻した値)
     frame = dataset.frames[name].reset_index(drop=True).copy()
-    target = dataset.target
-    if target and target in frame.columns:
-        frame[target] = original_target(bundle, frame[target])
+    for target in bundle.targets:
+        if target in frame.columns:
+            frame[target] = original_target(bundle, frame[target], target)
     data = Data(
         kind=bundle.kind, frame=frame,
         source={"dataset": str(root), "split": name, PREPROCESSED: True,
@@ -678,7 +773,9 @@ def read_split(
     return data
 
 
-def original_target(bundle: Bundle, values: pd.Series) -> pd.Series:
+def original_target(
+    bundle: Bundle, values: pd.Series, target: str
+) -> pd.Series:
     """
     分割の目的の列 (前処理の後の値) を元の値に戻す関数
 
@@ -688,6 +785,8 @@ def original_target(bundle: Bundle, values: pd.Series) -> pd.Series:
         推論の推論パッケージ
     values: pd.Series
         分割の目的の列
+    target: str
+        目的の列の名前
 
     Returns
     ----------
@@ -709,7 +808,7 @@ def original_target(bundle: Bundle, values: pd.Series) -> pd.Series:
         return result
     numbers = pd.to_numeric(values, errors="coerce").to_numpy(np.float64)
     result = pd.Series(
-        inverse_target(bundle, numbers), index=values.index
+        inverse_column(bundle, numbers, target), index=values.index
     )
 
     return result

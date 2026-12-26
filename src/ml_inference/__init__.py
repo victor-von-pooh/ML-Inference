@@ -35,6 +35,7 @@ if TYPE_CHECKING:
         group_far, group_representatives, group_summary, make_group_bundle
     )
     from ml_inference.items import POINT_KINDS, backproject, describe_items
+    from ml_inference.measure import measure_answers, measure_bundle
     from ml_inference.names import (
         BUNDLE_KIND_NAMES, CLUSTER_COLUMN_NAMES, CLUSTER_STATUS_NAMES,
         FALLBACK_NAMES, FORM_NAMES, SCORE_NAMES, SPLIT_NAMES
@@ -122,6 +123,8 @@ SOURCES = {
     "POINT_KINDS": "ml_inference.items",
     "backproject": "ml_inference.items",
     "describe_items": "ml_inference.items",
+    "measure_answers": "ml_inference.measure",
+    "measure_bundle": "ml_inference.measure",
     "BUNDLE_KIND_NAMES": "ml_inference.names",
     "CLUSTER_COLUMN_NAMES": "ml_inference.names",
     "CLUSTER_STATUS_NAMES": "ml_inference.names",
@@ -261,6 +264,8 @@ __all__ = [
     "make_sample_bundle",
     "make_search_bundle",
     "make_uplift_bundle",
+    "measure_answers",
+    "measure_bundle",
     "newest_lag",
     "origin_sentence",
     "predict",
