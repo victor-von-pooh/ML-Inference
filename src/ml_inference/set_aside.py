@@ -1139,8 +1139,11 @@ def set_aside_rows(
           が重複とみなす行も) は含まない. まとまりで分けた推論パッケージ
           ならまとまりごと入るので, 正解の無い行や予測できない行も rows に
           数える (測ると left_out の unlabeled と failed になる). 前処理が
-          重複として落とす行も, 残した行と一緒に入る
-        - rest: 残りの行の path, rows, options. 元の値のまま
+          重複として落とす行も, 残した行と一緒に入る. そのときの options
+          には, どのモデルで測っても同じ行が残るように, 時刻の列
+          (time_column) か, 時系列と読まないこと (kind が table) を書く
+        - rest: 残りの行の path, rows, options. 元の値のまま. 時系列と読む
+          かは次の問題が決めるので, options には書かない
         - reason: 取り分けられない理由の文 (取り分けたら None)
 
         行は, 書いてある文字のまま元の順に並ぶ. ただし評価に使う行の正解の
@@ -1270,14 +1273,20 @@ def write_sides(
         sides[name] = {"path": names[name], "rows": len(picked),
                        "options": changed}
 
-    # 重複のうちどの行を残すかは, 行の順で決まる. 一部の行だけを読むと, 順を
-    # 決める時刻の列の推定が変わることがあるので, 元の表と同じ列を設定に書く
-    held_path = directory / names["evaluation"]
-    again = read_table(bundle, held_path, files["evaluation"][1])
-    if dropped.any() and again.time != time:
-        pinned = {"kind": "table"} if time is None else {"time_column": time}
-        sides["evaluation"]["options"] = {**files["evaluation"][1], **pinned}
-        again = read_table(bundle, held_path, sides["evaluation"]["options"])
+    # 重複のうちどの行を残すかは, 行の順で決まる. 順を決める時刻の列の推定は,
+    # 表の行とモデルによって変わる. 後のモデルで測っても同じ行を残すように,
+    # 元の表を並べた列をいつも設定に書く. ファイルの順に読むときは, 後の
+    # モデルに時刻の列の設定が残っていても並べ替えないように, 空で上書きする.
+    # 残りの行には書かない. 次の問題が, 新しいデータとして読み方を決めるため
+    if dropped.any():
+        sides["evaluation"]["options"] = {
+            **files["evaluation"][1], **(
+                {"time_column": None, "kind": "table"} if time is None
+                else {"time_column": time}
+            )
+        }
+    again = read_table(bundle, directory / names["evaluation"],
+                       sides["evaluation"]["options"])
 
     # (rows は残りの側. 時刻の順に読む設定でも, 行をファイルの順に戻す)
     rest = load_source(bundle, directory / names["rest"], files["rest"][1])

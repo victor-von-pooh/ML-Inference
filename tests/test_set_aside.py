@@ -272,6 +272,8 @@ def test_next_model_never_learns_evaluation(tmp_path: Path) -> None:
     bundle = bundle_from(tmp_path, "first", source, recipe, SIGN)
     result = set_aside_rows(bundle, source, tmp_path / "aside")
     evaluation, rest = result["evaluation"], result["rest"]
+    # 重複を落とす前処理が無ければ, 行の順の読み方は書かない
+    assert not {"kind", "time_column"} & set(evaluation["options"])
 
     # 次のモデルは分け方を変えて, 残りの行か, 丸ごとのデータで学習する
     for seed in range(4):
@@ -802,7 +804,9 @@ def test_first_row_follows_the_time(tmp_path: Path, kinds: int) -> None:
     result = set_aside_rows(bundle, source, tmp_path / "aside")
     held = result["evaluation"]
     assert held["options"].get("kind") == ("table" if kinds == 40 else None)
-    assert "time_column" not in held["options"]
+    assert held["options"]["time_column"] == (None if kinds == 40 else "day")
+    # 残りの行の読み方は, 次の問題が決める
+    assert not {"kind", "time_column"} & set(result["rest"]["options"])
     measured = measure_bundle(bundle, held["path"], "mae",
                               options=held["options"])
     chosen = [int(number) for number in ids_in(held)]
@@ -873,6 +877,79 @@ def test_added_rows_keep_the_time_order(tmp_path: Path, dates: int) -> None:
     }
     assert all(top == pytest.approx(0, abs=1e-3)
                for top, _ in errors.values())
+
+
+@pytest.mark.parametrize(("dates", "added", "load", "kinds"), [
+    # 今いる会員の来店が増え, 残りの行は時系列と読まれない
+    (200, "visits", {}, ("timeseries", "table")),
+    # 新しい会員が同じ日に増え, 残りの行だけが時系列と読まれる
+    (90, "members", {}, ("table", "timeseries")),
+    # 次の問題で時刻の列を選んでいる
+    (90, "members", {"time_column": "day"}, ("table", "timeseries")),
+])
+def test_next_model_keeps_the_same_rows(
+    tmp_path: Path, dates: int, added: str, load: dict,
+    kinds: tuple[str, str]
+) -> None:
+    """
+    残りの行から同じ重みで作ったモデルは, 表の読み方が前のモデルと違っても,
+    評価の行の同じ来店の値で予測し, 正解率が同じになることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    dates: int
+        学習のときの日付の種類の数 (200 行の半分より少なければ, 時系列と
+        読まれない)
+    added: str
+        学習の後に増えた行 (visits は今いる会員の来店, members は新しい会員)
+    load: dict
+        次の問題で選んだ読み込みの設定
+    kinds: tuple[str, str]
+        前のモデルと次のモデルのデータの種類
+
+    Returns
+    ----------
+    None
+    """
+    # 1 人 2 行の新しい順で, 正解の 5 件に 1 件は x と合わない
+    days = pd.date_range("2026-01-01", periods=dates).strftime("%Y-%m-%d")
+    lines = [
+        f"{number},m{place // 2},{days[-1 - place % dates]},{x},"
+        f"{int((x > 0) != (place % 5 == 0))}"
+        for place, (number, x) in enumerate(signed_rows(200))
+    ]
+    head = "id,member,day,x,active"
+    source = write_lines(tmp_path / "data.csv", head, lines)
+    recipe = {"target": "active", "task": "classification", "steps": [
+        {"op": "drop_duplicates", "columns": ["member"]},
+        *dropping("id", "member", "day")
+    ]}
+    first = bundle_from(tmp_path, "first", source, recipe, SIGN)
+
+    # 増えた行は, 新しいので先頭に足す
+    write_lines(source, head, [
+        f"{number},{'m' if added == 'visits' else 'n'}{number % 100},"
+        f"2026-08-0{1 + number % 2},{x},{int(x > 0)}"
+        for number, (_, x) in enumerate(signed_rows(300), 1000)
+    ] + lines)
+    result = set_aside_rows(first, source, tmp_path / "aside")
+    held, rest = result["evaluation"], result["rest"]
+    second = bundle_from(tmp_path, "second", Path(rest["path"]), recipe, SIGN,
+                         {**rest["options"], **load})
+    assert (load_bundle(first).kind, load_bundle(second).kind) == kinds
+
+    # 重みが同じなので, 1 件ごとの当たり外れも同じ
+    values = []
+    for bundle in (first, second):
+        measured = measure_bundle(bundle, held["path"], "accuracy",
+                                  id_column="id", options=held["options"])
+        assert measured["left_out"]["learned"] == 0
+        values.append(values_of(measured, "accuracy"))
+    assert values[0] == values[1]
+    rate = np.mean([top for top, _ in values[0].values()])
+    assert len(values[0]) >= 30 and 0.5 < rate < 1
 
 
 def test_unlabeled_row_decides_the_values(tmp_path: Path) -> None:
