@@ -15,14 +15,11 @@ import pytest
 import torch
 from conftest import linear_spec
 from ml_eda import export_dataset, load_data
-from test_audio_output import (
-    gain_spec, gain_weights, pair_dataset, write_pairs
-)
-from test_segments import STEPS, write_level
+from test_audio_output import gain_spec, gain_weights, pair_dataset
 from test_shaped_rows import sales_tables
 from test_targets import two_targets
 from test_text_outputs import write_ctc_sounds
-from test_truth_metric import ctc_bundle, segment_bundle, write_segments
+from test_truth_metric import ctc_bundle, segment_bundle
 
 from ml_inference import (
     infer, load_bundle, make_bundle, measure_answers, measure_bundle,
@@ -35,7 +32,8 @@ ALL_TRAIN = {"method": "random", "valid": 0.0, "test": 0.0, "seed": 0}
 
 def fixed_bundle(
     root: Path, name: str, train: pd.DataFrame, recipe: dict,
-    weight: list, bias: list, load: Optional[dict] = None, **more: Any
+    weight: list, bias: list, load: Optional[dict] = None,
+    suffix: str = "csv", **more: Any
 ) -> Path:
     """
     重みを決めた全結合の 1 層の推論パッケージを作る関数
@@ -56,6 +54,8 @@ def fixed_bundle(
         出力ごとの偏り
     load: Optional[dict] = None
         学習のデータの読み込みの設定
+    suffix: str = "csv"
+        学習のデータのファイルの形式 (csv か parquet)
     **more: Any
         make_bundle の他の引数
 
@@ -65,8 +65,11 @@ def fixed_bundle(
         推論パッケージのディレクトリ
     """
     # 学習のデータは推論パッケージごとのファイルに書く
-    source = root / f"{name}_train.csv"
-    train.to_csv(source, index=False)
+    source = root / f"{name}_train.{suffix}"
+    if suffix == "csv":
+        train.to_csv(source, index=False)
+    else:
+        train.to_parquet(source)
     dataset = root / f"{name}_dataset"
     export_dataset(
         load_data(source, **(load or {})),
@@ -274,10 +277,10 @@ def test_class_values_by_hand(tmp_path: Path) -> None:
     }
 
 
-def test_class_names_are_matched(tmp_path: Path) -> None:
+def test_whole_number_classes(tmp_path: Path) -> None:
     """
-    空のある整数のクラスと, 前処理の条件で 2 つに分けた目的変数でも, 正解を
-    クラスの名前と比べられることを確かめる関数
+    空があって小数で読まれた整数のクラスも, 答えのクラスの名前と比べられる
+    ことを確かめる関数
 
     Parameters
     ----------
@@ -290,9 +293,10 @@ def test_class_names_are_matched(tmp_path: Path) -> None:
     """
     # 空があると, CSV の整数の列は小数で読まれる
     train = pd.DataFrame({"x": [0.5, -0.5, 1.5, -1.5], "y": [1, 0, 1, 0]})
-    recipe = {"target": "y", "task": "classification"}
-    weight = [[0.0], [1.0]]
-    path = fixed_bundle(tmp_path, "whole", train, recipe, weight, [0.0, 0.0])
+    path = fixed_bundle(
+        tmp_path, "whole", train, {"target": "y", "task": "classification"},
+        [[0.0], [1.0]], [0.0, 0.0]
+    )
     source = tmp_path / "evaluation.csv"
     pd.DataFrame({"x": [1.0, 2.0, 3.0], "y": [1, None, 0]}).to_csv(
         source, index=False
@@ -300,22 +304,7 @@ def test_class_names_are_matched(tmp_path: Path) -> None:
     result = measure_bundle(path, source, "accuracy")
     assert values_of(result, "accuracy") == {"0": [1.0, 1.0],
                                              "2": [0.0, 1.0]}
-
-    # 評価のデータの正解は, 分ける前の数
-    split = fixed_bundle(
-        tmp_path, "split", train.assign(y=[80.0, 10.0, 70.0, 20.0]),
-        {**recipe, "steps": [
-            {"op": "condition", "column": "y", "compare": ">=", "value": 60,
-             "positive": "多い", "negative": "少ない"}
-        ]}, weight, [0.0, 0.0]
-    )
-    chosen = load_bundle(split).classes[1]
-    frame = pd.DataFrame({"x": [1.0, 2.0], "y": [90.0, 30.0]})
-    hits = [float((value >= 60) == (chosen == "多い")) for value in frame["y"]]
-    result = measure_bundle(split, frame, "accuracy")
-    assert values_of(result, "accuracy") == {"0": [hits[0], 1.0],
-                                             "1": [hits[1], 1.0]}
-    assert sorted(hits) == [0.0, 1.0]
+    assert result["unknown_classes"] == {}
 
 
 def test_learned_rows_are_left_out(tmp_path: Path) -> None:
@@ -488,6 +477,10 @@ def test_split_as_evaluation(tmp_path: Path) -> None:
 def shuffled_days() -> pd.DataFrame:
     """
     日付の順に並んでいない, 行ごとに誤差の違う表を作る関数
+
+    Parameters
+    ----------
+    None
 
     Returns
     ----------
@@ -762,6 +755,7 @@ def test_refused_metrics(tmp_path: Path) -> None:
         ("f1", "f1 は全ての件をまとめて求める指標.*precision、recall"),
         ("auc", "auc は全ての件をまとめて求める指標.*loss、precision"),
         ("rmse", "この評価では rmse を測れません.*accuracy"),
+        ("si_sdr", "si_sdr は、まだ評価で測れません.*accuracy"),
         ("precision", "陽性のクラス"),
         ([], "1 つ以上"),
     ]
@@ -892,8 +886,8 @@ def test_columns_are_checked(tmp_path: Path) -> None:
         ({"id_column": "none"}, "識別子の列 none がありません"),
         ({"group_column": "none"}, "まとまりの列 none がありません"),
         ({"time_column": "twin"}, "日時として読めません"),
-        ({"target": "none"}, "正解の列 none がありません"),
-        ({"target": "twin"}, "どれとも合いません"),
+        ({"target": "none"}, "none は、.*目的変数ではありません.*label"),
+        ({"target": "twin"}, "twin は、.*目的変数ではありません.*label"),
     ]
     for given, message in cases:
         with pytest.raises(ValueError, match=message):
@@ -907,13 +901,12 @@ def test_columns_are_checked(tmp_path: Path) -> None:
     ]
 
 
-@pytest.mark.parametrize("form", ["segments", "audio", "text"])
-def test_media_match_truth_metric(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str
+def test_text_matches_truth_metric(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    時間の区間, 音声, 文の推論パッケージで, 1 件ごとの分子と分母の和が
-    truth_metric の数と一致することを確かめる関数
+    音声の文字起こしで, 1 件ごとの分子と分母の和が truth_metric の数と一致し,
+    モデルの語彙に無い文字も正解から消さずに数えることを確かめる関数
 
     Parameters
     ----------
@@ -921,54 +914,33 @@ def test_media_match_truth_metric(
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
         pytest が用意する差し替え
-    form: str
-        出力の形
 
     Returns
     ----------
     None
     """
-    # 学習に使ったフォルダと, 途中の 1 件が読めない新しい 3 件のフォルダ
-    fresh = tmp_path / "fresh"
-    if form == "segments":
-        path, _ = segment_bundle(tmp_path)
-        write_level(fresh / "a.wav", [0.5] * 15 + [0.0] * (STEPS - 15))
-        write_level(fresh / "c.wav", [0.5] * 9 + [0.0] * (STEPS - 9))
-        write_segments(fresh, [("a.wav", 0.0, 0.1, "loud"),
-                               ("c.wav", 0.0, 0.2, "quiet")])
-        (fresh / "b.wav").write_bytes(b"RIFF....WAVEjunk")
-        used, metric = tmp_path / "sounds", "segment_error"
-    elif form == "audio":
-        dataset = pair_dataset(tmp_path)
-        path = tmp_path / "bundle"
-        make_bundle(path, gain_spec(), dataset,
-                    gain_weights(tmp_path / "w.pt"), form="audio")
-        write_pairs(fresh, 3, 1)
-        (fresh / "noisy" / "01.wav").write_bytes(b"RIFF....WAVEjunk")
-        used, metric = tmp_path / "pairs", "si_sdr"
-    else:
-        pytest.importorskip("transformers")
-        monkeypatch.setenv("HF_HUB_OFFLINE", "1")
-        path, _, _ = ctc_bundle(tmp_path)
-        used, metric = tmp_path / "sounds", "cer"
+    pytest.importorskip("transformers")
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    path, _, _ = ctc_bundle(tmp_path)
 
-        # 番号が同じ音は同じ波形なので, 学習に無い番号の音だけ残す
-        write_ctc_sounds(fresh, ["a"] * 8 + ["cafe", "badge", "hide"])
-        for name in range(8):
-            (fresh / f"{name}.wav").unlink()
-        table = (fresh / "metadata.csv").read_text("utf-8").splitlines()
-        (fresh / "metadata.csv").write_text(
-            "\n".join([table[0], *table[9:]]) + "\n", "utf-8"
-        )
-        (fresh / "8.wav").write_bytes(b"RIFF....WAVEjunk")
+    # 番号が同じ音は同じ波形なので, 学習に無い番号の音だけ残す. 途中の
+    # 1 件は読めない
+    fresh = tmp_path / "fresh"
+    write_ctc_sounds(fresh, ["a"] * 8 + ["cafe", "badge", "hide"])
+    for name in range(8):
+        (fresh / f"{name}.wav").unlink()
+    table = (fresh / "metadata.csv").read_text("utf-8").splitlines()
+    table = [table[0], *table[9:]]
+    (fresh / "metadata.csv").write_text("\n".join(table) + "\n", "utf-8")
+    (fresh / "8.wav").write_bytes(b"RIFF....WAVEjunk")
 
     # 比べた件が無いときの truth_metric の和は None
-    for folder in (fresh, used):
-        result = measure_bundle(path, folder, metric)
-        check_shape(result, [metric])
+    for folder in (fresh, tmp_path / "sounds"):
+        result = measure_bundle(path, folder, "cer")
+        check_shape(result, ["cer"])
         expected = infer(path, folder)["truth_metric"]
         pairs = np.array(
-            list(values_of(result, metric).values())
+            list(values_of(result, "cer").values())
         ).reshape(-1, 2)
         assert result["unit"] == "件" and result["learned_checked"] is True
         assert len(pairs) == expected["rows"]
@@ -982,46 +954,66 @@ def test_media_match_truth_metric(
     assert result["left_out"]["learned"] > 0
 
     # 読めない件があっても後ろの識別子はずれない
-    result = measure_bundle(path, fresh, metric)
+    result = measure_bundle(path, fresh, "cer")
     assert [item["id"] for item in result["items"]] == ["0", "2"]
     assert result["left_out"]["failed"] == 1
 
     # 置き場所を変えても同じ印で, ファイルを 1 つ変えると変わる
     moved = tmp_path / "moved"
     shutil.copytree(fresh, moved)
-    again = measure_bundle(path, moved, metric)
+    again = measure_bundle(path, moved, "cer")
     assert again["data_version"] == result["data_version"]
     sound = sorted(moved.rglob("*.wav"))[0]
     sound.write_bytes(sound.read_bytes()[:-1] + b"\x01")
-    changed = measure_bundle(path, moved, metric)
+    changed = measure_bundle(path, moved, "cer")
     assert changed["data_version"] != result["data_version"]
 
+    # 語彙に無い「漢字」の 2 文字も正解の文字の数に入る (場所の順では
+    # 10.wav の hide が最初の件)
+    (moved / "metadata.csv").write_text(
+        "\n".join([*table[:3], f"{table[3]}漢字"]) + "\n", "utf-8"
+    )
+    longer = values_of(measure_bundle(path, moved, "cer"), "cer")["0"]
+    before = values_of(result, "cer")["0"]
+    assert before[1] == 4.0 and longer[1] == 6.0
+    predicted = infer(path, moved)["frame"]["prediction"].iloc[0]
+    listed = measure_answers(moved, [predicted, "", ""], "cer", "text")
+    assert values_of(listed, "cer")["0"] == longer
 
-def test_segments_without_truth(tmp_path: Path) -> None:
+
+@pytest.mark.parametrize("form", ["segments", "audio"])
+def test_forms_not_measured_yet(tmp_path: Path, form: str) -> None:
     """
-    正解の区間が無い音声に区間を付けた件は, 値を空にして数を残すことを
-    確かめる関数
+    正解をモデルに合わせてから比べる種類 (時間の区間と音声の出力) は, 測れる
+    種類を添えて断ることを確かめる関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
+    form: str
+        出力の形
 
     Returns
     ----------
     None
     """
-    # a は正解の区間があり, b には無い (表に行が無い)
-    path, _ = segment_bundle(tmp_path)
-    fresh = tmp_path / "fresh"
-    for name in ("a", "b"):
-        write_level(fresh / f"{name}.wav", [0.5] * 15 + [0.0] * (STEPS - 15))
-    write_segments(fresh, [("a.wav", 0.0, 0.1, "loud")])
-    result = measure_bundle(path, fresh, "segment_error")
-    check_shape(result, ["segment_error"])
-    counted = values_of(result, "segment_error")
-    assert counted["0"][1] == pytest.approx(0.1) and counted["1"] is None
-    assert result["no_denominator"] == {"segment_error": 1}
+    if form == "segments":
+        path, _ = segment_bundle(tmp_path)
+        used, metric = tmp_path / "sounds", "segment_error"
+    else:
+        dataset = pair_dataset(tmp_path)
+        path = tmp_path / "bundle"
+        make_bundle(path, gain_spec(), dataset,
+                    gain_weights(tmp_path / "w.pt"), form="audio")
+        used, metric = tmp_path / "pairs", "si_sdr"
+    with pytest.raises(ValueError, match="まだ評価で測れません.*クラス、値、"):
+        measure_bundle(path, used, metric)
+
+    # 答えの並びとして渡しても測れない
+    frame = pd.DataFrame({"y": [1.0]})
+    with pytest.raises(ValueError, match=f"{metric} は、まだ評価で測れません"):
+        measure_answers(frame, [1.0], metric, "y")
 
 
 def test_reading_options(tmp_path: Path) -> None:

@@ -6,35 +6,33 @@
 その引数にそのまま渡せる. 後から足したモデルも同じデータで測り, 同じ件
 どうしで差を数えられるように, 識別子は外す件を外す前の並びから決める
 """
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Optional, Sequence, Union
 
 import numpy as np
 import pandas as pd
-from ml_eda import (
-    LEARNED_SPLITS, SEGMENTS_COLUMN, STEPS, Data, row_digests
-)
+from ml_eda import STEPS, Data, row_digests
 
 from ml_inference.baseline import current_from_baseline
 from ml_inference.bundle import Bundle, load_bundle
+from ml_inference.class_labels import (
+    check_truth_labels, class_names, label_names, matched_names, number_name,
+    require_known
+)
 from ml_inference.decision import group_key
 from ml_inference.evaluation import (
-    EvaluationRows, evaluation_rows, is_dated, item_groups, item_ids,
-    item_times, needed_column, read_times
+    EvaluationRows, evaluation_rows, is_dated, item_groups,
+    item_ids, item_times, needed_column, read_times, through_loader, zero_led
 )
-from ml_inference.learned import (
-    learned_rows, read_learned, read_learned_columns
-)
+from ml_inference.learned_types import learned_marks
 from ml_inference.predict import (
-    OK, PREPROCESSED, TABLE_KINDS, lead_step, load_source,
-    predict, shaped_source
+    OK, PREPROCESSED, lead_step, load_source, predict, shaped_source
 )
 from ml_inference.scores import item_scores, text_errors
 from ml_inference.shaped import shape_steps
-from ml_inference.truth import (
-    INPUT_MARK, TRUTH_METRICS, is_blank, truth_items
-)
+from ml_inference.truth import is_blank
 
 # 評価で測れる指標. 種類 (クラス, 値, 文) ごとの, 1 件ごとに分子と分母に
 # 分けられるもの (名前は ML-Quest の指標の名前. precision と recall は
@@ -47,7 +45,7 @@ TEXT_METRICS = ("cer",)
 FORM_METRICS = {
     "class": CLASS_METRICS, "value": VALUE_METRICS,
     "distribution": VALUE_METRICS, "position": VALUE_METRICS,
-    **{form: (metric,) for form, metric in TRUTH_METRICS.items()},
+    "text": TEXT_METRICS,
 }
 
 # 陽性のクラスが要る指標
@@ -64,8 +62,9 @@ WHOLE_METRICS = {
     "fid": (), "column_distance": (), "silhouette": (), "qini": (),
 }
 
-# 学習のときに目的変数の値を書き換え, クラスの名前を変える表の手順
-LABEL_STEPS = ("condition", "cast", "normalize_text", "label_encode")
+# 正解を, モデルの見る長さや音の細かさにそろえてから比べる指標. そろえ方を
+# モデルに依らずに決めないと公平に比べられないので, まだ測らない
+LATER_METRICS = ("segment_error", "si_sdr")
 
 # 評価のデータの行の位置を, 前処理の間だけ運ぶ列の名前
 PLACE = "__evaluation_place"
@@ -114,14 +113,19 @@ def checked_metrics(
             continue
 
         # 分けられない指標は理由と代わり, 他は測れる指標の一覧
-        whole = name in WHOLE_METRICS
+        if name in WHOLE_METRICS:
+            reason = (
+                f"{name} は全ての件をまとめて求める指標で、1 件ごとの数に分け"
+                "られないので、評価では測れません。"
+            )
+        elif name in LATER_METRICS:
+            reason = f"{name} は、まだ評価で測れません。"
+        else:
+            reason = f"この評価では {name} を測れません。"
         instead = [other for other in WHOLE_METRICS.get(name, ())
                    if other in choices] or list(choices)
         raise ValueError(
-            (f"{name} は全ての件をまとめて求める指標で、1 件ごとの数に分け"
-             "られないので、評価では測れません。" if whole else
-             f"この評価では {name} を測れません。")
-            + f"代わりに {'、'.join(instead)} を選んでください。"
+            f"{reason}代わりに {'、'.join(instead)} を選んでください。"
         )
     needing = [name for name in names if name in POSITIVE_METRICS]
     if needing and is_blank(positive):
@@ -161,8 +165,8 @@ def measurable_metrics(bundle: Bundle) -> tuple[str, ...]:
     )
     if special or bundle.form not in FORM_METRICS:
         raise ValueError(
-            "この種類の推論パッケージは、まだ評価で測れません。推論した結果の"
-            "予測を答えの並びとして渡すと測れます。"
+            "この種類の推論パッケージは、まだ評価で測れません。測れるのは、"
+            "クラス、値、文を予測する推論パッケージです。"
         )
     choices = FORM_METRICS[bundle.form]
 
@@ -215,6 +219,71 @@ def file_places(loaded: Data, frame: pd.DataFrame) -> np.ndarray:
         raise ValueError(UNMATCHED)
 
     return places
+
+
+def timed_source(
+    bundle: Bundle, loaded: Data, places: np.ndarray, options: dict
+) -> tuple[Data, np.ndarray]:
+    """
+    時系列の推論パッケージに渡す行を, 学習のときと同じく時刻の順にする関数
+
+    場所を渡すと読み込みが並べ替えるが, 表は渡した順のままなので, 行の順で
+    値をずらす手順 (lag) が違う行の値を使ってしまう
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    loaded: Data
+        表を整える前のデータ
+    places: np.ndarray
+        loaded の行ごとの, 評価のデータの行の位置
+    options: dict
+        評価のデータの読み込みの設定
+
+    Returns
+    ----------
+    timed: tuple[Data, np.ndarray]
+        時刻の順のデータと, その行ごとの評価のデータの行の位置
+
+    Raises
+    ----------
+    ValueError
+        行の順で値をずらすのに, 時刻の列が分からない場合
+    """
+    # 読み込みが並べ替えたものと, 時刻の順で学習していないものはそのまま
+    if bundle.kind != "timeseries" or "time" in loaded.roles or (
+        loaded.source.get(PREPROCESSED) is True
+    ):
+        return loaded, places
+
+    # 選んだ時刻の列, 読み込みの推定, 1 つだけの日時の列の順に探す
+    frame = loaded.frame
+    recorded = bundle.dataset.info.get("source") or {}
+    merged = {**(recorded.get("options") or {}), **options}
+    name = merged.get("time_column")
+    if name not in frame.columns:
+        dated = [other for other in frame.columns if is_dated(frame[other])]
+        name = through_loader(frame, {}).roles.get("time") if dated else None
+        if name is None and len(dated) == 1:
+            name = dated[0]
+    if name is not None:
+        order = read_times(frame[name]).sort_values(
+            kind="stable"
+        ).index.to_numpy()
+        timed = replace(
+            loaded, frame=frame.iloc[order].reset_index(drop=True)
+        )
+        return timed, places[order]
+    if any(spec["op"] == "lag" and not spec.get("time")
+           for spec in bundle.dataset.recipe.get("steps", [])):
+        raise ValueError(
+            "この推論パッケージは前の行の値を使って予測しますが、評価のデータ"
+            "の時刻の列が分からないので、行を時刻の順に並べられません。時刻の"
+            "列 (options の time_column) を選んでください。"
+        )
+
+    return loaded, places
 
 
 def shaped_places(
@@ -334,129 +403,6 @@ def target_places(
     targets[moved.index.to_numpy()] = moved[PLACE].to_numpy(dtype=np.int64)
 
     return targets
-
-
-def learned_marks(
-    bundle: Bundle, data: Data, table: pd.DataFrame
-) -> Optional[np.ndarray]:
-    """
-    予測の表の行ごとに, 学習に使った件かを返す関数
-
-    Parameters
-    ----------
-    bundle: Bundle
-        推論パッケージ
-    data: Data
-        予測したデータ
-    table: pd.DataFrame
-        predict の表
-
-    Returns
-    ----------
-    marks: Optional[np.ndarray]
-        行ごとの真偽値 (照らし合わせられなければ None)
-    """
-    # 書き出した分割は名前で分かる (前処理の後の値なので, 元の行の指紋と
-    # は比べられない)
-    if data.source.get(PREPROCESSED) is True:
-        marks = np.full(
-            len(table), data.source.get("split") in LEARNED_SPLITS
-        )
-        return marks
-
-    # 渡したデータに元からある learned の列は, 照らし合わせの結果ではない
-    if "learned" not in table.columns or (
-        "learned" in data.frame.columns
-        and f"learned{INPUT_MARK}" not in table.columns
-    ):
-        return None
-    marks = np.array(
-        [not is_blank(value) for value in table["learned"]], dtype=bool
-    )
-    columns = read_learned_columns(bundle.dataset.path)
-    if columns is None or data.kind not in TABLE_KINDS:
-        return marks
-
-    # 日時を文字のまま持つ表は, 学習のときの読み込みと同じく日時に変えても
-    # 比べる (指紋は書き方の違いで一致しなくなるため)
-    dated = {
-        name: read_times(data.frame[name]) for name in columns
-        if not pd.api.types.is_datetime64_any_dtype(data.frame[name])
-        and is_dated(data.frame[name])
-    }
-    if dated:
-        found = learned_rows(
-            read_learned(bundle.dataset.path), data.frame.assign(**dated),
-            columns
-        )
-        marks |= np.array([bool(name) for name in found], dtype=bool)
-
-    return marks
-
-
-def trained_labels(bundle: Bundle, values: pd.Series) -> pd.Series:
-    """
-    正解の列に, 学習のときにクラスの名前を変えた手順をかける関数
-
-    Parameters
-    ----------
-    bundle: Bundle
-        分類の推論パッケージ
-    values: pd.Series
-        前処理の前の正解の列
-
-    Returns
-    ----------
-    labels: pd.Series
-        クラスの名前と比べられる値 (条件で 2 つに分けた目的変数なら,
-        分けた後の値)
-    """
-    # 目的変数を書き換える手順だけを順に
-    target = bundle.dataset.target
-    frame = pd.DataFrame({target: values})
-    for spec in bundle.dataset.recipe.get("steps", []):
-        state = spec.get("state") or {}
-        names = [spec.get("column")] if spec["op"] == "condition" else (
-            state.get("columns") or []
-        )
-        if spec["op"] not in LABEL_STEPS or target not in names:
-            continue
-        params = {key: value for key, value in spec.items()
-                  if key not in ("op", "state")}
-        if "columns" in params:
-            params["columns"] = [target]
-        made = STEPS[spec["op"]].apply(
-            frame, params, {**state, "columns": [target]}
-        )
-        # 型を文字に変える手順は欠損も文字にするので, 欠損に戻す (欠損かで
-        # 分ける条件の手順は, 欠損の行にも答えがある)
-        if spec["op"] != "condition":
-            made = made.astype(object).where(frame.notna(), None)
-        frame = made
-    labels = frame[target]
-
-    return labels
-
-
-def label_names(values: Any) -> np.ndarray:
-    """
-    クラスの値を, 比べられる名前にする関数
-
-    Parameters
-    ----------
-    values: Any
-        値の並び
-
-    Returns
-    ----------
-    names: np.ndarray
-        名前の文字 (整数の小数は整数の文字. 空の値は None) の配列
-    """
-    names = np.empty(len(values), dtype=object)
-    names[:] = [None if is_blank(value) else group_key(value)
-                for value in values]
-
-    return names
 
 
 def number_values(values: Any, what: str) -> np.ndarray:
@@ -589,42 +535,6 @@ def value_pairs(
     return pairs
 
 
-def require_known(
-    labels: np.ndarray, classes: Sequence[str], what: str, other: str
-) -> None:
-    """
-    クラスの名前が 1 つも合わない (別の書き方の列を比べている) ときに止める
-    関数
-
-    Parameters
-    ----------
-    labels: np.ndarray
-        名前の並び (空の値は None)
-    classes: Sequence[str]
-        比べる相手の名前
-    what: str
-        エラーの文に出す, labels の呼び方
-    other: str
-        エラーの文に出す, classes の呼び方
-
-    Returns
-    ----------
-    None
-
-    Raises
-    ----------
-    ValueError
-        名前があるのに, 1 つも相手に無い場合
-    """
-    found = list(dict.fromkeys(name for name in labels if name is not None))
-    if found and not set(found) & set(classes):
-        raise ValueError(
-            f"{what} ({'、'.join(found[:3])} など) が、{other} "
-            f"({'、'.join(list(classes)[:3])} など) のどれとも合いません。"
-            "同じ書き方の列を選んでください。"
-        )
-
-
 def positive_name(
     names: list[str], positive: Any, classes: Sequence[str]
 ) -> Optional[str]:
@@ -654,6 +564,10 @@ def positive_name(
         return None
     name = group_key(positive)
     if name not in classes:
+        same = [other for other in classes
+                if number_name(other) == number_name(name) is not None]
+        name = same[0] if len(same) == 1 else name
+    if name not in classes:
         raise ValueError(
             f"陽性のクラス {name} がありません。{'、'.join(classes[:5])}"
             f"{' など' if len(classes) > 5 else ''}から選んでください。"
@@ -662,53 +576,102 @@ def positive_name(
     return name
 
 
-def truth_values(
-    rows: EvaluationRows, data: Data, places: np.ndarray, target: str
+def truth_column(
+    bundle: Bundle, rows: EvaluationRows, name: str, split: bool
 ) -> pd.Series:
     """
-    評価のデータの行ごとの, 正解の値を返す関数
-
-    Parameters
-    ----------
-    rows: EvaluationRows
-        評価のデータ
-    data: Data
-        予測したデータ
-    places: np.ndarray
-        data の行ごとの, 評価のデータの行の位置
-    target: str
-        正解の列
-
-    Returns
-    ----------
-    values: pd.Series
-        正解の値. 評価のデータに列が無く, 推論パッケージの読み込みの設定が
-        作る列なら, 作った列の値
-    """
-    if target in rows.frame.columns or target not in data.frame.columns:
-        values = needed_column(rows.frame, target, "正解")
-        return values
-    inside = places >= 0
-    values = pd.Series([None] * len(rows.frame), dtype=object)
-    values.iloc[places[inside]] = data.frame[target][inside].to_numpy(
-        dtype=object
-    )
-
-    return values
-
-
-def column_counts(
-    bundle: Bundle, rows: EvaluationRows, data: Data, places: np.ndarray,
-    table: pd.DataFrame, names: list[str], target: Optional[str],
-    positive: Any
-) -> dict:
-    """
-    クラスか値の予測を正解と比べ, 件ごとの状態と数を返す関数
+    評価のデータに書いてある正解の値を返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        クラスか値の推論パッケージ
+        推論パッケージ
+    rows: EvaluationRows
+        評価のデータ
+    name: str
+        正解の列
+    split: bool
+        書き出した分割か
+
+    Returns
+    ----------
+    values: pd.Series
+        書いてある値. 書き出した分割は前処理の後の値なので, クラスの番号は
+        前処理の前の名前に戻す
+
+    Raises
+    ----------
+    ValueError
+        列が無い場合
+    """
+    if name not in rows.frame.columns and bundle.form == "class":
+        # 画像のフォルダに置いた表は読まないので, 列は足せない
+        way = "を入れた列を足して" if rows.unit == "行" else (
+            "のフォルダに分けて置いて"
+        )
+        raise ValueError(
+            f"評価のデータに正解の列 {name} がありません。この推論パッケージは "
+            f"{'、'.join(class_names(bundle)[:5])} のどれかを答えるので、"
+            f"同じ名前{way}ください。"
+        )
+    values = needed_column(rows, name, "正解")
+    if split and bundle.form == "class":
+        known = dict(zip(bundle.classes, class_names(bundle)))
+        values = pd.Series(
+            [known.get(label) for label in label_names(values)], dtype=object
+        )
+
+    return values
+
+
+def text_counts(
+    truth: pd.Series, guess: list[str], typed: bool
+) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """
+    文の指標の, 1 件ごとの分子と分母を求める関数
+
+    Parameters
+    ----------
+    truth: pd.Series
+        正解の文
+    guess: list[str]
+        予測した文
+    typed: bool
+        正解が数として渡されたか
+
+    Returns
+    ----------
+    pairs: dict[str, tuple[np.ndarray, np.ndarray]]
+        cer の分子 (誤った文字の数) と分母 (正解の文字の数)
+
+    Raises
+    ----------
+    ValueError
+        正解が数になっていて, 先頭の 0 が落ちたかを決められない場合
+    """
+    if typed and any(map(zero_led, guess)):
+        raise ValueError(
+            "正解の列が数として読まれているので、0 で始まる答えと比べられま"
+            "せん。正解の列を文字のまま持つ表か、CSV のファイルを渡して"
+            "ください。"
+        )
+    pairs = {"cer": text_errors(guess, list(truth))}
+
+    return pairs
+
+
+def bundle_counts(
+    bundle: Bundle, rows: EvaluationRows, data: Data, places: np.ndarray,
+    table: pd.DataFrame, names: list[str], target: Optional[str],
+    positive: Any, same: bool
+) -> dict:
+    """
+    推論パッケージの予測を正解と比べ, 件ごとの状態と数を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
     rows: EvaluationRows
         評価のデータ
     data: Data
@@ -723,13 +686,16 @@ def column_counts(
         正解の列 (None なら推論パッケージの目的変数)
     positive: Any
         陽性のクラス
+    same: bool
+        学習のデータと同じ形式のファイルか
 
     Returns
     ----------
     counts: dict
         評価のデータの行ごとの真偽値 ok (予測できたか), has (正解が
-        あるか), learned (学習に使った件か. 照らし合わせられなければ
-        None) と, 比べる件だけの pairs (指標の名前から分子と分母)
+        あるか), learned (学習に使った件か) と, checked (照らし合わせられ
+        たか), 比べる件だけの pairs (指標の名前から分子と分母), unknown
+        (答えに無いクラスが正解だった件の名前)
 
     Raises
     ----------
@@ -747,39 +713,60 @@ def column_counts(
         )
     lines = np.full(count, -1, dtype=np.int64)
     lines[aims[inside]] = np.flatnonzero(inside)
-    predicted = (table["status"] == OK).to_numpy()
-    ok = (lines >= 0) & predicted[lines]
-    marks = learned_marks(bundle, data, table)
-    learned = None if marks is None else (lines >= 0) & marks[lines]
+    ok = (lines >= 0) & (table["status"] == OK).to_numpy()[lines]
 
-    # 正解 (分類はクラスの名前, 値は元の単位)
-    targets = [target] if target is not None else bundle.targets
-    if not targets:
-        raise ValueError("正解の列 (target) を選んでください。")
-    columns = [truth_values(rows, data, places, name) for name in targets]
-    fresh = ok if learned is None else ok & ~learned
-    if bundle.form == "class":
-        raw = columns[0] if data.source.get(PREPROCESSED) is True else (
-            trained_labels(bundle, columns[0])
+    # 学習に使った件 (埋めた行には書かれた文字が無い)
+    texts = rows.texts.reindex(places).reset_index(drop=True)
+    marks, checked = learned_marks(bundle, data, table, texts, same)
+    learned = (lines >= 0) & marks[lines]
+    counts = {"ok": ok, "learned": learned, "checked": checked,
+              "unknown": []}
+
+    # 正解は評価のデータに書いてある値. 予測を同じ書き方と単位にして比べる
+    targets = bundle.targets if target is None else [target]
+    if not targets or not set(targets) <= set(bundle.targets):
+        raise ValueError(
+            f"{target} は、この推論パッケージの目的変数ではありません。正解の"
+            f"列は {'、'.join(bundle.targets)} から選んでください。評価の"
+            "データで名前が違う場合は、列の名前をそろえてください。"
         )
-        truth = label_names(raw)
-        classes = bundle.classes
+    split = data.source.get(PREPROCESSED) is True
+    columns = [truth_column(bundle, rows, name, split) for name in targets]
+    if bundle.form == "class":
+        classes = class_names(bundle)
+        truth = matched_names(columns[0], classes)
+        if not split:
+            check_truth_labels(bundle, rows.frame[targets[0]], truth, classes)
         require_known(truth, classes, f"正解の列 {targets[0]} の値",
                       "推論パッケージのクラス")
         chosen = positive_name(names, positive, classes)
         has = np.array([name is not None for name in truth], dtype=bool)
-        kept = fresh & has
+        kept = ok & has & ~learned
         part = table.iloc[lines[kept]]
-        chance = part[[f"p:{name}" for name in classes]].to_numpy(
+        codes = pd.Index(classes).get_indexer(truth[kept])
+        chance = part[[f"p:{name}" for name in bundle.classes]].to_numpy(
             dtype=np.float64
         )
-        codes = pd.Index(classes).get_indexer(truth[kept])
         chance = np.where(
             codes >= 0, chance[np.arange(len(part)), codes], 0.0
         )
-        pairs = class_pairs(
-            names, truth[kept], part["prediction"].to_numpy(dtype=object),
-            chance, chosen
+        renamed = dict(zip(bundle.classes, classes))
+        guess = np.array([renamed[name] for name in part["prediction"]],
+                         dtype=object)
+        counts["pairs"] = class_pairs(names, truth[kept], guess, chance,
+                                      chosen)
+        counts["unknown"] = truth[kept][codes < 0].tolist()
+    elif bundle.form == "text":
+        words = rows.words(targets[0])
+        has = words.notna().to_numpy()
+        kept = ok & has & ~learned
+
+        # 予測の文は欠損だけを空の文にし, 空白は残す
+        guess = ["" if is_blank(value) and not isinstance(value, str)
+                 else str(value)
+                 for value in table["prediction"].iloc[lines[kept]]]
+        counts["pairs"] = text_counts(
+            words[kept], guess, rows.lost_zeros(targets[0])
         )
     else:
         truth = np.column_stack([
@@ -787,64 +774,12 @@ def column_counts(
             for values, name in zip(columns, targets)
         ])
         has = ~np.isnan(truth).any(axis=1)
-        kept = fresh & has
+        kept = ok & has & ~learned
         many = [f"prediction:{name}" for name in targets]
         found = many if many[0] in table.columns else ["prediction"]
         guess = table[found].iloc[lines[kept]].to_numpy(dtype=np.float64)
-        pairs = value_pairs(names, truth[kept], guess)
-    counts = {"ok": ok, "has": has, "learned": learned, "pairs": pairs}
-
-    return counts
-
-
-def truth_counts(
-    bundle: Bundle, data: Data, table: pd.DataFrame, target: Optional[str]
-) -> dict:
-    """
-    文, 時間の区間, 音声の予測を正解と比べ, 件ごとの状態と数を返す関数
-
-    Parameters
-    ----------
-    bundle: Bundle
-        出力の形が text, segments, audio のどれかの推論パッケージ
-    data: Data
-        予測したデータ
-    table: pd.DataFrame
-        predict の表
-    target: Optional[str]
-        正解の列 (None なら推論パッケージの目的変数)
-
-    Returns
-    ----------
-    counts: dict
-        column_counts と同じ形
-
-    Raises
-    ----------
-    ValueError
-        正解と比べられない場合
-    """
-    # 正解の列は, 学習のときの手順が読む列だけ
-    own = SEGMENTS_COLUMN if bundle.form == "segments" else (
-        bundle.dataset.target
-    )
-    if target not in (None, own):
-        raise ValueError(
-            f"この推論パッケージの正解は列 {own} から読みます。評価のデータの"
-            "列の名前をそろえてください。"
-        )
-
-    # 照らし合わせの結果でない learned の列は使わない
-    if learned_marks(bundle, data, table) is None:
-        table = table.drop(columns="learned", errors="ignore")
-    found = truth_items(bundle, table, data)
-    if found["reason"] is not None:
-        raise ValueError(found["reason"])
-    counts = {
-        "ok": found["ok"], "has": found["has"], "learned": found["learned"],
-        "pairs": {TRUTH_METRICS[bundle.form]: (found["errors"],
-                                               found["totals"])},
-    }
+        counts["pairs"] = value_pairs(names, truth[kept], guess)
+    counts["has"] = has
 
     return counts
 
@@ -862,7 +797,7 @@ def gathered(
     keys: list[dict]
         行ごとの id, groups, at
     counts: dict
-        column_counts の結果
+        bundle_counts の結果
 
     Returns
     ----------
@@ -871,31 +806,24 @@ def gathered(
     """
     # 数えなかった理由は, 予測できない, 正解が無い, 学習に使ったの順に 1 つ
     ok, has, learned = counts["ok"], counts["has"], counts["learned"]
-    used = np.zeros(len(ok), dtype=bool) if learned is None else (
-        ok & has & learned
-    )
     left_out = {
         "failed": int((~ok).sum()), "unlabeled": int((ok & ~has).sum()),
-        "learned": int(used.sum()),
+        "learned": int((ok & has & learned).sum()),
     }
-
-    # 分母が 0 で分子だけがある件は, 分子と分母の組で渡せないので空にして
-    # 数だけ残す
-    items = []
-    lost = {name: 0 for name in counts["pairs"]}
-    for order, place in enumerate(np.flatnonzero(ok & has & ~used)):
-        values: dict[str, Optional[list[float]]] = {}
-        for name, (tops, unders) in counts["pairs"].items():
-            top, under = float(tops[order]), float(unders[order])
-            values[name] = [top, under]
-            if under == 0 and top != 0:
-                values[name] = None
-                lost[name] += 1
-        items.append({**keys[place], "values": values})
+    items = [
+        {**keys[place], "values": {
+            name: [float(tops[order]), float(unders[order])]
+            for name, (tops, unders) in counts["pairs"].items()
+        }}
+        for order, place in enumerate(np.flatnonzero(ok & has & ~learned))
+    ]
+    unknown = counts["unknown"]
     result = {
         "items": items, "left_out": left_out, "unit": rows.unit,
-        "data_version": rows.version, "learned_checked": learned is not None,
-        "no_denominator": lost,
+        "data_version": rows.version, "learned_checked": counts["checked"],
+        "unknown_classes": None if unknown is None else dict(
+            Counter(unknown).most_common()
+        ),
     }
 
     return result
@@ -927,9 +855,8 @@ def item_keys(
     keys = [
         {"id": name, "groups": groups, "at": at}
         for name, groups, at in zip(
-            item_ids(rows.frame, id_column),
-            item_groups(rows.frame, group_column),
-            item_times(rows.frame, time_column)
+            item_ids(rows, id_column), item_groups(rows, group_column),
+            item_times(rows, time_column)
         )
     ]
 
@@ -959,14 +886,14 @@ def measure_bundle(
         評価のデータ. infer の source と同じものを渡せる
     metrics: Union[str, Sequence[str]]
         指標の名前の並び. 分類は accuracy, loss (cross-entropy),
-        precision, recall, 値は mae, rmse, 文は cer, 時間の区間は
-        segment_error, 音声は si_sdr
+        precision, recall, 値は mae, rmse, 文は cer
     options: Optional[dict] = None
         評価のデータの読み込みの設定 (推論パッケージの設定に上書きする)
     target: Optional[str] = None
-        正解の列. 省くと推論パッケージの目的変数. 値は前処理の前の単位で
-        比べる (標準化や対数をかけて学習した推論パッケージも, 予測を元の
-        単位に戻してから比べる)
+        正解の列. 推論パッケージの目的変数の 1 つで, 省くと全ての目的変数.
+        書いてある値をそのまま正解にし, 予測のほうを正解の単位や書き方に
+        戻して比べる. 数を 2 つに分けて学習した推論パッケージなら, 分けた
+        後の名前を入れておく
     id_column: Union[str, Sequence[str], None] = None
         件の識別子の列 (複数なら値をつなぐ). 省くと評価のデータの中の位置
         (0 から). 時刻の順に並べ替えて読む推論パッケージでも, ファイルに
@@ -996,15 +923,19 @@ def measure_bundle(
         - data_version: 評価のデータの中身の印. 置き場所やファイルの形式を
           変えても同じで, 値か行の順が変わると変わる
         - learned_checked: 学習に使った件かを照らし合わせられたか. 偽なら
-          left_out の learned が 0 でも, 学習に使った件が混ざりうる
-        - no_denominator: 指標ごとの, 分母が 0 で分子だけがあるので values
-          を None にした件の数 (正解の区間が無い音声に区間を付けた件など)
+          left_out の learned が 0 でも, 学習に使った件が混ざりうる (指紋の
+          無い推論パッケージと, 日付の書き方や番号の先頭の 0 が分からず,
+          学習のときの値に戻せない場合)
+        - unknown_classes: 推論パッケージの答えに無いクラスが正解だった件の
+          数 (正解の名前から件数への辞書). 外れとして数えている. 学習に無い
+          クラスのほか, No と「no 」のような書き方の違いもここに出る
 
     Raises
     ----------
     ValueError
         測れない指標か推論パッケージの場合, 正解の列が無いか予測と書き方が
-        合わない場合, 識別子が空か重なる場合, 行の対応を決められない場合
+        合わない場合, 識別子が空か重なる場合, 行の対応か時刻の順を決められ
+        ない場合
     """
     # 指標の確認
     if not isinstance(bundle, Bundle):
@@ -1018,15 +949,18 @@ def measure_bundle(
     places = file_places(loaded, rows.frame) if (
         isinstance(source, (str, Path))
     ) else np.arange(len(rows.frame))
+    loaded, places = timed_source(bundle, loaded, places, options or {})
     data, places = shaped_places(bundle, loaded, places, len(rows.frame))
 
     # 予測を正解と比べる
+    recorded = bundle.dataset.info.get("source") or {}
+    same = recorded.get("loader") is not None and (
+        loaded.source.get("loader") == recorded["loader"]
+    )
     table = predict(bundle, data, batch_size=batch_size, device=device)
-    counts = truth_counts(bundle, data, table, target) if (
-        bundle.form in TRUTH_METRICS
-    ) else column_counts(bundle, rows, data, places, table, names, target,
-                         positive)
-    result = gathered(rows, keys, counts)
+    result = gathered(rows, keys, bundle_counts(
+        bundle, rows, data, places, table, names, target, positive, same
+    ))
 
     return result
 
@@ -1071,8 +1005,8 @@ def chance_table(answers: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
 
 
 def class_answers(
-    names: list[str], truth: np.ndarray, answers: Any, positive: Any
-) -> tuple[np.ndarray, dict]:
+    names: list[str], values: pd.Series, answers: Any, positive: Any
+) -> dict:
     """
     クラスの答えを正解と比べる関数
 
@@ -1080,8 +1014,8 @@ def class_answers(
     ----------
     names: list[str]
         指標の名前
-    truth: np.ndarray
-        正解のクラスの名前 (空の値は None)
+    values: pd.Series
+        正解の列 (書いてある値)
     answers: Any
         クラスの値の並びか, クラスごとの確率の表
     positive: Any
@@ -1089,8 +1023,10 @@ def class_answers(
 
     Returns
     ----------
-    found: tuple[np.ndarray, dict]
-        行ごとの答えがあるかと, 答えも正解もある件の pairs
+    counts: dict
+        行ごとの真偽値 ok (答えがあるか), has (正解があるか) と, 答えも正解
+        もある件の pairs, unknown (確率の表に無いクラスが正解だった件の
+        名前. 答えの並びでは, ありうる答えが分からないので None)
 
     Raises
     ----------
@@ -1098,56 +1034,62 @@ def class_answers(
         loss を測るのに確率が無い場合と, 正解と書き方が合わない場合
     """
     # 確率の表は, 最も大きいクラスを答えにする
-    chance = None
     if isinstance(answers, pd.DataFrame):
         classes, table = chance_table(answers)
         ok = ~np.isnan(table).any(axis=1)
         guess = np.full(len(table), None, dtype=object)
         guess[ok] = classes[table[ok].argmax(axis=1)]
-        codes = pd.Index(classes).get_indexer(truth)
-        chance = np.where(
-            codes >= 0, table[np.arange(len(table)), codes], 0.0
-        )
     elif "loss" in names:
         raise ValueError(
             "loss を測るには、答えをクラスごとの確率の表で渡してください。"
             "答えがクラスだけなら accuracy を選んでください。"
         )
     else:
+        table = None
         guess = label_names(answers)
-        classes = guess
         ok = np.array([name is not None for name in guess], dtype=bool)
-    has = np.array([name is not None for name in truth], dtype=bool)
-    known = [name for name in dict.fromkeys([*truth, *classes])
-             if name is not None]
-    if has.any():
-        require_known(classes, list(dict.fromkeys(truth[has])), "答えの値",
-                      "正解の値")
-    chosen = positive_name(names, positive, known)
-    kept = ok & has
-    pairs = class_pairs(
-        names, truth[kept], guess[kept],
-        None if chance is None else chance[kept], chosen
-    )
-    found = (ok, pairs)
+        classes = np.array(list(dict.fromkeys(guess[ok])), dtype=object)
 
-    return found
+    # 正解と答えの, 数の書き方の違いだけを合わせる
+    truth = matched_names(values, classes)
+    has = np.array([name is not None for name in truth], dtype=bool)
+    require_known(truth, classes, "正解の値", "答えの値")
+    chosen = positive_name(names, positive, list(dict.fromkeys(
+        [*truth[has], *classes]
+    )))
+    kept = ok & has
+    chance, unknown = None, None
+    if table is not None:
+        codes = pd.Index(classes).get_indexer(truth[kept])
+        chance = np.where(
+            codes >= 0, table[kept][np.arange(len(codes)), codes], 0.0
+        )
+        unknown = truth[kept][codes < 0].tolist()
+    counts = {
+        "ok": ok, "has": has, "unknown": unknown,
+        "pairs": class_pairs(names, truth[kept], guess[kept], chance,
+                             chosen),
+    }
+
+    return counts
 
 
 def answer_values(
-    frame: pd.DataFrame, answers: Any, target: str
+    rows: EvaluationRows, answers: Any, target: str, words: bool
 ) -> Union[pd.Series, pd.DataFrame]:
     """
     渡された答えを, 評価のデータの行と同じ並びの値にする関数
 
     Parameters
     ----------
-    frame: pd.DataFrame
-        評価のデータの表
+    rows: EvaluationRows
+        評価のデータ
     answers: Any
         measure_answers の answers
     target: str
         正解の列
+    words: bool
+        文の答えか (列に書かれている文字のまま使う)
 
     Returns
     ----------
@@ -1161,17 +1103,17 @@ def answer_values(
     """
     # 列の名前か, 今のやり方の決まり
     if isinstance(answers, str):
-        values = needed_column(frame, answers, "答え")
-        return values
+        values = needed_column(rows, answers, "答え")
+        return rows.words(answers) if words else values
     if isinstance(answers, dict):
-        values = current_from_baseline(frame, answers, target)
+        values = current_from_baseline(rows.frame, answers, target)
         return values
 
     # 行と同じ数の並びか表
-    if len(answers) != len(frame):
+    if len(answers) != len(rows.frame):
         raise ValueError(
             f"答えの数 ({len(answers):,}) が、評価のデータの行の数 "
-            f"({len(frame):,}) と違います。"
+            f"({len(rows.frame):,}) と違います。"
         )
     values = answers.reset_index(drop=True) if (
         isinstance(answers, pd.DataFrame)
@@ -1211,7 +1153,7 @@ def measure_answers(
         指標の名前の並び. accuracy, loss, precision, recall か, mae, rmse
         か, cer (種類の違う指標は一緒に測れない)
     target: str
-        正解の列
+        正解の列 (書いてある値をそのまま正解にする)
     options: Optional[dict] = None
         評価のデータの読み込みの設定
     id_column: Union[str, Sequence[str], None] = None
@@ -1227,7 +1169,9 @@ def measure_answers(
     ----------
     result: dict
         measure_bundle と同じ形. 学習に使った件は無いので, left_out の
-        learned は 0 で, learned_checked は真
+        learned は 0 で, learned_checked は真. unknown_classes は確率の表に
+        無いクラスが正解だった件の数で, 答えの並びでは, ありうる答えが分から
+        ないので None
 
     Raises
     ----------
@@ -1249,8 +1193,8 @@ def measure_answers(
     # 評価のデータの並びと答え
     rows = evaluation_rows(source, options)
     keys = item_keys(rows, id_column, group_column, time_column)
-    column = needed_column(rows.frame, target, "正解")
-    values = answer_values(rows.frame, answers, target)
+    column = needed_column(rows, target, "正解")
+    values = answer_values(rows, answers, target, kind == TEXT_METRICS)
     if isinstance(values, pd.DataFrame) and kind != CLASS_METRICS:
         raise ValueError(
             "表で渡せる答えは、クラスごとの確率だけです。値と文は、答えの"
@@ -1259,27 +1203,26 @@ def measure_answers(
 
     # 種類ごとの, 正解との比べ方
     if kind == CLASS_METRICS:
-        truth = label_names(column)
-        has = np.array([name is not None for name in truth], dtype=bool)
-        ok, pairs = class_answers(names, truth, values, positive)
+        counts = class_answers(names, column, values, positive)
     elif kind == VALUE_METRICS:
         known = number_values(column, f"正解の列 {target}")
         guess = number_values(values, "答え")
         ok, has = ~np.isnan(guess), ~np.isnan(known)
         kept = ok & has
-        pairs = value_pairs(names, known[kept][:, None],
-                            guess[kept][:, None])
+        counts = {"ok": ok, "has": has, "unknown": [], "pairs": value_pairs(
+            names, known[kept][:, None], guess[kept][:, None]
+        )}
     else:
-        ok = values.notna().to_numpy()
-        has = np.array([not is_blank(value) for value in column], dtype=bool)
+        truth = rows.words(target)
+        ok, has = values.notna().to_numpy(), truth.notna().to_numpy()
         kept = ok & has
-        pairs = {"cer": text_errors(
-            [str(value) for value in values[kept]],
-            [str(value) for value in column[kept]]
+        counts = {"ok": ok, "has": has, "unknown": [], "pairs": text_counts(
+            truth[kept], [group_key(value) for value in values[kept]],
+            rows.lost_zeros(target)
         )}
     result = gathered(rows, keys, {
-        "ok": ok, "has": has, "learned": np.zeros(len(ok), dtype=bool),
-        "pairs": pairs,
+        **counts, "learned": np.zeros(len(rows.frame), dtype=bool),
+        "checked": True,
     })
 
     return result

@@ -535,97 +535,6 @@ def audio_scores(
     return found
 
 
-def truth_items(
-    bundle: Bundle, prediction: pd.DataFrame, source: Any = None,
-    options: Optional[dict] = None
-) -> dict:
-    """
-    文, 時間の区間, 音声の予測を渡したデータの正解と比べ, 1 件ごとの分子と
-    分母を返す関数
-
-    truth_metric (全体の値) と, 評価のデータでの測定 (measure_bundle) が,
-    同じ計算を使うため
-
-    Parameters
-    ----------
-    bundle: Bundle
-        出力の形が text, segments, audio のどれかの推論パッケージ
-    prediction: pd.DataFrame
-        truth_metric の prediction
-    source: Any = None
-        truth_metric の source
-    options: Optional[dict] = None
-        truth_metric の options
-
-    Returns
-    ----------
-    found: dict
-        column (正解を読んだ列. 無ければ None), 件ごとの真偽値の ok (予測
-        したか), has (正解があるか), learned (学習に使った件か. 予測の表に
-        learned の列が無ければ None), chosen (比べる件か), 比べる件だけの
-        errors (分子) と totals (分母), reason (学習のときと同じ比べ方が
-        できないか, 正解を読めない理由. 比べられれば None. 理由があれば
-        errors と totals は空)
-    """
-    # 件ごとに, 予測したか, 正解があるか, 学習に使った件か
-    items = item_frame(bundle, prediction)
-    step, problem = truth_step(bundle)
-    column = truth_column(bundle, prediction)
-    ok = (items["status"] == OK).to_numpy()
-    has = np.zeros(len(items), dtype=bool) if column is None else np.array(
-        [not is_blank(value) for value in items[column]], dtype=bool
-    )
-    learned = None if "learned" not in items.columns else np.array(
-        [not is_blank(value) for value in items["learned"]], dtype=bool
-    )
-    chosen = ok & has if learned is None else ok & has & ~learned
-    found = {
-        "column": column, "ok": ok, "has": has, "learned": learned,
-        "chosen": chosen, "errors": np.zeros(0), "totals": np.zeros(0),
-        "reason": problem,
-    }
-
-    # 学習のときの比べ方ができないか, 正解の列が無ければ理由だけ. 比べる
-    # 件が無ければ空のまま
-    if problem is None and column is None:
-        found["reason"] = no_column_reason(bundle)
-    if found["reason"] is not None or not chosen.any():
-        return found
-
-    # 学習のスクリプトと同じ比べ方の 1 件ごとの分子と分母 (読めない正解の
-    # 区間と音声は, 推論を止めずに理由だけ)
-    picked = items[chosen]
-    if bundle.form == "audio":
-        scores = audio_scores(bundle, picked, column, source, options)
-        if isinstance(scores, str):
-            found["reason"] = scores
-            return found
-        errors, totals = scores
-    elif bundle.form == "segments":
-        try:
-            truth = truth_segments(list(picked[column]),
-                                   float(step["state"]["seconds"]), column)
-        except ValueError:
-            found["reason"] = (
-                f"列 {column} を区間の並びとして読めないので、正解と比べて"
-                "いません。"
-            )
-            return found
-        errors, totals = segment_error(
-            predicted_segments(prediction, picked["item"]), truth
-        )
-    else:
-        # 予測の文は欠損だけを空の文にし, 空白は残す
-        guesses = ["" if not isinstance(v, str) and pd.isna(v) else str(v)
-                   for v in picked["prediction"]]
-        errors, totals = text_errors(
-            guesses, truth_texts(list(picked[column]), step)
-        )
-    found.update({"errors": errors, "totals": totals})
-
-    return found
-
-
 def truth_metric(
     bundle: Union[str, Path, Bundle], prediction: pd.DataFrame,
     source: Any = None, options: Optional[dict] = None
@@ -674,23 +583,34 @@ def truth_metric(
             "segments、audio のどれかの推論パッケージだけに使えます。"
         )
 
-    # 1 件ごとの数と, 外した件の数
-    found = truth_items(bundle, prediction, source, options)
-    ok, has, learned = found["ok"], found["has"], found["learned"]
+    # 件ごとに, 予測したか, 正解があるか, 学習に使った件か
+    items = item_frame(bundle, prediction)
+    step, problem = truth_step(bundle)
+    column = truth_column(bundle, prediction)
+    ok = (items["status"] == OK).to_numpy()
+    has = np.zeros(len(items), dtype=bool) if column is None else np.array(
+        [not is_blank(value) for value in items[column]], dtype=bool
+    )
+    learned = None if "learned" not in items.columns else np.array(
+        [not is_blank(value) for value in items["learned"]], dtype=bool
+    )
+    used = ok & has & (False if learned is None else learned)
+    chosen = ok & has & ~used
     metric = {
-        "metric": TRUTH_METRICS[bundle.form], "column": found["column"],
-        "rows": 0, "skipped": int((~ok).sum()),
-        "missing": int((ok & ~has).sum()),
-        "learned": None if learned is None else int(
-            (ok & has & learned).sum()
-        ),
+        "metric": TRUTH_METRICS[bundle.form], "column": column, "rows": 0,
+        "skipped": int((~ok).sum()), "missing": int((ok & ~has).sum()),
+        "learned": None if learned is None else int(used.sum()),
         "numerator": None, "denominator": None, "value": None,
-        "reason": found["reason"],
+        "reason": None,
     }
 
-    # 比べられなければ理由だけ (比べ方か正解に問題がある, 予測した件が
-    # 無い, 正解のある件が無い, 全て学習に使った件)
-    if metric["reason"] is not None:
+    # 比べられなければ理由だけ (学習のときの比べ方ができない, 正解の列が
+    # 無い, 予測した件が無い, 正解のある件が無い, 全て学習に使った件)
+    if problem is not None:
+        metric["reason"] = problem
+        return metric
+    if column is None:
+        metric["reason"] = no_column_reason(bundle)
         return metric
     if not ok.any():
         metric["reason"] = "予測できた件が無いので、正解と比べていません。"
@@ -698,16 +618,45 @@ def truth_metric(
     if not (ok & has).any():
         metric["reason"] = "予測できた件に正解が無いので、正解と比べていません。"
         return metric
-    if not found["chosen"].any():
+    if not chosen.any():
         metric["reason"] = (
             "正解のある件は全て学習に使った件なので、正解と比べていません。"
         )
         return metric
 
+    # 学習のスクリプトと同じ比べ方の 1 件ごとの分子と分母 (読めない正解の
+    # 区間と音声は, 推論を止めずに理由だけ)
+    picked = items[chosen]
+    if bundle.form == "audio":
+        found = audio_scores(bundle, picked, column, source, options)
+        if isinstance(found, str):
+            metric["reason"] = found
+            return metric
+        errors, totals = found
+    elif bundle.form == "segments":
+        try:
+            truth = truth_segments(list(picked[column]),
+                                   float(step["state"]["seconds"]), column)
+        except ValueError:
+            metric["reason"] = (
+                f"列 {column} を区間の並びとして読めないので、正解と比べて"
+                "いません。"
+            )
+            return metric
+        errors, totals = segment_error(
+            predicted_segments(prediction, picked["item"]), truth
+        )
+    else:
+        # 予測の文は欠損だけを空の文にし, 空白は残す
+        guesses = ["" if not isinstance(v, str) and pd.isna(v) else str(v)
+                   for v in picked["prediction"]]
+        errors, totals = text_errors(
+            guesses, truth_texts(list(picked[column]), step)
+        )
+
     # 和の比 (分母の和が 0 なら値は空)
-    numerator = float(found["errors"].sum())
-    denominator = float(found["totals"].sum())
-    metric.update({"rows": int(found["chosen"].sum()), "numerator": numerator,
+    numerator, denominator = float(errors.sum()), float(totals.sum())
+    metric.update({"rows": int(chosen.sum()), "numerator": numerator,
                    "denominator": denominator})
     if denominator > 0:
         metric["value"] = numerator / denominator

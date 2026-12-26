@@ -382,6 +382,11 @@ def load_source(
     # には混ぜず, 読むときだけ足す. 読み込みの名前が無ければ判定で決める)
     loader = chosen_loader(path, recorded.get("loader"), merged)
     try:
+        # 別の形式の表は, 記録の読み込みでも崩れた表として読めることがある
+        # (CSV で学習し, parquet を渡したとき)
+        if kind in TABLE_KINDS:
+            found = [item["loader"] for item in detect(path)]
+            loader = found[0] if found and loader not in found else loader
         data = load_data(
             path, loader=loader,
             **{**merged, **folder_options(path, loader)}
