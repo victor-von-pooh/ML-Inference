@@ -272,8 +272,6 @@ def test_next_model_never_learns_evaluation(tmp_path: Path) -> None:
     bundle = bundle_from(tmp_path, "first", source, recipe, SIGN)
     result = set_aside_rows(bundle, source, tmp_path / "aside")
     evaluation, rest = result["evaluation"], result["rest"]
-    # 重複を落とす前処理が無ければ, 行の順の読み方は書かない
-    assert not {"kind", "time_column"} & set(evaluation["options"])
 
     # 次のモデルは分け方を変えて, 残りの行か, 丸ごとのデータで学習する
     for seed in range(4):
@@ -608,9 +606,10 @@ def test_same_numbers_stay_together(tmp_path: Path) -> None:
     }, SIGN, {"derive": [
         {"name": "big", "column": "amount", "compare": ">", "value": 100}
     ]})
+    # (x が同じ 2 行があり, 1 行は重複として外れる)
     alone = set_aside_rows(bundle, source, tmp_path / "alone")
     chosen = ids_in(alone["evaluation"])
-    assert len(chosen) == 60
+    assert (len(chosen), alone["excluded"]) == (59, 1)
     used = next(number for number, _ in signed_rows(200)
                 if number not in chosen)
     twins = []
@@ -696,12 +695,12 @@ def test_dropped_duplicates_stay_in_rest(
     (["member"], {"derive": {"name": "y", "column": "amount",
                              "compare": ">", "value": 0}}, range(200)),
 ])
-def test_dropped_rows_lose_only_the_answer(
+def test_dropped_rows_go_to_neither_side(
     tmp_path: Path, columns: list[str], load: dict, places: range
 ) -> None:
     """
-    会員ごとに 1 行だけ残す推論パッケージでは, 会員ごと評価に入れ, 別の行の
-    値で予測される行の正解だけを空にすることを確かめる関数
+    会員ごとに 1 行だけ残す推論パッケージでは, 残した行だけを評価に入れ, 同じ
+    会員の他の行はどちらの側にも入れずに数を返すことを確かめる関数
 
     Parameters
     ----------
@@ -739,41 +738,42 @@ def test_dropped_rows_lose_only_the_answer(
     held = result["evaluation"]
     chosen = [int(number) for number in ids_in(held)]
 
-    # 会員は 2 つの側に分かれず, 正解のほかは元の行のまま
+    # 評価には落とさない行だけが元の行のまま入り, 同じ会員の行は残りに無い
     kept = [int(number) for number in ids_in(result["rest"])]
-    assert not {member[place] for place in chosen} & {
-        member[place] for place in kept
-    }
-    first = {place for place in chosen
-             if place < 100 or place % 2 == 0 or "y" in columns}
+    assert "y" in columns or all(
+        place < 100 or place % 2 == 0 for place in chosen
+    )
     written = Path(held["path"]).read_text(encoding="utf-8").splitlines()
-    for place, line in zip(chosen, written[1:]):
-        shown = answers[place]
-        if load:
-            shown += f",{int(float(shown) > 0)}"
-        assert line == f"{lines[place]}," + (
-            shown if place in first else f"{answers[place]}," if load else ""
-        )
+    assert written[1:] == [f"{lines[place]},{answers[place]}" + (
+        f",{int(float(answers[place]) > 0)}" if load else ""
+    ) for place in chosen]
+    held_members = {member[place] for place in chosen}
+    assert not held_members & {member[place] for place in kept}
+    left = set(lines) - {*chosen, *kept}
+    assert result["excluded"] == len(left) == len(lines) - (
+        held["rows"] + result["rest"]["rows"]
+    )
+    assert {member[place] for place in left} <= held_members
+    assert (len(left) == 0) == ("y" in columns)
 
     # 測る件は, 学習のときのテスト用と同じ (正解の違う行を残す学習では, 同じ
     # 会員の行が学習用にもあれば評価に入れないので減る)
     metric = "accuracy" if load else "mae"
     measured = measure_bundle(bundle, held["path"], metric,
                               options=held["options"])
-    assert {chosen[int(item["id"])] for item in measured["items"]} == first
-    assert measured["left_out"]["unlabeled"] == len(chosen) - len(first)
+    assert len(measured["items"]) == len(chosen)
     assert all(top == pytest.approx(1 if load else 0, abs=1e-5)
                for top, _ in values_of(measured, metric).values())
     splits = load_dataset(tmp_path / "members_dataset").info["splits"]
-    assert (splits["test"]["rows"] == len(first)) == ("y" not in columns)
+    assert (splits["test"]["rows"] == len(chosen)) == ("y" not in columns)
 
 
 @pytest.mark.parametrize("kinds", [200, 40])
 def test_first_row_follows_the_time(tmp_path: Path, kinds: int) -> None:
     """
     時刻の順に読む表では一番早い来店の行を, 同じ日が多くてファイルの順に読む
-    表では先に書かれた行を残し, 評価の行だけを読んでも残す行が変わらない
-    ことを確かめる関数
+    表では先に書かれた行を評価に入れ, 評価の行だけを読んでも同じ値で測ること
+    を確かめる関数
 
     Parameters
     ----------
@@ -803,17 +803,12 @@ def test_first_row_follows_the_time(tmp_path: Path, kinds: int) -> None:
     }, [[2.0]])
     result = set_aside_rows(bundle, source, tmp_path / "aside")
     held = result["evaluation"]
-    assert held["options"].get("kind") == ("table" if kinds == 40 else None)
-    assert held["options"]["time_column"] == (None if kinds == 40 else "day")
-    # 残りの行の読み方は, 次の問題が決める
-    assert not {"kind", "time_column"} & set(result["rest"]["options"])
+    chosen = [int(number) for number in ids_in(held)]
+    assert len(chosen) == result["excluded"] == 15
+    assert {place % 2 for place in chosen} == {int(kinds == 200)}
     measured = measure_bundle(bundle, held["path"], "mae",
                               options=held["options"])
-    chosen = [int(number) for number in ids_in(held)]
-    assert len(measured["items"]) == len(chosen) // 2 == 15
-    assert {chosen[int(item["id"])] % 2 for item in measured["items"]} == {
-        int(kinds == 200)
-    }
+    assert len(measured["items"]) == 15
     assert all(top == pytest.approx(0, abs=1e-5)
                for top, _ in values_of(measured, "mae").values())
 
@@ -862,19 +857,17 @@ def test_added_rows_keep_the_time_order(tmp_path: Path, dates: int) -> None:
         ) for number in new
     ]
     write_lines(source, head, lines)
-    held = set_aside_rows(bundle, source, tmp_path / "aside")["evaluation"]
+    result = set_aside_rows(bundle, source, tmp_path / "aside")
+    held = result["evaluation"]
     chosen = [int(number) for number in ids_in(held)]
     old = [number for number in chosen if number < 200]
-    assert len(old) == 60
+    assert len(old) == result["excluded"] == 30
+    assert {number % 2 for number in old} == {int(dates == 1)}
     assert len(chosen) - len(old) == (len(new) if dates == 1 else 0)
-    assert held["options"].get("kind") == (None if dates == 1 else "table")
     measured = measure_bundle(bundle, held["path"], "mae", id_column="id",
                               options=held["options"])
     errors = values_of(measured, "mae")
-    assert {int(number) for number in errors} == {
-        *(new if dates == 1 else ()),
-        *(number for number in old if number % 2 == int(dates == 1))
-    }
+    assert {int(number) for number in errors} == set(chosen)
     assert all(top == pytest.approx(0, abs=1e-3)
                for top, _ in errors.values())
 
@@ -936,6 +929,8 @@ def test_next_model_keeps_the_same_rows(
     ] + lines)
     result = set_aside_rows(first, source, tmp_path / "aside")
     held, rest = result["evaluation"], result["rest"]
+    # 読み方は測るモデルが決めるので, 行の順のための設定は書かない
+    assert not {"kind", "time_column"} & {*held["options"], *rest["options"]}
     second = bundle_from(tmp_path, "second", Path(rest["path"]), recipe, SIGN,
                          {**rest["options"], **load})
     assert (load_bundle(first).kind, load_bundle(second).kind) == kinds
@@ -952,10 +947,144 @@ def test_next_model_keeps_the_same_rows(
     assert len(values[0]) >= 30 and 0.5 < rate < 1
 
 
+@pytest.mark.parametrize("suffix, op, load", [
+    ("csv", "one_hot", {}), ("parquet", "one_hot", {}),
+    ("csv", "label_encode", {}), ("csv", "label_encode", {"kind": "table"}),
+    ("csv", "lag", {"time_column": "day"}),
+    ("parquet", "lag", {"time_column": "day"})
+])
+def test_next_model_reads_dates_its_own_way(
+    tmp_path: Path, suffix: str, op: str, load: dict
+) -> None:
+    """
+    前のモデルが使わなかった日付の列を, 次のモデルが種類や時刻の順として使っ
+    ても, 学習のときと同じ読み方で測り, 推論と同じ値になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    suffix: str
+        ファイルの形式 (parquet の日付は日時の型)
+    op: str
+        次のモデルが日付の列か時刻の順を使う手順
+    load: dict
+        次の問題で選んだ読み込みの設定
+
+    Returns
+    ----------
+    None
+    """
+    # 1 人 2 行の新しい順. 種類として使う日付は 11 日だけで, 同じ日が多い
+    kinds = 400 if op == "lag" else 11
+    days = pd.date_range("2026-01-01", periods=kinds)
+    places = np.arange(400)[::-1]
+    values = np.array([x for _, x in signed_rows(400)])
+    frame = pd.DataFrame({
+        "id": [f"a{place}" for place in places],
+        "member": [f"m{place // 2}" for place in places],
+        "day": days[places % kinds], "x": values, "y": 2 * values
+    })
+    source = tmp_path / f"data.{suffix}"
+    if suffix == "csv":
+        frame.to_csv(source, index=False, date_format="%Y-%m-%d")
+    else:
+        frame.to_parquet(source)
+    recipe = {"target": "y", "task": "regression"}
+    first = bundle_from(tmp_path, "first", source, {**recipe, "steps": [
+        {"op": "drop_duplicates", "columns": ["member"]},
+        *dropping("id", "member", "day")
+    ]}, [[1.0]])
+    result = set_aside_rows(first, source, tmp_path / "aside")
+    held, rest = result["evaluation"], result["rest"]
+    assert held["rows"] == result["excluded"] == 60
+
+    # 日付ごとに違う値を足す重みにする
+    steps, weight = {
+        "one_hot": ([{"op": op, "columns": ["day"]}],
+                    [1.0, *map(float, range(11))]),
+        "label_encode": ([{"op": op, "columns": ["day"]}], [1.0, 1.0]),
+        "lag": ([{"op": op, "columns": ["x"], "lags": [1]},
+                 *dropping("day")], [1.0, 0.5])
+    }[op]
+    second = bundle_from(tmp_path, "second", Path(rest["path"]), {
+        **recipe, "steps": [*steps, *dropping("id", "member")]
+    }, [weight], {**rest["options"], **load})
+    measured = measure_bundle(second, held["path"], "mae", id_column="id",
+                              options=held["options"])
+    table = predict(second, held["path"], options=held["options"])
+    table = table[table["prediction"].notna()].set_index("id")
+    errors = {name: top for name, (top, _)
+              in values_of(measured, "mae").items()}
+    assert errors == pytest.approx(
+        (table["prediction"] - table["y"]).abs().to_dict(), abs=1e-4
+    )
+    if op == "lag":
+        # 時刻の順で最初の行だけは, 前の行が無い
+        assert len(errors) == 59
+        return
+    whole = predict(second, source, options=load).set_index("id")
+    assert table["prediction"].to_dict() == pytest.approx(
+        whole.loc[table.index, "prediction"].to_dict(), abs=1e-4
+    )
+    added = (table["prediction"] - table["x"]).round()
+    assert len(errors) == 60 and added.nunique() == 11
+
+
+def test_next_model_uses_earlier_rows(tmp_path: Path) -> None:
+    """
+    店ごとに分けて学習したなら, 同じ中身の行を落とす前処理があっても, 正解の
+    無い行を含めて店の行が揃い, 前の日の値を使う次のモデルを推論と同じ値で
+    測れることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 20 店の 10 日分. 3 日に 1 日は正解が無い
+    days = pd.date_range("2026-01-01", periods=10).strftime("%Y-%m-%d")
+    source = write_lines(tmp_path / "data.csv", "id,shop,day,x,y", [
+        f"n{number},s{place // 10},{days[place % 10]},{x},"
+        + ("" if place % 3 == 0 else f"{x + 1}")
+        for place, (number, x) in enumerate(signed_rows(200))
+    ])
+    recipe = {"target": "y", "task": "regression"}
+    first = bundle_from(tmp_path, "first", source, {
+        **recipe, "split": {**SPLIT, "method": "group", "column": "shop"},
+        "steps": [*dropping("id"), {"op": "drop_duplicates"},
+                  *dropping("shop", "day")]
+    }, [[1.0]])
+    result = set_aside_rows(first, source, tmp_path / "aside")
+    held, rest = result["evaluation"], result["rest"]
+    assert held["rows"] % 10 == 0 and result["excluded"] == 0
+    second = bundle_from(tmp_path, "second", Path(rest["path"]), {
+        **recipe, "steps": [{"op": "lag", "columns": ["x"], "lags": [1],
+                             "by": ["shop"]}, *dropping("id", "shop", "day")]
+    }, [[1.0, 0.5]], {**rest["options"], "time_column": "day"})
+    measured = measure_bundle(second, held["path"], "mae", id_column="id",
+                              options=held["options"])
+    # 店の最初の日と, 正解の無い日は測れない
+    whole = predict(second, source).set_index("id")
+    whole = whole.loc[[name for name in ids_in(held)
+                       if int(name[1:]) % 10 and int(name[1:]) % 3]]
+    assert len(whole) > 20
+    assert {
+        name: top for name, (top, _) in values_of(measured, "mae").items()
+    } == pytest.approx(
+        (whole["prediction"] - whole["y"]).abs().to_dict(), abs=1e-4
+    )
+
+
 def test_unlabeled_row_decides_the_values(tmp_path: Path) -> None:
     """
     会員の最初の行に正解が無いと, 学習に残った行も最初の行の値で予測される
-    ので, 値が違えばその会員は測らず, 同じなら測ることを確かめる関数
+    ので, 値が違えばその会員は測らず, 同じなら正解のある行だけを評価に入れる
+    ことを確かめる関数
 
     Parameters
     ----------
@@ -983,20 +1112,20 @@ def test_unlabeled_row_decides_the_values(tmp_path: Path) -> None:
     }, [[2.0]])
     result = set_aside_rows(bundle, source, tmp_path / "aside")
     chosen = [int(number) for number in ids_in(result["evaluation"])]
-    assert {place // 2 % 3 for place in chosen} == {1, 2}
-    measured = measure_bundle(bundle, result["evaluation"]["path"], "mae")
-    assert {chosen[int(item["id"])] for item in measured["items"]} == {
-        place for place in chosen if place % 2 == (place // 2 % 3 == 1)
+    assert {(place // 2 % 3, place % 2) for place in chosen} == {
+        (1, 1), (2, 0)
     }
+    assert result["excluded"] == len(chosen)
+    measured = measure_bundle(bundle, result["evaluation"]["path"], "mae")
+    assert len(measured["items"]) == len(chosen)
     assert all(top == pytest.approx(0, abs=1e-5)
                for top, _ in values_of(measured, "mae").values())
 
 
 def test_one_row_for_each_answer(tmp_path: Path) -> None:
     """
-    会員と正解が同じ行を 1 行だけ残す推論パッケージでは, 正解を空にしたこと
-    で測らない行の予測が変わっても取り分けられ, 残した行だけを測ることを確
-    かめる関数
+    会員と正解が同じ行を 1 行だけ残す推論パッケージでは, 会員と正解の組ごとに
+    1 行だけを評価に入れ, 正解の無い行は入れないことを確かめる関数
 
     Parameters
     ----------
@@ -1023,17 +1152,18 @@ def test_one_row_for_each_answer(tmp_path: Path) -> None:
     }, SIGN)
     result = set_aside_rows(bundle, source, tmp_path / "aside")
     held = result["evaluation"]
+    chosen = [int(number) for number in ids_in(held)]
+    members = {place // 4 for place in chosen}
     first: dict[tuple, int] = {}
-    for place in map(int, ids_in(held)):
+    for place in range(400):
         cells = lines[place].split(",")
-        if cells[3]:
+        if place // 4 in members and cells[3]:
             first.setdefault((cells[1], cells[3]), place)
+    assert chosen == sorted(first.values()) and len(chosen) > 40
+    assert result["excluded"] == 4 * len(members) - len(chosen)
     measured = measure_bundle(bundle, held["path"], "accuracy",
                               id_column="id")
-    assert {int(item["id"]) for item in measured["items"]} == set(
-        first.values()
-    )
-    assert held["rows"] * 3 / 4 > len(first) > 40
+    assert len(measured["items"]) == len(chosen)
     assert all(top == 1 for top, _ in values_of(measured, "accuracy").values())
 
 
@@ -1069,13 +1199,17 @@ def test_copies_are_counted_once(tmp_path: Path, named: bool) -> None:
     }, SIGN if named else [[2.0]])
     result = set_aside_rows(bundle, source, tmp_path / "aside")
     held = result["evaluation"]
+    chosen = ids_in(held)
+    copies = [name[0] for name in chosen]
+    assert copies == sorted("03" * (len(chosen) // 2)) and copies
+    assert result["excluded"] == len(chosen)
+    assert not {name[1:] for name in chosen} & {
+        name[1:] for name in ids_in(result["rest"])
+    }
     measured = measure_bundle(bundle, held["path"],
                               "accuracy" if named else "mae",
                               options=held["options"])
-    chosen = ids_in(held)
-    counted = sorted(chosen[int(item["id"])][0] for item in measured["items"])
-    assert len(chosen) % 4 == 0 and len(chosen) > 0
-    assert counted == ["0"] * (len(chosen) // 4) + ["3"] * (len(chosen) // 4)
+    assert len(measured["items"]) == len(chosen)
 
 
 @pytest.mark.parametrize("suffix, load", [
@@ -1123,7 +1257,7 @@ def test_blank_dates_with_duplicates(
     result = set_aside_rows(bundle, source, tmp_path / "aside")
     assert result["reason"] is None
     held, kept = (ids_in(result[side]) for side in ("evaluation", "rest"))
-    assert len(held) == 2 * 18
+    assert len(held) == result["excluded"] == 18
     assert not {name[2:] for name in held} & {name[2:] for name in kept}
 
 
@@ -1858,8 +1992,9 @@ def test_reasons_not_to_set_aside(
         "steps": [*steps, *dropping("day", "user")]
     }, [[2.0, 0.0]] if lagged else [[2.0]], {"time_column": "day"})
     result = set_aside_rows(bundle, source, tmp_path / "aside")
-    assert result["evaluation"] is None and result["rest"] is None
     assert reason in result["reason"]
+    assert result == {"evaluation": None, "rest": None, "excluded": 0,
+                      "reason": result["reason"]}
     assert not list(tmp_path.glob("*aside*"))
 
 
@@ -2038,8 +2173,9 @@ def test_written_files_are_checked(
         result = set_aside_rows(bundle, source, tmp_path / "words")
     assert "書いてある文字のまま行を取り出せない" in result["reason"]
     with monkeypatch.context() as patch:
-        patch.setattr(set_aside, "held_rows",
-                      lambda *given: np.arange(60) < 59)
+        patch.setattr(set_aside, "side_places", lambda *given: {
+            "evaluation": np.arange(59), "rest": np.array([59])
+        })
         result = set_aside_rows(bundle, source, tmp_path / "rows")
     assert "学習に使った行が評価に混ざりうる" in result["reason"]
 
