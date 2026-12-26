@@ -8,7 +8,7 @@ CSV の行を, 書いてある文字のまま取り出す
 import csv
 import re
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 # UTF-8 のファイルの先頭に付くことのある印 (BOM)
 BOM = b"\xef\xbb\xbf"
@@ -325,6 +325,50 @@ def with_cell(rows: CsvRows, record: CsvRecord, place: int,
     changed = CsvRecord(raw, max(record.width, place + 1))
 
     return changed
+
+
+def with_added(rows: CsvRows, record: CsvRecord,
+               values: Sequence[str]) -> CsvRecord:
+    """
+    1 件の後ろに欄を足し, 元の欄はバイト列のまま残す関数
+
+    Parameters
+    ----------
+    rows: CsvRows
+        件のある CSV
+    record: CsvRecord
+        件 (欄が足りなければ, 間に空の欄を足す)
+    values: Sequence[str]
+        足す値
+
+    Returns
+    ----------
+    longer: CsvRecord
+        欄を足した件
+
+    Raises
+    ----------
+    ValueError
+        列の数より欄の多い件の場合, 文字コードで書けない値の場合と, 空白で
+        区切る CSV に書けない値の場合
+    """
+    lacking = rows.width - record.width
+    if lacking < 0 or (lacking and rows.sep == " "):
+        raise ValueError("列の数と欄の数が合わない件です。")
+    cells = "".join([
+        rows.sep * lacking,
+        *(rows.sep + quoted(value, rows.sep) for value in values)
+    ])
+
+    # 行の終わりの文字の前に足す
+    end = re.search(r"(\r\n|\r|\n)?\Z", record.raw.decode(rows.encoding))
+    tail = end.group().encode(rows.encoding)
+    raw = record.raw[:len(record.raw) - len(tail)] + (
+        cells.encode(rows.encoding) + tail
+    )
+    longer = CsvRecord(raw, rows.width + len(values))
+
+    return longer
 
 
 def joined(rows: CsvRows, records: list[CsvRecord],

@@ -318,6 +318,26 @@ def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
     return table
 
 
+def uses_other_rows(bundle: Bundle) -> bool:
+    """
+    前後の行の値も使って予測する推論パッケージかを返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+
+    Returns
+    ----------
+    found: bool
+        行を抜き出すと予測が変わりうるか
+    """
+    found = any(spec["op"] in ROW_ORDER_OPS
+                for spec in bundle.dataset.recipe.get("steps", []))
+
+    return found
+
+
 def check_bundle(bundle: Bundle, path: Path) -> None:
     """
     行を取り分けてよい推論パッケージとデータかを確かめる関数
@@ -349,7 +369,7 @@ def check_bundle(bundle: Bundle, path: Path) -> None:
     recipe = bundle.dataset.recipe
     if (recipe.get("split") or {}).get("method") in TIME_SPLITS:
         raise NotSetAside(TIME_ORDER)
-    if any(spec["op"] in ROW_ORDER_OPS for spec in recipe.get("steps", [])):
+    if uses_other_rows(bundle):
         raise NotSetAside(OTHER_ROWS)
 
 
@@ -769,6 +789,44 @@ def as_csv(
     return written, changed
 
 
+def written_rows(path: Path, table: ReadTable, options: dict) -> CsvRows:
+    """
+    読んだ表と同じ CSV の行を, 書いてある文字のまま読む関数
+
+    Parameters
+    ----------
+    path: Path
+        CSV
+    table: ReadTable
+        読んだ表
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    rows: CsvRows
+        表と同じ数で, 同じ順の行
+
+    Raises
+    ----------
+    NotSetAside
+        行を書いてある文字のまま取り出せない場合
+    """
+    source = table.data.source
+    count = len(table.rows.frame.columns) - len(derived_names(options))
+    try:
+        rows = read_rows(path.read_bytes(), source["encoding"],
+                         source["sep"], options)
+        if table.rows.texts.empty or len(rows.rows) != len(table.order) or (
+            options.get("columns") is None and rows.width != count
+        ):
+            raise ValueError("読んだ表と行か列の数が違います。")
+    except (csv.Error, TypeError, ValueError) as error:
+        raise NotSetAside(NOT_PLAIN) from error
+
+    return rows
+
+
 def side_files(
     path: Path, table: ReadTable, options: dict,
     places: dict[str, np.ndarray], labels: dict[str, np.ndarray]
@@ -805,13 +863,8 @@ def side_files(
     fixed = {**options, "encoding": source["encoding"], "sep": source["sep"]}
     made = derived_names(options)
     names = [name for name in table.rows.frame.columns if name not in made]
+    rows = written_rows(path, table, options)
     try:
-        rows = read_rows(path.read_bytes(), source["encoding"],
-                         source["sep"], options)
-        if table.rows.texts.empty or len(rows.rows) != len(table.order) or (
-            options.get("columns") is None and rows.width != len(names)
-        ):
-            raise ValueError("読んだ表と行か列の数が違います。")
         evaluation, changed = labeled_file(
             rows, places["evaluation"], labels, names, made, fixed
         )
