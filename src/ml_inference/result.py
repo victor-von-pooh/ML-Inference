@@ -34,7 +34,9 @@ from ml_inference.price import conclude_price
 from ml_inference.ranking import conclude_ranking, request_users
 from ml_inference.search import conclude_search
 from ml_inference.shaped import SHAPED, shaped_sentence
-from ml_inference.truth import TRUTH_METRICS, truth_metric
+from ml_inference.truth import (
+    ITEMS_KEY, TRUTH_METRICS, error_columns, truth_metric
+)
 from ml_inference.uplift import conclude_uplift
 
 # 結果のファイル (result.yaml) の形のバージョン (音声の出力を wav で書けば 6,
@@ -51,7 +53,7 @@ MIXED_FORMAT_VERSION = 4
 # 入力の分割の記録の項目 (dataset と name)
 SPLIT_KEY = "split"
 
-# 文と時間の区間の, 渡したデータの正解と比べた数の項目
+# 文, 時間の区間, 音声, 数値の配列の, 渡したデータの正解と比べた数の項目
 TRUTH_KEY = "truth_metric"
 
 # 数値の配列の結果に入れる, 出力の軸の並び, チャンネルの名前, 1 件の形の項目
@@ -222,9 +224,11 @@ def infer(
         rows) も. 音声の推論パッケージでは, output_rate (出力の音声の
         サンプリング周波数) も. 数値の配列の推論パッケージでは,
         output_array (書き出す配列の channel_axis, channels, target_shape)
-        も. データセットから作った文, 時間の区間, 音声の推論パッケージでは,
-        truth_metric (truth_metric() が返す, 渡したデータの正解と比べた数)
-        も
+        も. データセットから作った文, 時間の区間, 音声, 数値の配列の推論
+        パッケージでは, truth_metric (truth_metric() が返す, 渡したデータの
+        正解と比べた数) も. 数値の配列の 1 件ごとの誤差は truth_metric では
+        なく表の列に入れる (rmse, mae, relative_l2 と, チャンネルごとの
+        rmse:<チャンネル> など. 比べなかった件は空)
     """
     # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     if not isinstance(bundle, Bundle):
@@ -262,7 +266,8 @@ def infer(
     # 列の出力でない推論パッケージは, 推論と件数だけ (ランキングの推論パッケージはユーザーの人数,
     # 群分けの推論パッケージは群の要約, 時間の区間は区間の数とクラスごとの秒の合計,
     # 音声は出力の秒の合計, 数値の配列は値の範囲も). データセットから作った文,
-    # 時間の区間, 音声の推論パッケージは, 渡したデータの正解と比べた数も
+    # 時間の区間, 音声, 数値の配列の推論パッケージは, 渡したデータの正解と
+    # 比べた数も
     if not bundle.column_output:
         if given or decision or forecast:
             bundle.require_column("結論の決め方、意思決定、何期も先の予測")
@@ -289,8 +294,11 @@ def infer(
             result[ARRAY_KEY] = {name: bundle.output_info[name]
                                  for name in OUTPUT_KEYS}
         if bundle.form in TRUTH_METRICS and bundle.dataset is not None:
-            result[TRUTH_KEY] = truth_metric(bundle, prediction, source,
-                                             options)
+            metric = truth_metric(bundle, prediction, source, options)
+            items = metric.pop(ITEMS_KEY, None)
+            if items:
+                result["frame"] = error_columns(result["frame"], items)
+            result[TRUTH_KEY] = metric
         return result
     if k is not None or seen is not None:
         raise ValueError(

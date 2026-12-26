@@ -1,6 +1,6 @@
 """
-数値の配列の出力 (array) の, 誤差, 推論パッケージ, npy の書き出しの
-テスト
+数値の配列の出力 (array) の, 誤差, 推論パッケージ, npy の書き出し, 渡した
+データの正解と比べた数のテスト
 """
 from pathlib import Path
 from typing import Any, Optional
@@ -18,7 +18,7 @@ from ml_eda.targetprep import TARGET_STEPS
 from ml_inference import (
     ARRAY_METRICS, array_errors, conclude_array, describe_bundle, error_means,
     infer, load_bundle, make_bundle, predict, read_result, relative_l2_note,
-    write_result
+    truth_metric, write_result
 )
 
 # 単位の違う 2 つのチャンネル (温度 K と流速 m/s) の, 平均と標準偏差
@@ -555,6 +555,10 @@ def test_array_bundle(tmp_path: Path) -> None:
         "予測の値の範囲は、temperature が "
     )
     assert "speed が 0.00" in result["sentences"][1]
+    assert "正解の配列の列 target が無い" in (
+        result["truth_metric"]["reason"]
+    )
+    assert "rmse" not in result["frame"].columns
 
     # 書き出すと 1 件 1 つの npy (float32)
     root = write_result(result, tmp_path / "result")
@@ -578,8 +582,8 @@ def test_array_axes(
     tmp_path: Path, axis: Optional[int], space: tuple, channels: int
 ) -> None:
     """
-    空間の軸が 1 つから 3 つの配列で, 出力が元の軸の並びに戻ることを
-    確かめる関数
+    空間の軸が 1 つから 3 つの配列で, 出力が元の軸の並びに戻り, 正解と
+    比べられることを確かめる関数
 
     Parameters
     ----------
@@ -604,7 +608,134 @@ def test_array_axes(
     for found, raw in zip(result["frame"]["output"], expected):
         assert found.shape == raw.shape
         assert found == pytest.approx(raw, rel=1e-3)
+    assert result["truth_metric"]["value"] == pytest.approx(0, abs=1e-3)
     assert len(result["summary"]["ranges"]) == channels
+
+
+def test_array_truth(tmp_path: Path) -> None:
+    """
+    元の単位の誤差が, 学習のスクリプトと同じ数え方で, 全体, チャンネル
+    ごと, 1 件ごとに出ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 出力が標準偏差の 0.1 倍と 0.5 倍だけずれるモデルなので, 温度の誤差は
+    # 2 K, 流速の誤差は 0.0015 m/s
+    path = field_bundle(tmp_path, (0.1, 0.5))
+    inputs, targets = make_fields(4, 1), make_fields(4, 1)
+    targets[1, 0] += 10.0
+    targets[3] = -1
+    fresh = save_fields(tmp_path / "fresh.npz", inputs, targets)
+    result = infer(path, fresh)
+    metric = result["truth_metric"]
+    assert metric["metric"] == "rmse" and metric["column"] == "target"
+    assert metric["reason"] is None
+    assert (metric["rows"], metric["missing"], metric["learned"]) == (3, 1, 0)
+    channels = {item["name"]: item for item in metric["channels"]}
+    assert channels["temperature"]["rmse"] == pytest.approx(
+        np.sqrt((2 ** 2 + 8 ** 2 + 2 ** 2) / 3), rel=1e-4
+    )
+    assert channels["temperature"]["mae"] == pytest.approx(4.0, rel=1e-4)
+    assert channels["speed"]["rmse"] == pytest.approx(0.0015, rel=1e-3)
+
+    # 全体の値は, 学習のスクリプトが元の単位の全ての件から求める値と同じ
+    outputs = np.stack(result["frame"]["output"][:3])
+    errors = array_errors(outputs, targets[:3])
+    means = error_means(errors)
+    assert metric["value"] == pytest.approx(means["rmse"], rel=1e-6)
+    assert metric["value"] == metric["values"]["rmse"]
+    assert metric["value"] == pytest.approx(
+        np.sqrt(((outputs - targets[:3]) ** 2).mean()), rel=1e-6
+    )
+    assert metric["values"] == pytest.approx(means, rel=1e-6)
+    assert metric["note"].startswith("temperature、speed の値は、")
+
+    # 1 件ごとの誤差は表の列で, 大きい順に並べられる. 比べなかった件は空
+    frame = result["frame"]
+    assert "items" not in metric
+    assert [c for c in frame.columns if c.split(":")[0] in ARRAY_METRICS] == [
+        "rmse", "mae", "relative_l2", "rmse:temperature", "rmse:speed",
+        "mae:temperature", "mae:speed", "relative_l2:temperature",
+        "relative_l2:speed",
+    ]
+    assert frame["rmse"][:3].to_numpy() == pytest.approx(errors["rmse"])
+    assert frame["rmse:temperature"][:3].tolist() == pytest.approx(
+        [2.0, 8.0, 2.0], rel=1e-4
+    )
+    assert frame.sort_values("rmse", ascending=False).index[0] == 1
+    assert np.isnan(frame["rmse"][3])
+    back = read_result(write_result(result, tmp_path / "result"))
+    assert back["frame"]["rmse"][:3].to_numpy() == pytest.approx(
+        errors["rmse"]
+    )
+    assert back["truth_metric"] == metric
+
+    # 関数だけを使うと, 1 件ごとの誤差は並びで返る
+    prediction = predict(path, fresh)
+    alone = truth_metric(path, prediction, fresh)
+    assert [item["row"] for item in alone["items"]] == [0, 1, 2]
+    assert alone["items"][1]["rmse:temperature"] == pytest.approx(
+        8.0, rel=1e-4
+    )
+
+    # 学習に使った件は比べない
+    fields = make_fields(8, 0)
+    learned = save_fields(tmp_path / "learned.npz", fields, fields)
+    trained = infer(path, learned)["truth_metric"]
+    assert trained["rows"] + trained["learned"] == 8
+    assert trained["learned"] > 0
+
+
+def test_array_truth_reasons(tmp_path: Path) -> None:
+    """
+    正解の形や値が合わないときは, 推論を止めずに理由だけを返すことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    path = field_bundle(tmp_path)
+    inputs = make_fields(2, 1)
+    fresh = save_fields(tmp_path / "fresh.npz", inputs, inputs)
+    prediction = predict(path, fresh)
+    other = make_fields(2, 1, (4, 5))
+    broken = inputs.copy()
+    broken[1, 0, 0, 0] = np.nan
+    cases = [
+        (other, r"正解の配列 y\[0\] を読めない.*空間の 1 番目の軸の長さが 4 "
+         r"\(学習は 6\)"),
+        (inputs[:, :1], r"チャンネルの数が 1 \(学習は 2\)"),
+        (broken, r"y\[1\] を読めない.*数でない値"),
+    ]
+    for targets, message in cases:
+        source = save_fields(tmp_path / "bad.npz", inputs, targets)
+        result = infer(path, source)
+        assert result["summary"]["predicted"] == 2
+        metric = result["truth_metric"]
+        assert metric["value"] is None and "items" not in metric
+        with pytest.raises(ValueError, match=message):
+            raise ValueError(metric["reason"])
+
+    # 正解を読めるデータを渡していない, 書き出した結果の表
+    assert "source を渡して" in truth_metric(path, prediction)["reason"]
+    assert "配列のファイルかフォルダではない" in truth_metric(
+        path, prediction, pd.DataFrame({"a": [1]})
+    )["reason"]
+    written = prediction.drop(columns="output")
+    assert "output の列" in truth_metric(path, written, fresh)["reason"]
 
 
 def test_array_input_shape(tmp_path: Path) -> None:
