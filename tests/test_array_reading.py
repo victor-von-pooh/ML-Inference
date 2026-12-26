@@ -103,10 +103,10 @@ def save_npz(path: Path, **arrays: np.ndarray) -> Path:
     return path
 
 
-def train_bundle(root: Path, source: Path) -> Path:
+def train_bundle(root: Path, source: Path, **options: str) -> Path:
     """
-    学習のデータを読んで書き出し, 乱数の重みの畳み込み 1 つの推論パッケージを
-    作る関数
+    学習のデータを読んで書き出し, 乱数の重みの転置畳み込み 1 つの推論
+    パッケージを作る関数
 
     Parameters
     ----------
@@ -114,28 +114,32 @@ def train_bundle(root: Path, source: Path) -> Path:
         作業のディレクトリ
     source: Path
         学習のデータ (.npz か, inputs と targets のフォルダ)
+    **options: str
+        load_data に渡す読み込みの名前と設定
 
     Returns
     ----------
     path: Path
         推論パッケージ
     """
-    # 入力と正解の空間の形は同じ
+    # カーネルの大きさで, 出力の空間を正解の空間にそろえる (同じなら 1)
     dataset = root / "dataset"
-    export_dataset(load_data(source), RECIPE, dataset)
+    export_dataset(load_data(source, **options), RECIPE, dataset)
     info = yaml.safe_load((dataset / "dataset.yaml").read_text("utf-8"))
     given, wanted = (info["arrays"][name]["shape"]
                      for name in ("input", "target"))
+    kernel = [last - first + 1
+              for first, last in zip(given[1:], wanted[1:])]
     spec = {
         "format_version": 1, "inputs": {"x": {"shape": [2, *given]}},
         "nodes": {"mix": {
-            "unit": f"nn.Conv{len(given) - 1}d", "inputs": "x",
+            "unit": f"nn.ConvTranspose{len(kernel)}d", "inputs": "x",
             "params": {"in_channels": given[0], "out_channels": wanted[0],
-                       "kernel_size": 1},
+                       "kernel_size": kernel},
         }},
         "outputs": {"y": "mix"},
     }
-    weight = torch.randn(wanted[0], given[0], *[1] * (len(given) - 1),
+    weight = torch.randn(given[0], wanted[0], *kernel,
                          generator=torch.Generator().manual_seed(0))
     torch.save({"nodes.mix.weight": weight,
                 "nodes.mix.bias": torch.zeros(wanted[0])}, root / "w.pt")
@@ -217,6 +221,48 @@ def test_places_give_same_output(tmp_path: Path, bundle: Path) -> None:
     assert file["rows"] == 6
 
 
+@pytest.mark.parametrize("shape, space, options", [
+    (SHAPE, SHAPE, {"input_axis": "none", "target_axis": "none"}),
+    ((1, *SHAPE), SHAPE, {"input_axis": "first", "target_axis": "none"}),
+    ((), (5,), {"loader": "array_file"}),
+])
+def test_stacked_npy(
+    tmp_path: Path, shape: tuple, space: tuple, options: dict
+) -> None:
+    """
+    チャンネルの軸を選んだ 1 チャンネルの学習と, 1 件に 1 つの値の入力の
+    学習の後で, 件を並べた .npy も 1 件だけの .npy も読むことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    shape: tuple
+        入力の 1 件の形
+    space: tuple
+        正解の 1 件の形
+    options: dict
+        学習の読み込みの名前と設定
+
+    Returns
+    ----------
+    None
+    """
+    path = train_bundle(tmp_path, save_npz(
+        tmp_path / "train.npz", x=make_items(8, 0, shape),
+        y=make_items(8, 1, space)
+    ), **options)
+    inputs = make_items(6, 2, shape)
+    outputs = predict(path, save_npz(tmp_path / "x.npz", x=inputs))["output"]
+    for given, count in ((inputs, 6), (inputs[:1], 1), (inputs[0], 1)):
+        np.save(tmp_path / "given.npy", given)
+        table = predict(path, tmp_path / "given.npy")
+        assert len(table) == count
+        for first, other in zip(outputs, table["output"]):
+            assert first.shape == space
+            assert other == pytest.approx(first, rel=1e-4, abs=1e-4)
+
+
 def test_unknown_input_name(tmp_path: Path) -> None:
     """
     フォルダで学習した後の .npz で, 並びの順だけで選んだ配列を入力にせずに
@@ -250,7 +296,7 @@ def test_unknown_input_name(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("shape, space", [
-    ((12, 32), (32,)), ((10, 4), (4,)), ((9, 7, 8), (7, 8)),
+    ((12, 32), (32,)), ((32, 12), (32,)), ((9, 7, 8), (7, 8)),
     ((7, 8, 9), (7, 8)),
 ])
 def test_channels_without_target(

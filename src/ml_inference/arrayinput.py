@@ -66,18 +66,24 @@ def is_single(shape: tuple, side: dict) -> bool:
     Returns
     ----------
     single: bool
-        学習の 1 件と同じ形か, 件の軸を除いても学習の 1 件と合わず, 軸が
+        学習の 1 件と同じ形か, 先頭の軸を除いても学習の 1 件と合わず, 軸が
         学習の 1 件より多くなければ True
     """
-    # 1 チャンネルの件は, 長さ 1 の軸を足しても省いても同じ 1 件
+    # 1 チャンネルの件は, 長さ 1 の軸を足しても省いても同じ 1 件. 値が
+    # 1 つの件は, 軸の無い 1 つの数にもなる
     space = raw_shape({**side, "channel_axis": None})
     raw = raw_shape(side)
-    items = {raw} if side["shape"][0] != 1 else {
-        raw, space, (1, *space), (*space, 1)
-    }
-    single = shape in items or (
-        shape[1:] not in items and len(shape) <= len(raw)
-    )
+    items = {raw}
+    if side["shape"][0] == 1:
+        items |= {space, (1, *space), (*space, 1)}
+        if space == (1,):
+            items.add(())
+
+    # 学習の 1 件が (16, 12) のときの (1, 16, 12) は, 1 件だけを並べた配列.
+    # 軸を足した 1 件として読むと, チャンネルの軸を無しと選んで学習した
+    # ときに, 空間の軸が 1 つ多くなって推論できない
+    stacked = shape not in (raw, ()) and shape[1:] in items
+    single = not stacked and (shape in items or len(shape) <= len(raw))
 
     return single
 
