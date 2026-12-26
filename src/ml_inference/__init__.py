@@ -69,6 +69,7 @@ if TYPE_CHECKING:
     from ml_inference.segments import (
         segment_error, segment_seconds, segments_from_logits
     )
+    from ml_inference.set_aside import set_aside_rows
     from ml_inference.texts import ctc_collapse, pretrained_text
     from ml_inference.truth import truth_metric
     from ml_inference.units import UnregisteredUnitError, register_units
@@ -177,6 +178,7 @@ SOURCES = {
     "segment_error": "ml_inference.segments",
     "segment_seconds": "ml_inference.segments",
     "segments_from_logits": "ml_inference.segments",
+    "set_aside_rows": "ml_inference.set_aside",
     "ctc_collapse": "ml_inference.texts",
     "pretrained_text": "ml_inference.texts",
     "truth_metric": "ml_inference.truth",
@@ -285,6 +287,7 @@ __all__ = [
     "segment_error",
     "segment_seconds",
     "segments_from_logits",
+    "set_aside_rows",
     "si_sdr",
     "start_noise",
     "summary_sentences",

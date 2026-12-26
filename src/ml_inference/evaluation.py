@@ -367,6 +367,32 @@ def plain_column(column: pd.Series) -> pd.Series:
     return column
 
 
+def plain_rows(rows: EvaluationRows, names: Sequence[str]) -> pd.DataFrame:
+    """
+    選んだ列の値の書き方をそろえた表を返す関数
+
+    Parameters
+    ----------
+    rows: EvaluationRows
+        評価のデータ
+    names: Sequence[str]
+        列の名前
+
+    Returns
+    ----------
+    plain: pd.DataFrame
+        列ごとに plain_column をかけた表 (0 で始まる番号は書かれている文字,
+        小数は書かれた値のとおり)
+    """
+    plain = pd.DataFrame({
+        name: plain_column(
+            exact_numbers(rows.written(name), rows.texts.get(name))
+        ) for name in names
+    })
+
+    return plain
+
+
 def rows_version(rows: EvaluationRows, made: Sequence[Any] = ()) -> str:
     """
     表の中身の印を返す関数
@@ -386,15 +412,10 @@ def rows_version(rows: EvaluationRows, made: Sequence[Any] = ()) -> str:
     """
     # 書き方をそろえた値の指紋を行の順につなぐ
     names = sorted(name for name in rows.frame.columns if name not in made)
-    plain = {}
-    for name in names:
-        plain[name] = plain_column(
-            exact_numbers(rows.written(name), rows.texts.get(name))
-        )
     hasher = hashlib.sha256(json.dumps(
         [names, len(rows.frame)], ensure_ascii=False
     ).encode("utf-8"))
-    for digest in row_digests(pd.DataFrame(plain), names):
+    for digest in row_digests(plain_rows(rows, names), names):
         hasher.update(digest)
     version = hasher.hexdigest()
 
@@ -563,6 +584,28 @@ def written_texts(path: Path, data: Data, options: dict) -> pd.DataFrame:
     return texts
 
 
+def derived_specs(options: dict) -> list[dict]:
+    """
+    読み込みの設定のうち, 条件から列を作る設定を並びにして返す関数
+
+    Parameters
+    ----------
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    specs: list[dict]
+        derive の列ごとの設定 (無ければ空)
+    """
+    derive = options.get("derive") or []
+    specs = [spec for spec in (
+        [derive] if isinstance(derive, dict) else derive
+    ) if isinstance(spec, dict)]
+
+    return specs
+
+
 def derived_names(options: dict) -> list[str]:
     """
     読み込みの設定で作る列の名前を返す関数
@@ -577,12 +620,45 @@ def derived_names(options: dict) -> list[str]:
     names: list[str]
         derive の列の名前
     """
-    derive = options.get("derive") or []
-    specs = [derive] if isinstance(derive, dict) else derive
-    names = [str(spec.get("name")) for spec in specs
-             if isinstance(spec, dict)]
+    names = [str(spec.get("name")) for spec in derived_specs(options)]
 
     return names
+
+
+def table_rows(
+    path: Path, options: dict, loaded: Optional[Data] = None
+) -> EvaluationRows:
+    """
+    表のファイルを, 書かれた順と書かれている文字のまま読む関数
+
+    Parameters
+    ----------
+    path: Path
+        表のファイル
+    options: dict
+        読み込みの設定
+    loaded: Optional[Data] = None
+        推論パッケージの読み込みで読んだ同じファイル
+
+    Returns
+    ----------
+    rows: EvaluationRows
+        表 (中身の印は付けない)
+
+    Raises
+    ----------
+    ValueError
+        読めない場合と, 同じ名前の列がある場合
+    """
+    # 推論パッケージで読めた形式が分かれば, 判定より確か
+    loader = loaded.source.get("loader") if (
+        loaded is not None and loaded.kind in TABLE_KINDS
+    ) else None
+    data = table_data(path, options, loader)
+    rows = EvaluationRows(data.frame, "行",
+                          texts=written_texts(path, data, options))
+
+    return rows
 
 
 def evaluation_rows(
@@ -654,12 +730,7 @@ def evaluation_rows(
     if path.is_file() and (
         loaded is None or loaded.kind in (*TABLE_KINDS, "text")
     ):
-        # 推論パッケージで読めた形式が分かれば, 判定より確か
-        data = table_data(path, given, loaded.source.get("loader") if (
-            loaded is not None and loaded.kind in TABLE_KINDS
-        ) else None)
-        rows = EvaluationRows(data.frame, "行",
-                              texts=written_texts(path, data, given))
+        rows = table_rows(path, given, loaded)
         rows.version = rows_version(rows, derived_names(given))
         return rows
 
