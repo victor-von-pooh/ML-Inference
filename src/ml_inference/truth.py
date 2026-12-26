@@ -238,11 +238,11 @@ def is_blank(value: Any) -> bool:
     Returns
     ----------
     blank: bool
-        None, pandas の欠損, NaN, 空か空白だけの文字なら True
+        None, pandas の欠損 (空の日時も), NaN, 空か空白だけの文字なら True
     """
     # 空か空白だけの文字も空の値 (ML-EDA の読み込みと, 書き出した表の
     # 読み直しで欠損になるため). 並び (区間の辞書の並びなど) は空でない値
-    blank = value is None or value is pd.NA or (
+    blank = value is None or value is pd.NA or value is pd.NaT or (
         isinstance(value, float) and math.isnan(value)
     ) or (isinstance(value, str) and not value.strip())
 
