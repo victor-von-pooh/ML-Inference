@@ -24,6 +24,10 @@ OUTPUT_KEYS = {"channel_axis": "channel_axis", "channels": "channels",
 # でも相対 L2 誤差が小さく見えることを添える
 OFFSET_LIMIT = 3.0
 
+# チャンネルの間で標準偏差がこの倍以上違えば, 全体の RMSE がばらつきの
+# 大きいチャンネルでほぼ決まることを添える (二乗誤差では 100 倍の差になる)
+SPREAD_LIMIT = 10.0
+
 
 def shape_gap(
     found: tuple, expected: tuple, label: str, counted: bool = False
@@ -415,6 +419,113 @@ def error_means(errors: dict[str, np.ndarray]) -> dict[str, Any]:
     return means
 
 
+def listed_names(names: list[str]) -> str:
+    """
+    チャンネルの名前を, 画面の文に入れる長さで並べる関数
+
+    Parameters
+    ----------
+    names: list[str]
+        チャンネルの名前
+
+    Returns
+    ----------
+    listed: str
+        「、」でつないだ名前 (多ければ先の 8 つと「など」)
+    """
+    listed = "、".join(names[:CHANNEL_LIMIT]) + (
+        "など" if len(names) > CHANNEL_LIMIT else ""
+    )
+
+    return listed
+
+
+def spread_note(
+    scale: Optional[dict], channels: list[str]
+) -> Optional[str]:
+    """
+    単位の違うチャンネルで, 全体の RMSE に外れが表れにくいことを述べる文を
+    返す関数
+
+    Parameters
+    ----------
+    scale: Optional[dict]
+        学習用の値の標準偏差 scale (チャンネルごとの数の並び) を持つ辞書
+        (標準化していなければ None)
+    channels: list[str]
+        チャンネルの名前
+
+    Returns
+    ----------
+    note: Optional[str]
+        標準偏差がチャンネルの間で 10 倍以上違うときの文 (他は None).
+        チャンネルごとの RMSE を出すときだけ, それを見るように述べる
+    """
+    if scale is None:
+        return None
+    widths = np.abs(np.asarray(scale["scale"], dtype=np.float64))
+    if widths.max() < SPREAD_LIMIT * widths.min():
+        return None
+    large = [name for name, width in zip(channels, widths)
+             if width * SPREAD_LIMIT > widths.max()]
+    note = (
+        "値のばらつきがチャンネルによって 10 倍以上違うので、全体の RMSE は、"
+        f"ばらつきの大きいチャンネル ({listed_names(large)}) でほぼ決まります。"
+        + ("他のチャンネルの当たり外れは、チャンネルごとの RMSE で見て"
+           "ください。" if by_channels(channels) else
+           "他のチャンネルが大きく外れていても、全体の RMSE はほとんど"
+           "変わりません。")
+    )
+
+    return note
+
+
+def zero_target_note(
+    errors: np.ndarray, apart: Optional[np.ndarray], channels: list[str]
+) -> Optional[str]:
+    """
+    正解が全て 0 で, 相対 L2 誤差の平均から除いた件の数を述べる文を返す
+    関数
+
+    Parameters
+    ----------
+    errors: np.ndarray
+        1 件ごとの相対 L2 誤差 (求められない件は NaN)
+    apart: Optional[np.ndarray]
+        (件数, チャンネル) の相対 L2 誤差 (チャンネルごとの値を出さなければ
+        None)
+    channels: list[str]
+        チャンネルの名前
+
+    Returns
+    ----------
+    note: Optional[str]
+        除いた件の数の文 (無ければ None)
+    """
+    # 全体では 0 でない件にも, 正解が全て 0 のチャンネルがありうる
+    blank = np.isnan(errors)
+    count = int(blank.sum())
+    if count == len(errors):
+        note = "正解が全ての件で 0 なので、相対 L2 誤差は計算できません。"
+        return note
+    parts = []
+    if count:
+        parts.append(f"正解が全て 0 の {count:,} 件は相対 L2 誤差を計算でき"
+                     "ないので、平均に入れていません。")
+    counts = np.zeros(0) if apart is None else np.isnan(apart).sum(axis=0)
+    listed = "、".join(
+        f"{name} は {number:,} 件"
+        for name, number in zip(channels, counts) if number > count
+    )
+    if listed:
+        parts.append("チャンネルごとの相対 L2 誤差の平均には、その"
+                     "チャンネルの正解が全て 0 の件を入れていません "
+                     f"({listed})。")
+    note = "".join(parts) or None
+
+    return note
+
+
 def relative_l2_note(
     scale: Optional[dict], channels: list[str]
 ) -> Optional[str]:
@@ -444,11 +555,8 @@ def relative_l2_note(
     ]
     if not names:
         return None
-    listed = "、".join(names[:CHANNEL_LIMIT]) + (
-        "など" if len(names) > CHANNEL_LIMIT else ""
-    )
     note = (
-        f"{listed} の値は、平均がばらつきに比べて 0 から大きく離れています。"
+        f"{listed_names(names)} の値は、平均がばらつきに比べて 0 から大きく離れています。"
         "相対 L2 誤差は、いつも平均を返すモデルでも小さくなるので、RMSE か "
         "MAE で比べてください。"
     )

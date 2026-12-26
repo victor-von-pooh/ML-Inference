@@ -22,6 +22,7 @@ from ml_inference import (
     infer, load_bundle, make_bundle, predict, read_result, relative_l2_note,
     truth_metric, write_result
 )
+from ml_inference.arrays import spread_note, zero_target_note
 from ml_inference.conclude import range_text
 from ml_inference.predict import default_batch, run_model
 
@@ -509,6 +510,67 @@ def test_relative_l2_note() -> None:
     assert relative_l2_note(None, ["a"]) is None
 
 
+def test_spread_note() -> None:
+    """
+    チャンネルの間でばらつきが 10 倍以上違うときだけ, 全体の RMSE の読み方を
+    述べ, 出さないチャンネルごとの値を見るようには述べないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    note = spread_note({"center": [300.0, 0.0], "scale": [20.0, 0.003]},
+                       CHANNELS)
+    assert "ばらつきの大きいチャンネル (temperature) でほぼ決まります" in note
+    assert "チャンネルごとの RMSE で見て" in note
+    many = [f"c{index}" for index in range(9)]
+    wide = spread_note({"center": [0.0] * 9, "scale": [1.0] * 8 + [0.1]},
+                       many)
+    assert "(c0、c1、c2、c3、c4、c5、c6、c7)" in wide
+    assert "チャンネルごと" not in wide
+
+    # ばらつきの近いチャンネル, 1 つのチャンネル, 標準化していない場合
+    for scale, names in (
+        ({"center": [0.0, 0.0], "scale": [1.0, 0.11]}, CHANNELS),
+        ({"center": [0.0], "scale": [1.0]}, ["a"]), (None, CHANNELS),
+    ):
+        assert spread_note(scale, names) is None
+
+
+def test_zero_target_note() -> None:
+    """
+    正解が全て 0 で相対 L2 誤差の平均から除いた件の数を, 全体とチャンネル
+    ごとに述べることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 1 件目は全てのチャンネルが 0, 2 件目は流速だけが 0
+    target = np.ones((3, 2, 4))
+    target[0] = 0
+    target[1, 1] = 0
+    whole, apart = (
+        array_errors(target + 1, target, by_channel)["relative_l2"]
+        for by_channel in (False, True)
+    )
+    note = zero_target_note(whole, apart, CHANNELS)
+    assert "正解が全て 0 の 1 件は" in note and "(speed は 2 件)" in note
+    assert "temperature" not in note
+    assert zero_target_note(whole, None, ["a"]).count("。") == 1
+    assert zero_target_note(whole[2:], apart[2:], CHANNELS) is None
+    assert "全ての件で 0" in zero_target_note(whole[:1], None, ["a"])
+
+
 def test_range_text() -> None:
     """
     0 から離れた値の狭い範囲も, 両端の違いが見える桁で書くことを確かめる
@@ -735,7 +797,9 @@ def test_array_truth(tmp_path: Path) -> None:
         np.sqrt(((outputs - targets[:3]) ** 2).mean()), rel=1e-6
     )
     assert metric["values"] == pytest.approx(means, rel=1e-6)
-    assert metric["note"].startswith("temperature、speed の値は、")
+    assert "ばらつきの大きいチャンネル (temperature)" in metric["note"]
+    assert "temperature、speed の値は、" in metric["note"]
+    assert "平均に入れていません" not in metric["note"]
 
     # 1 件ごとの誤差は表の列で, 大きい順に並べられる. 比べなかった件は空
     frame = result["frame"]

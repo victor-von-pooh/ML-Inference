@@ -19,7 +19,7 @@ from ml_eda import SEGMENTS_COLUMN, align_target_audio
 
 from ml_inference.arrays import (
     array_errors, by_channels, channel_first, error_means, relative_l2_note,
-    shape_gap
+    shape_gap, spread_note, zero_target_note
 )
 from ml_inference.audio import si_sdr
 from ml_inference.bundle import Bundle, load_bundle
@@ -675,13 +675,19 @@ def array_summary(bundle: Bundle, found: list[dict], rows: np.ndarray) -> dict:
     summary: dict
         values, channels, note, items (truth_metric の説明のとおり)
     """
-    # 全ての件の値 (求められない値は None)
+    # 全ての件の値 (求められない値は None) と, 値の読み方の注意
     channels = bundle.output_info["channels"]
+    scale = bundle.info["model"].get("target_scale")
+    notes = (
+        spread_note(scale, channels), relative_l2_note(scale, channels),
+        zero_target_note(
+            found[0]["relative_l2"],
+            found[1]["relative_l2"] if len(found) > 1 else None, channels
+        ),
+    )
     summary: dict[str, Any] = {
         "values": known_values(error_means(found[0])), "channels": None,
-        "note": relative_l2_note(
-            bundle.info["model"].get("target_scale"), channels
-        ),
+        "note": "".join(note for note in notes if note) or None,
     }
 
     # 1 件ごとの誤差は, 誤差の名前を鍵にした辞書 (チャンネルごとの値は
@@ -795,7 +801,8 @@ def truth_metric(
         配列で値を出せば,
         values (元の単位の rmse, mae, relative_l2), channels (チャンネルが
         2 つから 8 つなら, チャンネルごとの name, rmse, mae, relative_l2.
-        他は None), note (相対 L2 誤差の読み方の注意. 無ければ None), items
+        他は None), note (全体の RMSE と相対 L2 誤差の読み方の注意と, 平均
+        から除いた件の数. 無ければ None), items
         (比べた件ごとの row (表の行の位置), rmse, mae, relative_l2 と,
         チャンネルごとの rmse:<チャンネル> など) も. 正解が全て 0 で求め
         られない relative_l2 は None
