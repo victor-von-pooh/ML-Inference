@@ -23,6 +23,7 @@ from ml_inference import (
     measure_bundle, read_source
 )
 from ml_inference.evaluation import plain_column
+from ml_inference.learned_types import distinct_forms, form_choices
 
 # 分類のレシピと, x が正なら 2 つ目のクラスを答える重み
 CLASSIFY = {"target": "y", "task": "classification"}
@@ -299,6 +300,44 @@ def test_learned_rows_with_dates(tmp_path: Path) -> None:
             assert result["left_out"]["learned"] == 2, (name, form)
             assert result["learned_checked"] is True, (name, form)
             assert [item["id"] for item in result["items"]] == ["0", "1"]
+
+
+def test_forms_are_tried_from_likely_ones() -> None:
+    """
+    試す型の組み合わせが上限を超えると, 数の日付だけが混ざった表, 日時の型と
+    文字が混ざった表の順に試すのをやめ, 後のものをやめたときだけ照らし合わ
+    せたことにしないのを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    days = pd.Series(pd.date_range("2025-01-01", periods=3))
+    kinds = {"time": days, "word": days.dt.strftime("%Y-%m-%d"),
+             "number": days.dt.strftime("%Y%m%d").astype(int)}
+    names = {id(form): name for name, form in kinds.items()}
+    forms = {"a": list(kinds.values()), "b": list(kinds.values()),
+             "c": [days], "x": [pd.Series([1.0, 2.0, 3.0])]}
+
+    def tried(limit: int) -> tuple[set, bool]:
+        choices, whole = form_choices([{}], forms, ["a", "b", "c"], limit)
+        assert len(choices) <= limit
+        return {(names[id(a)], names[id(b)])
+                for _, a, b, _, _ in choices}, whole
+
+    mixed = {(a, b) for a in ("time", "word") for b in ("time", "word")}
+    assert tried(9) == ({(a, b) for a in kinds for b in kinds}, True)
+    assert tried(8) == (mixed | {("number", "number")}, True)
+    assert tried(4) == ({(name, name) for name in kinds}, False)
+
+    # 文字の 10001 と数の 10001 は, 同じ指紋なので 1 つだけ試す
+    words = pd.Series(["10001", "10002"])
+    assert len(distinct_forms([words, words.astype(int)])) == 1
+    assert len(distinct_forms([words.str.zfill(6), words.astype(int)])) == 2
 
 
 def test_unknown_types_are_not_checked(tmp_path: Path) -> None:

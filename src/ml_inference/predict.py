@@ -2243,6 +2243,58 @@ DECODERS = {
 }
 
 
+def read_inputs(
+    bundle: Bundle, data: Data
+) -> tuple[dict, list[str], Optional[list[str]]]:
+    """
+    読んだデータに前処理をかけ, モデルに渡す中身と行ごとの状態を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    data: Data
+        読み込んだデータ (表を整えた後)
+
+    Returns
+    ----------
+    inputs: tuple[dict, list[str], Optional[list[str]]]
+        出どころ (features か items) ごとの配列, 行ごとの予測できない理由
+        (予測できる行は空の文字), 行ごとの学習に使った分割の名前 (使って
+        いない行は空の文字. 照らし合わせる記録が無ければ None)
+    """
+    # 出どころごとの中身と, 行ごとの問題
+    count = len(data.frame)
+    sources: dict = {}
+    reasons = [""] * count
+    plan = {item["source"] for item in bundle.input_plan().values()}
+    if bundle.state_start == "items":
+        # 続きを書く手順の始まりは渡した番号の並び
+        plan.add("items")
+    learned = None
+    if "features" in plan:
+        sources["features"], found = features_of(bundle, data)
+        reasons = [a or b for a, b in zip(reasons, found)]
+        # 表と時系列は元の行で比べる (比べる列が無いデータでは比べない)
+        compared = read_learned_columns(bundle.dataset.path)
+        known = read_learned(bundle.dataset.path)
+        if compared is not None and known is not None:
+            learned = learned_rows(known, data.frame, compared)
+    if "items" in plan:
+        items, found = items_of(bundle, data)
+        if items is not None:
+            sources["items"] = items
+        reasons = [a or b for a, b in zip(reasons, found)]
+        # 学習に使った件 (指紋を持つ推論パッケージだけ)
+        known = read_learned(bundle.dataset.path)
+        if known is not None:
+            learned = [""] * count if items is None else learned_splits(
+                known, items, found
+            )
+
+    return sources, reasons, learned
+
+
 def predict(
     bundle: Union[str, Path, Bundle],
     source: Union[str, Path, pd.DataFrame, Data, dict, list],
@@ -2383,33 +2435,7 @@ def predict(
             "推論パッケージ) だけに渡せます。この推論パッケージにはデータを渡してください。"
         )
     data = read_source(bundle, source, options)
-    count = len(data.frame)
-    sources: dict = {}
-    reasons = [""] * count
-    plan = {item["source"] for item in bundle.input_plan().values()}
-    if bundle.state_start == "items":
-        # 続きを書く手順の始まりは渡した番号の並び
-        plan.add("items")
-    learned = None
-    if "features" in plan:
-        sources["features"], found = features_of(bundle, data)
-        reasons = [a or b for a, b in zip(reasons, found)]
-        # 表と時系列は元の行で比べる (比べる列が無いデータでは比べない)
-        compared = read_learned_columns(bundle.dataset.path)
-        known = read_learned(bundle.dataset.path)
-        if compared is not None and known is not None:
-            learned = learned_rows(known, data.frame, compared)
-    if "items" in plan:
-        items, found = items_of(bundle, data)
-        if items is not None:
-            sources["items"] = items
-        reasons = [a or b for a, b in zip(reasons, found)]
-        # 学習に使った件 (指紋を持つ推論パッケージだけ)
-        known = read_learned(bundle.dataset.path)
-        if known is not None:
-            learned = [""] * count if items is None else learned_splits(
-                known, items, found
-            )
+    sources, reasons, learned = read_inputs(bundle, data)
 
     # 予測できる行だけ推論し, 元の列に予測の列を並べる
     keep = np.array([not r for r in reasons], dtype=bool)

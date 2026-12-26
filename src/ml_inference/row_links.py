@@ -1,0 +1,271 @@
+"""
+同じ側に置かないと評価が甘くなる行をつなぐ
+
+学習に使った行と中身が同じ行を評価に入れると, 学習で見た行で測ることになる.
+番号や表記だけが違う行は, 元の行の指紋では見つからない. そこで, 書き方をそろ
+えた値と, 前処理で重複を落とす手順が比べる値で, 同じ行に同じ番号を付ける
+"""
+import unicodedata
+from typing import Any, Optional, Sequence
+
+import numpy as np
+import pandas as pd
+from ml_eda import STEPS
+
+from ml_inference.class_labels import number_name
+from ml_inference.decision import group_key
+from ml_inference.evaluation import is_number
+from ml_inference.truth import is_blank
+
+# 重複した行を落とす手順
+DEDUPLICATE = "drop_duplicates"
+
+
+def loose_key(value: Any) -> Optional[str]:
+    """
+    書き方だけが違う値を, 同じ名前にする関数
+
+    Parameters
+    ----------
+    value: Any
+        値
+
+    Returns
+    ----------
+    key: Optional[str]
+        全角と半角, 大文字と小文字, 空白の数, 数の書き方 (001 と 1.0) を
+        そろえた文字 (空の値は None)
+    """
+    if is_blank(value):
+        return None
+    text = unicodedata.normalize("NFKC", group_key(value)).casefold()
+    text = " ".join(text.split())
+    key = number_name(text) or text
+
+    return key
+
+
+def key_codes(keys: Sequence[Any]) -> np.ndarray:
+    """
+    同じ値に同じ番号を付ける関数
+
+    Parameters
+    ----------
+    keys: Sequence[Any]
+        値の並び (None どうしは同じ値)
+
+    Returns
+    ----------
+    codes: np.ndarray
+        値ごとの, 0 からの番号
+    """
+    # numpy が bytes の末尾の 0 を落とさないように, object の配列にする
+    values = np.array([*keys, None], dtype=object)[:-1]
+    codes = pd.factorize(values, use_na_sentinel=False)[0]
+
+    return codes
+
+
+def loose_codes(frame: pd.DataFrame, names: Sequence[str]) -> np.ndarray:
+    """
+    選んだ列の値が, 書き方の違いを除いて同じ行に, 同じ番号を付ける関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        表
+    names: Sequence[str]
+        比べる列の名前
+
+    Returns
+    ----------
+    codes: np.ndarray
+        行ごとの, 0 からの番号
+    """
+    codes = np.zeros(len(frame), dtype=np.int64)
+    for name in names:
+        # 書き方をそろえるのは遅いので, 値の種類ごとに 1 回だけ
+        numbers, values = pd.factorize(frame[name], use_na_sentinel=False)
+        if not is_number(frame[name]):
+            numbers = key_codes([loose_key(value) for value in values])[
+                numbers
+            ]
+        width = int(numbers.max(initial=0)) + 1
+        codes = pd.factorize(codes * width + numbers)[0]
+
+    return codes
+
+
+def stepped(
+    frame: pd.DataFrame, spec: dict, targets: Sequence[str]
+) -> pd.DataFrame:
+    """
+    目的変数の他の列に, 当てはめた値のまま前処理の手順を 1 つかける関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        表
+    spec: dict
+        レシピの手順 (他の行の値を使う手順は渡さない)
+    targets: Sequence[str]
+        目的変数の名前
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        手順をかけた表 (目的変数だけを変えるか見る手順なら, 渡した表のまま.
+        行を落とす手順で落ちた行は無く, 残った行の名前は元のまま)
+    """
+    op = spec["op"]
+    if op in ("condition", "filter_rows") and (
+        spec.get("column") in targets or spec.get("name") in targets
+    ):
+        return frame
+    params = {key: value for key, value in spec.items()
+              if key not in ("op", "state")}
+    state = dict(spec.get("state") or {})
+
+    # 学習に使わない行の目的変数は空のことがあり, 型を変える手順などが失敗
+    # するので, かける列から除く
+    if isinstance(state.get("columns"), list):
+        names = [name for name in state["columns"] if name not in targets]
+        if not names:
+            return frame
+        params["columns"] = state["columns"] = names
+    result = STEPS[op].apply(frame, params, state)
+
+    return result
+
+
+def deduplicated_codes(
+    frame: pd.DataFrame, steps: Sequence[dict], targets: Sequence[str],
+    apart: Sequence[str]
+) -> list[np.ndarray]:
+    """
+    重複した行を落とす手順ごとに, その手順が比べる値の同じ行に同じ番号を
+    付ける関数
+
+    落とした行は学習に使っていない行に見えるが, 残した行と同じ中身なので,
+    学習に使った行と同じに扱う必要がある. 目的変数は, 元の行の指紋と同じく
+    比べない
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        前処理の前の表 (行の名前は 0 からの位置)
+    steps: Sequence[dict]
+        レシピの手順 (他の行の値を使う手順は含まない)
+    targets: Sequence[str]
+        目的変数の名前
+    apart: Sequence[str]
+        比べない列の名前 (目的変数と, 目的変数を作る元の列)
+
+    Returns
+    ----------
+    codes: list[np.ndarray]
+        手順ごとの, 行の番号 (それより前の手順で落ちた行は, どの行とも違う
+        番号)
+
+    Raises
+    ----------
+    ValueError
+        手順をかけられない場合
+    """
+    places = [place for place, spec in enumerate(steps)
+              if spec["op"] == DEDUPLICATE]
+    if not places:
+        return []
+    shown = frame
+    codes = []
+    for spec in steps[:places[-1] + 1]:
+        if spec["op"] != DEDUPLICATE:
+            try:
+                shown = stepped(shown, spec, targets)
+            except (KeyError, TypeError, ValueError) as error:
+                raise ValueError(
+                    f"前処理の手順 {spec['op']} をかけられません。"
+                ) from error
+            continue
+
+        # 列の名前を書いていなければ全ての列で比べる
+        chosen = spec.get("columns")
+        if chosen in (None, "auto", []):
+            chosen = list(shown.columns)
+        chosen = [chosen] if isinstance(chosen, str) else chosen
+        names = [name for name in chosen
+                 if name in shown.columns and name not in apart]
+        if names:
+            numbers = np.arange(len(frame))
+            numbers[shown.index] = len(frame) + loose_codes(shown, names)
+            codes.append(numbers)
+
+    return codes
+
+
+def repeated_rows(frame: pd.DataFrame, steps: Sequence[dict]) -> np.ndarray:
+    """
+    重複した行を落とす手順が, 学習のときに落とした行を返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        前処理の前の表 (行の名前は 0 からの位置. 目的変数の値のある行だけを,
+        学習のときの順に並べたもの)
+    steps: Sequence[dict]
+        レシピの手順 (他の行の値を使う手順は含まない)
+
+    Returns
+    ----------
+    places: np.ndarray
+        落とした行の名前
+
+    Raises
+    ----------
+    ValueError
+        手順をかけられない場合
+    """
+    last = max((place for place, spec in enumerate(steps)
+                if spec["op"] == DEDUPLICATE), default=-1)
+    shown = frame
+    lost = [frame.index[:0]]
+    for spec in steps[:last + 1]:
+        try:
+            kept = stepped(shown, spec, [])
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError(
+                f"前処理の手順 {spec['op']} をかけられません。"
+            ) from error
+        if spec["op"] == DEDUPLICATE:
+            lost.append(shown.index.difference(kept.index))
+        shown = kept
+    places = np.concatenate(lost).astype(np.int64)
+
+    return places
+
+
+def linked_rows(marked: np.ndarray, codes: Sequence[np.ndarray]) -> np.ndarray:
+    """
+    印の付いた行と, 同じ番号でつながる行を全て返す関数
+
+    Parameters
+    ----------
+    marked: np.ndarray
+        行ごとの, 印が付いているか
+    codes: Sequence[np.ndarray]
+        決まりごとの, 行の番号 (同じ番号の行は同じ側に置く)
+
+    Returns
+    ----------
+    linked: np.ndarray
+        行ごとの, 印の付いた行か, 印の付いた行とつながる行か
+    """
+    # 同じ中身の行からまとまりへ, まとまりから別の同じ中身の行へとつながる
+    # ので, 増えなくなるまで繰り返す
+    linked = marked.copy()
+    while True:
+        before = int(linked.sum())
+        for numbers in codes:
+            linked |= (np.bincount(numbers, weights=linked) > 0)[numbers]
+        if int(linked.sum()) == before:
+            return linked

@@ -189,6 +189,28 @@ def label_steps(bundle: Bundle) -> list[dict]:
     return steps
 
 
+def rewriting_steps(bundle: Bundle) -> list[dict]:
+    """
+    クラスの名前を, 元の値から変えた手順を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        分類の推論パッケージ
+
+    Returns
+    ----------
+    steps: list[dict]
+        label_steps のうち, 最後に番号へ変える手順を除いたもの (class_names
+        が番号を元の値に戻すため)
+    """
+    steps = label_steps(bundle)
+    while steps and steps[-1]["op"] == "label_encode":
+        steps = steps[:-1]
+
+    return steps
+
+
 def value_kind(values: Sequence[Any]) -> str:
     """
     値の並びが, 数, 真偽値, 他の文字のどれかを返す関数
@@ -269,7 +291,9 @@ def before_split(values: pd.Series, spec: dict) -> pd.Series:
     return before
 
 
-def learned_labels(bundle: Bundle, values: pd.Series) -> np.ndarray:
+def learned_labels(
+    bundle: Bundle, values: pd.Series, steps: Optional[list[dict]] = None
+) -> np.ndarray:
     """
     正解の列が前処理の前の値だった場合の, 学習のときのクラスを返す関数
 
@@ -279,6 +303,8 @@ def learned_labels(bundle: Bundle, values: pd.Series) -> np.ndarray:
         分類の推論パッケージ
     values: pd.Series
         正解の列
+    steps: Optional[list[dict]] = None
+        かける手順 (None なら label_steps の全て)
 
     Returns
     ----------
@@ -287,7 +313,7 @@ def learned_labels(bundle: Bundle, values: pd.Series) -> np.ndarray:
         かけられない列は None)
     """
     target = bundle.dataset.target
-    steps = label_steps(bundle)
+    steps = label_steps(bundle) if steps is None else steps
     if steps and steps[0]["op"] == "condition":
         values = before_split(values, steps[0])
     frame = pd.DataFrame({target: values})

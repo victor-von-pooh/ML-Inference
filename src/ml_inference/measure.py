@@ -718,7 +718,7 @@ def bundle_counts(
 
     # 学習に使った件 (埋めた行には書かれた文字が無い)
     texts = rows.texts.reindex(places).reset_index(drop=True)
-    marks, checked = learned_marks(bundle, data, table, texts, same)
+    marks, checked, _ = learned_marks(bundle, data, table, texts, same)
     learned = (lines >= 0) & marks[lines]
     counts = {"ok": ok, "learned": learned, "checked": checked,
               "unknown": [], "split_target": False}
