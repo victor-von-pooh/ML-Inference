@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING, Any
 # 読まない)
 if TYPE_CHECKING:
     from ml_inference.anomaly import make_anomaly_bundle
+    from ml_inference.arrays import (
+        ARRAY_METRICS, array_errors, error_means, relative_l2_note
+    )
     from ml_inference.audio import si_sdr
     from ml_inference.baseline import (
         BASELINE_TYPES, check_baseline, current_from_baseline
@@ -81,6 +84,10 @@ if TYPE_CHECKING:
 # 読まずに使えるように)
 SOURCES = {
     "make_anomaly_bundle": "ml_inference.anomaly",
+    "ARRAY_METRICS": "ml_inference.arrays",
+    "array_errors": "ml_inference.arrays",
+    "error_means": "ml_inference.arrays",
+    "relative_l2_note": "ml_inference.arrays",
     "si_sdr": "ml_inference.audio",
     "BASELINE_TYPES": "ml_inference.baseline",
     "check_baseline": "ml_inference.baseline",
@@ -194,6 +201,7 @@ except metadata.PackageNotFoundError:
     __version__ = "0.0.0"
 
 __all__ = [
+    "ARRAY_METRICS",
     "BASELINE_TYPES",
     "BUNDLE_FORMAT_VERSION",
     "BUNDLE_KIND_NAMES",
@@ -224,6 +232,7 @@ __all__ = [
     "UNDECIDED",
     "UnregisteredUnitError",
     "apply_guards",
+    "array_errors",
     "artifact_path",
     "backproject",
     "backtest",
@@ -241,6 +250,7 @@ __all__ = [
     "decide",
     "describe_bundle",
     "describe_items",
+    "error_means",
     "explain",
     "explain_rows",
     "fixed_start",
@@ -281,6 +291,7 @@ __all__ = [
     "record_review",
     "register_procedure",
     "register_units",
+    "relative_l2_note",
     "remeasure",
     "restore_uncertainty",
     "run_procedure",

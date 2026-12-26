@@ -1,0 +1,456 @@
+"""
+数値の配列の出力 (array) の, 軸の並び, 形の比べ, 正解との誤差
+
+1 件が決まった形の数値の配列 (温度や流れの場, 計測した信号など) の課題で
+使う. 配列は中では (チャンネル, 空間...) の並びで持ち, 書き出すときに元の
+軸の並びに戻す. 誤差は推論の段階 (truth_metric) と学習のスクリプト
+(ML-Quest の配列の出力の部品) が同じ関数で数える
+"""
+from typing import Any, Optional
+
+import numpy as np
+
+# 誤差の名前 (どれも元の単位の配列から求め, 小さいほど正解に近い)
+ARRAY_METRICS = ("rmse", "mae", "relative_l2")
+
+# チャンネルごとの値も出すチャンネルの数の上限 (多いと読み切れないため)
+CHANNEL_LIMIT = 8
+
+# 出力の欄の名前と, データセットの正解の配列の欄 (arrays.target) の名前
+OUTPUT_KEYS = {"channel_axis": "channel_axis", "channels": "channels",
+               "target_shape": "shape"}
+
+# 平均の絶対値が標準偏差のこの倍を超えて 0 から離れた値では, 平均を返すだけ
+# でも相対 L2 誤差が小さく見えることを添える
+OFFSET_LIMIT = 3.0
+
+
+def shape_gap(
+    found: tuple, expected: tuple, label: str, counted: bool = False
+) -> str:
+    """
+    2 つの形の違いを, どの軸がどう違うかの文にする関数
+
+    Parameters
+    ----------
+    found: tuple
+        今の形 ((チャンネル, 空間...) の並び)
+    expected: tuple
+        合うはずの形 (found と同じ並び)
+    label: str
+        合うはずの形の呼び方 (正解, 学習のときなど)
+    counted: bool = False
+        2 つの形の先頭に件の軸があるか
+
+    Returns
+    ----------
+    gap: str
+        「チャンネルの数が 1 (正解は 2)、空間の 1 番目の軸の長さが 16
+        (正解は 32)」の形の文 (「。」は付けない. 同じ形なら空)
+    """
+    # 軸の数が違えば, どの軸どうしを比べるかを決められない
+    if len(found) != len(expected):
+        head = 2 if counted else 1
+        gap = (f"空間の軸の数が {max(len(found) - head, 0)} "
+               f"({label}は {len(expected) - head})")
+        return gap
+
+    # 件の軸, チャンネルの軸, 空間の軸の順の呼び方
+    names = [*(["件の数"] if counted else []), "チャンネルの数"]
+    names += [f"空間の {place} 番目の軸の長さ"
+              for place in range(1, len(expected) - len(names) + 1)]
+    gap = "、".join(
+        f"{name}が {ours} ({label}は {theirs})"
+        for name, ours, theirs in zip(names, found, expected)
+        if ours != theirs
+    )
+
+    return gap
+
+
+def target_info(info: dict) -> dict:
+    """
+    データセットの説明から, 正解の配列の欄 (arrays.target) を返す関数
+
+    Parameters
+    ----------
+    info: dict
+        dataset.yaml の中身
+
+    Returns
+    ----------
+    target: dict
+        name, shape ((チャンネル, 空間...) の 1 件の形), channel_axis (元の
+        1 件のチャンネルの軸. 0 は先頭, -1 は最後, None は無し), channels
+        (チャンネルの名前)
+
+    Raises
+    ----------
+    ValueError
+        正解の配列の無いデータセットの場合
+    """
+    arrays = info.get("arrays")
+    target = arrays.get("target") if isinstance(arrays, dict) else None
+    if not isinstance(target, dict):
+        raise ValueError(
+            "数値の配列の出力の形 (array) は、正解も数値の配列のデータセット"
+            "から作る推論パッケージだけに使えます (今のデータセットの種類は "
+            f"{info.get('kind')} で、正解の配列がありません)。"
+        )
+
+    return target
+
+
+def array_output(info: dict, options: Optional[dict]) -> dict:
+    """
+    数値の配列の出力の欄を, データセットの正解の配列から作る関数
+
+    Parameters
+    ----------
+    info: dict
+        dataset.yaml の中身
+    options: Optional[dict]
+        渡された出力の欄 (channel_axis, channels, target_shape は省ける)
+
+    Returns
+    ----------
+    output: dict
+        省いた欄を足した出力の欄
+
+    Raises
+    ----------
+    ValueError
+        正解の配列の無いデータセットの場合と, 渡された欄がデータセットの
+        正解の配列と違う場合
+    """
+    # 書いた欄が正解の配列と違うと, 別の軸の並びや名前で書き出してしまう
+    target = target_info(info)
+    output = {name: target.get(key) for name, key in OUTPUT_KEYS.items()}
+    for name, value in (options or {}).items():
+        if name in output and value != output[name]:
+            raise ValueError(
+                f"出力の欄の {name} が {value} で、データセットの正解の配列の"
+                f" {output[name]} と違います。省くと、データセットの値を使い"
+                "ます。"
+            )
+    output = {**(options or {}), **output}
+
+    return output
+
+
+def check_array_output(output: dict, scale: Any) -> list[str]:
+    """
+    数値の配列の出力の欄と, チャンネルごとの標準化の値の数を確かめる関数
+
+    Parameters
+    ----------
+    output: dict
+        inference.yaml の output
+    scale: Any
+        inference.yaml の model.target_scale (標準化していなければ None)
+
+    Returns
+    ----------
+    errors: list[str]
+        エラーの一覧 (無ければ空)
+    """
+    # 1 件の形は (チャンネル, 空間...)
+    shape = output.get("target_shape")
+    if not isinstance(shape, list) or len(shape) < 2 or not all(
+        is_count(size) and size > 0 for size in shape
+    ):
+        errors = [
+            "output.target_shape は、チャンネルの数の後に空間の軸の長さを"
+            "並べた正の整数の並びにしてください。"
+        ]
+        return errors
+    errors = []
+    channels = output.get("channels")
+    if not isinstance(channels, list) or len(channels) != shape[0] or (
+        not all(isinstance(name, str) and name for name in channels)
+        or len(set(channels)) != len(channels)
+    ):
+        errors.append(
+            "output.channels は、output.target_shape のチャンネルの数 "
+            f"({shape[0]}) と同じ数の、重ならない名前の並びにしてください。"
+        )
+
+    # チャンネルの軸の無い配列は 1 チャンネルだけ
+    axis = output.get("channel_axis")
+    if axis is None and shape[0] != 1:
+        errors.append(
+            f"チャンネルが {shape[0]} つある配列には、output.channel_axis "
+            "(元の配列のチャンネルの軸) が必要です。"
+        )
+    elif axis is not None and not (is_count(axis) and axis in (0, -1)):
+        errors.append(
+            "output.channel_axis は、元の配列のチャンネルの軸を 0 (先頭) か "
+            "-1 (最後) にし、チャンネルの軸が無ければ null にしてください。"
+        )
+
+    # 1 つの数や数の足りない並びは, 違うチャンネルにも同じ値で掛かる
+    if isinstance(scale, dict) and any(
+        not isinstance(scale.get(key), list) or len(scale[key]) != shape[0]
+        for key in ("center", "scale")
+    ):
+        errors.append(
+            "数値の配列の出力の model.target_scale は、center と scale を"
+            f"チャンネルごとの {shape[0]} 個の数の並びにしてください。"
+        )
+
+    return errors
+
+
+def by_channels(channels: list[str]) -> bool:
+    """
+    誤差と値の範囲を, チャンネルごとにも出すかを返す関数
+
+    Parameters
+    ----------
+    channels: list[str]
+        チャンネルの名前
+
+    Returns
+    ----------
+    apart: bool
+        2 つ以上で, 読み切れる数なら True
+    """
+    apart = 1 < len(channels) <= CHANNEL_LIMIT
+
+    return apart
+
+
+def is_count(value: Any) -> bool:
+    """
+    真偽値でない整数かを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        値
+
+    Returns
+    ----------
+    count: bool
+        整数なら True
+    """
+    count = isinstance(value, int) and not isinstance(value, bool)
+
+    return count
+
+
+def channel_first(array: Any, output: dict) -> np.ndarray:
+    """
+    元の軸の並びの 1 件を, (チャンネル, 空間...) の並びにする関数
+
+    Parameters
+    ----------
+    array: Any
+        元の軸の並びの 1 件 (numpy の配列にできるもの)
+    output: dict
+        推論パッケージの出力の欄 (channel_axis と target_shape)
+
+    Returns
+    ----------
+    first: np.ndarray
+        (チャンネル, 空間...) の配列 (チャンネルの軸の無い配列は, 長さ 1 の
+        軸を先頭に足したもの)
+
+    Raises
+    ----------
+    ValueError
+        軸の数が違う場合
+    """
+    # チャンネルの軸の無い配列は, 軸が 1 つ少ない
+    values, axis = np.asarray(array), output["channel_axis"]
+    count = len(output["target_shape"]) - (1 if axis is None else 0)
+    if values.ndim != count:
+        raise ValueError(
+            f"軸の数が {values.ndim} で、学習のときの {count} と違います。"
+        )
+    first = values[None] if axis is None else np.moveaxis(values, axis, 0)
+
+    return first
+
+
+def original_axes(array: np.ndarray, output: dict) -> np.ndarray:
+    """
+    (チャンネル, 空間...) の並びの 1 件を, 元の軸の並びに戻す関数
+
+    Parameters
+    ----------
+    array: np.ndarray
+        (チャンネル, 空間...) の配列
+    output: dict
+        推論パッケージの出力の欄 (channel_axis)
+
+    Returns
+    ----------
+    original: np.ndarray
+        元の軸の並びの float32 の配列 (チャンネルの軸の無かった配列は,
+        先頭の長さ 1 の軸を除いたもの)
+    """
+    # npy を読む側が並びを気にせずに読めるよう, メモリーの並びもそろえる
+    axis = output["channel_axis"]
+    moved = array[0] if axis is None else np.moveaxis(array, 0, axis)
+    original = np.ascontiguousarray(moved, dtype=np.float32)
+
+    return original
+
+
+def field_array(values: Any) -> np.ndarray:
+    """
+    配列の並びを float64 の配列にする関数
+
+    Parameters
+    ----------
+    values: Any
+        numpy の配列にできるもの (勾配を持つテンソルと GPU のテンソルも)
+
+    Returns
+    ----------
+    array: np.ndarray
+        float64 の配列
+    """
+    # テンソルは計算の記録を外して CPU に移してから
+    if hasattr(values, "detach"):
+        values = values.detach().cpu()
+    array = np.asarray(values, dtype=np.float64)
+
+    return array
+
+
+def array_errors(
+    estimates: Any, targets: Any, by_channel: bool = False
+) -> dict[str, np.ndarray]:
+    """
+    同じ形の配列の並びから, 1 件ごとの RMSE, MAE, 相対 L2 誤差を返す関数
+
+    Parameters
+    ----------
+    estimates: Any
+        (件数, チャンネル, 空間...) の元の単位の予測 (numpy の配列にできる
+        もの. テンソルも)
+    targets: Any
+        estimates と同じ形の元の単位の正解
+    by_channel: bool = False
+        チャンネルごとに分けて求めるか
+
+    Returns
+    ----------
+    errors: dict[str, np.ndarray]
+        rmse, mae, relative_l2 (差の L2 ノルム ÷ 正解の L2 ノルム. 正解が
+        全て 0 なら割れないので NaN) の, 件ごとの float64 の値. 形は
+        (件数,) で, by_channel なら (件数, チャンネル). チャンネルの単位が
+        違う配列では, 分けない値は大きな数のチャンネルでほぼ決まる
+
+    Raises
+    ----------
+    ValueError
+        2 つの形が違う場合, 件とチャンネルと空間の軸が無い場合, 件か位置が
+        無い場合, 数でない値がある場合
+    """
+    # 同じ形の, 件とチャンネルと空間の軸を持つ配列
+    estimate, target = field_array(estimates), field_array(targets)
+    if estimate.shape != target.shape:
+        gap = shape_gap(estimate.shape, target.shape, "正解", counted=True)
+        raise ValueError(f"予測の配列の形が、正解の形と違います。{gap}です。")
+    if estimate.ndim < 3:
+        raise ValueError(
+            "誤差を求める配列は (件数, チャンネルの数, 空間...) の並びに"
+            f"してください (今は {estimate.shape})。"
+        )
+    if estimate.size == 0:
+        raise ValueError(
+            f"配列に件か位置がありません (今の形は {estimate.shape})。"
+        )
+    if not (np.isfinite(estimate).all() and np.isfinite(target).all()):
+        raise ValueError("配列に数でない値 (無限大や欠損) があります。")
+
+    # 件 (とチャンネル) の軸を残して, 位置の軸でまとめる
+    axes = tuple(range(2 if by_channel else 1, estimate.ndim))
+    gaps = estimate - target
+    squares = gaps ** 2
+    norms = np.sqrt((target ** 2).sum(axis=axes))
+    errors = {
+        "rmse": np.sqrt(squares.mean(axis=axes)),
+        "mae": np.abs(gaps).mean(axis=axes),
+        "relative_l2": np.divide(
+            np.sqrt(squares.sum(axis=axes)), norms,
+            out=np.full_like(norms, np.nan), where=norms > 0
+        ),
+    }
+
+    return errors
+
+
+def error_means(errors: dict[str, np.ndarray]) -> dict[str, Any]:
+    """
+    1 件ごとの誤差を, 全ての件の値にまとめる関数
+
+    Parameters
+    ----------
+    errors: dict[str, np.ndarray]
+        array_errors が返す 1 件ごとの誤差
+
+    Returns
+    ----------
+    means: dict[str, Any]
+        rmse は 2 乗の平均の平方根 (全ての件の全ての位置をまとめた RMSE と
+        同じ), 他は件の平均. (件数,) の誤差なら数, (件数, チャンネル) なら
+        チャンネルごとの配列. 相対 L2 誤差は, 求められた件だけの平均 (1 件も
+        無ければ NaN)
+    """
+    means: dict[str, Any] = {}
+    for name, values in errors.items():
+        # RMSE は 2 乗誤差に戻してから平均
+        numbers = values ** 2 if name == "rmse" else values
+        known = np.isfinite(numbers)
+        counts = known.sum(axis=0)
+        total = np.where(known, numbers, 0.0).sum(axis=0)
+        mean = np.where(counts > 0, total / np.maximum(counts, 1), np.nan)
+        mean = np.sqrt(mean) if name == "rmse" else mean
+        means[name] = mean if values.ndim > 1 else float(mean)
+
+    return means
+
+
+def relative_l2_note(
+    scale: Optional[dict], channels: list[str]
+) -> Optional[str]:
+    """
+    0 から離れた値で相対 L2 誤差が小さく見えることを述べる文を返す関数
+
+    Parameters
+    ----------
+    scale: Optional[dict]
+        学習用の値の平均 center と標準偏差 scale (チャンネルごとの数の
+        並び. 標準化していなければ None)
+    channels: list[str]
+        チャンネルの名前
+
+    Returns
+    ----------
+    note: Optional[str]
+        平均の絶対値が標準偏差の 3 倍を超えるチャンネルを挙げた文 (無ければ
+        None)
+    """
+    if scale is None:
+        return None
+    names = [
+        name for name, center, width in zip(
+            channels, scale["center"], scale["scale"]
+        ) if abs(center) > OFFSET_LIMIT * abs(width)
+    ]
+    if not names:
+        return None
+    listed = "、".join(names[:CHANNEL_LIMIT]) + (
+        "など" if len(names) > CHANNEL_LIMIT else ""
+    )
+    note = (
+        f"{listed} の値は、平均がばらつきに比べて 0 から大きく離れています。"
+        "相対 L2 誤差は、いつも平均を返すモデルでも小さくなるので、RMSE か "
+        "MAE で比べてください。"
+    )
+
+    return note
