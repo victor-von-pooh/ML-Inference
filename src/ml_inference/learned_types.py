@@ -93,6 +93,195 @@ def csv_values(column: pd.Series, **options: Any) -> pd.Series:
     return values
 
 
+def day_numbers(times: pd.Series) -> Optional[pd.Series]:
+    """
+    日付だけの日時を, 20250101 の形の数にする関数
+
+    Parameters
+    ----------
+    times: pd.Series
+        日時の列
+
+    Returns
+    ----------
+    numbers: Optional[pd.Series]
+        数の列 (空の値は NaN. 時刻や時差のある列と, 空の列は None)
+    """
+    known = times.dropna()
+    if known.empty or known.dt.tz is not None or not (
+        known == known.dt.normalize()
+    ).all():
+        return None
+    numbers = times.dt.year * 10000 + times.dt.month * 100 + times.dt.day
+
+    return numbers
+
+
+def numbered_days(column: pd.Series) -> Optional[pd.Series]:
+    """
+    20250101 の形の数を日時にする関数
+
+    Parameters
+    ----------
+    column: pd.Series
+        数の列
+
+    Returns
+    ----------
+    times: Optional[pd.Series]
+        日時の列 (空の値は欠損. 日付として読めない数があれば None)
+    """
+    known = column.dropna()
+    if known.empty or not known.between(10000101, 99991231).all() or not (
+        known == np.floor(known)
+    ).all():
+        return None
+    days = pd.to_datetime(
+        known.astype(np.int64).astype(str), format="%Y%m%d", errors="coerce"
+    )
+    if days.isna().any():
+        return None
+    times = days.reindex(column.index)
+
+    return times
+
+
+def shortest(column: pd.Series) -> pd.Series:
+    """
+    float32 の値を, 同じ float32 になる最も短い小数にする関数
+
+    Parameters
+    ----------
+    column: pd.Series
+        float32 か float16 の列
+
+    Returns
+    ----------
+    values: pd.Series
+        float64 の列 (0.1 を float32 にした 0.10000000149 は 0.1 に戻る)
+    """
+    values = pd.Series(
+        [float(str(value)) for value in column.to_numpy()],
+        index=column.index, dtype=np.float64
+    )
+
+    return values
+
+
+def is_narrow(column: pd.Series) -> bool:
+    """
+    float64 より桁の少ない小数の型の列かを返す関数
+
+    Parameters
+    ----------
+    column: pd.Series
+        列
+
+    Returns
+    ----------
+    narrow: bool
+        float32 か float16 か
+    """
+    narrow = isinstance(column.dtype, np.dtype) and (
+        column.dtype.kind == "f" and column.dtype.itemsize < 8
+    )
+
+    return narrow
+
+
+def narrow_features(bundle: Bundle) -> list[str]:
+    """
+    学習のときに float32 だった列の名前を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+
+    Returns
+    ----------
+    names: list[str]
+        前処理の後も float32 の入力の列 (前処理で落とした列は, 記録に型が
+        無いので分からない)
+    """
+    names = [str(item["name"]) for item in bundle.dataset.info["features"]
+             if str(item.get("dtype")) == "float32"]
+
+    return names
+
+
+def date_forms(
+    column: pd.Series, timed: Optional[bool], same: bool, numbered: bool
+) -> tuple[list[pd.Series], Optional[str]]:
+    """
+    日時として読める列を, 学習のときにありえた型に変える関数
+
+    Parameters
+    ----------
+    column: pd.Series
+        日時の型か, 日時として読める文字の列
+    timed: Optional[bool]
+        trained_as_time の結果
+    same: bool
+        学習のデータと同じ形式のファイルか
+    numbered: bool
+        学習のときに 20250101 の形の数だった場合も試すか
+
+    Returns
+    ----------
+    found: tuple[list[pd.Series], Optional[str]]
+        column_forms と同じ
+    """
+    native = pd.api.types.is_datetime64_any_dtype(column)
+    times = read_times(column)
+    days = day_numbers(times) if numbered else None
+    more = [] if days is None else [days]
+    if timed:
+        dated = native or any(
+            DATE_PART.search(value) for value in column.dropna().astype(str)
+        )
+        return [times, *more], None if dated else "writing"
+    if not native:
+        words = [column] if timed is False else [column, times]
+        return [*words, *more], None
+
+    # 学習のときの文字の書き方は分からないので, CSV に書くときの形
+    written = csv_values(column, dtype=str)
+    if timed is False:
+        return [written, *more], "writing"
+
+    return [column, written, *more], None if same else "writing"
+
+
+def dated_forms(
+    column: pd.Series, timed: Optional[bool]
+) -> list[pd.Series]:
+    """
+    20250101 の形の数の列を, 学習のときにありえた日付の型に変える関数
+
+    Parameters
+    ----------
+    column: pd.Series
+        数の列
+    timed: Optional[bool]
+        日付なら日時の型だったか (trained_as_time の結果)
+
+    Returns
+    ----------
+    forms: list[pd.Series]
+        日時の列と, 2025-01-01 の文字の列のうちありえたもの (日付として
+        読めない数があれば空の並び)
+    """
+    days = numbered_days(column)
+    if days is None:
+        return []
+    forms = [] if timed is False else [days]
+    if not timed:
+        forms.append(csv_values(days, dtype=str))
+
+    return forms
+
+
 def column_forms(
     column: pd.Series, text: Optional[pd.Series], bundle: Bundle, same: bool
 ) -> tuple[list[pd.Series], Optional[str]]:
@@ -114,30 +303,18 @@ def column_forms(
     ----------
     found: tuple[list[pd.Series], Optional[str]]
         ありえた型の列と, 型を戻せたとは言い切れない理由 (writing は日時を
-        文字にした書き方, zeros は落ちた先頭の 0. 言い切れるなら None)
+        文字にした書き方, zeros は落ちた先頭の 0, digits は float32 にして
+        落ちた桁. 言い切れるなら None)
     """
+    # 同じ CSV どうしなら, 日付の書き方は学習のときと同じとみなす
     name = str(column.name)
     source = bundle.dataset.info.get("source") or {}
+    alike = same and text is not None
     if is_dated(column):
-        timed = trained_as_time(source, name)
-        native = pd.api.types.is_datetime64_any_dtype(column)
-        if timed:
-            dated = native or any(
-                DATE_PART.search(value) for value in column.dropna()
-                .astype(str)
-            )
-            return [read_times(column)], None if dated else "writing"
-        if not native:
-            forms = [column] if timed is False else [
-                column, read_times(column)
-            ]
-            return forms, None
-
-        # 学習のときの文字の書き方は分からないので, CSV に書くときの形
-        written = csv_values(column, dtype=str)
-        if timed is False:
-            return [written], "writing"
-        return [column, written], None if same else "writing"
+        chosen = name == (source.get("options") or {}).get("time_column")
+        found = date_forms(column, trained_as_time(source, name), same,
+                           not alike and not chosen)
+        return found
 
     if is_number(column):
         kept = kept_zeros(column, text)
@@ -152,7 +329,15 @@ def column_forms(
             and name not in number_features(bundle)
             and bool((values == np.floor(values)).all())
         )
-        return [column], "zeros" if lost else None
+        reason = "zeros" if lost else None
+        if is_narrow(column) and name not in narrow_features(bundle):
+            exact = shortest(column).equals(column.astype(np.float64))
+            reason = reason if exact else "digits"
+
+        dates = [] if alike or name in number_features(bundle) else (
+            dated_forms(column, trained_as_time(source, name))
+        )
+        return [column, *dates], reason
 
     # 数に見える文字は, 学習のときに数として読まれていることがある
     if pd.api.types.is_object_dtype(column) or (
@@ -160,7 +345,8 @@ def column_forms(
     ):
         numbers = pd.to_numeric(column.astype(object), errors="coerce")
         if numbers.notna().any() and numbers.notna().equals(column.notna()):
-            return [column, numbers], None
+            dates = dated_forms(numbers, trained_as_time(source, name))
+            return [column, numbers, *dates], None
 
     return [column], None
 
@@ -194,7 +380,8 @@ def number_features(bundle: Bundle) -> list[str]:
 
 
 def number_readings(
-    frame: pd.DataFrame, texts: pd.DataFrame, from_csv: bool
+    frame: pd.DataFrame, texts: pd.DataFrame, from_csv: bool,
+    narrow: list[str]
 ) -> tuple[list[dict], bool]:
     """
     小数の列を, 学習のときにありえた読み方で読み直す関数
@@ -209,18 +396,30 @@ def number_readings(
         CSV に書かれている文字 (無い列もある)
     from_csv: bool
         学習のデータが CSV か
+    narrow: list[str]
+        学習のときに float32 だった列
 
     Returns
     ----------
     found: tuple[list[dict], bool]
         列の名前から読み直した列への辞書の並び (正確な値と, 学習のデータが
-        CSV なら最後の桁のずれた値) と, ずれた値を作れたか
+        CSV なら最後の桁のずれた値. 評価の側だけが float32 の列があれば,
+        短い小数に戻した値も) と, ずれた値を作れたか
     """
     names = [name for name in frame.columns
              if pd.api.types.is_float_dtype(frame[name])]
     exact = {name: exact_numbers(frame[name], texts.get(name))
              for name in names}
-    if not names or not from_csv:
+    exact.update({
+        name: exact[name].astype(np.float32).astype(np.float64)
+        for name in names if name in narrow
+    })
+    short = {name: shortest(frame[name]) for name in names
+             if is_narrow(frame[name]) and name not in narrow}
+    if not from_csv:
+        return [exact, {**exact, **short}] if short else [exact], True
+    exact.update(short)
+    if not names:
         return [exact], True
     try:
         near = {name: csv_values(column, float_precision="high").set_axis(
@@ -228,11 +427,11 @@ def number_readings(
         ) for name, column in exact.items()}
     except TypeError:
         # 読み方を選べない pandas では, 桁の多い値があれば確かめられない
-        short = all(
+        plain = all(
             float(f"{value:.15g}") == value
             for column in exact.values() for value in column.dropna()
         )
-        return [exact], short
+        return [exact], plain
     same = all(exact[name].equals(near[name].astype(exact[name].dtype))
                for name in names)
     found = [exact] if same else [exact, near]
@@ -297,15 +496,20 @@ def learned_marks(
         frame = frame.assign(**{name: read[name] for name in words
                                 if is_number(read[name])})
 
-    # 列ごとにありえた型と, 小数の読み方の, 全ての組み合わせで照らす
+    # 列ごとにありえた型と, 小数の読み方の, 全ての組み合わせで照らす. 日付
+    # の列は同じ値が多いので, 値ごとに 1 回だけ文字に直る型にする
     forms, doubts = {}, {}
     for name in columns:
-        forms[name], doubts[name] = column_forms(
+        found, doubts[name] = column_forms(
             frame[name], texts.get(name), bundle, same
         )
+        forms[name] = [
+            form.astype("category") if len(form) and is_dated(form)
+            and form.notna().all() else form for form in found
+        ]
     source = bundle.dataset.info.get("source") or {}
     readings, readable = number_readings(
-        frame, texts, source.get("loader") == "csv"
+        frame, texts, source.get("loader") == "csv", narrow_features(bundle)
     )
     choices = list(itertools.islice(
         itertools.product(readings, *forms.values()), MAX_FORMS + 1
@@ -322,7 +526,7 @@ def learned_marks(
         )
 
     # 文字の書き方は, その列に値のある行が 1 つでも合えば正しい. 落ちた 0
-    # は, 0 の無い番号の行だけが合うことがあるので, 全ての行が合う場合だけ
+    # と桁は, 落ちていない行だけが合うことがあるので, 全ての行が合う場合だけ
     sure = readable and len(choices) <= MAX_FORMS and all(
         reason is None or marks.all() or (
             reason == "writing"

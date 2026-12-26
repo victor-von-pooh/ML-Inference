@@ -382,11 +382,6 @@ def load_source(
     # には混ぜず, 読むときだけ足す. 読み込みの名前が無ければ判定で決める)
     loader = chosen_loader(path, recorded.get("loader"), merged)
     try:
-        # 別の形式の表は, 記録の読み込みでも崩れた表として読めることがある
-        # (CSV で学習し, parquet を渡したとき)
-        if kind in TABLE_KINDS:
-            found = [item["loader"] for item in detect(path)]
-            loader = found[0] if found and loader not in found else loader
         data = load_data(
             path, loader=loader,
             **{**merged, **folder_options(path, loader)}
@@ -402,8 +397,71 @@ def load_source(
             raise ValueError(
                 f"{path.name} を読めません ({inner(first)})。"
             ) from first
+    if kind in TABLE_KINDS:
+        data = reread_table(path, data, recorded.get("columns"), merged)
 
     return data
+
+
+def reread_table(
+    path: Path, data: Data, columns: Optional[list], options: dict
+) -> Data:
+    """
+    学習のときの列が 1 つも無い表を, 判定した形式で読み直す関数
+
+    小さな parquet を CSV として読むと, エラーにならずに崩れた表になることが
+    ある. 学習のときの列が 1 つでもあれば, 学習のときの読み込みで読んだ表を
+    そのまま使う
+
+    Parameters
+    ----------
+    path: Path
+        表のファイル
+    data: Data
+        学習のときの読み込みで読んだ表
+    columns: Optional[list]
+        学習のデータの列の名前 (記録に無ければ None)
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    table: Data
+        読み直した表 (読み直しても学習のときの列が無いか, 読めなければ
+        渡した表のまま)
+    """
+    known = {str(name) for name in columns or []}
+    if not known or known & set(map(str, data.frame.columns)):
+        return data
+    try:
+        again = load_data(path, loader=table_loader(path), **options)
+    except Exception:
+        return data
+    table = again if known & set(map(str, again.frame.columns)) else data
+
+    return table
+
+
+def table_loader(path: Path) -> str:
+    """
+    ファイルを表として読む読み込みの名前を, ML-EDA の判定で決める関数
+
+    Parameters
+    ----------
+    path: Path
+        表のファイル
+
+    Returns
+    ----------
+    loader: str
+        表の読み込みのうち最も確からしいもの. 列が 1 つだけか値の中にカンマの
+        ある .txt は文のファイルとしか判定されないので, 候補が無ければ csv
+    """
+    found = [item["loader"] for item in detect(path)
+             if item["kind"] in TABLE_KINDS]
+    loader = found[0] if found else "csv"
+
+    return loader
 
 
 def chosen_loader(

@@ -19,7 +19,7 @@ from ml_inference.baseline import current_from_baseline
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.class_labels import (
     check_truth_labels, class_names, label_names, matched_names, number_name,
-    require_known
+    reads_both_ways, require_known
 )
 from ml_inference.decision import group_key
 from ml_inference.evaluation import (
@@ -695,7 +695,8 @@ def bundle_counts(
         評価のデータの行ごとの真偽値 ok (予測できたか), has (正解が
         あるか), learned (学習に使った件か) と, checked (照らし合わせられ
         たか), 比べる件だけの pairs (指標の名前から分子と分母), unknown
-        (答えに無いクラスが正解だった件の名前)
+        (答えに無いクラスが正解だった件の名前), split_target (正解が分ける
+        前の値とも読めるか)
 
     Raises
     ----------
@@ -720,7 +721,7 @@ def bundle_counts(
     marks, checked = learned_marks(bundle, data, table, texts, same)
     learned = (lines >= 0) & marks[lines]
     counts = {"ok": ok, "learned": learned, "checked": checked,
-              "unknown": []}
+              "unknown": [], "split_target": False}
 
     # 正解は評価のデータに書いてある値. 予測を同じ書き方と単位にして比べる
     targets = bundle.targets if target is None else [target]
@@ -737,6 +738,9 @@ def bundle_counts(
         truth = matched_names(columns[0], classes)
         if not split:
             check_truth_labels(bundle, rows.frame[targets[0]], truth, classes)
+            counts["split_target"] = reads_both_ways(
+                bundle, rows.frame[targets[0]], truth, classes
+            )
         require_known(truth, classes, f"正解の列 {targets[0]} の値",
                       "推論パッケージのクラス")
         chosen = positive_name(names, positive, classes)
@@ -824,6 +828,7 @@ def gathered(
         "unknown_classes": None if unknown is None else dict(
             Counter(unknown).most_common()
         ),
+        "split_target": counts.get("split_target", False),
     }
 
     return result
@@ -929,6 +934,11 @@ def measure_bundle(
         - unknown_classes: 推論パッケージの答えに無いクラスが正解だった件の
           数 (正解の名前から件数への辞書). 外れとして数えている. 学習に無い
           クラスのほか, No と「no 」のような書き方の違いもここに出る
+        - split_target: 正解を, 条件で 2 つに分けた後の値として読んだことを
+          知らせるか. 目的変数を「0 なら 1」のように分けて学習した推論
+          パッケージで, 渡された正解が分ける前の値とも分けた後の値とも読め,
+          どちらと読むかで結果が変わるなら真. 分ける前の値を渡していたら,
+          正解の列を分けた後の値に直して測り直す
 
     Raises
     ----------
@@ -1171,7 +1181,7 @@ def measure_answers(
         measure_bundle と同じ形. 学習に使った件は無いので, left_out の
         learned は 0 で, learned_checked は真. unknown_classes は確率の表に
         無いクラスが正解だった件の数で, 答えの並びでは, ありうる答えが分から
-        ないので None
+        ないので None. split_target は, 学習のときの分け方が無いので偽
 
     Raises
     ----------

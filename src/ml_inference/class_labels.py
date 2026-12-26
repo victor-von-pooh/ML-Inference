@@ -14,7 +14,7 @@ from ml_eda import STEPS
 
 from ml_inference.bundle import Bundle
 from ml_inference.decision import group_key
-from ml_inference.evaluation import zero_led
+from ml_inference.evaluation import is_number, zero_led
 from ml_inference.truth import is_blank
 
 # 学習のときに目的変数の値を書き換え, クラスの名前を変える表の手順
@@ -189,6 +189,85 @@ def label_steps(bundle: Bundle) -> list[dict]:
     return steps
 
 
+def value_kind(values: Sequence[Any]) -> str:
+    """
+    値の並びが, 数, 真偽値, 他の文字のどれかを返す関数
+
+    Parameters
+    ----------
+    values: Sequence[Any]
+        空でない値の並び
+
+    Returns
+    ----------
+    kind: str
+        全て数 (数の文字も含む) なら number, 全て真偽値なら bool, 他は text
+    """
+    names = [group_key(value) for value in values]
+    if all(number_name(name) is not None for name in names):
+        kind = "number"
+    else:
+        kind = "bool" if set(names) <= {"True", "False"} else "text"
+
+    return kind
+
+
+def compared_values(spec: dict) -> list:
+    """
+    条件の手順が, 列の値と比べる値を返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        condition の手順
+
+    Returns
+    ----------
+    values: list
+        比べる値の並び (空かどうかを見る条件なら空の並び)
+    """
+    value = spec.get("value")
+    if spec.get("compare") in ("notna", "isna") or value is None:
+        return []
+    values = list(value) if isinstance(value, (list, tuple)) else [value]
+
+    return values
+
+
+def before_split(values: pd.Series, spec: dict) -> pd.Series:
+    """
+    正解の列を, 分ける条件と比べられる型にする関数
+
+    同じ 0 と 1 でも, 学習では数, 評価では文字 (その逆も) のことがある. 型が
+    違うと, 条件に合う値も合わないことになる
+
+    Parameters
+    ----------
+    values: pd.Series
+        正解の列
+    spec: dict
+        condition の手順
+
+    Returns
+    ----------
+    before: pd.Series
+        数の条件なら数に, 文字の条件なら文字にした列 (できなければ元のまま)
+    """
+    compared = compared_values(spec)
+    if not compared:
+        return values
+    words = any(isinstance(value, str) for value in compared)
+    if words == (not is_number(values)):
+        return values
+    if words:
+        before = pd.Series(label_names(values), index=values.index)
+        return before
+    numbers = pd.to_numeric(values, errors="coerce")
+    before = numbers if numbers.notna().equals(values.notna()) else values
+
+    return before
+
+
 def learned_labels(bundle: Bundle, values: pd.Series) -> np.ndarray:
     """
     正解の列が前処理の前の値だった場合の, 学習のときのクラスを返す関数
@@ -207,9 +286,12 @@ def learned_labels(bundle: Bundle, values: pd.Series) -> np.ndarray:
         かけられない列は None)
     """
     target = bundle.dataset.target
+    steps = label_steps(bundle)
+    if steps and steps[0]["op"] == "condition":
+        values = before_split(values, steps[0])
     frame = pd.DataFrame({target: values})
     try:
-        for spec in label_steps(bundle):
+        for spec in steps:
             params = {key: value for key, value in spec.items()
                       if key not in ("op", "state")}
             if "columns" in params:
@@ -272,6 +354,55 @@ def check_truth_labels(
             f"{'、'.join(names[:5])} のどれかを答えるので、正解の列には同じ"
             "名前を入れてください。"
         )
+
+
+def reads_both_ways(
+    bundle: Bundle, values: pd.Series, truth: np.ndarray,
+    names: Sequence[str]
+) -> bool:
+    """
+    条件で 2 つに分けた目的変数の正解が, 分ける前の値とも分けた後の値とも
+    読め, どちらと読むかで結果が変わるかを返す関数
+
+    0 なら 1 と分けた推論パッケージに 0 と 1 の正解を渡すと, 値だけでは
+    どちらか見分けられない
+
+    Parameters
+    ----------
+    bundle: Bundle
+        分類の推論パッケージ
+    values: pd.Series
+        正解の列
+    truth: np.ndarray
+        matched_names で合わせた名前
+    names: Sequence[str]
+        推論パッケージの答えのクラスの名前 (bundle.classes と同じ順)
+
+    Returns
+    ----------
+    both: bool
+        どちらとも読めて, 結果が変わるなら True
+    """
+    # 分けた後の値と読めるか
+    steps = [spec for spec in label_steps(bundle)
+             if spec["op"] == "condition"]
+    has = np.array([name is not None for name in truth], dtype=bool)
+    if not steps or not has.any() or not set(truth[has]) <= set(names):
+        return False
+
+    # 分ける前の値と読めるか. 「解約」と比べる条件に 0 と 1 など, 種類の違う
+    # 値は分ける前の値ではない (真偽値の条件は 0 と 1 にもかかる)
+    compared = compared_values(steps[0])
+    if compared:
+        kind, other = value_kind(compared), value_kind(truth[has])
+        if kind != other and (kind, other) != ("bool", "number"):
+            return False
+    renamed = dict(zip(bundle.classes, names))
+    labels = [renamed.get(label)
+              for label in learned_labels(bundle, values)[has]]
+    both = None not in labels and labels != truth[has].tolist()
+
+    return both
 
 
 def require_known(

@@ -1,23 +1,26 @@
 """
 評価のデータの読み方や書き方の違いで, 測った数が変わらないことのテスト
 """
+import json
 import math
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
-from ml_eda import load_data
+from conftest import linear_spec
+from ml_eda import export_dataset, load_data
 from test_measure import (
-    check_shape, class_bundle, fixed_bundle, line_bundle, shuffled_days,
-    values_of
+    ALL_TRAIN, check_shape, class_bundle, fixed_bundle, line_bundle,
+    shuffled_days, values_of
 )
 from test_rank_bundle import ITEMS, USERS, two_tower_spec, write_run
 from test_targets import two_targets
 
 from ml_inference import (
-    load_bundle, make_rank_bundle, measure_answers, measure_bundle,
-    read_source
+    infer, load_bundle, make_bundle, make_rank_bundle, measure_answers,
+    measure_bundle, read_source
 )
 from ml_inference.evaluation import plain_column
 
@@ -96,6 +99,7 @@ def test_truth_is_used_as_written(tmp_path: Path) -> None:
     answers = measure_answers(frame, ["多い", "少ない", "多い"], "accuracy",
                               "y")
     assert answers["items"] == result["items"]
+    assert result["split_target"] is False
 
     # 分ける前の数なら, 何を入れればよいかを伝えて止まる
     before = frame.assign(y=[90.0, 30.0, 75.0])
@@ -103,6 +107,63 @@ def test_truth_is_used_as_written(tmp_path: Path) -> None:
         measure_bundle(path, before, "accuracy")
     with pytest.raises(ValueError, match="列 y がありません.*同じ名前を入れた"):
         measure_bundle(path, frame[["x"]], "accuracy")
+
+
+@pytest.mark.parametrize("value, truth, told", [
+    # 0 なら 1. 分ける前の値でも分けた後の値でも同じ印
+    (0, [0, 1, 0, 1], True), (0, [1, 0, 1, 0], True),
+    (0, ["0", "1", "0", "1"], True),
+    # 1 なら 1 は, どちらと読んでも同じ (文字の 0 と 1 でも)
+    (1, [1, 0, 1, 0], False), (1, ["1", "0", "1", "0"], False),
+    # 「解約」と比べる条件に, 0 と 1 は分ける前の値ではない
+    ("解約", [1, 0, 1, 0], False),
+])
+def test_split_target_is_told(
+    tmp_path: Path, value: Any, truth: list, told: bool
+) -> None:
+    """
+    条件で 2 つに分けた目的変数の正解が, 分ける前の値とも分けた後の値とも
+    読めるときだけ印を付け, 書いてあるとおりに読むことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    value: Any
+        1 にする値
+    truth: list
+        評価のデータの正解
+    told: bool
+        印が付くか
+
+    Returns
+    ----------
+    None
+    """
+    # x が正なら 1 と答えるので, 予測は 1, 0, 1, 0
+    other = "継続" if isinstance(value, str) else 1 - value
+    path = fixed_bundle(
+        tmp_path, "split",
+        pd.DataFrame({"x": [0.5, -0.5, 1.5, -1.5],
+                      "y": [value, other, value, other]}),
+        {**CLASSIFY, "steps": [{"op": "condition", "column": "y",
+                                "compare": "==", "value": value}]},
+        SIGNED, [0.0, 0.0]
+    )
+    frame = pd.DataFrame({"x": [1.0, -1.0, 2.0, -2.0], "y": truth})
+    result = measure_bundle(path, frame, "accuracy")
+    assert result["split_target"] is told
+    assert [top for top, _ in values_of(result, "accuracy").values()] == [
+        float(int(name) == guess) for name, guess in zip(truth, [1, 0, 1, 0])
+    ]
+
+    # 書き出した分割は分けた後の値と決まっていて, 答えには分け方が無い
+    split = measure_bundle(path, {
+        "dataset": tmp_path / "split_dataset", "split": "train"
+    }, "accuracy")
+    answers = measure_answers(frame, truth, "accuracy", "y")
+    assert split["split_target"] is False
+    assert answers["split_target"] is False
 
 
 def test_encoded_classes_keep_their_names(tmp_path: Path) -> None:
@@ -256,6 +317,95 @@ def test_learned_rows_with_long_decimals(tmp_path: Path) -> None:
         assert result["learned_checked"] is True
         versions.add(result["data_version"])
     assert len(versions) == 1
+
+
+def test_learned_rows_with_numbered_days(tmp_path: Path) -> None:
+    """
+    20250101 の形の数で学習した日付を評価で日時の型にしても, その逆でも,
+    学習に使った件が外れることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 日付の列が 2 つ. signup は数で学習したときも日付の書き方
+    days = pd.date_range("2025-01-01", periods=12)
+    timed = pd.DataFrame({"day": days, "signup": days[::-1],
+                          "x": np.arange(12.0), "y": np.arange(12.0) * 2})
+    numbered = timed.assign(
+        day=[int(day) for day in days.strftime("%Y%m%d")],
+        signup=days[::-1].strftime("%Y-%m-%d")
+    )
+    numbered.to_csv(tmp_path / "numbered.csv", index=False)
+    timed.to_parquet(tmp_path / "timed.parquet")
+    recipe = {"target": "y", "task": "regression", "steps": [
+        {"op": "drop_columns", "columns": ["day", "signup"]}
+    ]}
+    for name, train, load, suffix in [
+        ("csv", numbered, {}, "csv"),
+        ("words", numbered, {"kind": "table"}, "csv"),
+        ("file", timed, {}, "parquet"),
+    ]:
+        path = fixed_bundle(tmp_path, name, train, recipe, [[2.0]], [0.0],
+                            load, suffix)
+        for given in (timed, numbered, tmp_path / "timed.parquet",
+                      tmp_path / "numbered.csv"):
+            result = measure_bundle(path, given, "mae")
+            assert result["left_out"]["learned"] == 12, name
+            assert result["learned_checked"] is True, name
+
+    # 時刻のある日時は, 日付だけの数だったことが無い
+    later = timed.assign(day=days + pd.Timedelta(hours=9))
+    assert measure_bundle(tmp_path / "csv", later, "mae")[
+        "left_out"
+    ]["learned"] == 0
+
+
+def test_learned_rows_with_float32(tmp_path: Path) -> None:
+    """
+    評価の側だけが小数を float32 で持っていても学習に使った件が外れ, 落ちた
+    桁を戻せない行が残るときは照らし合わせたことにしないのを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 0.1 刻みの値は, float32 にしても元の小数に戻せる
+    x = np.array([round(0.1 * place, 1) for place in range(1, 21)])
+    train = pd.DataFrame({"x": x, "y": 2 * x})
+    path = line_bundle(tmp_path, "short", train, [])
+    narrow = train.assign(x=train["x"].astype(np.float32))
+    result = measure_bundle(path, narrow, "mae")
+    assert result["left_out"]["learned"] == 20
+    assert result["learned_checked"] is True
+
+    # 桁の多い値は戻せない. 0.5 のように桁の落ちない行だけが合う
+    long = pd.DataFrame({"x": [0.5, 1 / 3, 2 / 3], "y": [1.0, 2 / 3, 4 / 3]})
+    path = line_bundle(tmp_path, "long", long, [])
+    result = measure_bundle(
+        path, long.assign(x=long["x"].astype(np.float32)), "mae"
+    )
+    assert result["left_out"]["learned"] == 1
+    assert result["learned_checked"] is False
+
+    # float32 で学習した列は, 評価が float64 でも合う
+    path = fixed_bundle(tmp_path, "narrow", narrow, {
+        "target": "y", "task": "regression"
+    }, [[2.0]], [0.0], suffix="parquet")
+    for given in (narrow, train):
+        result = measure_bundle(path, given, "mae")
+        assert result["left_out"]["learned"] == 20
+        assert result["learned_checked"] is True
 
 
 def test_classes_starting_with_zero(tmp_path: Path) -> None:
@@ -553,3 +703,56 @@ def test_table_file_of_another_format(tmp_path: Path) -> None:
     for name in ("csv", "timed_file", "text_file"):
         data = read_source(load_bundle(path), forms[name])
         assert list(data.frame.columns) == list(train.columns)
+
+
+@pytest.mark.parametrize("name", ["table.txt", "table", "table.json"])
+def test_tables_with_other_names(tmp_path: Path, name: str) -> None:
+    """
+    中身は表なのに, 名前からは文や別の形式に見えるファイルも, 学習のときの
+    読み込みで読んで予測し, 評価でも測れることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    name: str
+        表のファイルの名前
+
+    Returns
+    ----------
+    None
+    """
+    # 値の中にカンマがある表と, 列が 1 つだけの表 (正解の列は無い)
+    train = pd.DataFrame({"x": [1.0, 2.0, 3.0], "memo": ["あ", "い,う", "え"],
+                          "y": [2.0, 4.0, 6.0]})
+    drop = {"op": "drop_columns", "columns": ["memo"]}
+    path = line_bundle(tmp_path, "plain", train, [drop])
+    source = tmp_path / name
+    frame = train.assign(x=[1.5, 2.5, 3.5])
+    frame.to_csv(source, index=False)
+    table = infer(path, source)["frame"]
+    assert table["prediction"].tolist() == pytest.approx([3.0, 5.0, 7.0])
+    result = measure_bundle(path, source, "mae")
+    assert values_of(result, "mae") == {
+        str(place): pytest.approx([1.0, 1.0]) for place in range(3)
+    }
+    narrow = line_bundle(tmp_path, "narrow", train[["x", "y"]], [])
+    frame[["x"]].to_csv(source, index=False)
+    table = infer(narrow, source)["frame"]
+    assert table["prediction"].tolist() == pytest.approx([3.0, 5.0, 7.0])
+
+    # 1 行に 1 件ずつ書いた JSON の配列は, CSV にも見える
+    rows = json.loads(train.to_json(orient="records"))
+    origin = tmp_path / "train.json"
+    origin.write_text(json.dumps(rows), "utf-8")
+    export_dataset(load_data(origin), {
+        "format_version": 1, "target": "y", "task": "regression",
+        "steps": [drop], "split": ALL_TRAIN
+    }, tmp_path / "json_dataset")
+    make_bundle(tmp_path / "json", linear_spec(1, 1),
+                tmp_path / "json_dataset", tmp_path / "plain.pt")
+    source.write_text(
+        "[" + ",\n".join(json.dumps(row) for row in rows) + "]", "utf-8"
+    )
+    table = infer(tmp_path / "json", source)["frame"]
+    assert table["prediction"].tolist() == pytest.approx([2.0, 4.0, 6.0])

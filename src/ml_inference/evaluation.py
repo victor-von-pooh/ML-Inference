@@ -21,7 +21,9 @@ from ml_eda import Data, load_data, readable_as_datetime, row_digests
 
 from ml_inference.decision import group_key
 from ml_inference.learned import file_digest
-from ml_inference.predict import TABLE_KINDS, chosen_loader, is_split
+from ml_inference.predict import (
+    TABLE_KINDS, chosen_loader, is_split, table_loader
+)
 from ml_inference.ready import folder_options
 from ml_inference.sentences import inner
 from ml_inference.truth import is_blank
@@ -464,7 +466,9 @@ def named_frame(frame: pd.DataFrame) -> pd.DataFrame:
     return named
 
 
-def table_data(path: Path, options: dict) -> Data:
+def table_data(
+    path: Path, options: dict, loader: Optional[str] = None
+) -> Data:
     """
     表のファイルを, 行を並べ替えずに読む関数
 
@@ -477,6 +481,8 @@ def table_data(path: Path, options: dict) -> Data:
         表のファイル
     options: dict
         評価のデータの読み込みの設定
+    loader: Optional[str] = None
+        読み込みの名前 (None なら判定で決める)
 
     Returns
     ----------
@@ -492,7 +498,8 @@ def table_data(path: Path, options: dict) -> Data:
     given = {key: value for key, value in options.items()
              if key not in ROLE_OPTIONS}
     try:
-        data = load_data(path, **{**given, "kind": "table"})
+        data = load_data(path, loader=loader or table_loader(path),
+                         **{**given, "kind": "table"})
     except Exception as error:
         raise ValueError(
             f"評価のデータ {path.name} を表として読めません ({inner(error)})。"
@@ -647,7 +654,10 @@ def evaluation_rows(
     if path.is_file() and (
         loaded is None or loaded.kind in (*TABLE_KINDS, "text")
     ):
-        data = table_data(path, given)
+        # 推論パッケージで読めた形式が分かれば, 判定より確か
+        data = table_data(path, given, loaded.source.get("loader") if (
+            loaded is not None and loaded.kind in TABLE_KINDS
+        ) else None)
         rows = EvaluationRows(data.frame, "行",
                               texts=written_texts(path, data, given))
         rows.version = rows_version(rows, derived_names(given))
