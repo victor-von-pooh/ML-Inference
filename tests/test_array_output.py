@@ -706,7 +706,7 @@ def test_array_bundle(tmp_path: Path) -> None:
     )
     assert "speed が 0.00" in result["sentences"][1]
     assert result["truth_metric"]["reason"].startswith(
-        "渡したデータに正解の配列「y」が無いので、正解と比べていません。"
+        "渡したデータに正解の配列「y」が見つからないので、正解と比べていません。"
     )
     assert "rmse" not in result["frame"].columns
 

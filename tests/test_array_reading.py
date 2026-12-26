@@ -277,14 +277,15 @@ def test_unknown_input_name(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 正解にあたる after が先に並ぶファイル
+    # 正解にあたる truth が先に並ぶファイル
     inputs, targets = make_items(8, 0), make_items(8, 1)
     path = train_bundle(
         tmp_path, save_folder(tmp_path / "train", inputs, targets)
     )
-    fresh = save_npz(tmp_path / "new.npz", after=targets, first=inputs + 1)
+    fresh = save_npz(tmp_path / "new.npz", truth=targets, first=inputs + 1)
     with pytest.raises(ValueError, match=(
-        f"「{OPTION_NAMES['input']}」で選んでください .*after、first"
+        "入力を x、正解を y という名前で保存し直すか、読み込みの設定の"
+        f"「{OPTION_NAMES['input']}」で選んでください .*truth、first"
     )):
         predict(path, fresh)
     chosen = infer(path, fresh, options={"input": "first"})
@@ -293,6 +294,48 @@ def test_unknown_input_name(tmp_path: Path) -> None:
         known["output"][3], rel=1e-4, abs=1e-4
     )
     assert chosen["truth_metric"]["reason"] is None
+
+
+def test_input_left_by_target(tmp_path: Path) -> None:
+    """
+    フォルダで学習した後の .npz で, 正解が名前か設定で決まり, 残りの配列が
+    1 つだけならそれを入力にし, 2 つ以上なら止まることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    path = train_bundle(tmp_path, save_folder(
+        tmp_path / "train", make_items(8, 0), make_items(8, 1)
+    ))
+    inputs, targets = make_items(3, 2), make_items(3, 3)
+    known = predict(path, save_npz(tmp_path / "x.npz", x=inputs))["output"]
+    for name, options in (("y", {}), ("target", {}),
+                          ("heat", {"target": "heat"})):
+        fresh = save_npz(tmp_path / "new.npz",
+                         **{name: targets, "temp": inputs})
+        result = infer(path, fresh, options=options)
+        assert result["truth_metric"]["rows"] == 3
+        for first, other in zip(known, result["frame"]["output"]):
+            assert other == pytest.approx(first, rel=1e-4, abs=1e-4)
+
+    # 正解の名前が分からないものと, 件数の違う格子を添えたもの
+    for arrays, names in (
+        ({"temp": inputs, "truth": targets}, "temp、truth"),
+        ({"temp": inputs, "grid": make_items(6, 4, (5,))}, "temp、grid"),
+        ({"temp": inputs, "y": targets, "grid": make_items(6, 4, (5,))},
+         "temp、grid"),
+    ):
+        fresh = save_npz(tmp_path / "new.npz", **arrays)
+        with pytest.raises(ValueError, match=(
+            f"どの配列が入力かを決められません。.*選べる配列: {names}"
+        )):
+            predict(path, fresh)
 
 
 @pytest.mark.parametrize("shape, space", [
@@ -412,7 +455,9 @@ def test_missing_target_reason(tmp_path: Path, bundle: Path) -> None:
     inputs, targets = make_items(3, 2), make_items(3, 3)
     np.save(tmp_path / "many.npy", inputs)
     alone = save_npz(tmp_path / "alone.npz", x=inputs)
-    option = f"読み込みの設定の「{OPTION_NAMES['target']}」で選んでください。"
+    option = ("見つからないので、正解と比べていません。比べるときは、入力を x、"
+              "正解を y という名前で保存し直すか、読み込みの設定の"
+              f"「{OPTION_NAMES['target']}」で選んでください。")
     cases = [
         (alone, option), (load_data(alone), option),
         (tmp_path / "many.npy", "1 つの .npz に入れて"),
@@ -427,15 +472,49 @@ def test_missing_target_reason(tmp_path: Path, bundle: Path) -> None:
     other = save_npz(tmp_path / "other.npz", x=inputs, truth=targets,
                      extra=targets)
     wrong = infer(bundle, other, options={"target": "answer"})
-    assert "正解の配列「answer」が無い" in wrong["truth_metric"]["reason"]
+    assert "正解の配列「answer」が見つからない" in (
+        wrong["truth_metric"]["reason"]
+    )
     chosen = infer(bundle, other, options={"target": "truth"})
     assert chosen["truth_metric"]["rows"] == 3
 
 
-def test_missing_target_name(tmp_path: Path) -> None:
+def test_names_of_training(tmp_path: Path) -> None:
     """
-    .npz で学習した後の .npz に正解が無いときは, 学習で使った正解の配列の
-    名前を述べることを確かめる関数
+    .npz で学習した後の .npz に入力か正解が無いときは, 学習で使った配列の
+    名前で保存し直す案内をすることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    inputs, targets = make_items(8, 0), make_items(8, 1)
+    path = train_bundle(tmp_path, save_npz(
+        tmp_path / "train.npz", x=inputs, field=targets
+    ))
+    names = "入力を x、正解を field という名前で保存し直"
+    fresh = save_npz(tmp_path / "new.npz", x=inputs + 1)
+    assert infer(path, fresh)["truth_metric"]["reason"].startswith(
+        "渡したデータに正解の配列「field」が見つからないので、正解と比べて"
+        f"いません。比べるときは、{names}すか、"
+    )
+    other = save_npz(tmp_path / "other.npz", temp=inputs, truth=targets)
+    with pytest.raises(ValueError, match=(
+        f"「{OPTION_NAMES['input']}」で、ある配列 .*temp、truth.*"
+        f"{names}しても読めます。$"
+    )):
+        predict(path, other)
+
+
+def test_missing_target_column(tmp_path: Path) -> None:
+    """
+    正解の場所を表の列に書いたフォルダで学習した後のフォルダに, その列が
+    無いときは, 列の名前を案内することを確かめる関数
 
     Parameters
     ----------
@@ -447,10 +526,16 @@ def test_missing_target_name(tmp_path: Path) -> None:
     None
     """
     inputs = make_items(8, 0)
-    path = train_bundle(tmp_path, save_npz(
-        tmp_path / "train.npz", x=inputs, field=make_items(8, 1)
-    ))
-    fresh = save_npz(tmp_path / "new.npz", x=inputs + 1)
-    assert infer(path, fresh)["truth_metric"]["reason"].startswith(
-        "渡したデータに正解の配列「field」が無いので、正解と比べていません。"
-    )
+    folder = save_folder(tmp_path / "train", inputs)
+    (folder / "masks").mkdir()
+    rows = ["file_name,mask"]
+    for index, item in enumerate(make_items(8, 1)):
+        np.save(folder / "masks" / f"{index:03d}.npy", item)
+        rows.append(f"inputs/{index:03d}.npy,masks/{index:03d}.npy")
+    (folder / "metadata.csv").write_text("\n".join(rows) + "\n", "utf-8")
+    path = train_bundle(tmp_path, folder)
+    fresh = save_folder(tmp_path / "new", inputs)
+    reason = infer(path, fresh)["truth_metric"]["reason"]
+    assert "正解の配列「mask」が見つからないので" in reason
+    assert "場所を書いた列の名前を mask にするか、" in reason
+    assert "保存し直す" not in reason
