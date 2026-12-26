@@ -22,6 +22,7 @@ from ml_inference import (
     infer, load_bundle, make_bundle, predict, read_result, relative_l2_note,
     truth_metric, write_result
 )
+from ml_inference.conclude import range_text
 from ml_inference.predict import default_batch, run_model
 
 # 単位の違う 2 つのチャンネル (温度 K と流速 m/s) の, 平均と標準偏差
@@ -506,6 +507,30 @@ def test_relative_l2_note() -> None:
     assert note.startswith("temperature の値は、") and "speed" not in note
     assert relative_l2_note({"center": [0.0], "scale": [1.0]}, ["a"]) is None
     assert relative_l2_note(None, ["a"]) is None
+
+
+def test_range_text() -> None:
+    """
+    0 から離れた値の狭い範囲も, 両端の違いが見える桁で書くことを確かめる
+    関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    cases = [
+        ((101324.98, 101325.03), "101,324.980 から 101,325.030"),
+        ((-101325.0, -101322.5), "-101,325.0 から -101,322.5"),
+        ((0.010041, 0.010049), "0.010041 から 0.010049"),
+        ((101300.0, 105000.0), "101,300 から 105,000"),
+        ((-1.4634, 51.8249), "-1.463 から 51.82"), ((5.0, 5.0), "5 から 5"),
+    ]
+    for (low, high), text in cases:
+        assert range_text(low, high) == text
 
 
 def test_array_batch(

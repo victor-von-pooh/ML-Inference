@@ -1,3 +1,4 @@
+import math
 from typing import Any, Optional
 
 import numpy as np
@@ -332,6 +333,39 @@ def number_text(value: float) -> str:
     return text
 
 
+def range_text(low: float, high: float) -> str:
+    """
+    値の範囲を, 両端の違いが見える桁の文字にする関数
+
+    Parameters
+    ----------
+    low: float
+        一番小さい値
+    high: float
+        一番大きい値
+
+    Returns
+    ----------
+    text: str
+        「1.5 から 3」の形の文字. 幅が値の大きさの 1% より狭ければ, 幅の
+        有効数字 2 桁まで見える桁で書く
+    """
+    # 大気圧のように 0 から離れた値の狭い範囲は, 短い桁では両端が同じに
+    # 見える
+    largest, width = max(abs(low), abs(high)), high - low
+    texts = [number_text(low), number_text(high)]
+    if 0 < width < 0.01 * largest:
+        place = 1 - math.floor(math.log10(width))
+        digits = place + math.floor(math.log10(largest)) + 1
+        texts = [
+            f"{value:,.{max(place, 0)}f}" if largest >= 1000
+            else f"{value:.{digits}g}" for value in (low, high)
+        ]
+    text = " から ".join(texts)
+
+    return text
+
+
 def summary_sentences(summary: dict, task: str) -> list[str]:
     """
     まとめを日本語の文にする関数
@@ -628,8 +662,7 @@ def conclude_array(prediction: pd.DataFrame, output: dict) -> dict:
     if ranges:
         parts = "、".join(
             (f"{item['name']} が " if item["name"] is not None else "")
-            + f"{number_text(item['min'])} から {number_text(item['max'])}"
-            for item in ranges
+            + range_text(item["min"], item["max"]) for item in ranges
         )
         conclusion["sentences"].append(f"予測の値の範囲は、{parts}。" if apart
                                        else f"予測の値の範囲は {parts}。")
