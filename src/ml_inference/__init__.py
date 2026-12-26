@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     )
     from ml_inference.conclude import (
         NO_PREDICTION, RULE_KEYS, UNDECIDED, check_rules, conclude,
-        conclude_audio, conclude_outputs, conclude_segments,
+        conclude_array, conclude_audio, conclude_outputs, conclude_segments,
         origin_sentence, summary_sentences
     )
     from ml_inference.decision import (
@@ -104,6 +104,7 @@ SOURCES = {
     "UNDECIDED": "ml_inference.conclude",
     "check_rules": "ml_inference.conclude",
     "conclude": "ml_inference.conclude",
+    "conclude_array": "ml_inference.conclude",
     "conclude_audio": "ml_inference.conclude",
     "conclude_outputs": "ml_inference.conclude",
     "conclude_segments": "ml_inference.conclude",
@@ -242,6 +243,7 @@ __all__ = [
     "check_rules",
     "class_rivals",
     "conclude",
+    "conclude_array",
     "conclude_audio",
     "conclude_outputs",
     "conclude_segments",

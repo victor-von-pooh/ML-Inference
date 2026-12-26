@@ -12,11 +12,12 @@ import yaml
 from ml_eda import Data
 
 from ml_inference.anomaly import conclude_anomaly
+from ml_inference.arrays import OUTPUT_KEYS
 from ml_inference.audio import write_wav
 from ml_inference.bundle import Bundle, inside, load_bundle
 from ml_inference.conclude import (
-    conclude, conclude_audio, conclude_outputs, conclude_segments,
-    origin_sentence
+    conclude, conclude_array, conclude_audio, conclude_outputs,
+    conclude_segments, origin_sentence
 )
 from ml_inference.decision import decide
 from ml_inference.forecast import forecast as forecast_rows
@@ -52,6 +53,10 @@ SPLIT_KEY = "split"
 
 # 文と時間の区間の, 渡したデータの正解と比べた数の項目
 TRUTH_KEY = "truth_metric"
+
+# 数値の配列の結果に入れる, 出力の軸の並び, チャンネルの名前, 1 件の形の項目
+# (推論パッケージが無くなっても, 書き出した配列を読めるように)
+ARRAY_KEY = "output_array"
 
 # 列の型を残す結果のバージョン (混ざる列の無い結果)
 COLUMN_TYPES_FORMAT_VERSION = 3
@@ -215,9 +220,11 @@ def infer(
         何期前か), added_rows (extend で足した行の数) も. 表を整える手順
         のある推論パッケージで表を整えたときは, shaped (steps, input,
         rows) も. 音声の推論パッケージでは, output_rate (出力の音声の
-        サンプリング周波数) も. データセットから作った文, 時間の区間, 音声
-        の推論パッケージでは, truth_metric (truth_metric() が返す, 渡した
-        データの正解と比べた数) も
+        サンプリング周波数) も. 数値の配列の推論パッケージでは,
+        output_array (書き出す配列の channel_axis, channels, target_shape)
+        も. データセットから作った文, 時間の区間, 音声の推論パッケージでは,
+        truth_metric (truth_metric() が返す, 渡したデータの正解と比べた数)
+        も
     """
     # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     if not isinstance(bundle, Bundle):
@@ -254,8 +261,8 @@ def infer(
 
     # 列の出力でない推論パッケージは, 推論と件数だけ (ランキングの推論パッケージはユーザーの人数,
     # 群分けの推論パッケージは群の要約, 時間の区間は区間の数とクラスごとの秒の合計,
-    # 音声は出力の秒の合計も). データセットから作った文, 時間の区間, 音声の
-    # 推論パッケージは, 渡したデータの正解と比べた数も
+    # 音声は出力の秒の合計, 数値の配列は値の範囲も). データセットから作った文,
+    # 時間の区間, 音声の推論パッケージは, 渡したデータの正解と比べた数も
     if not bundle.column_output:
         if given or decision or forecast:
             bundle.require_column("結論の決め方、意思決定、何期も先の予測")
@@ -272,10 +279,15 @@ def infer(
                else conclude_segments(prediction, bundle.classes)
                if bundle.form == "segments"
                else conclude_audio(prediction) if bundle.form == "audio"
+               else conclude_array(prediction, bundle.output_info)
+               if bundle.form == "array"
                else conclude_outputs(prediction)),
         }
         if bundle.form == "audio":
             result[RATE_KEY] = bundle.audio_rate
+        if bundle.form == "array":
+            result[ARRAY_KEY] = {name: bundle.output_info[name]
+                                 for name in OUTPUT_KEYS}
         if bundle.form in TRUTH_METRICS and bundle.dataset is not None:
             result[TRUTH_KEY] = truth_metric(bundle, prediction, source,
                                              options)

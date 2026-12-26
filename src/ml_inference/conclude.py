@@ -3,6 +3,7 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
+from ml_inference.arrays import by_channels, channel_first
 from ml_inference.segments import segment_seconds
 
 # 判断の名前
@@ -587,6 +588,51 @@ def conclude_audio(prediction: pd.DataFrame) -> dict:
         conclusion["sentences"].append(
             f"出力の音声は合計 {seconds:,.2f} 秒。"
         )
+
+    return conclusion
+
+
+def conclude_array(prediction: pd.DataFrame, output: dict) -> dict:
+    """
+    数値の配列の予測から, 件数と値の範囲を結論にする関数
+
+    Parameters
+    ----------
+    prediction: pd.DataFrame
+        predict の表 (1 行が 1 件. output が元の単位と元の軸の並びの配列)
+    output: dict
+        推論パッケージの出力の欄 (channel_axis, channels, target_shape)
+
+    Returns
+    ----------
+    conclusion: dict
+        frame (decision を足した表. 推論した行は空, しなかった行は予測
+        なし), summary (rows, predicted, skipped, ranges (チャンネルごとの
+        name, min, max. チャンネルが多いか 1 つなら, 全体の 1 つで name は
+        None. 推論した件が無ければ空)), sentences, rules (空)
+    """
+    # conclude_outputs と同じ数え方の件数と, 推論した件の値の範囲
+    conclusion = conclude_outputs(prediction)
+    ok = conclusion["frame"]["status"] == OK_STATUS
+    arrays = [channel_first(array, output)
+              for array in prediction.loc[ok, "output"]]
+    names = output["channels"]
+    apart = by_channels(names)
+    ranges: list[dict[str, Any]] = [
+        {"name": name,
+         "min": min(float(array[place].min()) for array in arrays),
+         "max": max(float(array[place].max()) for array in arrays)}
+        for place, name in (enumerate(names) if apart else [(..., None)])
+    ] if arrays else []
+    conclusion["summary"]["ranges"] = ranges
+    if ranges:
+        parts = "、".join(
+            (f"{item['name']} が " if item["name"] is not None else "")
+            + f"{number_text(item['min'])} から {number_text(item['max'])}"
+            for item in ranges
+        )
+        conclusion["sentences"].append(f"予測の値の範囲は、{parts}。" if apart
+                                       else f"予測の値の範囲は {parts}。")
 
     return conclusion
 

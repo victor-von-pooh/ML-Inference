@@ -66,6 +66,7 @@ FORM_NAMES = {
     "position": "座標",
     "segments": "時間の区間",
     "audio": "音声",
+    "array": "数値の配列",
     "action": "行動",
     "boxes": "バウンディングボックス",
     "structured": "構造化された生成物",

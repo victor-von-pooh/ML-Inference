@@ -15,6 +15,7 @@ from ml_eda import (
 )
 from ml_modelcontrol import build_model, dump_spec, load_spec
 
+from ml_inference.arrays import array_output, check_array_output
 from ml_inference.calibrate import CALIBRATE_METHODS, check_calibrate
 from ml_inference.conclude import check_rules, plain
 from ml_inference.items import (
@@ -56,8 +57,9 @@ from ml_inference.weights import (
 # (output.blank) を持つ推論パッケージは, 行を選ぶ入力があってもバージョン 20 で書く.
 # 出力の形が時間の区間 (segments) の推論パッケージは, 行を選ぶ入力があっても
 # バージョン 21 で書く. 出力の形が音声 (audio) の推論パッケージは, 行を選ぶ入力が
-# あってもバージョン 22 で書く)
-BUNDLE_FORMAT_VERSION = 22
+# あってもバージョン 22 で書く. 出力の形が数値の配列 (array) の推論パッケージは
+# バージョン 23 で書く)
+BUNDLE_FORMAT_VERSION = 23
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -78,6 +80,7 @@ ROW_BUNDLE_VERSION = 19
 CTC_BUNDLE_VERSION = 20
 SEGMENTS_BUNDLE_VERSION = 21
 AUDIO_BUNDLE_VERSION = 22
+ARRAY_BUNDLE_VERSION = 23
 
 # 既製のモデルの前処理 (ML-EDA の model_inputs の入力が持つキー) ごとの,
 # 推論に必要なものの注意書きの主語, 述語, ファイルの呼び方
@@ -171,6 +174,7 @@ FORM_KINDS = {
     "position": ("value",),
     "segments": ("logits",),
     "audio": ("value",),
+    "array": ("value",),
 }
 FORMS = tuple(FORM_KINDS)
 
@@ -252,6 +256,14 @@ AUDIO_ONLY = (
     "だけに使えます。"
 )
 
+# 数値の配列の出力の形を, データセットの無い推論パッケージかファイルの組の
+# データセットに渡したときのエラー
+ARRAY_ONLY = (
+    "数値の配列の出力の形 (array) は、データの分析の段階で数値の配列を 1 件"
+    "ごとに書き出したデータセット (ファイルの組ではないもの) から作る推論"
+    "パッケージだけに使えます。"
+)
+
 
 @dataclass
 class Bundle:
@@ -325,7 +337,7 @@ class Bundle:
         Returns
         ----------
         kind: str
-            table, timeseries, image, text, pointcloud, audio, items
+            table, timeseries, image, text, pointcloud, audio, array, items
             (バージョン 2 のデータセットの推論パッケージ), noise (雑音だけの推論パッケージ), ready
             (既製のモデルの推論パッケージ), rank (ランキングの推論パッケージ), group (群分けの
             推論パッケージ), anomaly (異常の度合いの推論パッケージ), uplift (効果の推論パッケージ),
@@ -675,7 +687,7 @@ class Bundle:
         form: str
             class, value, distribution, mask, point_cloud, vector, text,
             image, table, ranking, cluster, effect, position, segments,
-            audio のどれか
+            audio, array のどれか
         """
         # 出力の形の説明の form
         form = str(self.output_info["form"])
@@ -1280,6 +1292,14 @@ def check_info(info: Any) -> list[str]:
             f"パッケージだけで、バージョン {AUDIO_BUNDLE_VERSION} の推論パッケージ"
             "の出力の形は audio だけです。"
         )
+
+    # 数値の配列の出力の形とバージョン 23 も必ずセットにする
+    if (output.get("form") == "array") != (version == ARRAY_BUNDLE_VERSION):
+        errors.append(
+            f"出力の形 array はバージョン {ARRAY_BUNDLE_VERSION} の推論"
+            f"パッケージだけで、バージョン {ARRAY_BUNDLE_VERSION} の推論パッケージ"
+            "の出力の形は array だけです。"
+        )
     if (output.get("form") == "table") != (version == TABLE_BUNDLE_VERSION):
         errors.append(
             f"出力の形 table はバージョン {TABLE_BUNDLE_VERSION} のノイズだけの推論パッケージ"
@@ -1730,6 +1750,12 @@ def check_kinds(info: dict) -> list[str]:
                 "output.step、output.threshold、output.min_seconds は出力の形 "
                 "segments だけに使えます。"
             )
+        if form == "array":
+            model = info.get("model")
+            errors.extend(check_array_output(
+                output, model.get("target_scale")
+                if isinstance(model, dict) else None
+            ))
 
     # 正解の種類と出どころ
     target = info.get("target")
@@ -1829,10 +1855,10 @@ def check_procedure(procedure: Any, info: dict) -> list[str]:
             errors.append("入力の state と time は procedure が必要です。")
         return errors
 
-    # 時間の区間は 1 回の推論の刻みごとの logits から戻し, 音声は 1 回の推論
-    # の波形なので, 手順を持たない
+    # 時間の区間は 1 回の推論の刻みごとの logits から戻し, 音声と数値の配列は
+    # 1 回の推論の出力なので, 手順を持たない
     output = info.get("output") if isinstance(info.get("output"), dict) else {}
-    if output.get("form") in ("segments", "audio"):
+    if output.get("form") in ("segments", "audio", "array"):
         errors.append(
             f"出力の形 {output['form']} の推論パッケージは繰り返しの手順 "
             "(procedure) を持てません。"
@@ -2115,6 +2141,9 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
         )
     check_items_bundle(bundle)
     check_audio_bundle(bundle)
+    if form == "array":
+        # 出力の欄が, 推論パッケージの中のデータセットの正解の配列と同じか
+        array_output(dataset.info, bundle.output_info)
     check_ready_spec(bundle)
     if bundle.from_rank:
         from ml_inference.ranking import check_rank_bundle
@@ -2631,7 +2660,8 @@ def make_bundle(
     target_scale: Union[dict, str, None] = None
         学習のスクリプトが目的の値を (y - center) / scale にして学習した
         場合の center と scale (出力を元に戻す). "train" は, データセット
-        の学習用の分割の目的の値の平均と標準偏差 (よくある決め方)
+        の学習用の分割の目的の値の平均と標準偏差 (よくある決め方).
+        数値の配列では, center と scale はチャンネルごとの数の並び
     conclusion: Optional[dict] = None
         結論の決め方の既定値 (項目は conclude の rules)
     decision: Optional[dict] = None
@@ -2653,15 +2683,18 @@ def make_bundle(
         predict. 雑音だけの推論パッケージは generate)
     form: Optional[str] = None
         出力の形 (class, value, distribution, mask, point_cloud, vector,
-        text, image, table, position, segments, audio. 省略するとタスクから.
-        雑音だけの推論パッケージは要る. table は雑音だけの推論パッケージだけ)
+        text, image, table, position, segments, audio, array. 省略すると
+        タスクから. 雑音だけの推論パッケージは要る. table は雑音だけの推論
+        パッケージだけ)
     output_options: Optional[dict] = None
         出力の形ごとの欄 (distribution の quantiles, 雑音から始まる手順の
         shape, mask の classes, table の columns (列の符号化の並びか, その
         JSON のファイル. shape は省くと符号化した行の幅), text の blank
         (CTC の空白の番号. 渡すと文に戻す前に縮める), segments の
         classes, step (1 刻みの秒), threshold, min_seconds (省くと 0.5
-        と 0.1. 意味は segments_from_logits と同じ)). データセットの
+        と 0.1. 意味は segments_from_logits と同じ), array の
+        channel_axis, channels, target_shape (省くとデータセットの正解の
+        配列の値. 違う値を渡すと止まる)). データセットの
         レシピで正解の文の手順が CTC の戻し方 (decoding: ctc) なら,
         blank は state.blank と同じ値で必ず書く. CTC の戻し方でなければ
         書かない. どちらかに反すると止まる
@@ -2772,6 +2805,8 @@ def make_bundle(
         for message in unchecked:
             warnings.warn(message)
         token_notes += unchecked
+        if form == "array":
+            output_options = array_output(full.info, plain(output_options))
         kinds = output_fields(
             str(full.info.get("task", "")), role, form, output_options,
             target
@@ -3395,16 +3430,16 @@ def bundle_version(
     Returns
     ----------
     version: int
-        表の出力は 7, 他の雑音だけの推論パッケージは 5, 音声の出力は 22,
-        時間の区間の出力は 21, CTC の空白の番号があれば 20, 1 件の配列の
-        行を選ぶ入力があれば 19, バージョン 2 のデータセットの推論パッケージ
-        は 4, 他は 3
+        表の出力は 7, 他の雑音だけの推論パッケージは 5, 数値の配列の出力は
+        23, 音声の出力は 22, 時間の区間の出力は 21, CTC の空白の番号があれば
+        20, 1 件の配列の行を選ぶ入力があれば 19, バージョン 2 のデータセット
+        の推論パッケージは 4, 他は 3
 
     Raises
     ----------
     ValueError
         バージョン 2 のデータセットの推論パッケージに CTC の空白の番号が
-        ある場合と, 時間の区間か音声の出力がある場合
+        ある場合と, 時間の区間か音声か数値の配列の出力がある場合
     """
     # 読む側が知る古いバージョンで書けるものは古いバージョンで (表の出力の形を持つバージョンは
     # 雑音だけの推論パッケージでなくても 7 にし, 読むときのエラーにする)
@@ -3420,6 +3455,10 @@ def bundle_version(
         raise ValueError(AUDIO_ONLY)
     elif form == "audio":
         version = AUDIO_BUNDLE_VERSION
+    elif form == "array" and item_info is not None:
+        raise ValueError(ARRAY_ONLY)
+    elif form == "array":
+        version = ARRAY_BUNDLE_VERSION
     elif blank and item_info is not None:
         raise ValueError(
             "バージョン 2 のデータセットの推論パッケージには、CTC の空白の番号 "
@@ -3508,6 +3547,8 @@ def noise_fields(
         raise ValueError(SEGMENTS_ONLY)
     if form == "audio":
         raise ValueError(AUDIO_ONLY)
+    if form == "array":
+        raise ValueError(ARRAY_ONLY)
 
     # 出力の形 (役割は省くと生成する. 正解は無し. 表の列の符号化は
     # 推論パッケージにコピーし, 1 件の形は省くと符号化した行の幅)
@@ -3808,7 +3849,8 @@ def train_scale(dataset: Dataset, how: str) -> dict:
     Returns
     ----------
     scale: dict
-        center と scale
+        center と scale (正解の列が複数なら列ごと, 数値の配列ならチャンネル
+        ごとの並び)
 
     Raises
     ----------
@@ -3822,6 +3864,16 @@ def train_scale(dataset: Dataset, how: str) -> dict:
         raise ValueError("学習用の分割の目的の値が無いので求められません。")
     _, y = dataset.tensors("train")
     values = y.float()
+    if (dataset.info.get("arrays") or {}).get("target"):
+        # 数値の配列は (件数, チャンネル, 空間...) のチャンネルごと. 101325 Pa
+        # の周りの小さな揺れでも桁が落ちないように float64 で求め, 全て同じ
+        # 値のチャンネルは割れないので 1
+        axes = [axis for axis in range(y.ndim) if axis != 1]
+        fields = y.double()
+        width = fields.std(dim=axes)
+        scale = {"center": fields.mean(dim=axes).tolist(),
+                 "scale": width.where(width > 0, 1.0).tolist()}
+        return scale
     if values.ndim == 2:
         # 正解の列が複数なら列ごと
         scale = {"center": values.mean(dim=0).tolist(),

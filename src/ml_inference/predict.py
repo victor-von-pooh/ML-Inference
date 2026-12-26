@@ -14,6 +14,7 @@ from ml_eda import (
 )
 
 from ml_inference.anomaly import anomaly_of_bundle, predict_anomaly
+from ml_inference.arrays import original_axes, shape_gap
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
 from ml_inference.items import (
@@ -66,7 +67,7 @@ NOT_DECODED = (
 TABLE_KINDS = ("table", "timeseries")
 
 # 1 件の出力を配列のまま持つ出力の形 (書き出しは artifacts/)
-ARRAY_FORMS = ("mask", "point_cloud", "vector", "image")
+ARRAY_FORMS = ("mask", "point_cloud", "vector", "image", "array")
 
 # 繰り返しの手順の中身と時刻の入力 (データからは作らない入力)
 STEP_SOURCES = ("state", "time")
@@ -1145,11 +1146,18 @@ def items_of(
         (件数, ...) の配列 (読めなかった行は 0. 1 件も読めなければ None)
     reasons: list[str]
         行ごとの予測できない理由 (予測できる行は空の文字)
+
+    Raises
+    ----------
+    ValueError
+        数値の配列で, 全ての件の形が学習と違う場合
     """
     # 読めない件と, 学習の形 (分からなければ他の件の形) と違う件は理由を
     # 付けて飛ばす
     arrays: list = []
     reasons = []
+    misfits = 0
+    numeric = bundle.kind == "array"
     trained = trained_shape(bundle)
     shape = trained
     channels = trained_channels(bundle, trained)
@@ -1159,6 +1167,16 @@ def items_of(
             if isinstance(item, str) and not item.strip():
                 arrays.append(None)
                 reasons.append("文が空です。")
+                continue
+            if numeric and trained not in (None, np.shape(item)):
+                # 数値の配列の前処理は形を変えないので, かける前に比べる
+                # (どの軸がどう違うかを理由に書くため)
+                arrays.append(None)
+                misfits += 1
+                reasons.append(
+                    "入力の配列の形が、学習と違います。"
+                    f"{shape_gap(np.shape(item), trained, '学習')}です。"
+                )
                 continue
             # 手順の前に学習のチャンネル数へそろえる処理 (カラーや透明度の
             # ある PNG を飛ばさないため)
@@ -1181,6 +1199,10 @@ def items_of(
         arrays.append(array)
         reasons.append("")
     first = next((a for a in arrays if a is not None), None)
+    if numeric and misfits and misfits == len(arrays):
+        # 1 つのファイルの配列は全ての件が同じ形なので, 件ごとの理由にせず
+        # 止める
+        raise ValueError(reasons[0])
     if first is None:
         return None, reasons
     blank = np.zeros(shape, dtype=first.dtype)
@@ -1710,10 +1732,14 @@ def scale_back(bundle: Bundle, outputs: np.ndarray) -> np.ndarray:
     # 前処理の外の標準化を戻してから, レシピの変換を逆の順に
     scale = bundle.info["model"].get("target_scale")
     if scale:
-        # 正解の列が複数なら列ごとの数の並び
-        outputs = outputs * np.asarray(scale["scale"], dtype=float) + (
-            np.asarray(scale["center"], dtype=float)
-        )
+        # 正解の列が複数なら列ごと, 数値の配列ならチャンネルごとの数の並び
+        # (列は最後の軸, チャンネルは件の次の軸に掛ける)
+        width = np.asarray(scale["scale"], dtype=float)
+        center = np.asarray(scale["center"], dtype=float)
+        if bundle.form == "array":
+            axes = (-1, *[1] * (outputs.ndim - 2))
+            width, center = width.reshape(axes), center.reshape(axes)
+        outputs = outputs * width + center
     values = inverse_target(bundle, outputs)
 
     return values
@@ -2177,6 +2203,49 @@ def decode_audio(bundle: Bundle, outputs: np.ndarray) -> dict:
     return columns
 
 
+def decode_channels(bundle: Bundle, outputs: np.ndarray) -> dict:
+    """
+    数値の配列の出力を, 元の単位と元の軸の並びの 1 件ごとの配列にする関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    outputs: np.ndarray
+        (件数, チャンネル, 空間...) の出力
+
+    Returns
+    ----------
+    columns: dict
+        output (1 件ごとの, 元の軸の並びの float32 の配列) の列
+
+    Raises
+    ----------
+    ValueError
+        1 件の形が正解の形 (target_shape) と違う場合
+    """
+    # モデルの出力の 1 件は, 正解の 1 件と同じ形
+    output = bundle.output_info
+    expected = tuple(output["target_shape"])
+    if outputs.shape[1:] != expected:
+        gap = shape_gap(outputs.shape[1:], expected, "正解")
+        sizes = "、".join(map(str, expected))
+        raise ValueError(
+            f"モデルの出力の形が、正解の形と違います。{gap}です。(件数、"
+            f"{sizes}) の配列を出すモデルにしてください。"
+        )
+
+    # 元の単位の計算は桁を落とさない float64 なので, 1 件ずつ
+    columns = {
+        "output": [
+            original_axes(scale_back(bundle, item[None])[0], output)
+            for item in outputs
+        ]
+    }
+
+    return columns
+
+
 def segment_rows(frame: pd.DataFrame) -> pd.DataFrame:
     """
     1 件を 1 行にした時間の区間の予測の表を, 1 つの区間を 1 行にする関数
@@ -2240,6 +2309,7 @@ DECODERS = {
     "table": decode_table,
     "segments": decode_segments,
     "audio": decode_audio,
+    "array": decode_channels,
 }
 
 
@@ -2351,7 +2421,8 @@ def predict(
         推論パッケージは区間ごとの元の列と status, reason, item, start, end,
         label, score (区間の無い件と予測しなかった件も, 区間の列が空の
         1 行で残る). 音声の推論パッケージは元の列と status, reason, output
-        (1 件ごとの波形), seconds)
+        (1 件ごとの波形), seconds. 数値の配列の output は元の単位と元の軸の
+        並び)
 
     Raises
     ----------
@@ -2803,6 +2874,8 @@ def empty_output(bundle: Bundle) -> np.ndarray:
         shape = (0, len(bundle.output_info["quantiles"]))
     elif form in ("point_cloud", "mask", "audio"):
         shape = (0, 1, 1)
+    elif form == "array":
+        shape = (0, *bundle.output_info["target_shape"])
     elif form == "segments":
         shape = (0, 1, len(bundle.classes))
     elif form == "table":
