@@ -14,16 +14,14 @@ from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
-from ml_eda import LEARNED_SPLITS, Data
+from ml_eda import LEARNED_SPLITS, Data, row_digests
 
 from ml_inference.bundle import Bundle
 from ml_inference.evaluation import (
     exact_numbers, is_dated, is_number, kept_zeros, read_times,
     through_loader
 )
-from ml_inference.learned import (
-    learned_rows, read_learned, read_learned_columns
-)
+from ml_inference.learned import read_learned, read_learned_columns
 from ml_inference.predict import PREPROCESSED, TABLE_KINDS
 from ml_inference.truth import INPUT_MARK, is_blank
 
@@ -442,7 +440,7 @@ def number_readings(
 def learned_marks(
     bundle: Bundle, data: Data, table: pd.DataFrame, texts: pd.DataFrame,
     same: bool
-) -> tuple[np.ndarray, bool]:
+) -> tuple[np.ndarray, bool, int]:
     """
     予測の表の行ごとに, 学習に使った件かを返す関数
 
@@ -461,9 +459,11 @@ def learned_marks(
 
     Returns
     ----------
-    found: tuple[np.ndarray, bool]
-        行ごとの真偽値と, 照らし合わせられたか (偽でも, 学習に使ったと
-        分かった行は真にする)
+    found: tuple[np.ndarray, bool, int]
+        行ごとの真偽値, 照らし合わせられたか (偽でも, 学習に使ったと
+        分かった行は真にする), 表の行の指紋の記録のうち, データに見つから
+        ない指紋の数 (学習に使った行の一部だけを渡せば, 正しいデータでも
+        0 にならない. 行の指紋で比べない場合は 0)
     """
     # 書き出した分割は名前で分かる (前処理の後の値なので, 元の行の指紋と
     # は比べられない)
@@ -471,20 +471,20 @@ def learned_marks(
         marks = np.full(
             len(table), data.source.get("split") in LEARNED_SPLITS
         )
-        return marks, True
+        return marks, True, 0
 
     # 渡したデータに元からある learned の列は, 照らし合わせの結果ではない
     if "learned" not in table.columns or (
         "learned" in data.frame.columns
         and f"learned{INPUT_MARK}" not in table.columns
     ):
-        return np.zeros(len(table), dtype=bool), False
+        return np.zeros(len(table), dtype=bool), False, 0
     marks = np.array(
         [not is_blank(value) for value in table["learned"]], dtype=bool
     )
     columns = read_learned_columns(bundle.dataset.path)
     if columns is None or data.kind not in TABLE_KINDS:
-        return marks, True
+        return marks, True, 0
 
     # 桁区切りの数などは, どの形式で学習しても数として読まれている
     frame = data.frame[columns].reset_index(drop=True)
@@ -514,16 +514,16 @@ def learned_marks(
     choices = list(itertools.islice(
         itertools.product(readings, *forms.values()), MAX_FORMS + 1
     ))
-    learned = read_learned(bundle.dataset.path)
+    learned = set().union(*read_learned(bundle.dataset.path).values())
+    missing = set(learned)
     for reading, *picked in choices[:MAX_FORMS]:
         tried = pd.DataFrame(dict(zip(columns, picked))).assign(**{
             name: column for name, column in reading.items()
             if pd.api.types.is_float_dtype(picked[columns.index(name)])
         })
-        marks |= np.array(
-            [bool(name) for name in learned_rows(learned, tried, columns)],
-            dtype=bool
-        )
+        digests = row_digests(tried, columns)
+        marks |= np.array([one in learned for one in digests], dtype=bool)
+        missing.difference_update(digests)
 
     # 文字の書き方は, その列に値のある行が 1 つでも合えば正しい. 落ちた 0
     # と桁は, 落ちていない行だけが合うことがあるので, 全ての行が合う場合だけ
@@ -535,4 +535,4 @@ def learned_marks(
         for name, reason in doubts.items()
     )
 
-    return marks, sure
+    return marks, sure, len(missing)
