@@ -203,6 +203,47 @@ def deduplicated_codes(
     return codes
 
 
+def repeated_rows(frame: pd.DataFrame, steps: Sequence[dict]) -> np.ndarray:
+    """
+    重複した行を落とす手順が, 学習のときに落とした行を返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        前処理の前の表 (行の名前は 0 からの位置. 目的変数の値のある行だけを,
+        学習のときの順に並べたもの)
+    steps: Sequence[dict]
+        レシピの手順 (他の行の値を使う手順は含まない)
+
+    Returns
+    ----------
+    places: np.ndarray
+        落とした行の名前
+
+    Raises
+    ----------
+    ValueError
+        手順をかけられない場合
+    """
+    last = max((place for place, spec in enumerate(steps)
+                if spec["op"] == DEDUPLICATE), default=-1)
+    shown = frame
+    lost = [frame.index[:0]]
+    for spec in steps[:last + 1]:
+        try:
+            kept = stepped(shown, spec, [])
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError(
+                f"前処理の手順 {spec['op']} をかけられません。"
+            ) from error
+        if spec["op"] == DEDUPLICATE:
+            lost.append(shown.index.difference(kept.index))
+        shown = kept
+    places = np.concatenate(lost).astype(np.int64)
+
+    return places
+
+
 def linked_rows(marked: np.ndarray, codes: Sequence[np.ndarray]) -> np.ndarray:
     """
     印の付いた行と, 同じ番号でつながる行を全て返す関数

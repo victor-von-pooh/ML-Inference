@@ -28,8 +28,12 @@ from ml_inference.truth import INPUT_MARK, is_blank
 # 日時を文字で持つ形式
 TEXT_LOADERS = ("csv", "json")
 
-# 型の組み合わせを試す数の上限 (超えたら, 照らせていないとする)
+# 型の組み合わせを必ず試す数と, それを超えて試すときの, 組み合わせの数と行の
+# 数の積の上限 (10 秒ほど). 行が少なくても, 組み合わせの数は MIN_ROWS 行の
+# ときまで
 MAX_FORMS = 32
+MAX_DIGESTS = 10_000_000
+MIN_ROWS = 10_000
 
 # 日付のある文字 (時刻だけの文字は, 読んだ日の日付が付くので照らせない)
 DATE_PART = re.compile(r"\d\s*[-/年]\s*\d")
@@ -437,6 +441,92 @@ def number_readings(
     return found, True
 
 
+def distinct_forms(forms: list[pd.Series]) -> list[pd.Series]:
+    """
+    指紋にすると同じになる型を除く関数
+
+    文字の 10001 と数の 10001 は同じ指紋になるので, 両方を試すと組み合わせ
+    だけが増える
+
+    Parameters
+    ----------
+    forms: list[pd.Series]
+        1 つの列の, ありえた型の列
+
+    Returns
+    ----------
+    distinct: list[pd.Series]
+        指紋の違うもの (先のものを残す)
+    """
+    distinct, seen = [], []
+    for form in forms:
+        digests = row_digests(pd.DataFrame({"value": form}), ["value"])
+        if digests not in seen:
+            seen.append(digests)
+            distinct.append(form)
+
+    return distinct
+
+
+def form_choices(
+    readings: list[dict], forms: dict[str, list[pd.Series]],
+    dated: list[str], limit: int
+) -> tuple[list[tuple], bool]:
+    """
+    試す型の組み合わせを返す関数
+
+    日付の列が多いと組み合わせが増えすぎるので, 2025-01-01 の列と 20250101
+    の数の列が混ざった表, 日時の型の列と文字の列が混ざった表の順に, 起こり
+    にくいものから試すのをやめる
+
+    Parameters
+    ----------
+    readings: list[dict]
+        小数の読み方 (number_readings の結果)
+    forms: dict[str, list[pd.Series]]
+        列の名前から, ありえた型の列
+    dated: list[str]
+        日付の列の名前
+    limit: int
+        試す数の上限
+
+    Returns
+    ----------
+    found: tuple[list[tuple], bool]
+        小数の読み方と列ごとの型の組と, 試さない組み合わせに, 日時の型と
+        文字の混ざった表が無いか
+    """
+    def listed(chosen: dict[str, list[pd.Series]]) -> list[tuple]:
+        # (上限を超えたことが分かる数まで)
+        return list(itertools.islice(
+            itertools.product(readings, *chosen.values()), limit + 1
+        ))
+
+    choices = listed(forms)
+    if len(choices) <= limit:
+        return choices, True
+
+    # 数にするなら, 日付の列は全て数にする
+    words = {name: [form for form in forms[name] if not is_number(form)]
+             for name in dated}
+    numbers = {name: [form for form in forms[name] if is_number(form)]
+               or words[name] for name in dated}
+    choices = [*listed({**forms, **words}), *listed({**forms, **numbers})]
+    if len(choices) <= limit:
+        return choices, True
+
+    # 日付の列は全て同じ型
+    choices = []
+    for picked in (words, numbers):
+        for order in range(max(map(len, picked.values()))):
+            choices += listed({**forms, **{
+                name: [found[min(order, len(found) - 1)]]
+                for name, found in picked.items()
+            }})
+
+    return choices[:limit], False
+
+
 def learned_marks(
     bundle: Bundle, data: Data, table: pd.DataFrame, texts: pd.DataFrame,
     same: bool
@@ -486,6 +576,13 @@ def learned_marks(
     if columns is None or data.kind not in TABLE_KINDS:
         return marks, True, 0
 
+    # 学習に使ったファイルそのものなら, 読んだままの値で記録が全て見つかる
+    learned = set().union(*read_learned(bundle.dataset.path).values())
+    digests = row_digests(data.frame, columns)
+    if learned and learned <= set(digests):
+        marks |= np.array([one in learned for one in digests], dtype=bool)
+        return marks, True, 0
+
     # 桁区切りの数などは, どの形式で学習しても数として読まれている
     frame = data.frame[columns].reset_index(drop=True)
     words = [name for name in columns if not is_number(frame[name])
@@ -503,20 +600,20 @@ def learned_marks(
         found, doubts[name] = column_forms(
             frame[name], texts.get(name), bundle, same
         )
-        forms[name] = [
+        forms[name] = distinct_forms([
             form.astype("category") if len(form) and is_dated(form)
             and form.notna().all() else form for form in found
-        ]
+        ])
     source = bundle.dataset.info.get("source") or {}
     readings, readable = number_readings(
         frame, texts, source.get("loader") == "csv", narrow_features(bundle)
     )
-    choices = list(itertools.islice(
-        itertools.product(readings, *forms.values()), MAX_FORMS + 1
-    ))
-    learned = set().union(*read_learned(bundle.dataset.path).values())
+    choices, whole = form_choices(
+        readings, forms, [name for name in columns if is_dated(frame[name])],
+        max(MAX_FORMS, MAX_DIGESTS // max(len(frame), MIN_ROWS))
+    )
     missing = set(learned)
-    for reading, *picked in choices[:MAX_FORMS]:
+    for reading, *picked in choices:
         tried = pd.DataFrame(dict(zip(columns, picked))).assign(**{
             name: column for name, column in reading.items()
             if pd.api.types.is_float_dtype(picked[columns.index(name)])
@@ -527,7 +624,7 @@ def learned_marks(
 
     # 文字の書き方は, その列に値のある行が 1 つでも合えば正しい. 落ちた 0
     # と桁は, 落ちていない行だけが合うことがあるので, 全ての行が合う場合だけ
-    sure = readable and len(choices) <= MAX_FORMS and all(
+    sure = readable and whole and all(
         reason is None or marks.all() or (
             reason == "writing"
             and bool((marks & frame[name].notna().to_numpy()).any())

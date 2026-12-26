@@ -33,13 +33,15 @@ from ml_inference.learned import (
     item_digest, read_learned, read_learned_columns
 )
 from ml_inference.learned_types import is_narrow, learned_marks, shortest
-from ml_inference.measure import file_places, measurable_metrics
+from ml_inference.measure import (
+    file_places, measurable_metrics, timed_source
+)
 from ml_inference.predict import (
     TABLE_KINDS, features_of, load_source, read_inputs
 )
 from ml_inference.row_links import (
     DEDUPLICATE, deduplicated_codes, key_codes, linked_rows, loose_codes,
-    loose_key
+    loose_key, repeated_rows
 )
 from ml_inference.shaped import SHAPE_OPS
 from ml_inference.truth import INPUT_MARK, is_blank
@@ -108,11 +110,6 @@ UNSTEPPED = (
     "重複した行を落とす前の前処理をかけられない行があり、学習に使った行と重複"
     "する行を見分けられないので、評価に使う行を取り分けられません。"
 )
-MERGED = (
-    "この推論パッケージは、前処理で重複とみなした行を、残した 1 行の値で予測"
-    "します。値の違う行まで同じ予測で測ることになるので、評価に使う行を取り"
-    "分けられません。"
-)
 CHANGED = (
     "行を抜き出すと、元の表と違う値として読まれる列があるので、評価に使う行を"
     "取り分けられません。"
@@ -133,12 +130,16 @@ class ReadTable:
     values: pd.DataFrame
     # 出どころごとの, 前処理をかけた後の配列 (行はファイルの順)
     inputs: dict
+    # ファイルの順に並べたときの, data の行の位置
+    order: np.ndarray
+    # data の行を並べた時刻の列 (ファイルの順のままなら None)
+    time: Optional[str]
     # 行ごとの, 予測できるか
     ready: np.ndarray
-    # 行ごとの, 重複とみなされて別の行の値で予測されるか
-    merged: np.ndarray
     # 行ごとの, 学習か検証に使ったか
     learned: np.ndarray
+    # 学習か検証に使った件を, 全て見分けられたか
+    sure: bool
     # 学習か検証に使った件の記録のうち, 表に見つからないものの数
     missing: int
 
@@ -168,41 +169,92 @@ def plain_options(options: dict) -> dict:
     return result
 
 
-def merged_rows(bundle: Bundle, data: Data, inputs: dict) -> np.ndarray:
+def dropped_rows(bundle: Bundle, table: ReadTable) -> np.ndarray:
     """
-    前処理で重複とみなされ, 値の違う別の行の値で予測される行を返す関数
+    前処理が重複として落とし, 1 件として測れない行を返す関数
 
     会員ごとに最初の 1 行だけを残す前処理では, 2 行目からも最初の行の値で
-    予測される. その行の正解と比べると, モデルが悪く見えてしまう
+    予測される. その行の正解と比べると, モデルが悪く見えてしまう. 同じ中身の
+    写しも, 学習のときのテスト用には 1 行しか入っていない
 
     Parameters
     ----------
     bundle: Bundle
         推論パッケージ
-    data: Data
-        読み込んだデータ
-    inputs: dict
-        read_inputs の配列
+    table: ReadTable
+        読んだ表
 
     Returns
     ----------
-    merged: np.ndarray
-        data の行ごとの真偽値
+    dropped: np.ndarray
+        行ごとの真偽値
+
+    Raises
+    ----------
+    NotSetAside
+        重複した行を落とす前の前処理をかけられない場合
     """
+    dropped = np.zeros(len(table.order), dtype=bool)
     steps = bundle.dataset.recipe.get("steps", [])
     alone = [spec for spec in steps if spec["op"] != DEDUPLICATE]
-    if "features" not in inputs or len(alone) == len(steps):
-        return np.zeros(len(data.frame), dtype=bool)
+    if len(alone) == len(steps):
+        return dropped
 
-    # 重複を落とさずに同じ前処理をかけた, その行だけの値と比べる
-    dataset = replace(bundle.dataset,
-                      recipe={**bundle.dataset.recipe, "steps": alone})
-    own, _ = features_of(replace(bundle, dataset=dataset), data)
-    used = inputs["features"]
-    same = (own == used) | (np.isnan(own) & np.isnan(used))
-    merged = ~same.all(axis=1)
+    # 学習のときに落とした行. 目的変数の値の無い行は, その前に除かれている
+    # (行を残すかは読んだ順で決まるので, ファイルの順には最後に戻す)
+    frame = named_frame(table.data.frame)
+    known = np.all([
+        [not is_blank(value) for value in frame[name]]
+        for name in bundle.targets
+    ], axis=0)
+    try:
+        dropped[repeated_rows(frame[known], steps)] = True
+    except ValueError as error:
+        raise NotSetAside(UNSTEPPED) from error
 
-    return merged
+    dropped = dropped[table.order]
+
+    # 予測のときは目的変数の値の無い行も残っているので, 学習で残した行でも,
+    # その行の値で予測されることがある. 重複を落とさない前処理をかけた, 自分
+    # の値と比べる
+    if "features" in table.inputs:
+        dataset = replace(bundle.dataset,
+                          recipe={**bundle.dataset.recipe, "steps": alone})
+        own, _ = features_of(replace(bundle, dataset=dataset), table.data)
+        own, used = own[table.order], table.inputs["features"]
+        same = (own == used) | (np.isnan(own) & np.isnan(used))
+        dropped |= ~same.all(axis=1)
+
+    return dropped
+
+
+def row_places(data: Data, rows: EvaluationRows) -> np.ndarray:
+    """
+    読んだデータの行ごとに, ファイルの何行目かを返す関数
+
+    Parameters
+    ----------
+    data: Data
+        推論パッケージの読み込みで読んだデータ
+    rows: EvaluationRows
+        ファイルに書かれた順の表
+
+    Returns
+    ----------
+    places: np.ndarray
+        行の位置 (0 から)
+
+    Raises
+    ----------
+    NotSetAside
+        行の対応が分からない場合
+    """
+    try:
+        places = file_places(data, rows.frame)
+    except ValueError as error:
+        raise NotSetAside(NOT_PLAIN) from error
+
+    return places
 
 
 def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
@@ -226,7 +278,7 @@ def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
     Raises
     ----------
     NotSetAside
-        1 つの表ではない場合と, 学習に使ったかを見分けられない場合
+        1 つの表ではない場合と, 学習に使った行の記録と比べられない場合
     ValueError
         読めない場合
     """
@@ -238,10 +290,12 @@ def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
     if data.frame.empty:
         raise NotSetAside(NO_ROWS)
     rows = table_rows(path, options, data)
-    try:
-        places = file_places(data, rows.frame)
-    except ValueError as error:
-        raise NotSetAside(NOT_PLAIN) from error
+
+    # 学習の後に行を足した表は, 同じ日が増えて時系列と読まれなくなることが
+    # ある. 測るときと同じ関数で, 学習のときと同じ時刻の順にする
+    data, places, time = timed_source(
+        bundle, data, row_places(data, rows), options
+    )
 
     # 学習に使った行 (照らす関数は, 予測の表の学習に使った分割の列を見る)
     inputs, reasons, splits = read_inputs(bundle, data)
@@ -262,8 +316,6 @@ def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
         rows.texts.reindex(places).reset_index(drop=True),
         data.source["loader"] == recorded.get("loader")
     )
-    if not sure:
-        raise NotSetAside(UNSURE)
     if "items" in inputs:
         known = read_learned(bundle.dataset.path) or {}
         missing = len(set().union(*known.values()) - {
@@ -275,8 +327,9 @@ def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
     table = ReadTable(
         rows, data, named_frame(data.frame.iloc[order]),
         {name: array[order] for name, array in inputs.items()},
+        order, time,
         np.array([not reason for reason in reasons], dtype=bool)[order],
-        merged_rows(bundle, data, inputs)[order], marks[order], missing
+        marks[order], sure, missing
     )
 
     return table
@@ -551,9 +604,39 @@ def same_rows(
     return codes
 
 
-def held_rows(
-    bundle: Bundle, table: ReadTable, options: dict,
+def counted_rows(
+    bundle: Bundle, table: ReadTable, labels: dict[str, np.ndarray],
+    dropped: np.ndarray
+) -> np.ndarray:
+    """
+    評価に入れたときに, 1 件として測る行を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    table: ReadTable
+        読んだ表
     labels: dict[str, np.ndarray]
+        written_labels の結果
+    dropped: np.ndarray
+        dropped_rows の結果
+
+    Returns
+    ----------
+    counted: np.ndarray
+        行ごとの, 正解があり, その行の値で予測できるか
+    """
+    counted = labeled_rows(bundle, table.rows) & table.ready & ~dropped
+    for values in labels.values():
+        counted &= np.array([value is not None for value in values],
+                            dtype=bool)
+
+    return counted
+
+
+def held_rows(
+    bundle: Bundle, table: ReadTable, options: dict, counted: np.ndarray
 ) -> np.ndarray:
     """
     評価に使う行を選ぶ関数
@@ -566,8 +649,8 @@ def held_rows(
         読んだ表
     options: dict
         読み込みの設定
-    labels: dict[str, np.ndarray]
-        written_labels の結果
+    counted: np.ndarray
+        counted_rows の結果
 
     Returns
     ----------
@@ -579,27 +662,17 @@ def held_rows(
     NotSetAside
         評価に使う行が無い場合
     """
-    # 学習にも検証にも使わず, 測れる (正解があり, 予測できる) 行
     free = ~table.learned
     if not free.any():
         raise NotSetAside(ALL_USED)
-    labeled = labeled_rows(bundle, table.rows)
-    for values in labels.values():
-        labeled &= np.array([value is not None for value in values],
-                            dtype=bool)
-    usable = free & labeled & table.ready
 
-    # 測れる行を, つながる行ごと評価に入れる. つながる行に測れない行があって
-    # も, 測るときに外れるだけなので一緒に入れる (最新の月の正解がまだ無い
-    # まとまりを残りに入れると, 評価の行が無くなってしまう). 学習に使った行
-    # とつながる行と, 測れる行とつながらない行は残りに入れる
+    # 学習にも検証にも使わず, 測れる行を, つながる行ごと評価に入れる. つな
+    # がる行に測れない行があっても, 測るときに外れるだけなので一緒に入れる
+    # (最新の月の正解がまだ無いまとまりを残りに入れると, 評価の行が無くなっ
+    # てしまう). 学習に使った行とつながる行と, 測れる行とつながらない行は残
+    # りに入れる
     codes = same_rows(bundle, table, options)
-    clear = linked_rows(usable, codes) & ~linked_rows(~free, codes)
-
-    # 別の行の値で予測される行も, つながる行ごと残りに入れる
-    held = clear & ~linked_rows(table.merged, codes)
-    if clear.any() and not held.any():
-        raise NotSetAside(MERGED)
+    held = linked_rows(free & counted, codes) & ~linked_rows(~free, codes)
     if not held.any():
         same = "同じ中身" if group_name(bundle) is None else (
             "同じ中身や同じまとまり"
@@ -677,7 +750,7 @@ def as_csv(
 
 def side_files(
     path: Path, table: ReadTable, options: dict, held: np.ndarray,
-    labels: dict[str, np.ndarray]
+    labels: dict[str, np.ndarray], blanks: dict[str, np.ndarray]
 ) -> dict[str, tuple[bytes, dict]]:
     """
     2 つに分けた CSV の中身と, それぞれの読み込みの設定を作る関数
@@ -694,6 +767,8 @@ def side_files(
         行ごとの, 評価に使うか
     labels: dict[str, np.ndarray]
         written_labels の結果
+    blanks: dict[str, np.ndarray]
+        labels に無い目的変数の名前から, 行ごとの, 正解を空にするか
 
     Returns
     ----------
@@ -719,7 +794,7 @@ def side_files(
         ):
             raise ValueError("読んだ表と行か列の数が違います。")
         evaluation, changed = labeled_file(
-            rows, held, labels, names, made, fixed
+            rows, held, labels, blanks, names, made, fixed
         )
     except (csv.Error, TypeError, ValueError) as error:
         raise NotSetAside(NOT_PLAIN) from error
@@ -734,7 +809,8 @@ def side_files(
 
 def labeled_file(
     rows: CsvRows, held: np.ndarray, labels: dict[str, np.ndarray],
-    names: list[str], made: list[str], options: dict
+    blanks: dict[str, np.ndarray], names: list[str], made: list[str],
+    options: dict
 ) -> tuple[bytes, dict]:
     """
     評価の行の CSV の中身と, 読み込みの設定を作る関数
@@ -747,6 +823,8 @@ def labeled_file(
         行ごとの, 評価に使うか
     labels: dict[str, np.ndarray]
         written_labels の結果
+    blanks: dict[str, np.ndarray]
+        labels に無い目的変数の名前から, 行ごとの, 正解を空にするか
     names: list[str]
         ファイルにある列の名前 (使う列の順)
     made: list[str]
@@ -770,7 +848,7 @@ def labeled_file(
     positions = options.get("columns") or range(rows.width)
     places = {
         name: rows.width + added.index(name) if name in added
-        else int(positions[names.index(name)]) for name in labels
+        else int(positions[names.index(name)]) for name in (*labels, *blanks)
     }
     header = rows.header
     for name in added:
@@ -781,6 +859,9 @@ def labeled_file(
         record = rows.rows[row]
         for name, values in labels.items():
             record = with_cell(rows, record, places[name], values[row] or "")
+        for name, empty in blanks.items():
+            if empty[row]:
+                record = with_cell(rows, record, places[name], "")
         chosen.append(record)
     raw = joined(rows, chosen, header)
     if not added:
@@ -798,8 +879,8 @@ def labeled_file(
 
 def check_file(
     path: Path, options: dict, table: ReadTable, picked: np.ndarray,
-    apart: Sequence[str]
-) -> None:
+    apart: Sequence[str], blanks: dict[str, np.ndarray]
+) -> EvaluationRows:
     """
     書いた CSV を読み直し, 元の表と同じ文字が並んでいるかを確かめる関数
 
@@ -815,10 +896,13 @@ def check_file(
         書いた行の, 元の表での位置
     apart: Sequence[str]
         書き換えたか足した列の名前
+    blanks: dict[str, np.ndarray]
+        列の名前から, 元の表の行ごとの, 値を空にしたか
 
     Returns
     ----------
-    None
+    rows: EvaluationRows
+        読み直した表
 
     Raises
     ----------
@@ -827,7 +911,10 @@ def check_file(
     """
     rows = table_rows(path, options)
     names = [name for name in table.rows.texts.columns if name not in apart]
-    before = table.rows.texts[names].iloc[picked].reset_index(drop=True)
+    before = table.rows.texts[names]
+    before = before.assign(**{
+        name: before[name].mask(empty) for name, empty in blanks.items()
+    }).iloc[picked].reset_index(drop=True)
     if not set(names) <= set(rows.texts.columns) or (
         len(rows.texts) != len(before)
     ):
@@ -836,6 +923,8 @@ def check_file(
     same = (before == after) | (before.isna() & after.isna())
     if not bool(same.to_numpy().all()):
         raise NotSetAside(NOT_PLAIN)
+
+    return rows
 
 
 def word_columns(frame: pd.DataFrame) -> list[str]:
@@ -862,23 +951,90 @@ def word_columns(frame: pd.DataFrame) -> list[str]:
     return names
 
 
-def check_rest(
-    bundle: Bundle, path: Path, options: dict, table: ReadTable
+def changed_words(
+    table: ReadTable, held: np.ndarray, rest: pd.DataFrame,
+    evaluation: pd.DataFrame, labels: dict[str, np.ndarray],
+    blanks: dict[str, np.ndarray]
+) -> list[str]:
+    """
+    文字の列のうち, 取り分けた CSV を読むと値か種類が変わるものを返す関数
+
+    CSV には列の型が無いので, 文字の 001 は数の 1 になる. 前のモデルが使わ
+    ない列も, 次のモデルは使うかもしれない. 10001 のように, 数として読んでも
+    文字に直せば元と同じ値は, 両方の側で数になるなら変わらないとみなす
+
+    Parameters
+    ----------
+    table: ReadTable
+        元の表
+    held: np.ndarray
+        行ごとの, 評価に使うか
+    rest: pd.DataFrame
+        読み直した残りの行
+    evaluation: pd.DataFrame
+        読み直した評価の行
+    labels: dict[str, np.ndarray]
+        written_labels の結果
+    blanks: dict[str, np.ndarray]
+        labels に無い目的変数の名前から, 行ごとの, 正解を空にするか
+
+    Returns
+    ----------
+    changed: list[str]
+        列の名前
+    """
+    words = {"rest": word_columns(rest),
+             "evaluation": word_columns(evaluation)}
+    changed = []
+    for name in word_columns(table.values):
+        before = table.values[name]
+        if name not in labels:
+            chosen = before.mask(blanks.get(name, np.zeros(len(held), bool)))
+            if not np.array_equal(label_names(chosen[held]),
+                                  label_names(evaluation[name])):
+                changed.append(name)
+                continue
+
+        # 「不明」の行だけが評価に入ると, 残りは数の列になり, 次のモデルが
+        # その列を数として学習すると評価の行を予測できない. 値の残っていない
+        # 列は, 学習に使えないので見ない
+        if name in words["rest"] or rest[name].isna().all():
+            continue
+        if name in words["evaluation"] or not np.array_equal(
+            label_names(before[~held]), label_names(rest[name])
+        ):
+            changed.append(name)
+
+    return changed
+
+
+def check_sides(
+    bundle: Bundle, table: ReadTable, held: np.ndarray, counted: np.ndarray,
+    rest: pd.DataFrame, again: ReadTable, labels: dict[str, np.ndarray],
+    blanks: dict[str, np.ndarray]
 ) -> None:
     """
-    次の問題が残りの行の CSV を読むと, 元の表と同じ種類の列になるかを確か
-    める関数
+    書いた 2 つの CSV を読み直すと, 元の表と同じ値, 同じ予測, 同じ正解に
+    なり, 評価に学習の行が混ざらないことを確かめる関数
 
     Parameters
     ----------
     bundle: Bundle
         推論パッケージ
-    path: Path
-        残りの行の CSV
-    options: dict
-        その読み込みの設定
     table: ReadTable
         元の表
+    held: np.ndarray
+        行ごとの, 評価に使うか
+    counted: np.ndarray
+        counted_rows の結果
+    rest: pd.DataFrame
+        読み直した残りの行
+    again: ReadTable
+        読み直した評価の行
+    labels: dict[str, np.ndarray]
+        written_labels の結果
+    blanks: dict[str, np.ndarray]
+        labels に無い目的変数の名前から, 行ごとの, 正解を空にするか
 
     Returns
     ----------
@@ -887,16 +1043,12 @@ def check_rest(
     Raises
     ----------
     NotSetAside
-        文字の列が, 数や日時の列として読まれる場合
+        値, 予測に使う値, 正解のどれかが変わる場合と, 評価に学習に使った行が
+        ある場合
     """
-    # CSV には列の型が無いので, 文字の 001 は数の 1 になる. 「不明」の行だけ
-    # が評価に入った列も, 残りは数の列になり, 次のモデルがその列を数として
-    # 学習すると評価の行を予測できない. 値の残っていない列は, 学習に使え
-    # ないので見ない
-    after = named_frame(load_source(bundle, path, options).frame)
-    kept = word_columns(after)
-    lost = [name for name in word_columns(table.values)
-            if name not in kept and after[name].notna().any()]
+    if again.learned.any():
+        raise NotSetAside(UNSURE)
+    lost = changed_words(table, held, rest, again.values, labels, blanks)
     if lost:
         raise NotSetAside(
             f"文字として読まれていた列 ({'、'.join(lost[:3])}) が、取り分けた "
@@ -904,67 +1056,27 @@ def check_rest(
             "ません。"
         )
 
-
-def check_evaluation(
-    bundle: Bundle, path: Path, options: dict, table: ReadTable,
-    picked: np.ndarray, labels: dict[str, np.ndarray]
-) -> None:
-    """
-    評価の行の CSV を推論パッケージで測ると, 元の表と同じ予測になり, 学習に
-    使った行が混ざらないことを確かめる関数
-
-    Parameters
-    ----------
-    bundle: Bundle
-        推論パッケージ
-    path: Path
-        評価の行の CSV
-    options: dict
-        その読み込みの設定
-    table: ReadTable
-        元の表
-    picked: np.ndarray
-        評価の行の, 元の表での位置
-    labels: dict[str, np.ndarray]
-        written_labels の結果
-
-    Returns
-    ----------
-    None
-
-    Raises
-    ----------
-    NotSetAside
-        予測に使う値か正解が変わる場合と, 学習に使った行がある場合
-    """
-    # 一部の行だけを読むと, 文字の列が数の列として読まれることがある
-    again = read_table(bundle, path, options)
-    if again.learned.any():
-        raise NotSetAside(UNSURE)
-    if not np.array_equal(again.ready, table.ready[picked]) or any(
-        not np.array_equal(again.inputs[name], array[picked],
-                           equal_nan=array.dtype.kind == "f")
+    # 一部の行だけを読むと, 文字の列が数の列として読まれることがある. 目的
+    # 変数も見て重複を落とす前処理では, 正解を空にすると残す行が変わるので,
+    # 測らない行の値は見ない
+    picked = np.flatnonzero(held)
+    kept = counted[picked]
+    same = bool(again.ready[kept].all()) and all(
+        np.array_equal(again.inputs[name][kept], array[picked][kept],
+                       equal_nan=array.dtype.kind == "f")
         for name, array in table.inputs.items()
-    ):
-        raise NotSetAside(CHANGED)
-
-    # 前のモデルが使わない列も, 次のモデルは使うかもしれない
-    if any(
-        not np.array_equal(label_names(table.values[name].iloc[picked]),
-                           label_names(again.values[name]))
-        for name in word_columns(table.values) if name not in labels
-    ):
-        raise NotSetAside(CHANGED)
+    )
     for name, values in labels.items():
         written = again.rows.written(name)
         classes = class_names(bundle) if bundle.form == "class" else [
             value for value in dict.fromkeys(values[picked])
             if value is not None
         ]
-        if matched_names(written, classes).tolist() != (
+        same &= matched_names(written, classes).tolist() == (
             values[picked].tolist()
-        ):
-            raise NotSetAside(CHANGED)
+        )
+    if not same:
+        raise NotSetAside(CHANGED)
 
 
 def side_names(path: Path) -> dict[str, str]:
@@ -980,12 +1092,14 @@ def side_names(path: Path) -> dict[str, str]:
     ----------
     names: dict[str, str]
         evaluation と rest の, ファイルの名前 (churn_evaluation.csv と
-        churn_rest.csv). 長すぎて書けなければ, 元の名前の終わりを縮める
+        churn_rest.csv). 長すぎて書けなければ, 元の名前の終わりを縮める.
+        churn_rest.csv からもう一度取り分けても, _rest は重ねない
     """
     # 2 つを見比べられるように, 縮めた元の名前は同じにする
     ends = {side: f"_{side}.csv" for side in SIDES}
     room = MAX_NAME_BYTES - max(map(len, ends.values()))
-    start = os.fsencode(path.stem)[:room].decode("utf-8", errors="ignore")
+    stem = path.stem.removesuffix("_rest") or path.stem
+    start = os.fsencode(stem)[:room].decode("utf-8", errors="ignore")
     names = {side: f"{start}{end}" for side, end in ends.items()}
 
     return names
@@ -1024,15 +1138,23 @@ def set_aside_rows(
           予測できる行. 残りの行と同じ中身の行 (書き方だけが違う行と, 前処理
           が重複とみなす行も) は含まない. まとまりで分けた推論パッケージ
           ならまとまりごと入るので, 正解の無い行や予測できない行も rows に
-          数える (測ると left_out の unlabeled と failed になる)
+          数える (測ると left_out の unlabeled と failed になる). 前処理が
+          重複として落とす行も, 残した行と一緒に入る
         - rest: 残りの行の path, rows, options. 元の値のまま
         - reason: 取り分けられない理由の文 (取り分けたら None)
 
         行は, 書いてある文字のまま元の順に並ぶ. ただし評価に使う行の正解の
-        列は, 目的変数を条件で分けるなどしてクラスの名前を変えて学習した
-        なら, 変えた後の名前で書く (数と比べる条件に「不明」など, クラスを
-        決められない値は空). CSV でない表は, CSV に書いても値と, 文字か数か
-        が変わらない場合だけ取り分ける
+        列だけは, 次の 2 つの場合に書き換える
+        - 目的変数を条件で分けるなどしてクラスの名前を変えて学習したなら,
+          変えた後の名前で書く (数と比べる条件に「不明」など, クラスを決め
+          られない値は空)
+        - 前処理が重複として落とす行 (会員ごとに 1 行だけ残す場合の 2 行目
+          など) は, 正解を空にする. 残した行の値で予測されるので, 測ると
+          モデルが悪く見えるか, 同じ件を何度も数えるため
+
+        CSV でない表は, CSV に書いても値が変わらない場合だけ取り分ける.
+        文字の列が数として読まれるようになるのは, 10001 のように文字に戻す
+        と元と同じ値で, 2 つの CSV のどちらでも数になる場合だけ認める
 
     Raises
     ----------
@@ -1112,18 +1234,29 @@ def write_sides(
             "ありません。この推論パッケージの学習に使ったデータを選んで"
             "ください。"
         )
+    if not table.sure:
+        raise NotSetAside(UNSURE)
     if table.missing:
         raise NotSetAside(EDITED)
+    dropped = dropped_rows(bundle, table)
     labels = written_labels(bundle, table.rows, merged)
-    held = held_rows(bundle, table, merged, labels)
+    counted = counted_rows(bundle, table, labels, dropped)
+    held = held_rows(bundle, table, merged, counted)
+
+    # 前処理が落とす行は, 正解を空にして数えないようにする
+    for values in labels.values():
+        values[dropped] = None
+    blanks = {name: dropped for name in bundle.targets
+              if dropped.any() and name not in labels}
 
     # CSV でない表は, 先に全体を CSV にする
     names = side_names(path)
+    time = table.time
     plain = directory / "table.csv"
     if table.data.source["loader"] != "csv":
         table, merged = as_csv(table, merged, plain)
         path = plain
-    files = side_files(path, table, merged, held, labels)
+    files = side_files(path, table, merged, held, labels, blanks)
     plain.unlink(missing_ok=True)
 
     # 書いた CSV を読み直して確かめる
@@ -1132,14 +1265,25 @@ def write_sides(
         target = directory / names[name]
         target.write_bytes(raw)
         picked = np.flatnonzero(held if name == "evaluation" else ~held)
-        apart = list(labels) if name == "evaluation" else []
-        check_file(target, changed, table, picked, apart)
+        rewritten = (labels, blanks) if name == "evaluation" else ({}, {})
+        rows = check_file(target, changed, table, picked, *rewritten)
         sides[name] = {"path": names[name], "rows": len(picked),
                        "options": changed}
-    check_rest(bundle, directory / names["rest"], files["rest"][1], table)
-    check_evaluation(
-        bundle, directory / names["evaluation"], files["evaluation"][1],
-        table, np.flatnonzero(held), labels
-    )
+
+    # 重複のうちどの行を残すかは, 行の順で決まる. 一部の行だけを読むと, 順を
+    # 決める時刻の列の推定が変わることがあるので, 元の表と同じ列を設定に書く
+    held_path = directory / names["evaluation"]
+    again = read_table(bundle, held_path, files["evaluation"][1])
+    if dropped.any() and again.time != time:
+        pinned = {"kind": "table"} if time is None else {"time_column": time}
+        sides["evaluation"]["options"] = {**files["evaluation"][1], **pinned}
+        again = read_table(bundle, held_path, sides["evaluation"]["options"])
+
+    # (rows は残りの側. 時刻の順に読む設定でも, 行をファイルの順に戻す)
+    rest = load_source(bundle, directory / names["rest"], files["rest"][1])
+    order = np.argsort(row_places(rest, rows))
+    rest_frame = named_frame(rest.frame.iloc[order])
+    check_sides(bundle, table, held, counted, rest_frame, again, labels,
+                blanks)
 
     return sides

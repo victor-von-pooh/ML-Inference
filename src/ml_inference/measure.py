@@ -223,12 +223,13 @@ def file_places(loaded: Data, frame: pd.DataFrame) -> np.ndarray:
 
 def timed_source(
     bundle: Bundle, loaded: Data, places: np.ndarray, options: dict
-) -> tuple[Data, np.ndarray]:
+) -> tuple[Data, np.ndarray, Optional[str]]:
     """
     時系列の推論パッケージに渡す行を, 学習のときと同じく時刻の順にする関数
 
-    場所を渡すと読み込みが並べ替えるが, 表は渡した順のままなので, 行の順で
-    値をずらす手順 (lag) が違う行の値を使ってしまう
+    場所を渡すと読み込みが並べ替えるが, 表は渡した順のままで, 同じ時刻の行
+    が多いファイルも時系列とみなされない. 行の順で値をずらす手順 (lag) や,
+    重複の最初の行を残す手順が, 学習のときと違う行の値を使ってしまう
 
     Parameters
     ----------
@@ -243,8 +244,9 @@ def timed_source(
 
     Returns
     ----------
-    timed: tuple[Data, np.ndarray]
-        時刻の順のデータと, その行ごとの評価のデータの行の位置
+    timed: tuple[Data, np.ndarray, Optional[str]]
+        時刻の順のデータ, その行ごとの評価のデータの行の位置, 並べるのに
+        使った時刻の列 (渡した順のままなら None)
 
     Raises
     ----------
@@ -255,14 +257,17 @@ def timed_source(
     if bundle.kind != "timeseries" or "time" in loaded.roles or (
         loaded.source.get(PREPROCESSED) is True
     ):
-        return loaded, places
+        return loaded, places, loaded.roles.get("time")
 
-    # 選んだ時刻の列, 読み込みの推定, 1 つだけの日時の列の順に探す
+    # 選んだ時刻の列, 読み込みの推定, 1 つだけの日時の列の順に探す (時系列で
+    # ない表として読む設定なら, 推定はしない)
     frame = loaded.frame
     recorded = bundle.dataset.info.get("source") or {}
     merged = {**(recorded.get("options") or {}), **options}
     name = merged.get("time_column")
-    if name not in frame.columns:
+    if name not in frame.columns and options.get("kind") == "table":
+        name = None
+    elif name not in frame.columns:
         dated = [other for other in frame.columns if is_dated(frame[other])]
         name = through_loader(frame, {}).roles.get("time") if dated else None
         if name is None and len(dated) == 1:
@@ -274,7 +279,7 @@ def timed_source(
         timed = replace(
             loaded, frame=frame.iloc[order].reset_index(drop=True)
         )
-        return timed, places[order]
+        return timed, places[order], str(name)
     if any(spec["op"] == "lag" and not spec.get("time")
            for spec in bundle.dataset.recipe.get("steps", [])):
         raise ValueError(
@@ -283,7 +288,7 @@ def timed_source(
             "列 (options の time_column) を選んでください。"
         )
 
-    return loaded, places
+    return loaded, places, None
 
 
 def shaped_places(
@@ -959,7 +964,7 @@ def measure_bundle(
     places = file_places(loaded, rows.frame) if (
         isinstance(source, (str, Path))
     ) else np.arange(len(rows.frame))
-    loaded, places = timed_source(bundle, loaded, places, options or {})
+    loaded, places, _ = timed_source(bundle, loaded, places, options or {})
     data, places = shaped_places(bundle, loaded, places, len(rows.frame))
 
     # 予測を正解と比べる
