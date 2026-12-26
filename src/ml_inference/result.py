@@ -12,11 +12,12 @@ import yaml
 from ml_eda import Data
 
 from ml_inference.anomaly import conclude_anomaly
+from ml_inference.arrays import OUTPUT_KEYS
 from ml_inference.audio import write_wav
 from ml_inference.bundle import Bundle, inside, load_bundle
 from ml_inference.conclude import (
-    conclude, conclude_audio, conclude_outputs, conclude_segments,
-    origin_sentence
+    conclude, conclude_array, conclude_audio, conclude_outputs,
+    conclude_segments, origin_sentence
 )
 from ml_inference.decision import decide
 from ml_inference.forecast import forecast as forecast_rows
@@ -24,8 +25,8 @@ from ml_inference.future import (
     blank_future, future_rows, newest_lag, time_keys, time_lag
 )
 from ml_inference.predict import (
-    ARRAY_FORMS, OK, is_preprocessed, lead_step, noise_request, predict,
-    read_source, split_record, target_of
+    ARRAY_FORMS, OK, default_batch, is_preprocessed, lead_step,
+    noise_request, predict, read_source, split_record, target_of
 )
 from ml_inference.demand import conclude_demand
 from ml_inference.grouping import conclude_groups
@@ -33,7 +34,9 @@ from ml_inference.price import conclude_price
 from ml_inference.ranking import conclude_ranking, request_users
 from ml_inference.search import conclude_search
 from ml_inference.shaped import SHAPED, shaped_sentence
-from ml_inference.truth import TRUTH_METRICS, truth_metric
+from ml_inference.truth import (
+    ITEMS_KEY, TRUTH_METRICS, error_columns, truth_metric
+)
 from ml_inference.uplift import conclude_uplift
 
 # 結果のファイル (result.yaml) の形のバージョン (音声の出力を wav で書けば 6,
@@ -50,8 +53,12 @@ MIXED_FORMAT_VERSION = 4
 # 入力の分割の記録の項目 (dataset と name)
 SPLIT_KEY = "split"
 
-# 文と時間の区間の, 渡したデータの正解と比べた数の項目
+# 文, 時間の区間, 音声, 数値の配列の, 渡したデータの正解と比べた数の項目
 TRUTH_KEY = "truth_metric"
+
+# 数値の配列の結果に入れる, 出力の軸の並び, チャンネルの名前, 1 件の形の項目
+# (推論パッケージが無くなっても, 書き出した配列を読めるように)
+ARRAY_KEY = "output_array"
 
 # 列の型を残す結果のバージョン (混ざる列の無い結果)
 COLUMN_TYPES_FORMAT_VERSION = 3
@@ -156,8 +163,9 @@ def infer(
     bundle: Union[str, Path, Bundle],
     source: Union[str, Path, pd.DataFrame, Data, dict],
     rules: Optional[dict] = None, options: Optional[dict] = None,
-    batch_size: int = 256, device: str = "cpu", forecast: bool = False,
-    decision: Optional[dict] = None, k: Optional[int] = None,
+    batch_size: Optional[int] = None, device: str = "cpu",
+    forecast: bool = False, decision: Optional[dict] = None,
+    k: Optional[int] = None,
     seen: Union[str, Path, pd.DataFrame, None] = None,
     extend: bool = False
 ) -> dict:
@@ -179,8 +187,9 @@ def infer(
         positive と min_confidence は, 渡した方を使う
     options: Optional[dict] = None
         読み込みの設定 (学習のときの設定に上書きする)
-    batch_size: int = 256
-        1 回に渡す件数
+    batch_size: Optional[int] = None
+        1 回に渡す件数 (省くと 256. 数値の配列は, 1 件の値の数が多いほど
+        減らす)
     device: str = "cpu"
         使うデバイス
     forecast: bool = False
@@ -215,13 +224,20 @@ def infer(
         何期前か), added_rows (extend で足した行の数) も. 表を整える手順
         のある推論パッケージで表を整えたときは, shaped (steps, input,
         rows) も. 音声の推論パッケージでは, output_rate (出力の音声の
-        サンプリング周波数) も. データセットから作った文, 時間の区間, 音声
-        の推論パッケージでは, truth_metric (truth_metric() が返す, 渡した
-        データの正解と比べた数) も
+        サンプリング周波数) も. 数値の配列の推論パッケージでは,
+        output_array (書き出す配列の channel_axis, channels, target_shape)
+        も. データセットから作った文, 時間の区間, 音声, 数値の配列の推論
+        パッケージでは, truth_metric (truth_metric() が返す, 渡したデータの
+        正解と比べた数) も. 数値の配列の 1 件ごとの誤差は truth_metric では
+        なく表の列に入れる (rmse, mae, relative_l2 と, チャンネルごとの
+        rmse:<チャンネル> など. 比べなかった件は空)
     """
-    # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
+    if batch_size is None:
+        batch_size = default_batch(bundle)
+
+    # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     # (陽性のクラスを消した場合は, しきい値も消す. 一緒に使えない陽性の
     # クラスと確信の下限は, 渡した方を使う)
     given = dict(rules or {})
@@ -254,8 +270,9 @@ def infer(
 
     # 列の出力でない推論パッケージは, 推論と件数だけ (ランキングの推論パッケージはユーザーの人数,
     # 群分けの推論パッケージは群の要約, 時間の区間は区間の数とクラスごとの秒の合計,
-    # 音声は出力の秒の合計も). データセットから作った文, 時間の区間, 音声の
-    # 推論パッケージは, 渡したデータの正解と比べた数も
+    # 音声は出力の秒の合計, 数値の配列は値の範囲も). データセットから作った文,
+    # 時間の区間, 音声, 数値の配列の推論パッケージは, 渡したデータの正解と
+    # 比べた数も
     if not bundle.column_output:
         if given or decision or forecast:
             bundle.require_column("結論の決め方、意思決定、何期も先の予測")
@@ -272,13 +289,21 @@ def infer(
                else conclude_segments(prediction, bundle.classes)
                if bundle.form == "segments"
                else conclude_audio(prediction) if bundle.form == "audio"
+               else conclude_array(prediction, bundle.output_info)
+               if bundle.form == "array"
                else conclude_outputs(prediction)),
         }
         if bundle.form == "audio":
             result[RATE_KEY] = bundle.audio_rate
+        if bundle.form == "array":
+            result[ARRAY_KEY] = {name: bundle.output_info[name]
+                                 for name in OUTPUT_KEYS}
         if bundle.form in TRUTH_METRICS and bundle.dataset is not None:
-            result[TRUTH_KEY] = truth_metric(bundle, prediction, source,
-                                             options)
+            metric = truth_metric(bundle, prediction, source, options)
+            items = metric.pop(ITEMS_KEY, None)
+            if items:
+                result["frame"] = error_columns(result["frame"], items)
+            result[TRUTH_KEY] = metric
         return result
     if k is not None or seen is not None:
         raise ValueError(

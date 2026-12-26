@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+import math
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Optional, Union
@@ -14,6 +15,8 @@ from ml_eda import (
 )
 
 from ml_inference.anomaly import anomaly_of_bundle, predict_anomaly
+from ml_inference.arrayinput import read_arrays, same_axes, shape_advice
+from ml_inference.arrays import original_axes, shape_gap
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
 from ml_inference.items import (
@@ -49,6 +52,13 @@ from ml_inference.weights import weight_licenses
 # 予測しなかった行の目印
 OK, SKIPPED = "ok", "skipped"
 
+# 1 回にモデルへ渡す件数の既定と, 数値の配列で 1 回に渡す値の数の上限
+# (1 件の値の数 × 件数). 大きい場をまとめて渡すと, 途中の特徴がメモリに
+# 載りきらず, 1 件ずつより何倍も遅くなるため. 件数を変えても, 予測は丸めの
+# 差を除いて同じ
+BATCH_ITEMS = 256
+BATCH_VALUES = 65536
+
 # 時間の区間の予測の表で, 1 つの区間を 1 行にしたときに足す列 (渡したデータの
 # 件の番号, 区間の始まりと終わりの秒, クラスの名前, 区間の確率の平均)
 SEGMENT_COLUMNS = ("item", "start", "end", "label", "score")
@@ -66,7 +76,7 @@ NOT_DECODED = (
 TABLE_KINDS = ("table", "timeseries")
 
 # 1 件の出力を配列のまま持つ出力の形 (書き出しは artifacts/)
-ARRAY_FORMS = ("mask", "point_cloud", "vector", "image")
+ARRAY_FORMS = ("mask", "point_cloud", "vector", "image", "array")
 
 # 繰り返しの手順の中身と時刻の入力 (データからは作らない入力)
 STEP_SOURCES = ("state", "time")
@@ -344,6 +354,10 @@ def load_source(
 
     # 読んだデータと表はそのまま (文は文の列を持つ表)
     kind = bundle.kind
+    if isinstance(source, Data) and source.kind == kind == "array":
+        # 画面で読んだデータも, チャンネルの軸は学習のときにそろえる
+        data = same_axes(source, bundle.dataset.info["arrays"]["input"])
+        return data
     if isinstance(source, Data):
         return source
     if isinstance(source, pd.DataFrame):
@@ -376,6 +390,9 @@ def load_source(
             f"{path} はディレクトリです。{kind} の推論パッケージにはファイルを選んで"
             "ください。"
         )
+    if kind == "array":
+        data = read_arrays(path, bundle.dataset.info, options or {})
+        return data
     recorded = bundle.dataset.info.get("source") or {}
     merged = {**(recorded.get("options") or {}), **(options or {})}
     # 画像のディレクトリは置いた表をラベルに使わない (学習のときの設定
@@ -1145,11 +1162,18 @@ def items_of(
         (件数, ...) の配列 (読めなかった行は 0. 1 件も読めなければ None)
     reasons: list[str]
         行ごとの予測できない理由 (予測できる行は空の文字)
+
+    Raises
+    ----------
+    ValueError
+        数値の配列で, 全ての件の形が学習と違う場合
     """
     # 読めない件と, 学習の形 (分からなければ他の件の形) と違う件は理由を
     # 付けて飛ばす
     arrays: list = []
     reasons = []
+    misfits = 0
+    numeric = bundle.kind == "array"
     trained = trained_shape(bundle)
     shape = trained
     channels = trained_channels(bundle, trained)
@@ -1159,6 +1183,16 @@ def items_of(
             if isinstance(item, str) and not item.strip():
                 arrays.append(None)
                 reasons.append("文が空です。")
+                continue
+            if numeric and trained not in (None, np.shape(item)):
+                # 数値の配列の前処理は形を変えないので, かける前に比べる
+                # (どの軸がどう違うかを理由に書くため)
+                arrays.append(None)
+                misfits += 1
+                gap = shape_gap(np.shape(item), trained, "学習")
+                side = bundle.dataset.info["arrays"]["input"]
+                reasons.append(f"入力の配列の形が、学習と違います。{gap}です。"
+                               f"{shape_advice(data, side)}")
                 continue
             # 手順の前に学習のチャンネル数へそろえる処理 (カラーや透明度の
             # ある PNG を飛ばさないため)
@@ -1181,6 +1215,10 @@ def items_of(
         arrays.append(array)
         reasons.append("")
     first = next((a for a in arrays if a is not None), None)
+    if numeric and misfits and misfits == len(arrays):
+        # 1 つのファイルの配列は全ての件が同じ形なので, 件ごとの理由にせず
+        # 止める
+        raise ValueError(reasons[0])
     if first is None:
         return None, reasons
     blank = np.zeros(shape, dtype=first.dtype)
@@ -1545,6 +1583,30 @@ def finite_raw(raw: np.ndarray) -> np.ndarray:
     return finite
 
 
+def default_batch(bundle: Bundle) -> int:
+    """
+    1 回にモデルへ渡す件数の既定の値を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+
+    Returns
+    ----------
+    count: int
+        256. 数値の配列の出力では, 入力と出力の 1 件の値の数の大きい方が
+        多いほど減らした件数 (1 以上)
+    """
+    if bundle.form != "array":
+        return BATCH_ITEMS
+    shapes = (trained_shape(bundle), bundle.output_info["target_shape"])
+    largest = max(math.prod(shape) for shape in shapes if shape)
+    count = min(BATCH_ITEMS, max(1, BATCH_VALUES // largest))
+
+    return count
+
+
 def run_model(
     bundle: Bundle, tensors: list, batch_size: int, device: str,
     seed: Optional[int] = None
@@ -1710,10 +1772,14 @@ def scale_back(bundle: Bundle, outputs: np.ndarray) -> np.ndarray:
     # 前処理の外の標準化を戻してから, レシピの変換を逆の順に
     scale = bundle.info["model"].get("target_scale")
     if scale:
-        # 正解の列が複数なら列ごとの数の並び
-        outputs = outputs * np.asarray(scale["scale"], dtype=float) + (
-            np.asarray(scale["center"], dtype=float)
-        )
+        # 正解の列が複数なら列ごと, 数値の配列ならチャンネルごとの数の並び
+        # (列は最後の軸, チャンネルは件の次の軸に掛ける)
+        width = np.asarray(scale["scale"], dtype=float)
+        center = np.asarray(scale["center"], dtype=float)
+        if bundle.form == "array":
+            axes = (-1, *[1] * (outputs.ndim - 2))
+            width, center = width.reshape(axes), center.reshape(axes)
+        outputs = outputs * width + center
     values = inverse_target(bundle, outputs)
 
     return values
@@ -2177,6 +2243,49 @@ def decode_audio(bundle: Bundle, outputs: np.ndarray) -> dict:
     return columns
 
 
+def decode_channels(bundle: Bundle, outputs: np.ndarray) -> dict:
+    """
+    数値の配列の出力を, 元の単位と元の軸の並びの 1 件ごとの配列にする関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    outputs: np.ndarray
+        (件数, チャンネル, 空間...) の出力
+
+    Returns
+    ----------
+    columns: dict
+        output (1 件ごとの, 元の軸の並びの float32 の配列) の列
+
+    Raises
+    ----------
+    ValueError
+        1 件の形が正解の形 (target_shape) と違う場合
+    """
+    # モデルの出力の 1 件は, 正解の 1 件と同じ形
+    output = bundle.output_info
+    expected = tuple(output["target_shape"])
+    if outputs.shape[1:] != expected:
+        gap = shape_gap(outputs.shape[1:], expected, "正解")
+        sizes = "、".join(map(str, expected))
+        raise ValueError(
+            f"モデルの出力の形が、正解の形と違います。{gap}です。(件数、"
+            f"{sizes}) の配列を出すモデルにしてください。"
+        )
+
+    # 元の単位の計算は桁を落とさない float64 なので, 1 件ずつ
+    columns = {
+        "output": [
+            original_axes(scale_back(bundle, item[None])[0], output)
+            for item in outputs
+        ]
+    }
+
+    return columns
+
+
 def segment_rows(frame: pd.DataFrame) -> pd.DataFrame:
     """
     1 件を 1 行にした時間の区間の予測の表を, 1 つの区間を 1 行にする関数
@@ -2240,6 +2349,7 @@ DECODERS = {
     "table": decode_table,
     "segments": decode_segments,
     "audio": decode_audio,
+    "array": decode_channels,
 }
 
 
@@ -2298,7 +2408,7 @@ def read_inputs(
 def predict(
     bundle: Union[str, Path, Bundle],
     source: Union[str, Path, pd.DataFrame, Data, dict, list],
-    options: Optional[dict] = None, batch_size: int = 256,
+    options: Optional[dict] = None, batch_size: Optional[int] = None,
     device: str = "cpu", k: Optional[int] = None,
     seen: Union[str, Path, pd.DataFrame, None] = None
 ) -> pd.DataFrame:
@@ -2311,7 +2421,8 @@ def predict(
         推論の推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict, list]
         推論するデータ. 学習のときと同じ列を持つファイルか表 (目的の列は
-        無くてよい) か, 画像, 点群, 音声のファイルかディレクトリ (雑音
+        無くてよい) か, 画像, 点群, 音声, 数値の配列のファイルか
+        ディレクトリ (数値の配列は, 学習の 1 件と同じ形の .npy も. 雑音
         だけの推論パッケージは件数と種の辞書 {"count": n, "seed": s}.
         ランキングの推論パッケージはユーザーの値の並びかユーザーの列を持つ表.
         書き出したデータセットの分割は {"dataset": 場所, "split": 名前}
@@ -2319,8 +2430,9 @@ def predict(
         パッケージだけで, 作ったときと同じ前処理のデータセットに限る)
     options: Optional[dict] = None
         読み込みの設定 (学習のときの設定に上書きする)
-    batch_size: int = 256
-        1 回に渡す件数
+    batch_size: Optional[int] = None
+        1 回に渡す件数 (省くと 256. 数値の配列は, 1 件の値の数が多いほど
+        減らす)
     device: str = "cpu"
         使うデバイス
     k: Optional[int] = None
@@ -2351,7 +2463,8 @@ def predict(
         推論パッケージは区間ごとの元の列と status, reason, item, start, end,
         label, score (区間の無い件と予測しなかった件も, 区間の列が空の
         1 行で残る). 音声の推論パッケージは元の列と status, reason, output
-        (1 件ごとの波形), seconds)
+        (1 件ごとの波形), seconds. 数値の配列の output は元の単位と元の軸の
+        並び)
 
     Raises
     ----------
@@ -2360,10 +2473,12 @@ def predict(
     """
     # データの読み込みと, 種類に合わせた中身 (バージョン 2 のデータセットの推論パッケージは
     # 1 件の扱いで)
-    if batch_size < 1:
+    if batch_size is not None and batch_size < 1:
         raise ValueError("batch_size は 1 以上にしてください。")
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
+    if batch_size is None:
+        batch_size = default_batch(bundle)
     if is_preprocessed(source):
         require_split_bundle(bundle)
         if isinstance(source, Data):
@@ -2803,6 +2918,8 @@ def empty_output(bundle: Bundle) -> np.ndarray:
         shape = (0, len(bundle.output_info["quantiles"]))
     elif form in ("point_cloud", "mask", "audio"):
         shape = (0, 1, 1)
+    elif form == "array":
+        shape = (0, *bundle.output_info["target_shape"])
     elif form == "segments":
         shape = (0, 1, len(bundle.classes))
     elif form == "table":

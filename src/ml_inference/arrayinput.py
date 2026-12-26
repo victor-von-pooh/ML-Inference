@@ -1,0 +1,404 @@
+"""
+数値の配列の推論で渡したファイルかフォルダを, 学習のときと同じ 1 件の並びで
+読む
+
+読むのは ML-EDA の読み込み. 置き方 (1 つのファイルか, 1 件 1 ファイルの
+フォルダか) が学習と違っても読めるように, 読み込みを場所から選び, 学習の
+ときの設定のうち使えないものを外し, チャンネルの軸を学習のときにそろえる
+"""
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from ml_eda import Data, detect, load_data
+
+from ml_inference.arrays import channel_first, raw_axes
+from ml_inference.sentences import inner
+
+# ML-EDA の読み込みの名前 (1 つのファイルに全ての件, 1 件 1 ファイル)
+FILE_LOADER, FOLDER_LOADER = "array_file", "array_folder"
+
+# 配列のファイルの拡張子
+ARRAY_SUFFIXES = (".npz", ".npy")
+
+# 置き方ごとに意味が変わる読み込みの設定 (ファイルでは配列の名前, フォルダ
+# では正解の場所の列)
+PLACE_OPTIONS = ("input", "target")
+
+# ML-EDA が, 名前から入力と正解の配列だと分かる名前
+USUAL_NAMES = {"input": "x", "target": "y"}
+
+# 入力にする配列をファイルから決められないときの, ML-EDA のエラーの文の一部
+CHOOSE_INPUT = "「入力の配列」で、ある配列 ("
+
+
+def raw_shape(side: dict) -> tuple:
+    """
+    配列の説明から, 1 件の元の軸の並びの形を返す関数
+
+    Parameters
+    ----------
+    side: dict
+        dataset.yaml の arrays の input か target (shape は (チャンネル,
+        空間...), channel_axis は元の並びでのチャンネルの軸)
+
+    Returns
+    ----------
+    shape: tuple
+        元の軸の並びの形
+    """
+    # チャンネルの長さを元の位置に
+    channels, *space = [int(size) for size in side["shape"]]
+    axis = side["channel_axis"]
+    shape = tuple(space) if axis is None else (
+        (channels, *space) if axis == 0 else (*space, channels)
+    )
+
+    return shape
+
+
+def is_single(shape: tuple, side: dict) -> bool:
+    """
+    .npy の配列の形が, 学習の 1 件だけのものかを返す関数
+
+    Parameters
+    ----------
+    shape: tuple
+        .npy の配列の形
+    side: dict
+        学習の入力の配列の説明 (arrays の input)
+
+    Returns
+    ----------
+    single: bool
+        学習の 1 件と同じ形か, 先頭の軸を除いても学習の 1 件と合わず, 軸が
+        学習の 1 件より多くなければ True
+    """
+    # 1 チャンネルの件は, 長さ 1 の軸を足しても省いても同じ 1 件. 値が
+    # 1 つの件は, 軸の無い 1 つの数にもなる
+    space = raw_shape({**side, "channel_axis": None})
+    raw = raw_shape(side)
+    items = {raw}
+    if side["shape"][0] == 1:
+        items |= {space, (1, *space), (*space, 1)}
+        if space == (1,):
+            items.add(())
+
+    # 学習の 1 件が (16, 12) のときの (1, 16, 12) は, 1 件だけを並べた配列.
+    # 軸を足した 1 件として読むと, チャンネルの軸を無しと選んで学習した
+    # ときに, 空間の軸が 1 つ多くなって推論できない
+    stacked = shape not in (raw, ()) and shape[1:] in items
+    single = not stacked and (shape in items or len(shape) <= len(raw))
+
+    return single
+
+
+def array_loader(path: Path, side: dict) -> str:
+    """
+    渡した場所を読む, 数値の配列の読み込みの名前を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイルかフォルダ
+    side: dict
+        学習の入力の配列の説明 (arrays の input)
+
+    Returns
+    ----------
+    loader: str
+        フォルダと, 1 件だけの .npy は array_folder, 他は array_file
+    """
+    # .npy は頭の形だけで見分ける. 読めないファイルの理由は読み込みが出す
+    if path.is_dir():
+        return FOLDER_LOADER
+    if path.suffix.lower() != ".npy":
+        return FILE_LOADER
+    try:
+        shape = np.load(path, mmap_mode="r", allow_pickle=False).shape
+    except (ValueError, OSError, EOFError):
+        return FILE_LOADER
+    loader = FOLDER_LOADER if is_single(shape, side) else FILE_LOADER
+
+    return loader
+
+
+def same_axes(data: Data, side: dict) -> Data:
+    """
+    入力の 1 件を, 学習のときと同じチャンネルの軸で読むデータにする関数
+
+    チャンネルの多い入力 (12 誘導の心電図など) の軸は, 組になる正解の形から
+    決まる. 正解の無いデータでは決められず, 別の軸として読まれるため
+
+    Parameters
+    ----------
+    data: Data
+        読んだデータ (source の arrays に, 読んだときの軸)
+    side: dict
+        学習の入力の配列の説明 (arrays の input)
+
+    Returns
+    ----------
+    aligned: Data
+        元の形が学習と同じで軸だけが違えば, 学習の軸で読むデータ. 他は
+        渡したデータのまま
+    """
+    found = (data.source.get("arrays") or {}).get("input")
+    if found is None or found["channel_axis"] == side["channel_axis"] or (
+        raw_shape(found) != raw_shape(side)
+    ):
+        return data
+
+    # メモリーの並びもそろえる (並びが違うと, 同じ値でもモデルの計算の
+    # 丸めが変わるため)
+    aligned = replace(
+        data,
+        item_loader=lambda index: np.ascontiguousarray(channel_first(
+            raw_axes(data.load_item(index), found["channel_axis"]),
+            side["channel_axis"]
+        )),
+        source={**data.source, "arrays": {
+            **data.source["arrays"],
+            "input": {**found, "shape": side["shape"],
+                      "channel_axis": side["channel_axis"]},
+        }}
+    )
+
+    return aligned
+
+
+def name_advice(info: dict, options: dict, switched: bool) -> str:
+    """
+    読み込みの設定を選び直さなくても読める, .npz の配列の名前を返す関数
+
+    Parameters
+    ----------
+    info: dict
+        推論パッケージのデータセットの dataset.yaml の中身
+    options: dict
+        推論に渡した読み込みの設定
+    switched: bool
+        学習と違う読み込みで読むか (学習のときの名前は使えない)
+
+    Returns
+    ----------
+    advice: str
+        「入力を x、正解を y という名前で」の形の文の一部
+    """
+    # 推論の設定で選んだ名前, 学習のときの名前, 決まった名前の順
+    names = [
+        options.get(key) or (
+            usual if switched else info["arrays"][key]["name"]
+        ) for key, usual in USUAL_NAMES.items()
+    ]
+    advice = f"入力を {names[0]}、正解を {names[1]} という名前で"
+
+    return advice
+
+
+def read_problem(path: Path, error: Exception) -> str:
+    """
+    場所を読めない理由と直し方の文を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイルかフォルダ
+    error: Exception
+        数値の配列の読み込みのエラー
+
+    Returns
+    ----------
+    problem: str
+        読み込みのエラーの文. どの読み込みでも読めないフォルダ (.npz を
+        並べたフォルダなど) と他の形式のファイル (.mat など) は, ML-EDA が
+        その形に合わせて出す案内
+    """
+    if path.suffix.lower() not in ARRAY_SUFFIXES and not detect(path):
+        try:
+            load_data(path)
+        except ValueError as found:
+            error = found
+    text = inner(error)
+    problem = (f"{text}。" if text.startswith(path.name)
+               else f"{path.name} を読めません。{text}。")
+
+    return problem
+
+
+def unsure_inputs(source: dict) -> list[str]:
+    """
+    入力の配列を決められないファイルの, 入力に選べる配列の名前を返す関数
+
+    Parameters
+    ----------
+    source: dict
+        読み込みの記録 (Data の source)
+
+    Returns
+    ----------
+    names: list[str]
+        入力に選べる配列の名前. 入力が名前か設定で決まったときと, 正解が
+        名前か設定で決まり, 残りの配列が 1 つだけのときは空
+    """
+    # フォルダの記録には, 並びの順で決めた配列 (guessed) の欄が無い
+    choice = source.get("array_choice") or {}
+    guessed = choice.get("guessed") or []
+    target = source["arrays"]["target"]
+    known = [target["name"]] if target and "target" not in guessed else []
+    names = [name for name in choice.get("candidates") or []
+             if name not in known]
+    if "input" not in guessed or len(names) == 1:
+        names = []
+
+    return names
+
+
+def read_arrays(path: Path, info: dict, options: dict) -> Data:
+    """
+    数値の配列のファイルかフォルダを, 学習のときと同じ 1 件の並びで読む関数
+
+    Parameters
+    ----------
+    path: Path
+        .npz か .npy のファイルか, .npy を入れたフォルダ
+    info: dict
+        推論パッケージのデータセットの dataset.yaml の中身
+    options: dict
+        読み込みの設定 (学習のときの設定に上書きする)
+
+    Returns
+    ----------
+    data: Data
+        読んだデータ
+
+    Raises
+    ----------
+    ValueError
+        読めない場合と, 入力の配列を決められない場合
+    """
+    # 表や画像など, 数値の配列でないファイル
+    if path.is_file() and path.suffix.lower() not in ARRAY_SUFFIXES and (
+        detect(path)
+    ):
+        raise ValueError(
+            f"{path.name} は数値の配列のファイルではありません。.npz か .npy "
+            "のファイルか、.npy を入れたフォルダを選んでください。"
+        )
+
+    # 学習と違う読み込みでは, 学習のときの配列の名前は使えない (フォルダで
+    # 学習した名前 targets は .npz に無い)
+    side = info["arrays"]["input"]
+    recorded = info.get("source") or {}
+    loader = array_loader(path, side)
+    switched = loader != recorded.get("loader")
+    given = {
+        name: value
+        for name, value in (recorded.get("options") or {}).items()
+        if not (switched and name in PLACE_OPTIONS)
+    }
+    try:
+        data = load_data(path, loader=loader, **{**given, **options})
+    except Exception as error:
+        problem = read_problem(path, error)
+        if CHOOSE_INPUT in problem:
+            names = name_advice(info, options, switched)
+            problem += f"{names}保存し直しても読めます。"
+        raise ValueError(problem) from error
+
+    # 名前を渡さずに読んだファイルで, 並びの順だけで選んだ配列を入力に
+    # しない (正解を入力にして推論しても, 形が同じだと気付けないため)
+    unsure = unsure_inputs(data.source) if switched else []
+    if unsure:
+        raise ValueError(
+            f"{path.name} のどの配列が入力かを決められません。"
+            f"{name_advice(info, options, switched)}保存し直すか、読み込みの"
+            "設定の「入力の配列」で選んでください (選べる配列: "
+            f"{'、'.join(unsure)})。"
+        )
+    data = same_axes(data, side)
+
+    return data
+
+
+def shape_advice(data: Data, side: dict) -> str:
+    """
+    入力の形が学習と違うときの, 直し方の文を返す関数
+
+    Parameters
+    ----------
+    data: Data
+        読んだデータ
+    side: dict
+        学習の入力の配列の説明 (arrays の input)
+
+    Returns
+    ----------
+    advice: str
+        元の軸の並びの形で書いた直し方
+    """
+    # 1 件 1 ファイルなら, 件の軸は無い
+    raw = raw_shape(side)
+    if data.source.get("loader") == FOLDER_LOADER:
+        advice = f"1 件の .npy を、学習と同じ {raw} の形で保存し直してください。"
+        return advice
+    sizes = ", ".join(map(str, raw))
+    advice = (f"学習と同じ形の件を先頭の軸に並べた (件数, {sizes}) の配列で"
+              f"保存し直してください。1 件だけなら (1, {sizes}) です。")
+
+    return advice
+
+
+def missing_target(source: Any, info: dict, options: dict) -> str:
+    """
+    渡したデータに正解の配列が無いことと, 比べるための直し方の文を返す関数
+
+    Parameters
+    ----------
+    source: Any
+        推論に渡したデータ (場所か ML-EDA で読んだデータ)
+    info: dict
+        推論パッケージのデータセットの dataset.yaml の中身
+    options: dict
+        推論に渡した読み込みの設定
+
+    Returns
+    ----------
+    reason: str
+        起きたことと直し方
+    """
+    # 渡した場所と読み方
+    recorded = info.get("source") or {}
+    if isinstance(source, Data):
+        place = source.source.get("path")
+        loader = source.source.get("loader")
+    else:
+        place = source if isinstance(source, (str, Path)) else None
+        loader = None if place is None else array_loader(
+            Path(place).expanduser(), info["arrays"]["input"]
+        )
+    if place is not None and Path(place).suffix.lower() == ".npy":
+        reason = ("渡した .npy には入力の配列しか無いので、正解と比べていません。"
+                  "比べるときは、入力と正解の配列を 1 つの .npz に入れてください。")
+        return reason
+
+    # 学習のときの名前は, 学習と同じ読み方のときだけ使っている
+    switched = loader not in (None, recorded.get("loader"))
+    name = options.get("target") or (
+        None if switched else info["arrays"]["target"]["name"]
+    )
+    if loader == FOLDER_LOADER and name in (None, "targets"):
+        reason = ("渡したフォルダに正解の配列が見つからないので、正解と比べて"
+                  "いません。比べるときは、入力の .npy を inputs、正解の .npy "
+                  "を targets のフォルダに、同じファイル名で置いてください。")
+        return reason
+    head = f"正解の配列「{name}」" if name else "正解の配列"
+    fix = ("metadata.csv の、正解の .npy の場所を書いた列の名前を "
+           f"{name} にする" if loader == FOLDER_LOADER else
+           f"{name_advice(info, options, switched)}保存し直す")
+    reason = (f"渡したデータに{head}が見つからないので、正解と比べていません。"
+              f"比べるときは、{fix}か、読み込みの設定の「正解の配列」で選んで"
+              "ください。")
+
+    return reason

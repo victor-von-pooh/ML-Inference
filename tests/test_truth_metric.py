@@ -659,5 +659,5 @@ def test_other_forms(tmp_path: Path, table_dataset: Path) -> None:
     frame = pd.DataFrame({"id": [1], "a": [0.1], "b": [9.5],
                           "color": ["赤"], "label": ["犬"]})
     assert "truth_metric" not in infer(path, frame)
-    with pytest.raises(ValueError, match="text、segments、audio のどれか"):
+    with pytest.raises(ValueError, match="audio、array のどれか"):
         truth_metric(path, predict(path, frame))

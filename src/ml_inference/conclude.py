@@ -1,8 +1,10 @@
+import math
 from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
 
+from ml_inference.arrays import by_channels, output_first
 from ml_inference.segments import segment_seconds
 
 # 判断の名前
@@ -331,6 +333,39 @@ def number_text(value: float) -> str:
     return text
 
 
+def range_text(low: float, high: float) -> str:
+    """
+    値の範囲を, 両端の違いが見える桁の文字にする関数
+
+    Parameters
+    ----------
+    low: float
+        一番小さい値
+    high: float
+        一番大きい値
+
+    Returns
+    ----------
+    text: str
+        「1.5 から 3」の形の文字. 幅が値の大きさの 1% より狭ければ, 幅の
+        有効数字 2 桁まで見える桁で書く
+    """
+    # 大気圧のように 0 から離れた値の狭い範囲は, 短い桁では両端が同じに
+    # 見える
+    largest, width = max(abs(low), abs(high)), high - low
+    texts = [number_text(low), number_text(high)]
+    if 0 < width < 0.01 * largest:
+        place = 1 - math.floor(math.log10(width))
+        digits = place + math.floor(math.log10(largest)) + 1
+        texts = [
+            f"{value:,.{max(place, 0)}f}" if largest >= 1000
+            else f"{value:.{digits}g}" for value in (low, high)
+        ]
+    text = " から ".join(texts)
+
+    return text
+
+
 def summary_sentences(summary: dict, task: str) -> list[str]:
     """
     まとめを日本語の文にする関数
@@ -587,6 +622,50 @@ def conclude_audio(prediction: pd.DataFrame) -> dict:
         conclusion["sentences"].append(
             f"出力の音声は合計 {seconds:,.2f} 秒。"
         )
+
+    return conclusion
+
+
+def conclude_array(prediction: pd.DataFrame, output: dict) -> dict:
+    """
+    数値の配列の予測から, 件数と値の範囲を結論にする関数
+
+    Parameters
+    ----------
+    prediction: pd.DataFrame
+        predict の表 (1 行が 1 件. output が元の単位と元の軸の並びの配列)
+    output: dict
+        推論パッケージの出力の欄 (channel_axis, channels, target_shape)
+
+    Returns
+    ----------
+    conclusion: dict
+        frame (decision を足した表. 推論した行は空, しなかった行は予測
+        なし), summary (rows, predicted, skipped, ranges (チャンネルごとの
+        name, min, max. チャンネルが多いか 1 つなら, 全体の 1 つで name は
+        None. 推論した件が無ければ空)), sentences, rules (空)
+    """
+    # conclude_outputs と同じ数え方の件数と, 推論した件の値の範囲
+    conclusion = conclude_outputs(prediction)
+    ok = conclusion["frame"]["status"] == OK_STATUS
+    arrays = [output_first(array, output)
+              for array in prediction.loc[ok, "output"]]
+    names = output["channels"]
+    apart = by_channels(names)
+    ranges: list[dict[str, Any]] = [
+        {"name": name,
+         "min": min(float(array[place].min()) for array in arrays),
+         "max": max(float(array[place].max()) for array in arrays)}
+        for place, name in (enumerate(names) if apart else [(..., None)])
+    ] if arrays else []
+    conclusion["summary"]["ranges"] = ranges
+    if ranges:
+        parts = "、".join(
+            (f"{item['name']} が " if item["name"] is not None else "")
+            + range_text(item["min"], item["max"]) for item in ranges
+        )
+        conclusion["sentences"].append(f"予測の値の範囲は、{parts}。" if apart
+                                       else f"予測の値の範囲は {parts}。")
 
     return conclusion
 
