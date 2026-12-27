@@ -4,7 +4,8 @@
 1 件が決まった形の数値の配列 (温度や流れの場, 計測した信号など) の課題で
 使う. 配列は中では (チャンネル, 空間...) の並びで持ち, 書き出すときに元の
 軸の並びに戻す. 誤差は推論の段階 (truth_metric) と学習のスクリプト
-(ML-Quest の配列の出力の部品) が同じ関数で数える
+(ML-Quest の配列の出力の部品) が同じ関数で数える. 複素数の配列 (電波や光の
+波など) は複素数のまま扱い, 誤差は差の大きさ (絶対値) で数える
 """
 from typing import Any, Optional
 
@@ -19,6 +20,10 @@ CHANNEL_LIMIT = 8
 # 出力の欄の名前と, データセットの正解の配列の欄 (arrays.target) の名前
 OUTPUT_KEYS = {"channel_axis": "channel_axis", "channels": "channels",
                "target_shape": "shape"}
+
+# 複素数の配列の型. データセットの配列の欄 (arrays.input と arrays.target) と
+# 出力の欄の dtype に, 複素数のときだけ書いてある
+COMPLEX_DTYPE = "complex64"
 
 # 平均の絶対値が標準偏差のこの倍を超えて 0 から離れた値では, 平均を返すだけ
 # でも相対 L2 誤差が小さく見えることを添える
@@ -72,6 +77,48 @@ def shape_gap(
     return gap
 
 
+def is_complex(side: Optional[dict]) -> bool:
+    """
+    配列の欄が, 複素数の配列のものかを返す関数
+
+    Parameters
+    ----------
+    side: Optional[dict]
+        dataset.yaml の arrays の input か target, または推論パッケージの出力の
+        欄 (配列が無ければ None)
+
+    Returns
+    ----------
+    found: bool
+        dtype が complex64 なら True (実数の配列の欄には dtype が無い)
+    """
+    found = isinstance(side, dict) and side.get("dtype") == COMPLEX_DTYPE
+
+    return found
+
+
+def complex_sides(info: dict) -> tuple[bool, bool]:
+    """
+    データセットの説明から, 入力と正解の配列が複素数かを返す関数
+
+    Parameters
+    ----------
+    info: dict
+        dataset.yaml の中身
+
+    Returns
+    ----------
+    sides: tuple[bool, bool]
+        入力と正解が複素数の配列か (数値の配列のデータセットでなければ
+        どちらも False)
+    """
+    arrays = info.get("arrays")
+    arrays = arrays if isinstance(arrays, dict) else {}
+    sides = (is_complex(arrays.get("input")), is_complex(arrays.get("target")))
+
+    return sides
+
+
 def target_info(info: dict) -> dict:
     """
     データセットの説明から, 正解の配列の欄 (arrays.target) を返す関数
@@ -86,7 +133,7 @@ def target_info(info: dict) -> dict:
     target: dict
         name, shape ((チャンネル, 空間...) の 1 件の形), channel_axis (元の
         1 件のチャンネルの軸. 0 は先頭, -1 は最後, None は無し), channels
-        (チャンネルの名前)
+        (チャンネルの名前), 複素数の配列なら dtype (complex64)
 
     Raises
     ----------
@@ -114,12 +161,13 @@ def array_output(info: dict, options: Optional[dict]) -> dict:
     info: dict
         dataset.yaml の中身
     options: Optional[dict]
-        渡された出力の欄 (channel_axis, channels, target_shape は省ける)
+        渡された出力の欄 (channel_axis, channels, target_shape, dtype は
+        省ける)
 
     Returns
     ----------
     output: dict
-        省いた欄を足した出力の欄
+        省いた欄を足した出力の欄 (dtype は, 正解が複素数のときだけ持つ)
 
     Raises
     ----------
@@ -130,6 +178,7 @@ def array_output(info: dict, options: Optional[dict]) -> dict:
     # 書いた欄が正解の配列と違うと, 別の軸の並びや名前で書き出してしまう
     target = target_info(info)
     output = {name: target.get(key) for name, key in OUTPUT_KEYS.items()}
+    output["dtype"] = COMPLEX_DTYPE if is_complex(target) else None
     for name, value in (options or {}).items():
         if name in output and value != output[name]:
             raise ValueError(
@@ -138,6 +187,8 @@ def array_output(info: dict, options: Optional[dict]) -> dict:
                 "ます。"
             )
     output = {**(options or {}), **output}
+    if output["dtype"] is None:
+        del output["dtype"]
 
     return output
 
@@ -177,6 +228,13 @@ def check_array_output(output: dict, scale: Any) -> list[str]:
         errors.append(
             "output.channels は、output.target_shape のチャンネルの数 "
             f"({shape[0]}) と同じ数の、重ならない名前の並びにしてください。"
+        )
+
+    # 実数の配列には型を書かない
+    if output.get("dtype") not in (None, COMPLEX_DTYPE):
+        errors.append(
+            f"output.dtype は、複素数の配列なら {COMPLEX_DTYPE} にし、実数の"
+            "配列なら書かないでください。"
         )
 
     # チャンネルの軸の無い配列は 1 チャンネルだけ
@@ -334,11 +392,12 @@ def original_axes(array: np.ndarray, output: dict) -> np.ndarray:
     Returns
     ----------
     original: np.ndarray
-        元の軸の並びの float32 の配列
+        元の軸の並びの float32 の配列 (複素数の配列は complex64)
     """
     # npy を読む側が並びを気にせずに読めるよう, メモリーの並びもそろえる
     original = np.ascontiguousarray(
-        raw_axes(array, output["channel_axis"]), dtype=np.float32
+        raw_axes(array, output["channel_axis"]),
+        dtype=np.complex64 if is_complex(output) else np.float32
     )
 
     return original
@@ -346,7 +405,7 @@ def original_axes(array: np.ndarray, output: dict) -> np.ndarray:
 
 def field_array(values: Any) -> np.ndarray:
     """
-    配列の並びを float64 の配列にする関数
+    配列の並びを倍精度の配列にする関数
 
     Parameters
     ----------
@@ -356,12 +415,15 @@ def field_array(values: Any) -> np.ndarray:
     Returns
     ----------
     array: np.ndarray
-        float64 の配列
+        float64 の配列 (複素数なら, 虚部が消えないように complex128)
     """
     # テンソルは計算の記録を外して CPU に移してから
     if hasattr(values, "detach"):
         values = values.detach().cpu()
-    array = np.asarray(values, dtype=np.float64)
+    array = np.asarray(values)
+    array = np.asarray(
+        array, dtype=np.complex128 if np.iscomplexobj(array) else np.float64
+    )
 
     return array
 
@@ -378,7 +440,7 @@ def array_errors(
         (件数, チャンネル, 空間...) の元の単位の予測 (numpy の配列にできる
         もの. テンソルも)
     targets: Any
-        estimates と同じ形の元の単位の正解
+        estimates と同じ形の元の単位の正解 (予測が複素数なら正解も複素数)
     by_channel: bool = False
         チャンネルごとに分けて求めるか
 
@@ -388,19 +450,27 @@ def array_errors(
         rmse, mae, relative_l2 (差の L2 ノルム ÷ 正解の L2 ノルム. 正解が
         全て 0 なら割れないので NaN) の, 件ごとの float64 の値. 形は
         (件数,) で, by_channel なら (件数, チャンネル). チャンネルの単位が
-        違う配列では, 分けない値は大きな数のチャンネルでほぼ決まる
+        違う配列では, 分けない値は大きな数のチャンネルでほぼ決まる.
+        複素数の配列の誤差は, 差の大きさ (絶対値) から求める
 
     Raises
     ----------
     ValueError
-        2 つの形が違う場合, 件とチャンネルと空間の軸が無い場合, 件か位置が
-        無い場合, 数でない値がある場合
+        2 つの形が違う場合, 片方だけが複素数の場合, 件とチャンネルと空間の
+        軸が無い場合, 件か位置が無い場合, 数でない値がある場合
     """
     # 同じ形の, 件とチャンネルと空間の軸を持つ配列
     estimate, target = field_array(estimates), field_array(targets)
     if estimate.shape != target.shape:
         gap = shape_gap(estimate.shape, target.shape, "正解", counted=True)
         raise ValueError(f"予測の配列の形が、正解の形と違います。{gap}です。")
+    if np.iscomplexobj(estimate) != np.iscomplexobj(target):
+        ours, theirs = ("複素数" if np.iscomplexobj(array) else "実数"
+                        for array in (estimate, target))
+        raise ValueError(
+            f"予測は{ours}で、正解は{theirs}なので、誤差を求められません。"
+            f"正解を{ours}の配列にしてください。"
+        )
     if estimate.ndim < 3:
         raise ValueError(
             "誤差を求める配列は (件数, チャンネルの数, 空間...) の並びに"
@@ -415,12 +485,12 @@ def array_errors(
 
     # 件 (とチャンネル) の軸を残して, 位置の軸でまとめる
     axes = tuple(range(2 if by_channel else 1, estimate.ndim))
-    gaps = estimate - target
+    gaps = np.abs(estimate - target)
     squares = gaps ** 2
-    norms = np.sqrt((target ** 2).sum(axis=axes))
+    norms = np.sqrt((np.abs(target) ** 2).sum(axis=axes))
     errors = {
         "rmse": np.sqrt(squares.mean(axis=axes)),
-        "mae": np.abs(gaps).mean(axis=axes),
+        "mae": gaps.mean(axis=axes),
         "relative_l2": np.divide(
             np.sqrt(squares.sum(axis=axes)), norms,
             out=np.full_like(norms, np.nan), where=norms > 0

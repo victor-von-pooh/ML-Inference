@@ -29,6 +29,12 @@ RECIPE = {
 # 1 件の形 (チャンネルの軸は無い)
 SHAPE = (6, 5)
 
+# 複素数の配列を書き出せない ML-EDA では飛ばすテストの目印
+complex_eda = pytest.mark.skipif(
+    not hasattr(eda_arrays, "COMPLEX_DTYPE"),
+    reason="複素数の配列のデータセットを書き出せない ML-EDA"
+)
+
 
 def make_items(count: int, seed: int, shape: tuple = SHAPE) -> np.ndarray:
     """
@@ -662,3 +668,137 @@ def test_value_bundle_places(tmp_path: Path, task: str) -> None:
     fresh = save_npz(tmp_path / "new.npz", temp=items, flow=items)
     with pytest.raises(ValueError, match="入力を x という名前で保存し直して"):
         predict(path, fresh)
+
+
+def make_waves(count: int, seed: int) -> np.ndarray:
+    """
+    複素数の波の見本を返す関数
+
+    Parameters
+    ----------
+    count: int
+        件数
+    seed: int
+        乱数の種
+
+    Returns
+    ----------
+    waves: np.ndarray
+        (件数, 1 件の形) の complex128
+    """
+    rng = np.random.default_rng(seed)
+    waves = rng.normal(size=(count, *SHAPE)) + 1j * rng.normal(
+        size=(count, *SHAPE)
+    )
+
+    return waves
+
+
+@complex_eda
+@pytest.mark.filterwarnings("error:.*discards the imaginary")
+def test_complex_places(tmp_path: Path) -> None:
+    """
+    複素数の波を返す推論パッケージが, 入力の置き方によらず虚部の残る同じ予測を
+    返し, 複素数の正解と比べられることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 正解は, 入力の位相を 90 度回して 2 倍にした波. 入力をそのまま返すモデルの
+    # 予測は, 標準化が大きさだけを直すので, 入力の 2 倍になる
+    waves = make_waves(8, 0)
+    source = save_npz(tmp_path / "train.npz", x=waves, y=waves * 2j)
+    export_dataset(load_data(source), RECIPE, tmp_path / "dataset")
+    spec = {
+        "format_version": 1,
+        "inputs": {"x": {"shape": [2, 1, *SHAPE], "dtype": "complex64"}},
+        "nodes": {"same": {"unit": "nn.Identity", "inputs": "x"}},
+        "outputs": {"y": "same"},
+    }
+    path = tmp_path / "bundle"
+    torch.save({}, tmp_path / "w.pt")
+    make_bundle(path, spec, tmp_path / "dataset", tmp_path / "w.pt",
+                form="array", target_scale="train")
+    fresh = make_waves(3, 1)
+    np.save(tmp_path / "many.npy", fresh)
+    for place in (
+        save_npz(tmp_path / "alone.npz", x=fresh), tmp_path / "many.npy",
+        save_folder(tmp_path / "folder", fresh)
+    ):
+        outputs = np.stack(predict(path, place)["output"])
+        assert outputs.dtype == np.complex64
+        assert outputs == pytest.approx(fresh * 2, rel=1e-5)
+
+    # 誤差は差の大きさ (|2 - 2j| 倍)
+    pair = save_npz(tmp_path / "pair.npz", x=fresh, y=fresh * 2j)
+    metric = infer(path, pair)["truth_metric"]
+    assert metric["values"]["relative_l2"] == pytest.approx(
+        np.sqrt(2), rel=1e-5
+    )
+
+    # 実数の入力は, 位相の無い予測を返さずに止まる
+    with pytest.raises(ValueError, match="入力の配列が実数で、学習の複素数"):
+        predict(path, save_npz(tmp_path / "real.npz", x=np.abs(fresh)))
+
+
+@complex_eda
+@pytest.mark.filterwarnings("error:.*discards the imaginary")
+@pytest.mark.parametrize("task", ["regression", "classification"])
+def test_complex_value_bundle(tmp_path: Path, task: str) -> None:
+    """
+    複素数の波から値かクラスを予測する推論パッケージに, 虚部まで渡ることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    task: str
+        学習したタスク
+
+    Returns
+    ----------
+    None
+    """
+    # 正解は虚部の平均と, その正負. 虚部を捨てると全て同じ予測になる
+    waves = make_waves(12, 0)
+    level = waves.imag.mean(axis=(1, 2))
+    answers = level if task == "regression" else np.where(
+        level > 0, "high", "low"
+    )
+    source = save_npz(tmp_path / "train.npz", x=waves, state=answers)
+    recipe = {"task": task, "target": "state", "item_steps": [],
+              "split": RECIPE["split"]}
+    export_dataset(load_data(source), recipe, tmp_path / "dataset")
+    size = SHAPE[0] * SHAPE[1]
+    signs = [[1.0]] if task == "regression" else [[1.0], [-1.0]]
+    spec = {
+        "format_version": 1,
+        "inputs": {"x": {"shape": [2, 1, *SHAPE], "dtype": "complex64"}},
+        "nodes": {
+            "parts": {"unit": "complex.ToRealImag", "inputs": "x"},
+            "flat": {"unit": "nn.Flatten", "inputs": "parts:imag"},
+            "head": {"unit": "nn.Linear", "inputs": "flat",
+                     "params": {"in_features": size,
+                                "out_features": len(signs)}},
+        },
+        "outputs": {"y": "head"},
+    }
+    torch.save({
+        "nodes.head.weight": torch.tensor(signs).expand(-1, size) / size,
+        "nodes.head.bias": torch.zeros(len(signs))
+    }, tmp_path / "w.pt")
+    path = tmp_path / "bundle"
+    make_bundle(path, spec, tmp_path / "dataset", tmp_path / "w.pt",
+                form="value" if task == "regression" else "class")
+    info = yaml.safe_load((path / "inference.yaml").read_text("utf-8"))
+    assert info["format_version"] == 25
+    found = predict(path, source)["prediction"].tolist()
+    assert found == (pytest.approx(level.tolist(), abs=1e-5)
+                     if task == "regression" else answers.tolist())

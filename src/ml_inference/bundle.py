@@ -16,7 +16,9 @@ from ml_eda import (
 )
 from ml_modelcontrol import build_model, dump_spec, load_spec
 
-from ml_inference.arrays import array_output, check_array_output
+from ml_inference.arrays import (
+    array_output, check_array_output, complex_sides
+)
 from ml_inference.calibrate import CALIBRATE_METHODS, check_calibrate
 from ml_inference.conclude import check_rules, plain
 from ml_inference.items import (
@@ -64,8 +66,9 @@ from ml_inference.weights import (
 # バージョン 21 で書く. 出力の形が音声 (audio) の推論パッケージは, 行を選ぶ入力が
 # あってもバージョン 22 で書く. 出力の形が数値の配列 (array) の推論パッケージは
 # バージョン 23 で書く. 材料を 2 つ以上持つデータセットの推論パッケージは, 出力の
-# 形や入力の行の選び方によらずバージョン 24 で書く)
-BUNDLE_FORMAT_VERSION = 24
+# 形や入力の行の選び方によらずバージョン 24 で書く. 入力か正解の配列が複素数の
+# データセットの推論パッケージは, 材料の数にもよらずバージョン 25 で書く)
+BUNDLE_FORMAT_VERSION = 25
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -92,6 +95,15 @@ ARRAY_BUNDLE_VERSION = 23
 # バージョン. 出力の形や行の選び方で番号を分けない (組み合わせの数だけ番号が
 # 増えるため). 形ごとの決まりは, 材料が 1 つのときの番号 (form_version) で見る
 MATERIAL_BUNDLE_VERSION = 24
+
+# 入力か正解の配列が複素数のデータセットの推論パッケージのバージョン. 複素数を
+# 知らない古い読む側が, 虚部を捨てて予測せずに, 読めないバージョンとして止まる
+# ように番号を分ける. 残りの決まりはバージョン 24 と同じ
+COMPLEX_BUNDLE_VERSION = 25
+
+# 足した材料を受ける入力を持てるバージョン (出力の形や行の決まりは, 材料が 1 つ
+# のときの番号で見る)
+MIXED_VERSIONS = (MATERIAL_BUNDLE_VERSION, COMPLEX_BUNDLE_VERSION)
 
 # 既製のモデルの前処理 (ML-EDA の model_inputs の入力が持つキー) ごとの,
 # 推論に必要なものの注意書きの主語, 述語, ファイルの呼び方
@@ -1268,18 +1280,27 @@ def check_info(info: Any) -> list[str]:
             errors.append(f"inputs.{name}.prepend は整数の並びにしてください。")
         errors.extend(check_row(name, item))
 
-    # 足した材料を受ける入力はバージョン 24 だけ (知らない読む側が, 先頭の
-    # 材料を渡して読み違えないように). 24 の残りの決まりは, 材料が 1 つの
-    # ときの番号で確かめる
+    # 複素数の出力はバージョン 25 だけ
+    output = info.get("output")
+    if isinstance(output, dict) and output.get("dtype") is not None and (
+        version != COMPLEX_BUNDLE_VERSION
+    ):
+        errors.append(
+            "複素数の出力 (output.dtype) を持つ推論パッケージはバージョン "
+            f"{COMPLEX_BUNDLE_VERSION} にしてください。"
+        )
+
+    # 足した材料を受ける入力はバージョン 24 と 25 だけ (知らない読む側が,
+    # 先頭の材料を渡して読み違えないように). 24 と 25 の残りの決まりは, 材料が
+    # 1 つのときの番号で確かめる
     added = any(isinstance(item, dict) and item.get("material") is not None
                 for item in inputs.values())
-    if added and version != MATERIAL_BUNDLE_VERSION:
+    if added and version not in MIXED_VERSIONS:
         errors.append(
             "足した材料 (material) を受ける入力がある推論パッケージはバージョン "
             f"{MATERIAL_BUNDLE_VERSION} にしてください。"
         )
-    if version == MATERIAL_BUNDLE_VERSION:
-        output = info.get("output")
+    if version in MIXED_VERSIONS:
         version = form_version(
             output if isinstance(output, dict) else {}, inputs
         )
@@ -2239,7 +2260,13 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
     check_audio_bundle(bundle)
     if form == "array":
         # 出力の欄が, 推論パッケージの中のデータセットの正解の配列と同じか
-        array_output(dataset.info, bundle.output_info)
+        # (複素数の型だけは, 欄が無ければ実数の意味になるので, 無いことも)
+        known = array_output(dataset.info, bundle.output_info)
+        if known.get("dtype") != bundle.output_info.get("dtype"):
+            raise ValueError(
+                "正解の配列が複素数なので、inference.yaml の output に dtype: "
+                f"{known['dtype']} を書いてください。"
+            )
     check_ready_spec(bundle)
     if bundle.from_rank:
         from ml_inference.ranking import check_rank_bundle
@@ -2387,12 +2414,27 @@ def check_material_bundle(bundle: Bundle) -> None:
     Raises
     ----------
     ValueError
-        バージョン 24 とデータセットの材料の数が合わない場合と, 入力の
-        material がデータセットの足した材料に無い場合
+        バージョン 24 とデータセットの材料の数が合わない場合, バージョン 25 と
+        データセットの配列の型が合わない場合と, 入力の material がデータ
+        セットの足した材料に無い場合
     """
-    # 材料を 2 つ以上持つデータセットとバージョン 24 は組
-    if bool(bundle.dataset.info.get("materials")) != (
-        bundle.info.get("format_version") == MATERIAL_BUNDLE_VERSION
+    # 複素数の配列を持つデータセットとバージョン 25 は組
+    version = bundle.info.get("format_version")
+    if any(complex_sides(bundle.dataset.info)) != (
+        version == COMPLEX_BUNDLE_VERSION
+    ):
+        raise ValueError(
+            "入力か正解の配列が複素数のデータセットの推論パッケージは、"
+            f"バージョン {COMPLEX_BUNDLE_VERSION} にしてください。実数だけの"
+            "データセットの推論パッケージは、バージョン "
+            f"{COMPLEX_BUNDLE_VERSION} にできません。"
+        )
+
+    # 材料を 2 つ以上持つデータセットとバージョン 24 は組 (複素数ならバージョン
+    # 25 のまま)
+    if version != COMPLEX_BUNDLE_VERSION and (
+        bool(bundle.dataset.info.get("materials"))
+        != (version == MATERIAL_BUNDLE_VERSION)
     ):
         raise ValueError(
             "材料を 2 つ以上持つデータセットの推論パッケージは、バージョン "
@@ -3065,7 +3107,8 @@ def make_bundle(
         elif copy_weights:
             shutil.copy(source, writing / "final_model.pt")
         info = {
-            "format_version": MATERIAL_BUNDLE_VERSION
+            "format_version": COMPLEX_BUNDLE_VERSION
+            if any(complex_sides(full.info)) else MATERIAL_BUNDLE_VERSION
             if full.info.get("materials") else bundle_version(
                 data_dir, item_info, kinds["output"]["form"], inputs,
                 kinds["output"].get("blank") is not None
@@ -4210,6 +4253,9 @@ def train_scale(dataset: Dataset, how: str) -> dict:
     """
     学習用の分割の目的の値から, 目的の値の標準化に使う平均と標準偏差を求める関数
 
+    複素数の配列は, 位相が変わらないように平均を引かず (center は 0), 標準偏差
+    の代わりに大きさの二乗の平均の平方根で割る
+
     Parameters
     ----------
     dataset: Dataset
@@ -4234,6 +4280,14 @@ def train_scale(dataset: Dataset, how: str) -> dict:
     if "train" not in dataset.frames or not dataset.target:
         raise ValueError("学習用の分割の目的の値が無いので求められません。")
     _, y = dataset.tensors("train")
+    if y.is_complex():
+        # 学習のスクリプトと同じ, チャンネルごとの大きさ. 全て 0 のチャンネルは
+        # 割れないので 1
+        axes = [axis for axis in range(y.ndim) if axis != 1]
+        width = y.abs().double().square().mean(dim=axes).sqrt()
+        scale = {"center": [0.0] * len(width),
+                 "scale": width.where(width > 0, 1.0).tolist()}
+        return scale
     values = y.float()
     if (dataset.info.get("arrays") or {}).get("target"):
         # 数値の配列は (件数, チャンネル, 空間...) のチャンネルごと. 101325 Pa

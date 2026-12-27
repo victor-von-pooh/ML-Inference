@@ -4,7 +4,7 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
-from ml_inference.arrays import by_channels, output_first
+from ml_inference.arrays import by_channels, is_complex, output_first
 from ml_inference.segments import segment_seconds
 
 # 判断の名前
@@ -635,7 +635,8 @@ def conclude_array(prediction: pd.DataFrame, output: dict) -> dict:
     prediction: pd.DataFrame
         predict の表 (1 行が 1 件. output が元の単位と元の軸の並びの配列)
     output: dict
-        推論パッケージの出力の欄 (channel_axis, channels, target_shape)
+        推論パッケージの出力の欄 (channel_axis, channels, target_shape.
+        複素数の配列なら dtype)
 
     Returns
     ----------
@@ -643,13 +644,19 @@ def conclude_array(prediction: pd.DataFrame, output: dict) -> dict:
         frame (decision を足した表. 推論した行は空, しなかった行は予測
         なし), summary (rows, predicted, skipped, ranges (チャンネルごとの
         name, min, max. チャンネルが多いか 1 つなら, 全体の 1 つで name は
-        None. 推論した件が無ければ空)), sentences, rules (空)
+        None. 推論した件が無ければ空. 複素数の配列は大きさ (絶対値) の範囲)),
+        sentences, rules (空)
     """
     # conclude_outputs と同じ数え方の件数と, 推論した件の値の範囲
     conclusion = conclude_outputs(prediction)
     ok = conclusion["frame"]["status"] == OK_STATUS
     arrays = [output_first(array, output)
               for array in prediction.loc[ok, "output"]]
+    what = "予測の値"
+    if is_complex(output):
+        # 複素数には大小が無いので, 大きさの範囲
+        arrays = [np.abs(array) for array in arrays]
+        what = "予測の値の大きさ (絶対値) "
     names = output["channels"]
     apart = by_channels(names)
     ranges: list[dict[str, Any]] = [
@@ -664,8 +671,8 @@ def conclude_array(prediction: pd.DataFrame, output: dict) -> dict:
             (f"{item['name']} が " if item["name"] is not None else "")
             + range_text(item["min"], item["max"]) for item in ranges
         )
-        conclusion["sentences"].append(f"予測の値の範囲は、{parts}。" if apart
-                                       else f"予測の値の範囲は {parts}。")
+        conclusion["sentences"].append(f"{what}の範囲は、{parts}。" if apart
+                                       else f"{what}の範囲は {parts}。")
 
     return conclusion
 
