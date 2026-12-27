@@ -14,8 +14,9 @@ import yaml
 from ml_eda import OPTION_NAMES, export_dataset, load_data
 
 from ml_inference import infer, make_bundle, predict
+from ml_inference.arrayinput import read_arrays
 
-pytest.importorskip("ml_eda.arrays")
+eda_arrays = pytest.importorskip("ml_eda.arrays")
 
 # 数値の配列の標準化と, 正解をそろえる手順だけのレシピ
 RECIPE = {
@@ -539,3 +540,125 @@ def test_missing_target_column(tmp_path: Path) -> None:
     assert "正解の配列「mask」が見つからないので" in reason
     assert "場所を書いた列の名前を mask にするか、" in reason
     assert "保存し直す" not in reason
+
+
+@pytest.mark.parametrize(("loader", "message"), [
+    ("array_file", (
+        "ある配列 .*temp、flow.*入力を field という名前で保存し直しても"
+        "読めます。$"
+    )),
+    ("array_folder", (
+        "決められません。入力を x という名前で保存し直すか、.*選べる配列: "
+        "temp、flow"
+    )),
+])
+def test_advice_without_target_array(
+    tmp_path: Path, loader: str, message: str
+) -> None:
+    """
+    値やクラスを予測する推論パッケージ (正解の配列が無い) でも, 入力の配列を
+    決められない .npz では, 入力の名前だけを案内して止まることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    loader: str
+        学習のデータの読み込みの名前
+    message: str
+        エラーの文の一部
+
+    Returns
+    ----------
+    None
+    """
+    # 正解が 1 件に 1 つの値のデータセットの説明 (arrays の target は null)
+    options = {"input": "field"} if loader == "array_file" else {}
+    info = {
+        "arrays": {
+            "input": {"name": "field", "shape": [1, *SHAPE],
+                      "channel_axis": None, "channels": ["field"]},
+            "target": None,
+        },
+        "source": {"loader": loader, "options": options},
+    }
+    items = make_items(3, 0)
+    fresh = save_npz(tmp_path / "new.npz", temp=items, flow=items)
+    with pytest.raises(ValueError, match=message) as error:
+        read_arrays(fresh, info, {})
+    assert "正解を" not in str(error.value)
+
+    # 案内のとおり, 名前を直すか, 設定で選べば読める
+    name = options.get("input", "x")
+    renamed = save_npz(tmp_path / "named.npz", **{name: items, "flow": items})
+    assert len(read_arrays(renamed, info, {}).frame) == 3
+    assert len(read_arrays(fresh, info, {"input": "temp"}).frame) == 3
+
+
+@pytest.mark.skipif(
+    not hasattr(eda_arrays, "value_columns"),
+    reason="数値の配列から値を予測するデータセットを書き出せない ML-EDA"
+)
+@pytest.mark.parametrize("task", ["regression", "classification"])
+def test_value_bundle_places(tmp_path: Path, task: str) -> None:
+    """
+    場から値かクラスを予測する推論パッケージが, 入力の置き方によらず同じ予測を
+    返し, 入力の配列を決められないファイルでは案内を出すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    task: str
+        学習したタスク
+
+    Returns
+    ----------
+    None
+    """
+    # 場の平均と, その大きさで分けた 2 つのクラス
+    items = make_items(12, 0)
+    level = items.mean(axis=(1, 2))
+    answers, form, count = (
+        (level, "value", 1) if task == "regression"
+        else (np.where(level > np.median(level), "high", "low"), "class", 2)
+    )
+    source = save_npz(tmp_path / "train.npz", x=items, state=answers)
+    recipe = {
+        "task": task, "target": "state", "item_steps": RECIPE["item_steps"],
+        "split": RECIPE["split"],
+    }
+    export_dataset(load_data(source), recipe, tmp_path / "dataset")
+    size = SHAPE[0] * SHAPE[1]
+    spec = {
+        "format_version": 1, "inputs": {"x": {"shape": [2, 1, *SHAPE]}},
+        "nodes": {
+            "flat": {"unit": "nn.Flatten", "inputs": "x"},
+            "head": {"unit": "nn.Linear", "inputs": "flat",
+                     "params": {"in_features": size, "out_features": count}},
+        },
+        "outputs": {"y": "head"},
+    }
+    weight = torch.randn(count, size,
+                         generator=torch.Generator().manual_seed(0))
+    torch.save({"nodes.head.weight": weight,
+                "nodes.head.bias": torch.zeros(count)}, tmp_path / "w.pt")
+    path = tmp_path / "bundle"
+    make_bundle(path, spec, tmp_path / "dataset", tmp_path / "w.pt",
+                form=form)
+
+    # 正解付き, 入力だけ, フォルダ, 件を並べた .npy
+    np.save(tmp_path / "many.npy", items)
+    tables = [predict(path, place)["prediction"].tolist() for place in (
+        source, save_npz(tmp_path / "alone.npz", x=items),
+        save_folder(tmp_path / "folder", items), tmp_path / "many.npy"
+    )]
+    assert len(tables[0]) == 12
+    for table in tables[1:]:
+        assert table == (pytest.approx(tables[0], rel=1e-4, abs=1e-4)
+                         if form == "value" else tables[0])
+
+    # 入力の配列を決められないファイル
+    fresh = save_npz(tmp_path / "new.npz", temp=items, flow=items)
+    with pytest.raises(ValueError, match="入力を x という名前で保存し直して"):
+        predict(path, fresh)
