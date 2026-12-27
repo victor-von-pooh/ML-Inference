@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ml-inference"
-version = "0.1.0"
+version = "0.1.1"
 description = "学習したモデルで新しいデータを推論し, 予測から結論を出して価値として提供するライブラリ"
 readme = "README.md"
 license = "MIT"
