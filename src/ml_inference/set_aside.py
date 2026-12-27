@@ -531,7 +531,7 @@ def content_columns(
 
 def repeated_codes(
     bundle: Bundle, table: ReadTable, options: dict
-) -> list[np.ndarray]:
+) -> tuple[list[np.ndarray], list[np.ndarray]]:
     """
     前処理が重複とみなす行に同じ番号を付け, 重複を落とす手順ごとに返す関数
 
@@ -549,8 +549,9 @@ def repeated_codes(
 
     Returns
     ----------
-    codes: list[np.ndarray]
-        手順ごとの, 行の番号
+    codes: tuple[list[np.ndarray], list[np.ndarray]]
+        deduplicated_codes の結果 (欠損や条件の手順で先に落ちた行を, どの
+        行とも違う番号にしたものと, 同じ会員の行などと同じ番号にしたもの)
 
     Raises
     ----------
@@ -680,7 +681,7 @@ def side_places(
     # てしまう. 前の行の値を使う次のモデルのためにも, まとまりの行は揃えて
     # おく). 学習に使った行とつながる行と, 測れる行とつながらない行は残りに
     # 入れる
-    repeats = repeated_codes(bundle, table, options)
+    repeats, wide = repeated_codes(bundle, table, options)
     codes = [*same_rows(bundle, table, options), *repeats]
     held = linked_rows(free & counted, codes) & ~linked_rows(~free, codes)
     if not held.any():
@@ -701,8 +702,16 @@ def side_places(
     spare = np.zeros(len(held), dtype=bool)
     for numbers in repeats:
         spare |= ~counted & (np.bincount(numbers) > 1)[numbers]
+
+    # 欠損や条件の手順で先に落ちた行も, 評価で測る会員の行なら残りに入れ
+    # ない. 次のモデルがその手順を外すと, 評価の会員の行で学習してしまう.
+    # 評価の行を選んだ後に外すのは, 選ぶときにつなぐと, 落ちた行のまとまりが
+    # 学習に使われているだけで, 測れる行まで評価から外れるため
+    near = np.zeros(len(held), dtype=bool)
+    for numbers in wide:
+        near |= (np.bincount(numbers, weights=held & counted) > 0)[numbers]
     places = {"evaluation": np.flatnonzero(held & ~spare),
-              "rest": np.flatnonzero(~held)}
+              "rest": np.flatnonzero(~held & ~near)}
 
     return places
 
@@ -1141,10 +1150,11 @@ def set_aside_rows(
           数える (測ると left_out の unlabeled と failed になる)
         - rest: 残りの行の path, rows, options. 元の値のまま
         - excluded: どちらにも入れなかった行の数. 評価に使う会員の 2 行目
-          など, 前処理が重複として落とす行. 評価に入れると, 1 人を何件にも
-          数えることになり, 残りに入れると, 評価の会員の行で次のモデルが
-          学習してしまう. evaluation と rest の rows に足すと, 元のデータの
-          行の数になる (取り分けられなければ 0)
+          など, 前処理が重複として落とす行と, 評価に使う会員の行のうち, 欠損
+          や条件の手順で先に落ちた行. 評価に入れると, 1 人を何件にも数える
+          ことになり, 残りに入れると, 評価の会員の行で次のモデルが学習して
+          しまう. evaluation と rest の rows に足すと, 元のデータの行の数に
+          なる (取り分けられなければ 0)
         - reason: 取り分けられない理由の文 (取り分けたら None)
 
         行は, 書いてある文字のまま元の順に並ぶ. ただし目的変数を条件で分ける
@@ -1161,7 +1171,8 @@ def set_aside_rows(
     FileExistsError
         ディレクトリが既にある場合
     ValueError
-        データが無いか読めない場合と, 推論パッケージの使う列が無い場合
+        データが無いか読めない場合, 推論パッケージの使う列が無い場合, 重複を
+        除く手順があるのに ML-EDA が古い場合
     """
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)

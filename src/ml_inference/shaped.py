@@ -20,6 +20,19 @@ SHAPED = "shaped"
 # 名前 (予測の表の attrs と infer の結果. 無ければ入れない)
 COPIED = "copied_rows"
 
+# 重複を除く手順のあるレシピで, ML-EDA が古いときに止める文
+OLD_ML_EDA = (
+    "この推論パッケージには、重複した行を除く前処理があります。前処理に使う "
+    "ML-EDA が古いので、重複とみなした行が、その行の値ではなく別の行の値で"
+    "予測されてしまいます。ML-EDA を新しくしてから、もう一度試してください。"
+)
+
+
+# ML-EDA が古く, 正しい予測にならない場合のエラー. 行の値のせいで起きた前処理
+# の失敗と分けて, 行ごとの理由に替えずに止める
+class OldMlEda(ValueError):
+    pass
+
 
 def shape_steps(dataset: Any) -> list[str]:
     """
@@ -103,12 +116,27 @@ def transform_shaped(
     ----------
     result: pd.DataFrame
         ML-EDA の transform の結果 (行は frame の行と合う)
+
+    Raises
+    ----------
+    OldMlEda
+        重複を除く手順のあるレシピで, ML-EDA が古い場合
+    ValueError
+        前処理をかけられない場合 (ML-EDA のエラー)
     """
     # 整えた表を 2 度整えると, 個数の集計が数え直しになる
     if shaped:
         result = dataset.transform(frame, shaped=True)
-        return result
-    result = dataset.transform(frame)
+    else:
+        result = dataset.transform(frame)
+
+    # 重複とみなした行を自分の値で返す ML-EDA は, copied を必ず付ける (版の
+    # 番号は同じなので, 番号では古いと分からない)
+    steps = dataset.recipe.get("steps") or []
+    if "copied" not in result.attrs and any(
+        spec["op"] == "drop_duplicates" for spec in steps
+    ):
+        raise OldMlEda(OLD_ML_EDA)
 
     return result
 

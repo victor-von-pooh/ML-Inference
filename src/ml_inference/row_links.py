@@ -138,10 +138,47 @@ def stepped(
     return result
 
 
+def carried(
+    gone: pd.DataFrame, spec: dict, targets: Sequence[str]
+) -> pd.DataFrame:
+    """
+    先の手順で落ちた行に, 値を変える手順だけをかける関数
+
+    Parameters
+    ----------
+    gone: pd.DataFrame
+        先の手順で落ちた行
+    spec: dict
+        レシピの手順
+    targets: Sequence[str]
+        目的変数の名前
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        手順をかけた行 (行の数は変わらない)
+    """
+    if gone.empty:
+        return gone
+
+    # 負の数を除いてから対数を取るレシピなど, 落ちた行にはかけられない手順が
+    # ある. 重複を比べる列は変えない手順がほとんどなので, 値をそのまま使う
+    try:
+        result = stepped(gone, spec, targets)
+    except (KeyError, TypeError, ValueError):
+        return gone
+
+    # 行を落とす手順は値を変えないので, かける前の行のまま
+    if len(result) < len(gone):
+        return gone
+
+    return result
+
+
 def deduplicated_codes(
     frame: pd.DataFrame, steps: Sequence[dict], targets: Sequence[str],
     apart: Sequence[str]
-) -> list[np.ndarray]:
+) -> tuple[list[np.ndarray], list[np.ndarray]]:
     """
     重複した行を落とす手順ごとに, その手順が比べる値の同じ行に同じ番号を
     付ける関数
@@ -163,9 +200,10 @@ def deduplicated_codes(
 
     Returns
     ----------
-    codes: list[np.ndarray]
-        手順ごとの, 行の番号 (それより前の手順で落ちた行は, どの行とも違う
-        番号)
+    codes: tuple[list[np.ndarray], list[np.ndarray]]
+        手順ごとの行の番号を, 2 通りに付けたもの. それより前の手順で落ちた
+        行は, 1 つ目ではどの行とも違う番号になり, 2 つ目では値が同じ行と
+        同じ番号になる
 
     Raises
     ----------
@@ -174,18 +212,23 @@ def deduplicated_codes(
     """
     places = [place for place, spec in enumerate(steps)
               if spec["op"] == DEDUPLICATE]
+    codes: tuple[list[np.ndarray], list[np.ndarray]] = ([], [])
     if not places:
-        return []
-    shown = frame
-    codes = []
+        return codes
+    shown, gone = frame, frame.iloc[:0]
     for spec in steps[:places[-1] + 1]:
         if spec["op"] != DEDUPLICATE:
             try:
-                shown = stepped(shown, spec, targets)
+                kept = stepped(shown, spec, targets)
             except (KeyError, TypeError, ValueError) as error:
                 raise ValueError(
                     f"前処理の手順 {spec['op']} をかけられません。"
                 ) from error
+            gone = carried(gone, spec, targets)
+            lost = shown.index.difference(kept.index)
+            if len(lost):
+                gone = pd.concat([gone, shown.loc[lost]])
+            shown = kept
             continue
 
         # 列の名前を書いていなければ全ての列で比べる
@@ -198,7 +241,12 @@ def deduplicated_codes(
         if names:
             numbers = np.arange(len(frame))
             numbers[shown.index] = len(frame) + loose_codes(shown, names)
-            codes.append(numbers)
+            codes[0].append(numbers)
+            if len(gone):
+                rows = pd.concat([shown[names], gone.reindex(columns=names)])
+                numbers = np.empty(len(frame), dtype=np.int64)
+                numbers[rows.index] = loose_codes(rows, names)
+            codes[1].append(numbers)
 
     return codes
 

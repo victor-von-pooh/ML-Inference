@@ -28,10 +28,11 @@ from ml_inference.evaluation import (
 )
 from ml_inference.learned_types import learned_marks
 from ml_inference.predict import (
-    OK, PREPROCESSED, lead_step, load_source, predict, shaped_source
+    OK, PREPROCESSED, copied_lines, lead_step, load_source, predict,
+    shaped_source
 )
 from ml_inference.scores import item_scores, text_errors
-from ml_inference.shaped import shape_steps
+from ml_inference.shaped import COPIED, shape_steps
 from ml_inference.truth import is_blank
 
 # 評価で測れる指標. 種類 (クラス, 値, 文) ごとの, 1 件ごとに分子と分母に
@@ -693,10 +694,11 @@ def bundle_counts(
     ----------
     counts: dict
         評価のデータの行ごとの真偽値 ok (予測できたか), has (正解が
-        あるか), learned (学習に使った件か) と, checked (照らし合わせられ
-        たか), 比べる件だけの pairs (指標の名前から分子と分母), unknown
-        (答えに無いクラスが正解だった件の名前), split_target (正解が分ける
-        前の値とも読めるか)
+        あるか), learned (学習に使った件か), copied (重複とみなされて別の
+        行の値で予測した件か) と, checked (照らし合わせられたか), 比べる
+        件だけの pairs (指標の名前から分子と分母), unknown (答えに無い
+        クラスが正解だった件の名前), split_target (正解が分ける前の値とも
+        読めるか)
 
     Raises
     ----------
@@ -720,8 +722,9 @@ def bundle_counts(
     texts = rows.texts.reindex(places).reset_index(drop=True)
     marks, checked, _ = learned_marks(bundle, data, table, texts, same)
     learned = (lines >= 0) & marks[lines]
-    counts = {"ok": ok, "learned": learned, "checked": checked,
-              "unknown": [], "split_target": False}
+    copied = (lines >= 0) & copied_lines(bundle, data)[lines]
+    counts = {"ok": ok, "learned": learned, "copied": copied,
+              "checked": checked, "unknown": [], "split_target": False}
 
     # 正解は評価のデータに書いてある値. 予測を同じ書き方と単位にして比べる
     targets = bundle.targets if target is None else [target]
@@ -810,6 +813,7 @@ def gathered(
     """
     # 数えなかった理由は, 予測できない, 正解が無い, 学習に使ったの順に 1 つ
     ok, has, learned = counts["ok"], counts["has"], counts["learned"]
+    kept = ok & has & ~learned
     left_out = {
         "failed": int((~ok).sum()), "unlabeled": int((ok & ~has).sum()),
         "learned": int((ok & has & learned).sum()),
@@ -819,7 +823,7 @@ def gathered(
             name: [float(tops[order]), float(unders[order])]
             for name, (tops, unders) in counts["pairs"].items()
         }}
-        for order, place in enumerate(np.flatnonzero(ok & has & ~learned))
+        for order, place in enumerate(np.flatnonzero(kept))
     ]
     unknown = counts["unknown"]
     result = {
@@ -830,6 +834,11 @@ def gathered(
         ),
         "split_target": counts.get("split_target", False),
     }
+
+    # 数えた件のうち, 別の行の値で予測した件 (infer と同じく, 無ければ入れ
+    # ない)
+    if "copied" in counts and (kept & counts["copied"]).any():
+        result[COPIED] = int((kept & counts["copied"]).sum())
 
     return result
 
@@ -939,6 +948,10 @@ def measure_bundle(
           パッケージで, 渡された正解が分ける前の値とも分けた後の値とも読め,
           どちらと読むかで結果が変わるなら真. 分ける前の値を渡していたら,
           正解の列を分けた後の値に直して測り直す
+        - copied_rows: items のうち, 前処理が重複とみなし, 自分と違う行の
+          値で予測した件の数. 推論でも同じ予測が返るので, 外さずに測る. 自分
+          の正解と合わずに誤差が大きく見えることがある (無ければキーを入れ
+          ない)
 
     Raises
     ----------

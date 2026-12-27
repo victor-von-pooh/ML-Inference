@@ -41,7 +41,8 @@ from ml_inference.search import predict_search, search_of_bundle
 from ml_inference.segments import segments_from_logits
 from ml_inference.sentences import inner
 from ml_inference.shaped import (
-    SHAPED, copied_marks, note_copied, shape_table, transform_shaped
+    SHAPED, OldMlEda, copied_marks, note_copied, shape_table,
+    transform_shaped
 )
 from ml_inference.tables import decode_table_rows, table_width
 from ml_inference.texts import (
@@ -1018,6 +1019,12 @@ def transformed(
         学習に使う列の表
     failed: list[str]
         行ごとの前処理で除いたか失敗した理由 (他の行は空の文字)
+
+    Raises
+    ----------
+    ValueError
+        前処理に要る列が無い場合と, 重複を除く手順があるのに ML-EDA が古い
+        場合
     """
     # 当てはめた値のままの前処理 (行は増減しない. 表を整える手順は
     # read_source でかけた). 一部の行の値で全体が失敗した場合は, 行ごとに
@@ -1064,6 +1071,11 @@ def transform_rows(
         学習に使う列の表 (失敗した行は欠損)
     failed: list[str]
         行ごとの失敗の理由 (成功した行は空の文字)
+
+    Raises
+    ----------
+    OldMlEda
+        重複を除く手順があるのに ML-EDA が古い場合
     """
     # 行ごとの前処理 (遅いので, 全体で失敗したときだけ使う)
     parts = []
@@ -1075,6 +1087,9 @@ def transform_rows(
                 bundle.dataset, frame.iloc[[index]], bool(record)
             )
             failed.append("")
+        except OldMlEda:
+            # どの行にも同じ理由なので, 行ごとの理由にせずに止める
+            raise
         except ValueError as error:
             part = pd.DataFrame(
                 [[np.nan] * len(columns)], columns=columns,
@@ -2407,6 +2422,34 @@ def read_inputs(
     return sources, reasons, learned
 
 
+def copied_lines(bundle: Bundle, data: Data) -> np.ndarray:
+    """
+    読んだデータの行ごとに, 重複とみなされて別の行の値で予測するかを返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    data: Data
+        読み込んだデータ (表を整えた後)
+
+    Returns
+    ----------
+    marks: np.ndarray
+        行ごとの真偽値 (表の列を使わない推論パッケージと, 前処理を済ませた
+        分割では全て偽)
+    """
+    plan = {item["source"] for item in bundle.input_plan().values()}
+    if "features" not in plan or is_preprocessed(data):
+        marks = np.zeros(len(data.frame), dtype=bool)
+        return marks
+    marks = copied_marks(
+        bundle.dataset, data.frame, bool(data.source.get(SHAPED))
+    )
+
+    return marks
+
+
 def predict(
     bundle: Union[str, Path, Bundle],
     source: Union[str, Path, pd.DataFrame, Data, dict, list],
@@ -2579,10 +2622,8 @@ def predict(
         result.attrs[SHAPED] = dict(data.source[SHAPED])
 
     # 前処理をかけた行のうち, 重複とみなされて残した行の値で予測した行の数
-    if "features" in sources and not is_preprocessed(data):
-        note_copied(result, copied_marks(
-            bundle.dataset, data.frame, bool(data.source.get(SHAPED))
-        ))
+    if "features" in sources:
+        note_copied(result, copied_lines(bundle, data))
 
     return result
 
