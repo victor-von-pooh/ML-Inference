@@ -45,6 +45,7 @@ if TYPE_CHECKING:
         BUNDLE_KIND_NAMES, CLUSTER_COLUMN_NAMES, CLUSTER_STATUS_NAMES,
         FALLBACK_NAMES, FORM_NAMES, SCORE_NAMES, SPLIT_NAMES
     )
+    from ml_inference.period_answers import measure_period_answers
     from ml_inference.policy import (
         POLICY_FORMAT_VERSION, GuardedPolicy, apply_guards, load_policy,
         read_policy_spec
@@ -146,6 +147,7 @@ SOURCES = {
     "FORM_NAMES": "ml_inference.names",
     "SCORE_NAMES": "ml_inference.names",
     "SPLIT_NAMES": "ml_inference.names",
+    "measure_period_answers": "ml_inference.period_answers",
     "POLICY_FORMAT_VERSION": "ml_inference.policy",
     "GuardedPolicy": "ml_inference.policy",
     "apply_guards": "ml_inference.policy",
@@ -288,6 +290,7 @@ __all__ = [
     "make_uplift_bundle",
     "measure_answers",
     "measure_bundle",
+    "measure_period_answers",
     "newest_lag",
     "origin_sentence",
     "predict",

@@ -231,6 +231,64 @@ def test_same_period_for_old_and_new(
     assert recent_period([old, new], frame) == period
 
 
+def test_records_for_other_period(tmp_path: Path) -> None:
+    """
+    違う期間で測った結果と切りそろえられるように, まとまり 1 つに足りずに
+    外した日の件と, 日ごとの数えなかった行と系列を残すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 143 日分で学習し, 学習に使った最後の正解は 118 日目. 5 日増えたので, 正解
+    # の分かる 119 日目から 144 日目のうち, 古い側の 5 日が 1 週間に足りない
+    path = ahead_bundle(tmp_path, "model", sales(143), "point", 3,
+                        [2.0, 1.0])
+    frame = sales(148, seed=1)
+    days = (pd.to_datetime(frame["day"]) - FIRST).dt.days
+    east = frame["shop"] == "東"
+    # 東は 120 日目と 130 日目に予測できない. 西の 135 日目の正解は無く, 141 日目
+    # に閉めたので, 138 日目からの正解も無い
+    frame.loc[days.isin([120, 130]) & east, "z"] = np.nan
+    frame.loc[(days == 138) & ~east, "y"] = np.nan
+    frame = frame[(days < 141) | east].reset_index(drop=True)
+    period = recent_period([path], frame)
+    assert (period["start"], period["end"], period["blocks"]) == (
+        day_name(124), day_name(144), 3
+    )
+    result = measure_bundle(path, frame, "mae", period=period)
+    recut = result["recut"]
+
+    # 外した 5 日の件
+    want = expected_items(frame, [2.0, 1.0], [3], 119, 123)
+    lost = {str(place) for place in frame.index[frame["z"].isna()]}
+    found = {item["id"]: item["values"]["mae"] for item in recut["items"]}
+    assert list(found) == [name for name in want if name not in lost]
+    assert len(found) == 9
+    for name, pair in found.items():
+        assert pair == pytest.approx(want[name], abs=1e-3)
+    assert all(item["groups"] == {} for item in recut["items"])
+
+    # 日ごとの記録. 系列の番号は, 店ごとに 1 つ
+    times = {(pd.Timestamp(one["at"]) - FIRST).days: one
+             for one in recut["times"]}
+    assert list(times) == list(range(119, 145))
+    assert {day for day, one in times.items() if one["failed"]} == {120, 130}
+    assert {day: one["unlabeled"] for day, one in times.items()
+            if one["unlabeled"]} == {135: 1, 138: 1, 139: 1, 140: 1}
+    assert all(len(one["series"]) == (1 if day >= 138 or day == 135 else 2)
+               for day, one in times.items())
+    assert result["left_out"] == {"failed": 1, "unlabeled": 4, "learned": 0}
+
+    # 期間を渡さなければ, 記録も無い
+    assert "recut" not in measure_bundle(path, frame, "mae")
+
+
 def test_other_writing_of_data(tmp_path: Path) -> None:
     """
     日付の書き方やファイルの形式が学習のときと違っても, 学習に使った行を
