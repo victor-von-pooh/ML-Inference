@@ -603,7 +603,7 @@ def truth_column(
         列が無い場合
     """
     if name not in rows.frame.columns and bundle.form == "class":
-        # 画像のフォルダに置いた表は読まないので, 列は足せない
+        # 画像と音声は, クラスのフォルダに分けるほうが表を書くより易しい
         way = "を入れた列を足して" if rows.unit == "行" else (
             "のフォルダに分けて置いて"
         )
