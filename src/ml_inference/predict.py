@@ -82,6 +82,10 @@ NOT_DECODED = (
 # 表として前処理をかける種類
 TABLE_KINDS = ("table", "timeseries")
 
+# ロボットの実演の記録の, 全ての時刻を読む設定. 学習のときに行を間引くか, 先の
+# 行動が足りない終わりの時刻を除いても, 予測ではどの時刻の行動も要るため
+WHOLE_RECORDS = {"every": 1, "episode_end": "repeat"}
+
 # 1 件の出力を配列のまま持つ出力の形 (書き出しは artifacts/)
 ARRAY_FORMS = ("mask", "point_cloud", "vector", "image", "array")
 
@@ -291,7 +295,7 @@ def series_keys(frame: pd.DataFrame, settings: dict) -> pd.Series:
 
 def read_source(
     bundle: Bundle, source: Union[str, Path, pd.DataFrame, Data, dict],
-    options: Optional[dict] = None
+    options: Optional[dict] = None, whole: bool = True
 ) -> Data:
     """
     推論するデータを, 学習のときと同じ読み込みで読む関数
@@ -306,6 +310,10 @@ def read_source(
     options: Optional[dict] = None
         読み込みの設定 (学習のときの設定に上書きする. 場所を渡した場合
         だけ使う)
+    whole: bool = True
+        ロボットの実演の記録で, 学習のときに行を間引くか実演の終わりを除いた
+        設定でも, 全ての時刻を読むか (options に書いた設定が先. 予測誤差の
+        測り直しでは, 学習のときと同じ行で測るように False)
 
     Returns
     ----------
@@ -320,11 +328,16 @@ def read_source(
         表で渡せない種類の場合と, 文の列が無い場合, 分割を読めない場合,
         表を整える手順が失敗した場合
     """
+    # 実演の記録は, 正解の足りない終わりの時刻も, 間引いた時刻も予測する
+    placed = isinstance(source, (str, Path))
+    recorded = bundle.dataset.info.get("source") or {}
+    if placed and whole and recorded.get("demonstrations"):
+        options = {**WHOLE_RECORDS, **(options or {})}
+
     # 学習のときに文字だった列を, 書いてある文字に戻してから, レシピの表を整え
     # る手順をかける
     data = load_source(bundle, source, options)
-    if isinstance(source, (str, Path)) and lost_words(bundle, data):
-        recorded = bundle.dataset.info.get("source") or {}
+    if placed and lost_words(bundle, data):
         merged = {**(recorded.get("options") or {}), **(options or {})}
         path = Path(source).expanduser()
         data = as_words(bundle, data, file_texts(path, data, merged))

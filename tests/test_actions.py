@@ -11,7 +11,10 @@ from conftest import linear_spec
 from ml_eda import describe_loaders, export_dataset, load_data, load_dataset
 from ml_modelcontrol import build_model
 
-from ml_inference import actions_of, describe_bundle, make_bundle, predict
+from ml_inference import (
+    actions_of, describe_bundle, load_bundle, make_bundle, predict
+)
+from ml_inference.predict import read_source
 
 # 行動の名前と, 1 度に出す歩数. 歩数と行動の数を違う数にして, 並びの取り違えに
 # 気付けるようにする
@@ -218,15 +221,21 @@ def write_records(root: Path) -> Path:
     return root
 
 
-def test_actions_from_records(tmp_path: Path) -> None:
+@pytest.mark.parametrize("options", [
+    {}, {"every": 2, "episode_end": "drop"}
+])
+def test_actions_from_records(tmp_path: Path, options: dict) -> None:
     """
     カメラの無い実演の記録で学習した推論パッケージが, 別の実演の記録のフォルダ
-    を直に読んで, 行動の配列を返すことを確かめる関数
+    を直に読んで, 行動の配列を返すことを確かめる関数. 学習のときに行を間引くか
+    実演の終わりを除いても, 予測では全ての時刻の行動を返す
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
+    options: dict
+        学習のときの読み込みの設定
 
     Returns
     ----------
@@ -236,7 +245,8 @@ def test_actions_from_records(tmp_path: Path) -> None:
         pytest.skip("実演の記録を読める ML-EDA が要る")
     from ml_eda import demonstration_recipe
 
-    data = load_data(write_records(tmp_path / "records"), chunk=STEPS)
+    data = load_data(write_records(tmp_path / "records"), chunk=STEPS,
+                     **options)
     recipe = {"format_version": 1, **demonstration_recipe(data)}
     export_dataset(data, recipe, tmp_path / "ds")
     width = load_dataset(tmp_path / "ds").tensors("train")[0].shape[1]
@@ -244,10 +254,22 @@ def test_actions_from_records(tmp_path: Path) -> None:
     torch.save(build_model(spec).state_dict(), tmp_path / "w.pt")
     make_bundle(tmp_path / "bundle", spec, tmp_path / "ds",
                 tmp_path / "w.pt")
-    result = predict(tmp_path / "bundle", write_records(tmp_path / "new"))
+    bundle = load_bundle(tmp_path / "bundle")
+    new = write_records(tmp_path / "new")
+    result = predict(bundle, new)
     assert (result["status"] == "ok").all() and len(result) == 40
-    actions = actions_of(tmp_path / "bundle", result)
+    actions = actions_of(bundle, result)
     assert actions.shape == (40, STEPS, len(NAMES))
+
+    # 渡した設定が先. 予測誤差の測り直しは, 学習のときと同じ設定で読む
+    assert len(predict(bundle, new, {"every": 4})) == 10
+    again = read_source(bundle, new, whole=False)
+    assert len(again.frame) == (20 if options else 40)
+
+    # 記録の表のファイルだけでも読める
+    table = tmp_path / "new.csv"
+    load_data(new).frame.to_csv(table, index=False)
+    assert np.allclose(actions_of(bundle, predict(bundle, table)), actions)
 
     # 実演の記録でない推論パッケージは, 今までどおりファイルを求める
     (tmp_path / "other").mkdir()

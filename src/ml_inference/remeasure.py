@@ -694,7 +694,7 @@ def remeasure(
     refuse_rebuilt(bundle, source, "予測誤差の測り直し")
     if horizon is not None:
         refuse_preprocessed(source, "何期も先の予測誤差")
-    data = read_source(bundle, source, options)
+    data = read_source(bundle, source, options, whole=False)
     table = predict(bundle, data)
     keep = counted_rows(bundle, table, count)
     target = str(bundle.dataset.info.get("target"))
