@@ -14,8 +14,8 @@ from ml_eda import STEPS
 
 from ml_inference.class_labels import number_name
 from ml_inference.decision import group_key
-from ml_inference.evaluation import is_number
 from ml_inference.truth import is_blank
+from ml_inference.written import is_number
 
 # 重複した行を落とす手順
 DEDUPLICATE = "drop_duplicates"

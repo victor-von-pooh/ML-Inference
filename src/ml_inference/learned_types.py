@@ -17,13 +17,11 @@ import pandas as pd
 from ml_eda import LEARNED_SPLITS, Data, row_digests
 
 from ml_inference.bundle import Bundle
-from ml_inference.evaluation import (
-    exact_numbers, is_dated, is_number, kept_zeros, read_times,
-    through_loader
-)
+from ml_inference.evaluation import exact_numbers, is_dated, kept_zeros
 from ml_inference.learned import read_learned, read_learned_columns
 from ml_inference.predict import PREPROCESSED, TABLE_KINDS
 from ml_inference.truth import INPUT_MARK, is_blank
+from ml_inference.written import is_number, read_times, through_loader
 
 # 日時を文字で持つ形式
 TEXT_LOADERS = ("csv", "json")

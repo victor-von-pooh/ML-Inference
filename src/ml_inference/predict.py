@@ -50,6 +50,7 @@ from ml_inference.texts import (
 )
 from ml_inference.uplift import predict_uplift, uplift_of_bundle
 from ml_inference.weights import weight_licenses
+from ml_inference.written import as_words, file_texts, lost_words
 
 # 予測しなかった行の目印
 OK, SKIPPED = "ok", "skipped"
@@ -315,8 +316,15 @@ def read_source(
         表で渡せない種類の場合と, 文の列が無い場合, 分割を読めない場合,
         表を整える手順が失敗した場合
     """
-    # 読んでから, レシピの表を整える手順をかける
-    data = shaped_source(bundle, load_source(bundle, source, options))
+    # 学習のときに文字だった列を, 書いてある文字に戻してから, レシピの表を整え
+    # る手順をかける
+    data = load_source(bundle, source, options)
+    if isinstance(source, (str, Path)) and lost_words(bundle, data):
+        recorded = bundle.dataset.info.get("source") or {}
+        merged = {**(recorded.get("options") or {}), **(options or {})}
+        path = Path(source).expanduser()
+        data = as_words(bundle, data, file_texts(path, data, merged))
+    data = shaped_source(bundle, data)
 
     return data
 

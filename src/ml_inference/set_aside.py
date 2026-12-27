@@ -26,8 +26,7 @@ from ml_inference.csv_rows import (
     CsvRows, added_options, joined, read_rows, with_cell
 )
 from ml_inference.evaluation import (
-    EvaluationRows, derived_names, derived_specs, is_number, named_frame,
-    plain_rows, table_rows
+    EvaluationRows, named_frame, plain_rows, table_rows
 )
 from ml_inference.learned import (
     item_digest, read_learned, read_learned_columns
@@ -43,6 +42,9 @@ from ml_inference.row_links import (
 )
 from ml_inference.shaped import SHAPE_OPS
 from ml_inference.truth import INPUT_MARK, is_blank
+from ml_inference.written import (
+    as_words, derived_names, derived_specs, is_number
+)
 
 # 表の 1 つのファイルを読む読み込みの名前
 TABLE_FILES = ("csv", "json", "parquet", "excel", "npy")
@@ -279,9 +281,12 @@ def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
     data, places = timed_source(
         bundle, data, row_places(data, rows), options
     )
+    texts = rows.texts.reindex(places).reset_index(drop=True)
 
     # 学習に使った行 (照らす関数は, 予測の表の学習に使った分割の列を見る)
-    inputs, reasons, splits = read_inputs(bundle, data)
+    inputs, reasons, splits = read_inputs(
+        bundle, as_words(bundle, data, texts)
+    )
     if splits is None:
         absent = [name for name in (
             read_learned_columns(bundle.dataset.path) or []
@@ -295,8 +300,7 @@ def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
     seen = {f"learned{INPUT_MARK}": "", "learned": splits}
     recorded = bundle.dataset.info.get("source") or {}
     marks, sure, missing = learned_marks(
-        bundle, data, pd.DataFrame(seen),
-        rows.texts.reindex(places).reset_index(drop=True),
+        bundle, data, pd.DataFrame(seen), texts,
         data.source["loader"] == recorded.get("loader")
     )
     if "items" in inputs:

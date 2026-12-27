@@ -371,6 +371,36 @@ def with_added(rows: CsvRows, record: CsvRecord,
     return longer
 
 
+def in_utf8(rows: CsvRows) -> CsvRows:
+    """
+    CSV の中身を, 書いてある文字を変えずに UTF-8 で書き直す関数
+
+    Parameters
+    ----------
+    rows: CsvRows
+        元の CSV
+
+    Returns
+    ----------
+    result: CsvRows
+        UTF-8 の CSV (先頭の印は付けない)
+    """
+    def rewritten(raw: bytes) -> bytes:
+        return raw.decode(rows.encoding).encode("utf-8")
+
+    result = CsvRows(
+        rewritten(rows.before),
+        rows.header and CsvRecord(rewritten(rows.header.raw),
+                                  rows.header.width),
+        rewritten(rows.between),
+        [CsvRecord(rewritten(record.raw), record.width)
+         for record in rows.rows],
+        rows.width, "utf-8", rows.sep
+    )
+
+    return result
+
+
 def joined(rows: CsvRows, records: list[CsvRecord],
            header: Optional[CsvRecord]) -> bytes:
     """

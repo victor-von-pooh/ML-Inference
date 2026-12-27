@@ -21,10 +21,12 @@ from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.class_labels import (
     class_names, matched_names, rewriting_steps
 )
-from ml_inference.csv_rows import added_options, joined, with_added
+from ml_inference.csv_rows import (
+    added_options, in_utf8, joined, with_added
+)
 from ml_inference.evaluation import (
-    EvaluationRows, derived_names, derived_specs, exact_numbers, is_number,
-    plain_column, plain_rows, table_data, table_rows
+    EvaluationRows, exact_numbers, plain_column, plain_rows, table_data,
+    table_rows
 )
 from ml_inference.learned_types import is_narrow, shortest
 from ml_inference.row_links import linked_rows, loose_codes
@@ -34,6 +36,7 @@ from ml_inference.set_aside import (
     plain_options, read_table, repeated_codes, same_rows, side_files,
     side_names, uses_other_rows, written_labels, written_rows
 )
+from ml_inference.written import derived_names, derived_specs, is_number
 
 # 外した理由 (結果の辞書の鍵. 1 つの行に 2 つ当てはまれば, 先のものに数える)
 LEFT_OUT = ("learned", "undecided", "missing")
@@ -57,11 +60,44 @@ OTHER_ROWS = (
     f"ので、{END}"
 )
 CHANGED = (
-    "行を抜き出すと、新しいモデルが元のデータと違う値として読む列があるので、"
-    f"{END}"
+    "行を抜き出すと、{}が元のデータと違う値として読む列があるので、" + END
 )
-NONE_LEFT = f"新しいデータから同じ行を決められる評価の行が無いので、{END}"
+NEW_MODEL, PREVIOUS_MODEL = "新しいモデル", "前のモデル"
 NO_REST = f"評価に使う行を除くと、学習に使う行が残らないので、{END}"
+
+# 測れる行が半分より少ないときの文. 理由ごとの行の数と, 次にすることを続ける
+FEW_LEFT = (
+    "評価に使う {total:,} 行のうち、測れるのは {kept:,} 行だけです ({counts})。"
+    "残った行が偏っているかもしれないので、前のモデルとは比べません。{advice}"
+)
+NONE_LEFT = "評価に使う {total:,} 行は、どれも測れません ({counts})。{advice}"
+COUNTS = {
+    "learned": "新しいモデルが学習に使った行が {:,} 行",
+    "undecided": "同じ行を 1 つに決められない行が {:,} 行",
+    "missing": "新しいデータに見つからない行が {:,} 行"
+}
+ADVICE = {
+    "learned": (
+        "新しいデータから評価に使う行を除き、残りの行で学習し直すと測れます。"
+    ),
+    "undecided": (
+        "前からある列の値が全て同じ行が新しいデータに 2 つ以上あります。行を"
+        "見分けられる番号などの列を、前のデータにも新しいデータにも入れて"
+        "ください。"
+    ),
+    "missing": (
+        "評価に使う行も入ったデータに、前からある列の値と書き方を変えずに列を"
+        "足すと見つかります。"
+    )
+}
+OTHER_VALUES = (
+    "列「{}」の値か書き方が前のデータと違います。前のデータとそろえると見つか"
+    "ります。"
+)
+
+# 小数で 1 ずつ数えられる整数の上限. これより大きい番号は, 小数で読まれると下の
+# 桁が落ち, 別の番号と同じ値になる
+LARGEST = 2 ** 53
 
 
 @dataclass
@@ -212,6 +248,27 @@ def file_columns(rows: EvaluationRows, options: dict) -> list[str]:
     return names
 
 
+def rounded(column: pd.Series) -> np.ndarray:
+    """
+    小数で読まれて, 下の桁が落ちたかもしれない値の行を返す関数
+
+    Parameters
+    ----------
+    column: pd.Series
+        読んだ列
+
+    Returns
+    ----------
+    marks: np.ndarray
+        行ごとの真偽値 (小数の列でなければ全て偽)
+    """
+    if not pd.api.types.is_float_dtype(column):
+        return np.zeros(len(column), dtype=bool)
+    marks = column.abs().ge(LARGEST).fillna(False).to_numpy(dtype=bool)
+
+    return marks
+
+
 def joint_column(
     first: EvaluationRows, second: EvaluationRows, name: str
 ) -> pd.Series:
@@ -219,7 +276,8 @@ def joint_column(
     2 つの表の同じ列を, 値の書き方をそろえてつなぐ関数
 
     一部の行だけの列は, 元の表と違う型で読まれることがある (「不明」の行が
-    無ければ, 文字の列が数の列になる). 型が違えば, 書かれている文字で比べる
+    無ければ, 文字の列が数の列になる). 型が違うか, 小数で読まれて番号の下の桁
+    が落ちていれば, 書かれている文字で比べる
 
     Parameters
     ----------
@@ -243,7 +301,10 @@ def joint_column(
         written = rows.frame[name] if lost else rows.written(name)
         column = exact_numbers(written, rows.texts.get(name))
         columns.append(shortest(column) if is_narrow(column) else column)
-    if is_number(columns[0]) != is_number(columns[1]):
+    blurred = not lost and any(
+        rounded(rows.frame[name]).any() for rows in (first, second)
+    )
+    if blurred or is_number(columns[0]) != is_number(columns[1]):
         columns = [first.words(name), second.words(name)]
 
     joint = plain_column(pd.concat(columns, ignore_index=True))
@@ -311,12 +372,12 @@ def check_columns(names: list[str], new: EvaluationRows) -> None:
         )
 
 
-def row_keys(
+def joint_rows(
     previous: Bundle, evaluation: EvaluationRows, new: EvaluationRows,
     evaluation_options: dict, options: dict
-) -> tuple[list[tuple], list[tuple]]:
+) -> pd.DataFrame:
     """
-    前からある列の中身が全て同じ行に, 同じ鍵を付ける関数
+    評価の行と新しいデータの行の, 前からある列をつないだ表を作る関数
 
     Parameters
     ----------
@@ -333,8 +394,9 @@ def row_keys(
 
     Returns
     ----------
-    keys: tuple[list[tuple], list[tuple]]
-        評価の行と, 新しいデータの行の鍵
+    joint: pd.DataFrame
+        評価の行の後に新しいデータの行を並べた表 (全ての列が同じなら, 同じ
+        行とみなす)
 
     Raises
     ----------
@@ -351,34 +413,60 @@ def row_keys(
     labels = written_labels(previous, new, {}) if (
         previous.form == "class" and targets and rewriting_steps(previous)
     ) else {}
-    count = len(evaluation.frame)
-    parts = [
-        matched_names(evaluation.written(name), class_names(previous)).tolist()
-        + values.tolist() for name, values in labels.items()
-    ]
-    names = [name for name in names if name not in labels]
     joint = pd.DataFrame({
-        name: joint_column(evaluation, new, name) for name in names
+        name: pd.Series([
+            *matched_names(evaluation.written(name), class_names(previous)),
+            *labels[name]
+        ], dtype=object) if name in labels
+        else joint_column(evaluation, new, name) for name in names
     })
-    keys = list(zip(row_digests(joint, names), *parts))
 
-    return keys[:count], keys[count:]
+    return joint
+
+
+def added_digests(rows: EvaluationRows, names: list[str]) -> list[bytes]:
+    """
+    新しいデータの行ごとに, 足した列の値の指紋を返す関数
+
+    Parameters
+    ----------
+    rows: EvaluationRows
+        新しいデータ
+    names: list[str]
+        足した列の名前
+
+    Returns
+    ----------
+    digests: list[bytes]
+        指紋 (足した列が無ければ, 全て同じ)
+    """
+    if not names:
+        return [b""] * len(rows.frame)
+    frame = plain_rows(rows, names)
+    for name in names:
+        if rounded(rows.frame[name]).any() and name in rows.texts.columns:
+            frame[name] = rows.words(name)
+    digests = row_digests(frame, names)
+
+    return digests
 
 
 def match_rows(
-    first: list[tuple], second: list[tuple], added: list[bytes]
+    joint: pd.DataFrame, count: int, added: list[bytes], blurred: np.ndarray
 ) -> Matches:
     """
     評価の行ごとに, 新しいデータの同じ行を探す関数
 
     Parameters
     ----------
-    first: list[tuple]
-        評価の行の鍵
-    second: list[tuple]
-        新しいデータの行の鍵
+    joint: pd.DataFrame
+        joint_rows の表
+    count: int
+        評価の行の数
     added: list[bytes]
         新しいデータの行ごとの, 足した列の値の指紋
+    blurred: np.ndarray
+        新しいデータの行ごとの, 番号の下の桁が落ちているかもしれないか
 
     Returns
     ----------
@@ -386,13 +474,14 @@ def match_rows(
         同じ行の位置. 前からある列の中身が同じ行が 2 つ以上あっても, 足した
         列の値まで同じなら, どれを選んでも同じなので初めの行にする
     """
-    same: dict[tuple, list[int]] = {}
-    for place, key in enumerate(second):
+    keys = row_digests(joint, list(joint.columns))
+    same: dict[bytes, list[int]] = {}
+    for place, key in enumerate(keys[count:]):
         same.setdefault(key, []).append(place)
-    found = [same.get(key, []) for key in first]
+    found = [same.get(key, []) for key in keys[:count]]
     places = np.array([
-        rows[0] if len({added[row] for row in rows}) == 1 else -1
-        for rows in found
+        rows[0] if len({added[row] for row in rows}) == 1
+        and not blurred[rows].any() else -1 for rows in found
     ], dtype=np.int64)
     matches = Matches(places, found)
 
@@ -475,7 +564,7 @@ def left_out_rows(
         "learned": np.array([bool(learned[rows].any()) for rows in (
             np.array(places, dtype=np.int64) for places in matches.found
         )], dtype=bool),
-        "undecided": np.array([len(rows) > 1 for rows in matches.found],
+        "undecided": np.array([bool(rows) for rows in matches.found],
                               dtype=bool) & (matches.places < 0),
         "missing": np.array([not rows for rows in matches.found], dtype=bool)
     }
@@ -493,6 +582,116 @@ def left_out_rows(
         counted |= left_out[name]
 
     return left_out
+
+
+def differing_column(joint: pd.DataFrame, count: int) -> Optional[str]:
+    """
+    その列だけを除けば, 評価の行の半分以上が新しいデータに見つかる列を返す
+    関数
+
+    Parameters
+    ----------
+    joint: pd.DataFrame
+        joint_rows の表
+    count: int
+        評価の行の数
+
+    Returns
+    ----------
+    name: Optional[str]
+        最も多く見つかるようになる列. 1 つの列では決まらなければ None
+    """
+    # 列ごとの値に乱数を割り当てて足しておくと, 1 列を除いた和は引くだけで
+    # 求まる
+    rng = np.random.default_rng(0)
+    parts = {}
+    for name in joint.columns:
+        digests = row_digests(joint[[name]], [name])
+        codes, values = pd.factorize(np.array(digests, dtype=object))
+        parts[name] = rng.integers(
+            0, 2 ** 64, len(values), dtype=np.uint64
+        )[codes]
+    total = np.sum(list(parts.values()), axis=0, dtype=np.uint64)
+    found = {
+        name: int(np.isin((total - part)[:count], (total - part)[count:])
+                  .sum())
+        for name, part in parts.items()
+    }
+    best = max(found, key=lambda name: found[name])
+    name = str(best) if found[best] * 2 >= count else None
+
+    return name
+
+
+def few_reason(
+    left_out: dict[str, int], joint: pd.DataFrame, count: int
+) -> Optional[str]:
+    """
+    測れる行が半分より少ないときの, 理由と次にすることの文を作る関数
+
+    Parameters
+    ----------
+    left_out: dict[str, int]
+        理由ごとの, 外す評価の行の数
+    joint: pd.DataFrame
+        joint_rows の表
+    count: int
+        評価の行の数
+
+    Returns
+    ----------
+    reason: Optional[str]
+        文. 半分以上を測れれば None
+    """
+    kept = count - sum(left_out.values())
+    if kept * 2 >= count:
+        return None
+
+    # 学習に使った行のほかで半分より少なくなるなら, 学習し直しても測れない
+    cause = "learned"
+    if (kept + left_out["learned"]) * 2 < count:
+        cause = max(("missing", "undecided"), key=lambda name: left_out[name])
+    advice = ADVICE[cause]
+    if cause == "missing":
+        name = differing_column(joint, count)
+        advice = advice if name is None else OTHER_VALUES.format(name)
+    words = FEW_LEFT if kept else NONE_LEFT
+    reason = words.format(total=count, kept=kept, counts="、".join(
+        COUNTS[name].format(left_out[name]) for name in LEFT_OUT
+        if left_out[name]
+    ), advice=advice)
+
+    return reason
+
+
+def corrected_answers(
+    previous: Bundle, joint: pd.DataFrame, missing: np.ndarray
+) -> int:
+    """
+    見つからない評価の行のうち, 正解だけが新しいデータと違う行を数える関数
+
+    Parameters
+    ----------
+    previous: Bundle
+        前の問題の推論パッケージ
+    joint: pd.DataFrame
+        joint_rows の表
+    missing: np.ndarray
+        見つからない評価の行
+
+    Returns
+    ----------
+    count: int
+        正解を除いて比べると, 新しいデータに同じ行がある行の数
+    """
+    names = [name for name in joint.columns if name not in previous.targets]
+    if not missing.any() or not names or len(names) == len(joint.columns):
+        return 0
+    keys = row_digests(joint, names)
+    known = set(keys[len(missing):])
+    count = sum(keys[place] in known for place in np.flatnonzero(missing))
+
+    return count
 
 
 def widened_file(
@@ -525,13 +724,20 @@ def widened_file(
     Raises
     ----------
     NotSetAside
-        評価の CSV の文字コードや区切り文字で書けない場合
+        評価の CSV の区切り文字で書けない場合
     """
     rows = written_rows(path, table, options)
     source = table.data.source
     fixed = {**options, "encoding": source["encoding"], "sep": source["sep"]}
     names = list(cells.columns)
     values = cells.astype(object).where(cells.notna(), "").to_numpy()
+
+    # 足した列に元の文字コードで書けない文字があれば, 全体を UTF-8 にする
+    try:
+        "".join([*names, *values.ravel()]).encode(rows.encoding)
+    except UnicodeEncodeError:
+        rows = in_utf8(rows)
+        fixed["encoding"] = rows.encoding
     try:
         header = rows.header and with_added(rows, rows.header, names)
         records = [with_added(rows, rows.rows[place], line)
@@ -586,29 +792,30 @@ def check_values(
     })
     digests = row_digests(joint, names)
     if digests[:len(picked)] != digests[len(picked):]:
-        raise NotSetAside(CHANGED)
+        raise NotSetAside(CHANGED.format(NEW_MODEL))
 
 
 def check_inputs(
     bundle: Bundle, table: ReadTable, picked: np.ndarray, path: Path,
-    options: dict
+    options: dict, model: str
 ) -> None:
     """
-    新しいモデルが, 書いた評価の行を元のデータと同じ値で受け取ることを確か
-    める関数
+    モデルが, 書いた評価の行を元のデータと同じ値で受け取ることを確かめる関数
 
     Parameters
     ----------
     bundle: Bundle
-        新しいデータで学習した推論パッケージ
+        モデルの推論パッケージ
     table: ReadTable
-        新しいデータ
+        元のデータ (bundle で読んだもの)
     picked: np.ndarray
-        評価の行ごとの, 新しいデータの同じ行の位置
+        書いた評価の行ごとの, 元のデータの同じ行の位置
     path: Path
         書いた評価の CSV
     options: dict
         その読み込みの設定
+    model: str
+        モデルの呼び方 (理由の文に使う)
 
     Returns
     ----------
@@ -624,7 +831,7 @@ def check_inputs(
     try:
         again = read_table(bundle, path, merged)
     except NotSetAside as error:
-        raise NotSetAside(CHANGED) from error
+        raise NotSetAside(CHANGED.format(model)) from error
 
     # 読み込みの設定などで値が行の並びに依ると, 間の行を外すと違う値になる
     ready = table.ready[picked]
@@ -633,7 +840,50 @@ def check_inputs(
         for name, array in table.inputs.items()
     )
     if not same:
-        raise NotSetAside(CHANGED)
+        raise NotSetAside(CHANGED.format(model))
+
+
+def check_previous(
+    previous: Bundle, sources: Sequence[tuple[Path, dict, np.ndarray]],
+    path: Path, options: dict
+) -> None:
+    """
+    前のモデルが, 書いた評価の行を, 書く前と同じ値で受け取ることを確かめる
+    関数
+
+    前のモデルの値だけが変わると, 新しいモデルが実際より良く見える
+
+    Parameters
+    ----------
+    previous: Bundle
+        前の問題の推論パッケージ
+    sources: Sequence[tuple[Path, dict, np.ndarray]]
+        比べる元のデータの場所, 読み込みの設定, 書いた評価の行ごとの同じ行の
+        位置. 前のモデルで読める初めのものと比べる (間の問いで足した列を前の
+        モデルが使うなら, 元の評価の行は読めない)
+    path: Path
+        書いた評価の CSV
+    options: dict
+        その読み込みの設定
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    NotSetAside
+        モデルに渡す値が変わる場合
+    """
+    recorded = previous.dataset.info.get("source") or {}
+    for source, given, picked in sources:
+        merged = plain_options({**(recorded.get("options") or {}), **given})
+        try:
+            table = read_table(previous, source, merged)
+        except (NotSetAside, ValueError):
+            continue
+        check_inputs(previous, table, picked, path, options, PREVIOUS_MODEL)
+        return
 
 
 def same_values(first: np.ndarray, second: np.ndarray) -> bool:
@@ -686,7 +936,7 @@ def chosen_rows(
     names: list[str]
         足した列の名前
     result: dict
-        widen_evaluation の値 (left_out を書き込む)
+        widen_evaluation の値 (left_out と corrected を書き込む)
 
     Returns
     ----------
@@ -697,22 +947,30 @@ def chosen_rows(
     Raises
     ----------
     NotSetAside
-        前からある列が新しいデータに無い場合と, 残る行が無い場合
+        前からある列が新しいデータに無い場合と, 残る行が半分より少ない場合
     """
-    first, second = row_keys(previous, evaluation, table.rows,
-                             evaluation_options, options)
-    matches = match_rows(first, second, row_digests(
-        plain_rows(table.rows, names), names
-    ) if names else [b""] * len(second))
+    count, frame = len(evaluation.frame), table.rows.frame
+    joint = joint_rows(previous, evaluation, table.rows, evaluation_options,
+                       options)
+    # 書いてある文字が分からない表では, 桁の落ちた番号が誰のものか決められない
+    blurred = np.zeros(len(frame), dtype=bool)
+    for name in joint.columns:
+        if name not in table.rows.texts.columns:
+            blurred |= rounded(frame[name])
+    matches = match_rows(joint, count, added_digests(table.rows, names),
+                         blurred)
     codes = new_codes(previous, bundle, evaluation, table,
                       evaluation_options, options)
     left_out = left_out_rows(previous, evaluation, matches,
                              linked_rows(table.learned, codes))
     result["left_out"] = {name: int(rows.sum())
                           for name, rows in left_out.items()}
+    result["corrected"] = corrected_answers(previous, joint,
+                                            left_out["missing"])
+    reason = few_reason(result["left_out"], joint, count)
+    if reason is not None:
+        raise NotSetAside(reason)
     kept = np.flatnonzero(~np.any(list(left_out.values()), axis=0))
-    if not len(kept):
-        raise NotSetAside(NONE_LEFT)
 
     # 評価から外した行も, 新しいモデルの学習には渡さない
     held = np.zeros(len(table.order), dtype=bool)
@@ -829,6 +1087,7 @@ def write_wide(
     ValueError
         読めない場合
     """
+    given, given_options = path, options
     before = read_evaluation(evaluation, evaluation_options)
     result["total"] = len(before.order)
     if path.is_dir():
@@ -882,7 +1141,12 @@ def write_wide(
             directory / csv_names["rest"]
         )
     else:
-        check_inputs(bundle, table, places["evaluation"], wide, changed)
+        check_inputs(bundle, table, places["evaluation"], wide, changed,
+                     NEW_MODEL)
+    check_previous(previous, [
+        (evaluation, evaluation_options, kept),
+        (given, own_options(previous, given_options), places["evaluation"])
+    ], wide, changed)
     plain.unlink(missing_ok=True)
 
     return sides
@@ -935,9 +1199,12 @@ def widen_evaluation(
           からある列の中身が同じ行が 2 つ以上あり, 足した列の値が違うので
           決められない行), missing (同じ中身の行が新しいデータに無い行).
           まとまりで分けた推論パッケージでは, まとまりごと外す
+        - corrected: missing のうち, 正解だけが新しいデータと違う行の数
         - columns: 足した列の名前 (読み込みの設定で作る列も含む). 学習の前
           なら, 足した列が無くても評価の行と残りの行を書く
-        - reason: 書けない理由の文 (書けたら None)
+        - reason: 書けない理由の文 (書けたら None). 外した行が半分を超えた
+          ときも, 残った行が偏っているかもしれないので書かない. 外した行の
+          数は left_out で分かる
 
     Raises
     ----------
@@ -964,7 +1231,8 @@ def widen_evaluation(
         shutil.rmtree(writing)
     result: dict[str, Any] = {
         "evaluation": None, "rest": None, "total": 0,
-        "left_out": dict.fromkeys(LEFT_OUT, 0), "columns": [], "reason": None
+        "left_out": dict.fromkeys(LEFT_OUT, 0), "corrected": 0,
+        "columns": [], "reason": None
     }
     try:
         writing.mkdir(parents=True)
