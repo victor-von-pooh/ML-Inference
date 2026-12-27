@@ -56,7 +56,9 @@ from ml_inference.texts import (
 )
 from ml_inference.uplift import predict_uplift, uplift_of_bundle
 from ml_inference.weights import weight_licenses
-from ml_inference.written import as_words, file_texts, lost_words
+from ml_inference.written import (
+    as_words, file_texts, listed_names, lost_words
+)
 
 # 予測しなかった行の目印
 OK, SKIPPED = "ok", "skipped"
@@ -426,29 +428,98 @@ def load_source(
         data = read_arrays(path, bundle.dataset.info, options or {})
         return data
     merged = {**(recorded.get("options") or {}), **(options or {})}
+    try:
+        data = read_place(bundle, path, merged)
+    except ValueError:
+        # 新しいデータには, 正解の列も, 予測に使わない列も無いことがある. 文字の
+        # まま読む列を, 表にある列だけにして読み直す. 予測に使う列が足りないと
+        # きは, 前処理が伝えて止まる
+        if not merged.get("as_written"):
+            raise
+        data = read_place(bundle, path, {**merged, "as_written": None})
+        names = list(map(str, data.frame.columns))
+        written = written_names(merged["as_written"], names)
+        kept = [name for name in written if name in names]
+        if len(kept) == len(written):
+            raise
+        if kept:
+            data = read_place(bundle, path, {**merged, "as_written": kept})
+
+    return data
+
+
+def read_place(bundle: Bundle, path: Path, options: dict) -> Data:
+    """
+    ファイルかディレクトリを, 学習のときと同じ読み込みで読む関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    path: Path
+        ファイルかディレクトリ
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    data: Data
+        読み込んだデータ
+
+    Raises
+    ----------
+    ValueError
+        読めない場合
+    """
     # 画像のディレクトリは置いた表をラベルに使わない (学習のときの設定
     # には混ぜず, 読むときだけ足す. 読み込みの名前が無ければ判定で決める)
-    loader = chosen_loader(path, recorded.get("loader"), merged)
+    recorded = bundle.dataset.info.get("source") or {}
+    loader = chosen_loader(path, recorded.get("loader"), options)
     try:
         data = load_data(
             path, loader=loader,
-            **{**merged, **folder_options(path, loader)}
+            **{**options, **folder_options(path, loader)}
         )
     except Exception as first:
         try:
-            again = chosen_loader(path, None, merged)
+            again = chosen_loader(path, None, options)
             data = load_data(
                 path, loader=again,
-                **{**merged, **folder_options(path, again)}
+                **{**options, **folder_options(path, again)}
             )
         except Exception:
             raise ValueError(
                 f"{path.name} を読めません ({inner(first)})。"
             ) from first
-    if kind in TABLE_KINDS:
-        data = reread_table(path, data, recorded.get("columns"), merged)
+    if bundle.kind in TABLE_KINDS:
+        data = reread_table(path, data, recorded.get("columns"), options)
 
     return data
+
+
+def written_names(value: Any, names: list[str]) -> list[str]:
+    """
+    文字のまま読む列の設定 (as_written) を, 列の名前の並びにする関数
+
+    Parameters
+    ----------
+    value: Any
+        設定の値 (名前の並びか, 画面の欄に書いた文字)
+    names: list[str]
+        表の列の名前
+
+    Returns
+    ----------
+    written: list[str]
+        列の名前 (表に無い名前も残す)
+    """
+    # 欄に書いた文字は, 1 つの列の名前か, カンマで区切った名前
+    if isinstance(value, str) and value not in names:
+        written = [name.strip() for name in value.split(",")]
+    else:
+        written = listed_names(value)
+
+    return written
 
 
 def reread_table(

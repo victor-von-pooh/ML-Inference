@@ -58,8 +58,9 @@ GROUP_SPLITS = ("group", "stratified_group")
 # 他の行の値を使う前処理の手順. 行を抜き出すと, 前の行が別の行になる
 ROW_ORDER_OPS = ("lag", "lead", *SHAPE_OPS)
 
-# CSV に書き直した表でも使う読み込みの設定 (列の役割と, 条件から作る列)
-KEPT_OPTIONS = ("time_column", "text_column", "kind", "derive")
+# CSV に書き直した表でも使う読み込みの設定 (列の役割と, 文字のまま読む列と, 条
+# 件から作る列)
+KEPT_OPTIONS = ("time_column", "text_column", "kind", "as_written", "derive")
 
 # 取り分けた 2 つの側 (結果の辞書の鍵と, ファイルの名前の終わり)
 SIDES = ("evaluation", "rest")
