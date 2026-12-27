@@ -33,20 +33,26 @@ COLUMNS_KEY = "columns"
 READ_BYTES = 1 << 20
 
 
-def item_digest(array: np.ndarray) -> bytes:
+def item_digest(array: Any) -> bytes:
     """
     1 件ごとの前処理をかけた後の配列の指紋を返す関数
 
     Parameters
     ----------
-    array: np.ndarray
-        1 件の配列
+    array: Any
+        1 件の配列. 材料が 2 つ以上なら, 材料ごとの配列の組 (全ての材料が
+        同じ件だけを, 学習に使った件とみなすため. 材料の順には依らない)
 
     Returns
     ----------
     digest: bytes
         型, 形, バイト列の SHA-256 の先頭 16 バイト
     """
+    if isinstance(array, tuple):
+        parts = sorted(item_digest(part) for part in array)
+        digest = hashlib.sha256(b"".join(parts)).digest()[:DIGEST_BYTES]
+        return digest
+
     # 型と形も混ぜる (同じバイト列の別の形を取り違えないため)
     value = np.ascontiguousarray(array)
     hasher = hashlib.sha256()
@@ -56,6 +62,29 @@ def item_digest(array: np.ndarray) -> bytes:
     digest = hasher.digest()[:DIGEST_BYTES]
 
     return digest
+
+
+def material_rows(info: dict, sources: dict) -> Any:
+    """
+    指紋を取る 1 件ごとの配列の並びを返す関数
+
+    Parameters
+    ----------
+    info: dict
+        データセットの説明 (材料が 2 つ以上なら materials を持つ)
+    sources: dict
+        features, items と足した材料の配列
+
+    Returns
+    ----------
+    rows: Any
+        1 件ごとの配列 (材料が 2 つ以上なら, 1 件ごとの材料の組)
+    """
+    rows = sources["items"]
+    if info.get("materials"):
+        rows = list(zip(*sources.values()))
+
+    return rows
 
 
 def write_learned(dataset: Any, directory: Path) -> bool:
@@ -81,7 +110,8 @@ def write_learned(dataset: Any, directory: Path) -> bool:
         if not (splits.get(name) or {}).get("items"):
             continue
         x, _ = dataset.arrays(name)
-        digests = {item_digest(x[index]) for index in range(len(x))}
+        rows = list(zip(*x)) if isinstance(x, tuple) else x
+        digests = {item_digest(row) for row in rows}
         arrays[name] = np.array(
             sorted(digests), dtype=f"S{DIGEST_BYTES}"
         )

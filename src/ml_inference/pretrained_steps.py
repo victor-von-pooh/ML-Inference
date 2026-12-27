@@ -33,9 +33,10 @@ def model_steps(recipe: dict) -> list[dict]:
         今は pretrained_tokenizer, pretrained_feature_extractor,
         pretrained_image_processor)
     """
-    # 当てはめた状態にモデルの名前を残した手順
+    # 当てはめた状態にモデルの名前を残した手順 (足した材料の手順も)
     steps = [
-        step for step in recipe.get("item_steps") or []
+        step for part in (recipe, *(recipe.get("materials") or []))
+        for step in part.get("item_steps") or []
         if isinstance(step, dict) and isinstance(step.get("state"), dict)
         and "model" in step["state"]
     ]

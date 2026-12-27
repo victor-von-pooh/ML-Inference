@@ -234,7 +234,7 @@ def advance(
     """
     # 過去の値を使わない推論パッケージは 1 回の予測
     shaped = data is not None and bool(data.source.get(SHAPED))
-    table = predict(bundle, rows_source(data, frame), None, batch_size,
+    table = predict(bundle, rows_source(bundle, data, frame), None, batch_size,
                     device)
     marks = copied_marks(bundle.dataset, frame, shaped)
     step = np.full(len(frame), np.nan)
@@ -262,7 +262,7 @@ def advance(
         frame.loc[fill, target] = values[fill].to_numpy()
         step[fill] = number
         copied[fill] = marks[fill]
-        table = predict(bundle, rows_source(data, frame), None,
+        table = predict(bundle, rows_source(bundle, data, frame), None,
                         batch_size, device)
         marks = copied_marks(bundle.dataset, frame, shaped)
 

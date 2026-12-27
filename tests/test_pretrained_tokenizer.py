@@ -280,6 +280,86 @@ def test_tokenizer_bundle(
         load_bundle(path)
 
 
+def test_tokenizer_beside_photo(tmp_path: Path, fake_hub: list) -> None:
+    """
+    写真に既製のモデルの tokenizer の文を足した推論パッケージが, 足した文の
+    行を input_ids と attention_mask に分けて渡し, 手で通した確率と一致する
+    ことを確認する関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    fake_hub: list
+        偽の読み込みの呼び出しの記録
+
+    Returns
+    ----------
+    None
+    """
+    # 写真のフォルダと, 文と分類の表
+    image = pytest.importorskip("PIL.Image")
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    names = [f"{index:02d}.png" for index in range(len(TEXTS))]
+    rng = np.random.default_rng(0)
+    for name in names:
+        pixels = rng.integers(0, 255, size=(4, 4, 3), dtype=np.uint8)
+        image.fromarray(pixels).save(folder / name)
+    pd.DataFrame({
+        "file_name": names, "comment": TEXTS, "mood": LABELS
+    }).to_csv(folder / "metadata.csv", index=False)
+    recipe = {
+        "target": "mood", "task": "classification", "steps": [],
+        "item_steps": [{"op": "normalize"}],
+        "split": {"method": "random", "valid": 0.25, "test": 0.0, "seed": 0},
+        "materials": [{
+            "name": "text", "kind": "text", "column": "comment",
+            "item_steps": [{"op": "pretrained_tokenizer",
+                            "model": "org/bert", "length": 6}],
+        }],
+    }
+    dataset = tmp_path / "dataset"
+    export_dataset(load_data(folder, loader="image_folder"), recipe, dataset)
+
+    # 文の 2 つの入力に写真をつなぐ定義
+    spec = two_input_spec(6, len(VOCAB))
+    spec["inputs"]["x"] = {"shape": [2, 3, 4, 4]}
+    spec["nodes"] |= {
+        "flat": {"unit": "nn.Flatten", "inputs": "x"},
+        "join": {"unit": "op.Concat", "params": {"dim": 1},
+                 "inputs": {"xs": ["sum", "flat"]}},
+        "head": {"unit": "nn.Linear", "inputs": "join",
+                 "params": {"in_features": 52, "out_features": 2}},
+    }
+    path = tmp_path / "bundle"
+    make_bundle(path, spec, dataset, save_weights(spec, tmp_path / "w.pt"))
+    info = yaml.safe_load((path / "inference.yaml").read_text("utf-8"))
+    used = {"model": "org/bert", "revision": "a" * 40}
+    assert info["inputs"] == {
+        "input_ids": {"source": "items", "material": "text", "row": 0,
+                      "tokenizer": used},
+        "attention_mask": {"source": "items", "material": "text", "row": 1},
+        "x": {"source": "items"},
+    }
+    assert any("org/bert" in note for note in info["notes"])
+
+    # 分割ごとの確率 (予測の表とは件の順が違うので, 並べ替えて比べる)
+    bundle = load_bundle(path)
+    result = predict(bundle, folder)
+    written = load_dataset(dataset)
+    place = bundle.classes.index("pos")
+    for split in ("train", "valid"):
+        x, text = written.tensors(split)[0]
+        with torch.no_grad():
+            output = bundle.model()(
+                input_ids=text[:, 0], attention_mask=text[:, 1], x=x
+            )
+        inside = np.sort(output.softmax(dim=1)[:, place].numpy())
+        outside = np.sort(result.loc[result["learned"] == split, "p:pos"])
+        assert len(inside) and np.allclose(inside, outside, atol=1e-6)
+
+
 def test_tokenizer_bundle_needs_input_names(
     tmp_path: Path, fake_hub: list
 ) -> None:

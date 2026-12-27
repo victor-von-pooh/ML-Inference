@@ -23,8 +23,8 @@ from ml_inference.items import (
     captured, match_channels, prepare_item, restore_size, work_directory
 )
 from ml_inference.learned import (
-    learned_files, learned_rows, learned_splits, original_inputs,
-    read_learned, read_learned_columns
+    learned_files, learned_rows, learned_splits, material_rows,
+    original_inputs, read_learned, read_learned_columns
 )
 from ml_inference.procedures import (
     fixed_start, get_procedure, make_generator, run_procedure, start_noise
@@ -560,7 +560,7 @@ def shaped_source(bundle: Bundle, data: Data) -> Data:
 
 
 def rows_source(
-    data: Optional[Data], frame: pd.DataFrame
+    bundle: Bundle, data: Optional[Data], frame: pd.DataFrame
 ) -> Union[Data, pd.DataFrame]:
     """
     read_source で読んだデータの行から作り直した表を, predict に渡す形に
@@ -568,6 +568,8 @@ def rows_source(
 
     Parameters
     ----------
+    bundle: Bundle
+        推論パッケージ
     data: Optional[Data]
         read_source で読んだデータ
     frame: pd.DataFrame
@@ -576,11 +578,14 @@ def rows_source(
     Returns
     ----------
     source: Union[Data, pd.DataFrame]
-        整えた表なら整えた記録付きの Data (整え直さないように). 他は表の
-        まま
+        整えた表なら整えた記録付きの Data (整え直さないように), 写真を足した
+        推論パッケージなら読んだ場所の記録付きの Data (写真の場所の起点).
+        他は表のまま
     """
-    # 整えた記録を引き継ぐ
-    if data is None or not data.source.get(SHAPED):
+    # 整えた記録と, 足した写真の場所の起点を引き継ぐ
+    photos = any(item["kind"] == "image"
+                 for item in bundle.added_materials.values())
+    if data is None or not (data.source.get(SHAPED) or photos):
         return frame
     source = replace(data, frame=frame.reset_index(drop=True))
 
@@ -717,7 +722,7 @@ def require_split_bundle(bundle: Bundle) -> None:
         bundle.from_rank or bundle.from_search or bundle.from_group
         or bundle.from_anomaly or bundle.from_uplift or bundle.from_price
         or bundle.from_demand or bundle.from_items or bundle.from_ready
-        or bundle.from_noise
+        or bundle.from_noise or bool(bundle.dataset.info.get("materials"))
     )
     if special or bundle.kind not in TABLE_KINDS:
         raise ValueError(
@@ -1146,7 +1151,9 @@ def transform_rows(
     return result, failed
 
 
-def trained_shape(bundle: Bundle) -> Optional[tuple]:
+def trained_shape(
+    bundle: Bundle, material: Optional[str] = None
+) -> Optional[tuple]:
     """
     学習のデータセットの 1 件の中身の形を返す関数
 
@@ -1154,6 +1161,8 @@ def trained_shape(bundle: Bundle) -> Optional[tuple]:
     ----------
     bundle: Bundle
         推論の推論パッケージ
+    material: Optional[str] = None
+        足した材料の名前 (省略すると先頭の材料)
 
     Returns
     ----------
@@ -1161,12 +1170,16 @@ def trained_shape(bundle: Bundle) -> Optional[tuple]:
         1 件の形 (件のある分割の説明に形が無ければ None)
     """
     # 件のある最初の分割の形から件数を除いたもの
-    splits = bundle.dataset.info.get("splits") or {}
+    splits = [
+        split for split in (bundle.dataset.info.get("splits") or {}).values()
+        if isinstance(split, dict) and split.get("rows")
+    ]
+    if material is not None:
+        splits = [(split.get("materials") or {}).get(material) or {}
+                  for split in splits]
     shape = next((
         tuple(int(v) for v in split["shape"][1:])
-        for split in splits.values()
-        if isinstance(split, dict) and split.get("rows")
-        and split.get("shape")
+        for split in splits if split.get("shape")
     ), None)
 
     return shape
@@ -1288,6 +1301,70 @@ def items_of(
     return items, reasons
 
 
+def material_of(
+    bundle: Bundle, data: Data, material: dict
+) -> tuple[Optional[np.ndarray], list[str]]:
+    """
+    足した材料を 1 件ずつ読んで中身の手順をかけ, 行ごとの問題を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    data: Data
+        読み込んだデータ (材料の列を持つ)
+    material: dict
+        データセットの説明の材料 (name, kind, column)
+
+    Returns
+    ----------
+    values: Optional[np.ndarray]
+        (件数, ...) の配列 (読めなかった行は 0. 1 件も読めなければ None)
+    reasons: list[str]
+        行ごとの予測できない理由 (予測できる行は空の文字)
+
+    Raises
+    ----------
+    ValueError
+        材料の列がデータに無い場合
+    """
+    name, column = material["name"], material["column"]
+    if column not in data.frame.columns:
+        raise ValueError(
+            f"このモデルは「{column}」の列も使います。データに「{column}」の列を"
+            "足してください。"
+        )
+    arrays: list = []
+    reasons = []
+    shape = trained_shape(bundle, name)
+    for value in data.frame[column]:
+        try:
+            if material["kind"] == "text" and (
+                pd.isna(value) or not str(value).strip()
+            ):
+                raise ValueError("文が空です。")
+            array = bundle.dataset.transform_material(
+                name, value, data.source
+            )
+            if shape is not None and array.shape != shape:
+                raise ValueError(
+                    f"形が {array.shape} で、学習の {shape} と違います。"
+                )
+        except Exception as error:
+            arrays.append(None)
+            reasons.append(f"「{column}」を読めません ({inner(error)})。")
+            continue
+        arrays.append(array)
+        reasons.append("")
+    first = next((a for a in arrays if a is not None), None)
+    if first is None:
+        return None, reasons
+    values = np.stack([np.zeros_like(first) if a is None else a
+                       for a in arrays])
+
+    return values, reasons
+
+
 def shape_inputs(
     bundle: Bundle, sources: dict, count: Optional[int] = None
 ) -> list:
@@ -1327,17 +1404,20 @@ def shape_inputs(
                 bundle, item, sources, count, procedure
             ))
             continue
-        if item["source"] not in sources:
+        if (item.get("material") or item["source"]) not in sources:
             raise ValueError(
                 f"入力 {name} の {item['source']} が {bundle.kind} のデータに"
                 "ありません。"
             )
-        array = np.asarray(sources[item["source"]])
+        # 足した材料を受ける入力は, その材料の配列
+        material = bundle.added_materials.get(item.get("material"))
+        array = np.asarray(sources[item.get("material") or item["source"]])
         if item.get("row") is not None:
             # 1 件の配列の行 (既製のモデルの tokenizer の文の input_ids と
             # attention_mask)
             array = array[:, item["row"]]
-        integer = item["source"] == "items" and bundle.kind == "text"
+        kind = bundle.kind if material is None else material["kind"]
+        integer = item["source"] == "items" and kind == "text"
         tensor = torch.from_numpy(
             np.array(array, dtype=np.int64 if integer else np.float32)
         )
@@ -2425,7 +2505,8 @@ def read_inputs(
     count = len(data.frame)
     sources: dict = {}
     reasons = [""] * count
-    plan = {item["source"] for item in bundle.input_plan().values()}
+    plan = {item["source"] for item in bundle.input_plan().values()
+            if item.get("material") is None}
     if bundle.state_start == "items":
         # 続きを書く手順の始まりは渡した番号の並び
         plan.add("items")
@@ -2438,6 +2519,11 @@ def read_inputs(
         known = read_learned(bundle.dataset.path)
         if compared is not None and known is not None:
             learned = learned_rows(known, data.frame, compared)
+    for material in bundle.added_materials.values():
+        values, found = material_of(bundle, data, material)
+        if values is not None:
+            sources[material["name"]] = values
+        reasons = [a or b for a, b in zip(reasons, found)]
     if "items" in plan:
         items, found = items_of(bundle, data)
         if items is not None:
@@ -2447,7 +2533,8 @@ def read_inputs(
         known = read_learned(bundle.dataset.path)
         if known is not None:
             learned = [""] * count if items is None else learned_splits(
-                known, items, found
+                known, material_rows(bundle.dataset.info, sources),
+                reasons if bundle.dataset.info.get("materials") else found
             )
 
     return sources, reasons, learned
@@ -3160,7 +3247,9 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         予測できるか, 実験の記録との比べ (check), 予測誤差の記録の要約
         (uncertainty), 確率の補正の前と後のずれ (calibrate. 補正して
         いなければ None), 注意 (notes), 既製の重みのライセンス
-        (licenses). 種類ごとの欄 (items, ready, rank, group, anomaly,
+        (licenses). 材料を 2 つ以上持つデータセットの推論パッケージだけ, 推論
+        するデータに要る材料 (materials. 名前, 種類, 列) も入る.
+        種類ごとの欄 (items, ready, rank, group, anomaly,
         uplift, price, demand, search) は, その種類の推論パッケージで
         なければ None. ready には, 重みのファイルを置く場所
         (weights_file) とそこにあるか (weights_cached) も入る
@@ -3242,6 +3331,11 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         "demand": demand_of_bundle(bundle),
         "search": search_of_bundle(bundle),
     }
+    # 推論するデータに要る材料 (材料が 1 つの推論パッケージには足さない)
+    if dataset.get("materials"):
+        description["materials"] = [
+            dict(item) for item in dataset["materials"]
+        ]
 
     return description
 
