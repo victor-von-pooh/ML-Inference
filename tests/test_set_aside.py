@@ -2367,7 +2367,14 @@ def test_changed_reading_is_refused(
         )
         assert (result["evaluation"] is None) == refused
 
-    # 列の値を見比べて見つからなくても, 予測に使う値で見つける
+    # 列の値を見比べて見つからなくても, 予測に使う値で見つける (型を変える手順
+    # の後に覚えた値からは, 元の列が文字だったかが分からない)
+    bundle = bundle_from(tmp_path, "cast", source, {
+        "target": "y", "task": "regression", "steps": [
+            {"op": "cast", "columns": ["kind"], "to": "str"},
+            {"op": "label_encode", "columns": ["kind"]}, *dropping("id")
+        ]
+    }, [[0.0, 2.0]])
     monkeypatch.setattr(set_aside, "changed_words", lambda *given: [])
     result = set_aside_rows(bundle, source, tmp_path / "again")
     assert "違う値として読まれる列がある" in result["reason"]

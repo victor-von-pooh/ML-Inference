@@ -13,9 +13,8 @@ import pandas as pd
 from ml_eda import STEPS
 
 from ml_inference.class_labels import number_name
-from ml_inference.decision import group_key
-from ml_inference.evaluation import is_number
 from ml_inference.truth import is_blank
+from ml_inference.written import group_key, is_number
 
 # 重複した行を落とす手順
 DEDUPLICATE = "drop_duplicates"
@@ -64,6 +63,31 @@ def key_codes(keys: Sequence[Any]) -> np.ndarray:
     codes = pd.factorize(values, use_na_sentinel=False)[0]
 
     return codes
+
+
+def near_rows(marks: np.ndarray, codes: list[np.ndarray]) -> np.ndarray:
+    """
+    印の付いた行と, どれかの番号が同じ行を返す関数
+
+    linked_rows と違い, 番号が同じ行の先まではたどらない
+
+    Parameters
+    ----------
+    marks: np.ndarray
+        行ごとの真偽値
+    codes: list[np.ndarray]
+        決まりごとの, 行の番号
+
+    Returns
+    ----------
+    near: np.ndarray
+        行ごとの真偽値 (番号が無ければ全て偽)
+    """
+    near = np.zeros(len(marks), dtype=bool)
+    for numbers in codes:
+        near |= (np.bincount(numbers, weights=marks) > 0)[numbers]
+
+    return near
 
 
 def loose_codes(frame: pd.DataFrame, names: Sequence[str]) -> np.ndarray:

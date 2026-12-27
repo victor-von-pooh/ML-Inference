@@ -78,6 +78,7 @@ if TYPE_CHECKING:
     from ml_inference.units import UnregisteredUnitError, register_units
     from ml_inference.uplift import make_uplift_bundle
     from ml_inference.weights import weight_licenses
+    from ml_inference.widen import widen_evaluation
 
 # 公開の名前と, その名前を持つモジュール. 読むのは初めて使うとき
 # (名前の表 (ml_inference.names) だけを使う画面のアプリが, PyTorch を
@@ -193,7 +194,8 @@ SOURCES = {
     "UnregisteredUnitError": "ml_inference.units",
     "register_units": "ml_inference.units",
     "make_uplift_bundle": "ml_inference.uplift",
-    "weight_licenses": "ml_inference.weights"
+    "weight_licenses": "ml_inference.weights",
+    "widen_evaluation": "ml_inference.widen"
 }
 
 try:
@@ -312,6 +314,7 @@ __all__ = [
     "unused_columns",
     "value_rivals",
     "weight_licenses",
+    "widen_evaluation",
     "write_result",
 ]
 

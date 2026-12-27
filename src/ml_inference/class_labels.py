@@ -13,9 +13,9 @@ import pandas as pd
 from ml_eda import STEPS
 
 from ml_inference.bundle import Bundle
-from ml_inference.decision import group_key
-from ml_inference.evaluation import is_number, zero_led
+from ml_inference.evaluation import zero_led
 from ml_inference.truth import is_blank
+from ml_inference.written import group_key, is_number
 
 # 数の目盛りを変える手順 (当てはめた値から元の数に戻せる)
 SCALE_STEPS = ("standardize", "minmax", "log")

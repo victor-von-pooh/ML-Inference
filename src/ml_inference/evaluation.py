@@ -10,7 +10,6 @@
 import hashlib
 import json
 import re
-import tempfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional, Sequence, Union
@@ -19,7 +18,6 @@ import numpy as np
 import pandas as pd
 from ml_eda import Data, load_data, readable_as_datetime, row_digests
 
-from ml_inference.decision import group_key
 from ml_inference.learned import file_digest
 from ml_inference.predict import (
     TABLE_KINDS, chosen_loader, is_split, table_loader
@@ -27,6 +25,9 @@ from ml_inference.predict import (
 from ml_inference.ready import folder_options
 from ml_inference.sentences import inner
 from ml_inference.truth import is_blank
+from ml_inference.written import (
+    derived_names, group_key, is_number, read_times, written_texts
+)
 
 # 並びや列の役割だけを決める読み込みの設定 (行の並びを変えるか, 列を足す
 # ので, ファイルの順のまま読むときは使わない)
@@ -41,6 +42,10 @@ ZERO_LED = re.compile(r"\s*[+-]?0\d")
 # 年から書いた日付. 時刻だけの文字 (10:30) は読んだ日の日付が付き, 番号
 # (1-2-3) も日付に読めるので, 値の書き方をそろえる列はこの形だけにする
 YEAR_FIRST = re.compile(r"\s*\d{4}\s*[-/年]\s*\d")
+
+# 小数で 1 ずつ数えられる整数の上限. これより大きい番号は, 小数で読まれると下の
+# 桁が落ち, 別の番号と同じ値になる
+LARGEST = 2 ** 53
 
 
 def zero_led(value: Any) -> bool:
@@ -60,27 +65,6 @@ def zero_led(value: Any) -> bool:
     led = isinstance(value, str) and ZERO_LED.match(value) is not None
 
     return led
-
-
-def is_number(column: pd.Series) -> bool:
-    """
-    数の型の列か (真偽値は含まない) を返す関数
-
-    Parameters
-    ----------
-    column: pd.Series
-        列
-
-    Returns
-    ----------
-    number: bool
-        整数か小数の型か
-    """
-    number = pd.api.types.is_numeric_dtype(column) and not (
-        pd.api.types.is_bool_dtype(column)
-    )
-
-    return number
 
 
 @dataclass
@@ -218,66 +202,6 @@ def exact_numbers(column: pd.Series, text: Optional[pd.Series]) -> pd.Series:
     return exact
 
 
-def through_loader(frame: pd.DataFrame, options: dict) -> Data:
-    """
-    メモリーの表を, ML-EDA の読み込みに通す関数
-
-    日時や桁区切りの数に変える関数は ML-EDA の公開の名前に無い. 決まりを
-    写すとずれるので, 表を一時のファイルに書いて読み込みに変えてもらう
-
-    Parameters
-    ----------
-    frame: pd.DataFrame
-        表
-    options: dict
-        読み込みの設定
-
-    Returns
-    ----------
-    data: Data
-        読んだデータ (時系列は時刻の順に並ぶ)
-    """
-    # 型の混ざった列は parquet に書けないので文字にする
-    plain = pd.DataFrame({
-        name: column.astype(object).where(column.isna(), column.astype(str))
-        if pd.api.types.is_object_dtype(column) else column
-        for name, column in frame.items()
-    })
-    with tempfile.TemporaryDirectory() as work:
-        place = Path(work) / "table.parquet"
-        plain.to_parquet(place)
-        data = load_data(place, loader="parquet", **options)
-
-    return data
-
-
-def read_times(column: pd.Series) -> pd.Series:
-    """
-    列の値を, ML-EDA の読み込みと同じ決まりで日時にする関数
-
-    Parameters
-    ----------
-    column: pd.Series
-        列 (行の名前は 0 からの位置)
-
-    Returns
-    ----------
-    times: pd.Series
-        日時 (行の並びは column と同じ. 日時として読めない値は欠損)
-    """
-    if pd.api.types.is_datetime64_any_dtype(column):
-        return column
-
-    # 読み込みは時刻の順に並べ替えるので, 元の位置も一緒に渡して戻す
-    data = through_loader(
-        pd.DataFrame({"time": column, "place": np.arange(len(column))}),
-        {"time_column": "time"}
-    )
-    times = data.frame.sort_values("place")["time"].reset_index(drop=True)
-
-    return times
-
-
 def is_dated(column: pd.Series) -> bool:
     """
     日時の列か, 日時として読める文字の列かを返す関数
@@ -391,6 +315,52 @@ def plain_rows(rows: EvaluationRows, names: Sequence[str]) -> pd.DataFrame:
     })
 
     return plain
+
+
+def rounded(column: pd.Series) -> np.ndarray:
+    """
+    小数で読まれて, 下の桁が落ちたかもしれない値の行を返す関数
+
+    Parameters
+    ----------
+    column: pd.Series
+        読んだ列
+
+    Returns
+    ----------
+    marks: np.ndarray
+        行ごとの真偽値 (小数の列でなければ全て偽)
+    """
+    if not pd.api.types.is_float_dtype(column):
+        return np.zeros(len(column), dtype=bool)
+    marks = column.abs().ge(LARGEST).fillna(False).to_numpy(dtype=bool)
+
+    return marks
+
+
+def exact_rows(rows: EvaluationRows, names: Sequence[str]) -> pd.DataFrame:
+    """
+    同じ行かを比べるために, 選んだ列の値の書き方をそろえた表を返す関数
+
+    Parameters
+    ----------
+    rows: EvaluationRows
+        評価のデータ
+    names: Sequence[str]
+        列の名前
+
+    Returns
+    ----------
+    exact: pd.DataFrame
+        plain_rows の表. 桁が落ちた番号のある列は, 書かれている文字にする (文字
+        が分からなければ, 数のまま)
+    """
+    exact = plain_rows(rows, names)
+    for name in names:
+        if name in rows.texts.columns and rounded(rows.frame[name]).any():
+            exact[name] = rows.words(name)
+
+    return exact
 
 
 def rows_version(rows: EvaluationRows, made: Sequence[Any] = ()) -> str:
@@ -528,101 +498,6 @@ def table_data(
     data = replace(data, frame=named_frame(data.frame))
 
     return data
-
-
-def written_texts(path: Path, data: Data, options: dict) -> pd.DataFrame:
-    """
-    CSV に書かれている文字を, table_data と同じ行と列の名前で読む関数
-
-    Parameters
-    ----------
-    path: Path
-        表のファイル
-    data: Data
-        table_data で読んだデータ
-    options: dict
-        評価のデータの読み込みの設定
-
-    Returns
-    ----------
-    texts: pd.DataFrame
-        文字の表 (CSV でないか, 行の数か列の数が合わなければ空の表. 条件から
-        作る列は無い)
-    """
-    # 読み込みが決めた区切り文字と文字コードで, 同じ行から読む
-    sep = data.source.get("sep")
-    if data.source.get("loader") != "csv" or sep is None:
-        return pd.DataFrame()
-    first, start = options.get("header_row"), options.get("data_start")
-    shaped = any(options.get(name) is not None for name in (
-        "header_row", "data_start", "columns", "names"
-    ))
-    try:
-        if shaped:
-            skipped = int(start) if start is not None else (
-                0 if first is None else int(first) + 1
-            )
-            place = {"header": None, "skiprows": skipped}
-        else:
-            place = {"header": options.get("header", "infer")}
-        texts = pd.read_csv(
-            path, sep=r"\s+" if sep == " " else sep, dtype=str,
-            encoding=data.source.get("encoding"),
-            engine="python" if sep == " " else "c", **place
-        )
-        if shaped and options.get("columns") is not None:
-            texts = texts.iloc[:, [int(at) for at in options["columns"]]]
-    except (IndexError, TypeError, ValueError):
-        return pd.DataFrame()
-
-    # 条件から作る列は, ファイルの列の後ろに並ぶ
-    count = len(data.frame.columns) - len(derived_names(options))
-    if texts.shape != (len(data.frame), count):
-        return pd.DataFrame()
-    texts.columns = data.frame.columns[:count]
-
-    return texts
-
-
-def derived_specs(options: dict) -> list[dict]:
-    """
-    読み込みの設定のうち, 条件から列を作る設定を並びにして返す関数
-
-    Parameters
-    ----------
-    options: dict
-        読み込みの設定
-
-    Returns
-    ----------
-    specs: list[dict]
-        derive の列ごとの設定 (無ければ空)
-    """
-    derive = options.get("derive") or []
-    specs = [spec for spec in (
-        [derive] if isinstance(derive, dict) else derive
-    ) if isinstance(spec, dict)]
-
-    return specs
-
-
-def derived_names(options: dict) -> list[str]:
-    """
-    読み込みの設定で作る列の名前を返す関数
-
-    Parameters
-    ----------
-    options: dict
-        読み込みの設定
-
-    Returns
-    ----------
-    names: list[str]
-        derive の列の名前
-    """
-    names = [str(spec.get("name")) for spec in derived_specs(options)]
-
-    return names
 
 
 def table_rows(

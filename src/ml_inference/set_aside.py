@@ -26,8 +26,7 @@ from ml_inference.csv_rows import (
     CsvRows, added_options, joined, read_rows, with_cell
 )
 from ml_inference.evaluation import (
-    EvaluationRows, derived_names, derived_specs, is_number, named_frame,
-    plain_rows, table_rows
+    EvaluationRows, exact_rows, named_frame, plain_rows, table_rows
 )
 from ml_inference.learned import (
     item_digest, read_learned, read_learned_columns
@@ -39,10 +38,13 @@ from ml_inference.measure import (
 from ml_inference.predict import TABLE_KINDS, load_source, read_inputs
 from ml_inference.row_links import (
     DEDUPLICATE, deduplicated_codes, key_codes, linked_rows, loose_codes,
-    loose_key, repeated_rows
+    loose_key, near_rows, repeated_rows
 )
 from ml_inference.shaped import SHAPE_OPS
 from ml_inference.truth import INPUT_MARK, is_blank
+from ml_inference.written import (
+    as_words, derived_names, derived_specs, is_number
+)
 
 # 表の 1 つのファイルを読む読み込みの名前
 TABLE_FILES = ("csv", "json", "parquet", "excel", "npy")
@@ -279,9 +281,12 @@ def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
     data, places = timed_source(
         bundle, data, row_places(data, rows), options
     )
+    texts = rows.texts.reindex(places).reset_index(drop=True)
 
     # 学習に使った行 (照らす関数は, 予測の表の学習に使った分割の列を見る)
-    inputs, reasons, splits = read_inputs(bundle, data)
+    inputs, reasons, splits = read_inputs(
+        bundle, as_words(bundle, data, texts)
+    )
     if splits is None:
         absent = [name for name in (
             read_learned_columns(bundle.dataset.path) or []
@@ -295,8 +300,7 @@ def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
     seen = {f"learned{INPUT_MARK}": "", "learned": splits}
     recorded = bundle.dataset.info.get("source") or {}
     marks, sure, missing = learned_marks(
-        bundle, data, pd.DataFrame(seen),
-        rows.texts.reindex(places).reset_index(drop=True),
+        bundle, data, pd.DataFrame(seen), texts,
         data.source["loader"] == recorded.get("loader")
     )
     if "items" in inputs:
@@ -316,6 +320,26 @@ def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
     )
 
     return table
+
+
+def uses_other_rows(bundle: Bundle) -> bool:
+    """
+    前後の行の値も使って予測する推論パッケージかを返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+
+    Returns
+    ----------
+    found: bool
+        行を抜き出すと予測が変わりうるか
+    """
+    found = any(spec["op"] in ROW_ORDER_OPS
+                for spec in bundle.dataset.recipe.get("steps", []))
+
+    return found
 
 
 def check_bundle(bundle: Bundle, path: Path) -> None:
@@ -349,7 +373,7 @@ def check_bundle(bundle: Bundle, path: Path) -> None:
     recipe = bundle.dataset.recipe
     if (recipe.get("split") or {}).get("method") in TIME_SPLITS:
         raise NotSetAside(TIME_ORDER)
-    if any(spec["op"] in ROW_ORDER_OPS for spec in recipe.get("steps", [])):
+    if uses_other_rows(bundle):
         raise NotSetAside(OTHER_ROWS)
 
 
@@ -592,7 +616,7 @@ def same_rows(
     # 日付, 数, 文字の書き方をそろえると同じ行
     rows = table.rows
     names = content_columns(bundle, rows, options)
-    codes = [loose_codes(plain_rows(rows, names), names)]
+    codes = [loose_codes(exact_rows(rows, names), names)]
 
     # 文は, 書き方の違いと, 前処理をかけると同じになる文も同じとみなす
     if table.data.kind == "text":
@@ -607,7 +631,7 @@ def same_rows(
     # の違いは同じまとまりとみなす. 空の値は 1 つのまとまり
     column = group_name(bundle)
     if column is not None:
-        codes.append(loose_codes(plain_rows(rows, [column]), [column]))
+        codes.append(loose_codes(exact_rows(rows, [column]), [column]))
 
     return codes
 
@@ -707,9 +731,7 @@ def side_places(
     # ない. 次のモデルがその手順を外すと, 評価の会員の行で学習してしまう.
     # 評価の行を選んだ後に外すのは, 選ぶときにつなぐと, 落ちた行のまとまりが
     # 学習に使われているだけで, 測れる行まで評価から外れるため
-    near = np.zeros(len(held), dtype=bool)
-    for numbers in wide:
-        near |= (np.bincount(numbers, weights=held & counted) > 0)[numbers]
+    near = near_rows(held & counted, wide)
     places = {"evaluation": np.flatnonzero(held & ~spare),
               "rest": np.flatnonzero(~held & ~near)}
 
@@ -778,6 +800,44 @@ def as_csv(
     return written, changed
 
 
+def written_rows(path: Path, table: ReadTable, options: dict) -> CsvRows:
+    """
+    読んだ表と同じ CSV の行を, 書いてある文字のまま読む関数
+
+    Parameters
+    ----------
+    path: Path
+        CSV
+    table: ReadTable
+        読んだ表
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    rows: CsvRows
+        表と同じ数で, 同じ順の行
+
+    Raises
+    ----------
+    NotSetAside
+        行を書いてある文字のまま取り出せない場合
+    """
+    source = table.data.source
+    count = len(table.rows.frame.columns) - len(derived_names(options))
+    try:
+        rows = read_rows(path.read_bytes(), source["encoding"],
+                         source["sep"], options)
+        if table.rows.texts.empty or len(rows.rows) != len(table.order) or (
+            options.get("columns") is None and rows.width != count
+        ):
+            raise ValueError("読んだ表と行か列の数が違います。")
+    except (csv.Error, TypeError, ValueError) as error:
+        raise NotSetAside(NOT_PLAIN) from error
+
+    return rows
+
+
 def side_files(
     path: Path, table: ReadTable, options: dict,
     places: dict[str, np.ndarray], labels: dict[str, np.ndarray]
@@ -814,13 +874,8 @@ def side_files(
     fixed = {**options, "encoding": source["encoding"], "sep": source["sep"]}
     made = derived_names(options)
     names = [name for name in table.rows.frame.columns if name not in made]
+    rows = written_rows(path, table, options)
     try:
-        rows = read_rows(path.read_bytes(), source["encoding"],
-                         source["sep"], options)
-        if table.rows.texts.empty or len(rows.rows) != len(table.order) or (
-            options.get("columns") is None and rows.width != len(names)
-        ):
-            raise ValueError("読んだ表と行か列の数が違います。")
         evaluation, changed = labeled_file(
             rows, places["evaluation"], labels, names, made, fixed
         )

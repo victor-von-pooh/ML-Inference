@@ -21,10 +21,9 @@ from ml_inference.class_labels import (
     check_truth_labels, class_names, label_names, matched_names, number_name,
     reads_both_ways, require_known
 )
-from ml_inference.decision import group_key
 from ml_inference.evaluation import (
-    EvaluationRows, evaluation_rows, is_dated, item_groups,
-    item_ids, item_times, needed_column, read_times, through_loader, zero_led
+    EvaluationRows, evaluation_rows, is_dated, item_groups, item_ids,
+    item_times, needed_column, zero_led
 )
 from ml_inference.learned_types import learned_marks
 from ml_inference.predict import (
@@ -34,6 +33,9 @@ from ml_inference.predict import (
 from ml_inference.scores import item_scores, text_errors
 from ml_inference.shaped import COPIED, shape_steps
 from ml_inference.truth import is_blank
+from ml_inference.written import (
+    as_words, group_key, read_times, through_loader
+)
 
 # 評価で測れる指標. 種類 (クラス, 値, 文) ごとの, 1 件ごとに分子と分母に
 # 分けられるもの (名前は ML-Quest の指標の名前. precision と recall は
@@ -980,6 +982,9 @@ def measure_bundle(
     places = file_places(loaded, rows.frame) if (
         isinstance(source, (str, Path))
     ) else np.arange(len(rows.frame))
+    loaded = as_words(bundle, loaded, rows.texts.reindex(places).reset_index(
+        drop=True
+    ))
     loaded, places = timed_source(bundle, loaded, places, options or {})
     data, places = shaped_places(bundle, loaded, places, len(rows.frame))
 
