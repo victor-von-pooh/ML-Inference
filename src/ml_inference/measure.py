@@ -28,7 +28,7 @@ from ml_inference.evaluation import (
 from ml_inference.learned_types import learned_marks
 from ml_inference.predict import (
     OK, PREPROCESSED, copied_lines, lead_step, load_source, predict,
-    shaped_source
+    refuse_rebuilt, shaped_source
 )
 from ml_inference.scores import item_scores, text_errors
 from ml_inference.shaped import COPIED, shape_steps
@@ -966,14 +966,15 @@ def measure_bundle(
     Raises
     ----------
     ValueError
-        測れない指標か推論パッケージの場合, 正解の列が無いか予測と書き方が
-        合わない場合, 識別子が空か重なる場合, 行の対応か時刻の順を決められ
-        ない場合
+        測れない指標か推論パッケージの場合, 正解の列が無いか予測と書き方か
+        単位が合わない場合, 識別子が空か重なる場合, 行の対応か時刻の順を
+        決められない場合
     """
     # 指標の確認
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
     names = checked_metrics(metrics, measurable_metrics(bundle), positive)
+    refuse_rebuilt(bundle, source, "評価")
 
     # 評価のデータの並びと, 推論パッケージが予測する行の対応
     loaded = load_source(bundle, source, options)

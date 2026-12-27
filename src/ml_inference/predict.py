@@ -45,6 +45,7 @@ from ml_inference.shaped import (
     transform_shaped
 )
 from ml_inference.tables import decode_table_rows, table_width
+from ml_inference.target_unit import original_unit, rebuilt_steps
 from ml_inference.texts import (
     ctc_collapse, ids_to_text, target_texts, target_tokenizer_step,
     text_vocabulary
@@ -949,6 +950,42 @@ def refuse_preprocessed(source: Any, what: str) -> None:
         )
 
 
+def refuse_rebuilt(bundle: Bundle, source: Any, what: str) -> None:
+    """
+    作り直した目的変数を当てる数の予測を, 作り直す前の値と比べようとしたら
+    止める関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    source: Any
+        渡したデータ
+    what: str
+        処理の名前 (エラーメッセージに使う)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        目的変数を条件や番号で作り直した回帰か予測の推論パッケージに, 前処理
+        の前の表を渡した場合
+    """
+    # 書き出した分割の正解は, 予測と同じ作り直した後の値
+    if bundle.task == "classification" or is_preprocessed(source):
+        return
+    steps = rebuilt_steps(bundle.dataset.recipe, bundle.targets)
+    if steps:
+        raise ValueError(
+            f"この推論パッケージは、目的変数の値を「{'」と「'.join(steps)}」で"
+            f"作り直して学習しているので、元の値の表では{what}ができません。"
+            "書き出したデータセットの分割を渡してください。"
+        )
+
+
 def features_of(
     bundle: Bundle, data: Data
 ) -> tuple[np.ndarray, list[str]]:
@@ -1731,20 +1768,7 @@ def inverse_column(
     result: np.ndarray
         元の単位の値
     """
-    # 目的の列を変換した手順を逆の順に戻す
-    result = np.asarray(values).astype(np.float64)
-    for spec in reversed(bundle.dataset.recipe.get("steps", [])):
-        state = spec.get("state") or {}
-        if spec["op"] in ("standardize", "minmax"):
-            pair = (state.get("values") or {}).get(target)
-            if pair is not None:
-                center, scale = pair
-                result = result * scale + center
-        elif spec["op"] == "log":
-            columns = spec.get("columns")
-            columns = [columns] if isinstance(columns, str) else columns
-            if columns and target in columns:
-                result = np.expm1(result)
+    result = original_unit(bundle.dataset.recipe, values, target)
 
     return result
 

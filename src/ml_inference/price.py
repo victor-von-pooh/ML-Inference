@@ -26,6 +26,7 @@ from ml_inference.names import SPLIT_NAMES
 from ml_inference.shaped import (
     SHAPED, copied_marks, note_copied, shape_table
 )
+from ml_inference.target_unit import outcome_notes
 from ml_inference.units import check_units
 from ml_inference.uplift import read_json
 
@@ -39,6 +40,10 @@ EVALUATION_FILE = "evaluations/price_{split}.json"
 ESTIMATOR_VERSION = 1
 CURRENT_RULES = {True: "median", False: "row"}
 LINK = "softplus"
+
+# 販売数の単位を変えて学習した場合に, 答えがどう変わるか
+UNIT_EFFECT = ("予測する販売数と利益は元の単位ではなく、選ぶ値段も正しく"
+               "なりません。")
 
 # 弾力性を数える値段の上げ幅 (今の値段の 1 %)
 ELASTICITY_STEP = 0.01
@@ -1502,7 +1507,8 @@ def make_price_bundle(
                          "max_change": section["max_change"]},
             "check": None,
             "uncertainty": None,
-            "notes": bundle_notes(empty, sources["run"]) + weight_notes,
+            "notes": bundle_notes(empty, sources["run"]) + weight_notes
+            + outcome_notes(sources["recipe"], UNIT_EFFECT),
             "price": section,
         }
 
@@ -1766,6 +1772,9 @@ def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
             f"RMSE {measured['rmse']:.4g} "
             f"({measured['rows']:,} 行、記録の値段での予測の誤差)。"
         )
+    sentences.extend(outcome_notes(
+        bundle.cache["price_dataset"].recipe, UNIT_EFFECT
+    ))
     conclusion = {"frame": frame, "summary": summary,
                   "sentences": sentences, "rules": {}}
 

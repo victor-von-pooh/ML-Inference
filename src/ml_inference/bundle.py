@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import datetime as dt
 import json
 from pathlib import Path
@@ -36,6 +36,9 @@ from ml_inference.segments import check_segment_settings, segment_output
 from ml_inference.sentences import inner
 from ml_inference.tables import (
     check_table_columns, read_table_columns, table_width
+)
+from ml_inference.target_unit import (
+    ORIGINAL_UNIT, moved_unit, target_steps, unit_notes, unit_steps
 )
 from ml_inference.texts import target_tokenizer_step
 from ml_inference.units import check_units
@@ -2096,6 +2099,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
             f"(入力: {'、'.join(spec['inputs'])})。"
         )
     bundle = Bundle(path=root, info=info, dataset=dataset, spec=spec)
+    drop_moved_records(bundle)
     if info.get("model") is not None and not bundle.weights_path.is_file():
         raise FileNotFoundError(
             f"重み {bundle.weights_path} がありません (実験のディレクトリを"
@@ -2606,15 +2610,21 @@ def bundle_notes(
 
     # 外れ値の切り詰めは戻せない (レシピはバージョン 1 のデータセットだけ)
     target = dataset.info.get("target")
+    names = dataset.info.get("targets") or ([target] if target else [])
     recipe = dataset.recipe if isinstance(dataset, Dataset) else {}
-    for spec in recipe.get("steps", []):
-        columns = spec.get("state", {}).get("columns") or spec.get("columns")
-        columns = [columns] if isinstance(columns, str) else columns or []
-        if spec["op"] == "clip" and target in columns:
-            notes.append(
-                f"目的変数の列 {target} を外れ値で切り詰めているので、予測は "
-                "切り詰めた範囲の値になります。"
-            )
+    clipped = [
+        name for name in names
+        if any(spec["op"] == "clip" for spec, _ in target_steps(recipe, name))
+    ]
+    if clipped:
+        notes.append(
+            f"目的変数の列 {'、'.join(clipped)} を外れ値で切り詰めているので、"
+            "予測は切り詰めた範囲の値になります。"
+        )
+
+    # 分類のクラスの名前は, 前処理の後の値のまま答える
+    if dataset.info.get("task") != "classification":
+        notes.extend(unit_notes(recipe, names))
 
     return notes
 
@@ -3699,6 +3709,7 @@ def measure_column(
         info["notes"].append(
             f"検証用の分割を推論して記録と比べられませんでした ({inner(error)})。"
         )
+    mark_unit(bundle, info["check"])
     if info["check"] and info["check"]["matches"] is False:
         info["notes"].append(check_note(info["check"]))
 
@@ -3720,9 +3731,65 @@ def measure_column(
         return
     try:
         info["uncertainty"] = measure_uncertainty(bundle, dataset)
+        mark_unit(bundle, info["uncertainty"])
     except Exception as error:
         info["uncertainty"] = None
         info["notes"].append(f"予測誤差を測れませんでした ({inner(error)})。")
+
+
+def mark_unit(bundle: Bundle, measured: Optional[dict]) -> None:
+    """
+    測った値に, 元の単位である印を付ける関数
+
+    印は, 前のバージョンが対数などのままの単位で測っていた形のデータセット
+    にだけ付ける
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    measured: Optional[dict]
+        予測誤差か, 実験の記録との比べ (書き換える)
+
+    Returns
+    ----------
+    None
+    """
+    if measured and moved_unit(bundle.dataset.recipe, bundle.targets):
+        measured["unit"] = ORIGINAL_UNIT
+
+
+def drop_moved_records(bundle: Bundle) -> None:
+    """
+    前のバージョンが対数などのままの単位で測った値を, 使わないようにする
+    関数
+
+    元の単位の予測に, 違う単位の予測誤差を当てると, 幅と量の判断が何も
+    言わずに誤るため
+
+    Parameters
+    ----------
+    bundle: Bundle
+        読み込んだ推論パッケージ (info を書き換える. ファイルは変えない)
+
+    Returns
+    ----------
+    None
+    """
+    info = bundle.info
+    old = [key for key in ("check", "uncertainty")
+           if info.get(key) and info[key].get("unit") != ORIGINAL_UNIT]
+    if not old or not moved_unit(bundle.dataset.recipe, bundle.targets):
+        return
+    info.update(dict.fromkeys(old))
+    info["notes"] = [*(info.get("notes") or []), (
+        "この推論パッケージは、予測を対数変換などの前処理の後の単位のまま出す"
+        "古いバージョンで作ったものです。今のバージョンは元の単位で予測する"
+        "ので、作ったときに前処理の後の単位で測った予測誤差と実験の記録との"
+        "比較は使いません。推論パッケージを作り直すと、元の単位で測り直し"
+        "ます。結論や意思決定の決め方に前処理の後の単位の値を書いている場合は、"
+        "元の単位の値に直してください。"
+    )]
 
 
 def output_fields(
@@ -3937,14 +4004,11 @@ def check_against_run(
     Returns
     ----------
     check: Optional[dict]
-        split, rows, metric, value, recorded (実験の記録. 比べられなければ
-        None), matches (合うか. 比べられなければ None). 目的の値の無い
-        データセットは None
+        check_record の結果 (recorded と matches は, 記録と比べられなければ
+        None). 目的の値の無いデータセットは None
     """
     # 予測の関数はこのモジュールを読むので, 使うときに読み込む
-    from ml_inference.predict import (
-        decode, inverse_target, run_model, shape_inputs
-    )
+    from ml_inference.predict import decode, run_model, shape_inputs
 
     # 検証用の分割 (無ければテスト用, 学習用) と指標
     if not dataset.target or not dataset.frames:
@@ -3964,34 +4028,72 @@ def check_against_run(
     comparable = comparable_run(run, split, len(y), metric)
     rows = len(y) if comparable else min(len(y), CHECK_SAMPLE_ROWS)
 
+    # 学習のスクリプトは, 目的変数の単位を変えたデータセットの誤差を, 変えた
+    # 後の単位で記録する. 比べるときは, その単位の誤差も求める
+    recipe = bundle.dataset.recipe
+    scaled = replace(bundle, dataset=replace(
+        bundle.dataset, recipe={**recipe, "steps": []}
+    )) if metric == "mae" and comparable and any(
+        unit_steps(recipe, name) for name in bundle.targets
+    ) else None
+
     # 少しずつ推論して, 正解の数か誤差の合計だけを積み上げる
-    total = 0.0
+    total, scaled_total = 0.0, 0.0
     for start in range(0, rows, CHECK_BATCH):
         stop = min(rows, start + CHECK_BATCH)
         sources = split_sources(bundle, dataset, split, start, stop)
-        columns = decode(
-            bundle,
-            run_model(bundle, shape_inputs(bundle, sources), stop, "cpu")
+        outputs = run_model(
+            bundle, shape_inputs(bundle, sources), stop, "cpu"
         )
         if metric == "acc":
             answers = [bundle.classes[int(i)] for i in y[start:stop]]
             total += float(np.sum(
-                np.array(columns["prediction"]) == np.array(answers)
+                np.array(decode(bundle, outputs)["prediction"])
+                == np.array(answers)
             ))
-        else:
-            answers = inverse_target(bundle, np.asarray(y[start:stop]))
-            names = bundle.targets
-            predicted = np.column_stack(
-                [columns[f"prediction:{name}"] for name in names]
-            ) if len(names) > 1 else columns["prediction"]
-            # 正解の列が複数なら, 列の平均の誤差 (学習の mae と同じ)
-            total += float(np.sum(np.abs(predicted - answers))) / max(
-                1, len(names)
-            )
-    value = total / rows
-    check = check_record(run, comparable, split, rows, metric, value)
+            continue
+        total += summed_error(bundle, outputs, y[start:stop])
+        if scaled is not None:
+            scaled_total += summed_error(scaled, outputs, y[start:stop])
+    check = check_record(
+        run, comparable, split, rows, metric, total / rows,
+        None if scaled is None else scaled_total / rows
+    )
 
     return check
+
+
+def summed_error(
+    bundle: Bundle, outputs: np.ndarray, answers: np.ndarray
+) -> float:
+    """
+    モデルの出力と正解の, 絶対誤差の合計を求める関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ (誤差は, このレシピの手順を戻した単位)
+    outputs: np.ndarray
+        モデルの出力
+    answers: np.ndarray
+        データセットの正解
+
+    Returns
+    ----------
+    total: float
+        行の合計 (正解の列が複数なら, 列の平均の誤差. 学習の mae と同じ)
+    """
+    # 予測の関数はこのモジュールを読むので, 使うときに読み込む
+    from ml_inference.predict import decode, inverse_target
+
+    columns, names = decode(bundle, outputs), bundle.targets
+    predicted = np.column_stack(
+        [columns[f"prediction:{name}"] for name in names]
+    ) if len(names) > 1 else columns["prediction"]
+    gaps = np.abs(predicted - inverse_target(bundle, np.asarray(answers)))
+    total = float(np.sum(gaps)) / max(1, len(names))
+
+    return total
 
 
 def comparable_run(
@@ -4032,7 +4134,7 @@ def comparable_run(
 
 def check_record(
     run: Optional[dict], comparable: bool, split: str, rows: int,
-    metric: str, value: float
+    metric: str, value: float, scaled: Optional[float] = None
 ) -> dict:
     """
     推論パッケージの評価と実験の記録の比べを, 説明の check の形にする関数
@@ -4051,24 +4153,56 @@ def check_record(
         指標
     value: float
         推論パッケージで求めた値
+    scaled: Optional[float] = None
+        目的変数の単位を変えたデータセットの, 変えた後の単位で求めた値
 
     Returns
     ----------
     check: dict
-        split, rows, metric, value, recorded, matches
+        split, rows, metric, value, recorded, matches. 記録が変えた後の単位
+        なら, 単位の違う value と並べないように recorded は None にし, 比べた
+        2 つの値を scaled (value と recorded) に入れる
     """
     # 比べられれば, 記録との差の割合が許す範囲か
     recorded, matches = None, None
     if comparable and run is not None:
         recorded = float(run["best_value"])
-        gap = abs(value - recorded) / max(abs(recorded), 1e-12)
-        matches = bool(gap <= CHECK_TOLERANCE)
+        matches = near_record(value, recorded)
     check = {
         "split": split, "rows": int(rows), "metric": metric,
         "value": float(value), "recorded": recorded, "matches": matches,
     }
 
+    # 元の単位で合わなければ, 変えた後の単位で比べる
+    if scaled is not None and recorded is not None and not matches:
+        check.update({
+            "recorded": None, "matches": near_record(scaled, recorded),
+            "scaled": {"value": float(scaled), "recorded": recorded},
+        })
+
     return check
+
+
+def near_record(value: float, recorded: float) -> bool:
+    """
+    推論パッケージで求めた値が, 実験の記録と合うとみなせるかを返す関数
+
+    Parameters
+    ----------
+    value: float
+        推論パッケージで求めた値
+    recorded: float
+        実験の記録
+
+    Returns
+    ----------
+    near: bool
+        差の割合が CHECK_TOLERANCE までか
+    """
+    gap = abs(value - recorded) / max(abs(recorded), 1e-12)
+    near = bool(gap <= CHECK_TOLERANCE)
+
+    return near
 
 
 def check_note(check: dict) -> str:
@@ -4086,9 +4220,11 @@ def check_note(check: dict) -> str:
         注意の文
     """
     # 前処理の外でしたことの書き忘れを疑う
+    pair = check.get("scaled") or check
+    unit = " (前処理の後の単位)" if "scaled" in check else ""
     note = (
         f"{check['split']} の分割を推論パッケージで推論した {check['metric']} "
-        f"{check['value']:.4g} が、実験の記録 {check['recorded']:.4g} と"
+        f"{pair['value']:.4g}{unit} が、実験の記録 {pair['recorded']:.4g} と"
         "合いません。学習のスクリプトが前処理の外でしたこと (並びの先頭の"
         "番号 prepend、目的の値の標準化 target_scale など) を推論パッケージに書いたか"
         "確認してください (学習のスクリプトが指標を元の単位でない値や違う"

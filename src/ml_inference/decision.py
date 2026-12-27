@@ -14,7 +14,7 @@ from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.conclude import is_number, plain
 from ml_inference.demand import check_order_decision, decide_order
 from ml_inference.names import SPLIT_NAMES
-from ml_inference.predict import lag_settings, predict
+from ml_inference.predict import lag_settings, predict, refuse_rebuilt
 from ml_inference.price import check_price_decision, decide_price
 from ml_inference.search import check_search_decision, decide_search
 from ml_inference.shaped import SHAPED, check_row_marks
@@ -2212,6 +2212,7 @@ def backtest(
     errors = check_guard(guard, str(decision["type"]))
     if errors:
         raise ValueError("ガードレール指標のエラー: " + "".join(errors))
+    refuse_rebuilt(bundle, source, "バックテスト")
     table = predict(bundle, source, options)
     target = bundle.dataset.info.get("target")
     if target not in table.columns:
