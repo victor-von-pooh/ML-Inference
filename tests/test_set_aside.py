@@ -1218,6 +1218,91 @@ def test_rows_dropped_early_leave_the_rest(
     assert [int(number) for number in ids_in(again["evaluation"])] == chosen
 
 
+@pytest.mark.parametrize("names", [["member"], ["member", "shop"]])
+def test_rows_without_number_stay_in_the_rest(
+    tmp_path: Path, names: list[str]
+) -> None:
+    """
+    会員の番号が空の行は, 前処理が同じ会員とみなしても別の人のことがあるので,
+    先に落ちた行なら, 評価で測る行に空の行があっても残りに入ることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    names: list[str]
+        重複を比べる列
+
+    Returns
+    ----------
+    None
+    """
+    # 1 人 3 行で, 2 行目は z が無いので落ちる. 2 人に 1 人は番号が空
+    lines, early, empty = [], set(), set()
+    for place, (number, x) in enumerate(signed_rows(300)):
+        person = place // 3
+        member, z = str(person), "1"
+        if person % 2:
+            empty.add(place)
+            member = ""
+        if place % 3 == 1:
+            early.add(place)
+            z = ""
+        lines.append(f"{number},{member},s{person % 3},{x},{z},{2 * x}")
+    source = write_lines(tmp_path / "data.csv", "id,member,shop,x,z,y", lines)
+    bundle = bundle_from(tmp_path, "members", source, {
+        "target": "y", "task": "regression", "steps": [
+            {"op": "drop_missing", "columns": ["z"]},
+            {"op": "drop_duplicates", "columns": names},
+            *dropping("id", "member", "shop", "z")
+        ], "split": {**SPLIT, "seed": 2}
+    }, [[2.0]])
+    result = set_aside_rows(bundle, source, tmp_path / "aside")
+    held = {int(number) for number in ids_in(result["evaluation"])}
+    kept = {int(number) for number in ids_in(result["rest"])}
+
+    # 番号が空の行を評価で測っていても, 先に落ちた空の行は全て残りにある
+    assert held & empty and early & empty <= kept
+
+    # 番号のある会員は, 先に落ちた行も残りに入れない
+    people = {place // 3 for place in held - empty}
+    assert people and not people & {place // 3 for place in kept}
+
+
+def test_same_rows_with_blanks_leave_the_rest(tmp_path: Path) -> None:
+    """
+    全ての列で重複を比べる推論パッケージでは, 空の値も含めて同じ中身の行を,
+    先に落ちていても残りに入れないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 同じ中身の 2 行のうち, 2 行目は z が無いので落ちる. memo はどちらも空
+    # のことがある
+    lines = [
+        f"{x},{'' if place % 3 else 'a'},{z},{2 * x}"
+        for place, (_, x) in enumerate(signed_rows(120)) for z in ("1", "")
+    ]
+    source = write_lines(tmp_path / "data.csv", "x,memo,z,y", lines)
+    bundle = bundle_from(tmp_path, "whole", source, {
+        "target": "y", "task": "regression", "steps": [
+            {"op": "drop_missing", "columns": ["z"]}, *dropping("z"),
+            {"op": "drop_duplicates"}, *dropping("memo")
+        ]
+    }, [[2.0]])
+    result = set_aside_rows(bundle, source, tmp_path / "aside")
+    held, kept = ids_in(result["evaluation"]), ids_in(result["rest"])
+    assert len(held) > 10 and not set(held) & set(kept)
+    assert result["excluded"] == len(held)
+
+
 def test_one_row_for_each_answer(tmp_path: Path) -> None:
     """
     会員と正解が同じ行を 1 行だけ残す推論パッケージでは, 会員と正解の組ごとに

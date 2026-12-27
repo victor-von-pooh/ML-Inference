@@ -17,7 +17,8 @@ SHAPE_OPS = ("aggregate_rows", "fill_dates")
 SHAPED = "shaped"
 
 # 重複とみなした行のうち, 自分と違う行の値で予測した行の数を入れるキーの
-# 名前 (予測の表の attrs と infer の結果. 無ければ入れない)
+# 名前 (予測の表の attrs と infer の結果. 無いか, ML-EDA が古くて数えられ
+# なければ入れない)
 COPIED = "copied_rows"
 
 # 重複を除く手順のあるレシピで, ML-EDA が古いときに止める文
@@ -97,6 +98,31 @@ def shape_table(
     return shaped
 
 
+def separate_rows(dataset: Any) -> bool:
+    """
+    重複を除く手順があっても, 推論では行ごとに自分の値で予測するレシピかを
+    返す関数
+
+    Parameters
+    ----------
+    dataset: Any
+        ML-EDA の Dataset
+
+    Returns
+    ----------
+    separate: bool
+        後ろに過去の値の列 (lag) を作る手順の無い, 重複を除く手順があれば
+        True. 全て lag の前なら, 学習のときと過去の値をそろえるために, 重複
+        とみなした行は残した行の値で予測する (ML-EDA が古くても同じ)
+    """
+    ops = [spec["op"] for spec in dataset.recipe.get("steps") or []]
+    last = max((place for place, op in enumerate(ops) if op == "lag"),
+               default=-1)
+    separate = "drop_duplicates" in ops[last + 1:]
+
+    return separate
+
+
 def transform_shaped(
     dataset: Any, frame: pd.DataFrame, shaped: bool
 ) -> pd.DataFrame:
@@ -120,7 +146,8 @@ def transform_shaped(
     Raises
     ----------
     OldMlEda
-        重複を除く手順のあるレシピで, ML-EDA が古い場合
+        行ごとに自分の値で予測するレシピ (separate_rows) で, ML-EDA が古い
+        場合
     ValueError
         前処理をかけられない場合 (ML-EDA のエラー)
     """
@@ -130,12 +157,9 @@ def transform_shaped(
     else:
         result = dataset.transform(frame)
 
-    # 重複とみなした行を自分の値で返す ML-EDA は, copied を必ず付ける (版の
-    # 番号は同じなので, 番号では古いと分からない)
-    steps = dataset.recipe.get("steps") or []
-    if "copied" not in result.attrs and any(
-        spec["op"] == "drop_duplicates" for spec in steps
-    ):
+    # 重複とみなした行を自分の値で返す ML-EDA は, copied を必ず付ける (番号
+    # が 0.1.0 のものには両方あるので, 番号では見分けない)
+    if "copied" not in result.attrs and separate_rows(dataset):
         raise OldMlEda(OLD_ML_EDA)
 
     return result

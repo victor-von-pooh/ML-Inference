@@ -175,6 +175,31 @@ def carried(
     return result
 
 
+def blank_rows(frame: pd.DataFrame) -> np.ndarray:
+    """
+    空の値のある行を返す関数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        表
+
+    Returns
+    ----------
+    blank: np.ndarray
+        行ごとの真偽値 (空か空白だけの文字も空の値)
+    """
+    blank = np.zeros(len(frame), dtype=bool)
+    for name in frame.columns:
+        # 遅いので, 値の種類ごとに 1 回だけ調べる
+        numbers, values = pd.factorize(frame[name], use_na_sentinel=False)
+        blank |= np.array([is_blank(value) for value in values], dtype=bool)[
+            numbers
+        ]
+
+    return blank
+
+
 def deduplicated_codes(
     frame: pd.DataFrame, steps: Sequence[dict], targets: Sequence[str],
     apart: Sequence[str]
@@ -203,7 +228,7 @@ def deduplicated_codes(
     codes: tuple[list[np.ndarray], list[np.ndarray]]
         手順ごとの行の番号を, 2 通りに付けたもの. それより前の手順で落ちた
         行は, 1 つ目ではどの行とも違う番号になり, 2 つ目では値が同じ行と
-        同じ番号になる
+        同じ番号になる (手順に書いた列に空の値があれば, 違う番号のまま)
 
     Raises
     ----------
@@ -233,7 +258,8 @@ def deduplicated_codes(
 
         # 列の名前を書いていなければ全ての列で比べる
         chosen = spec.get("columns")
-        if chosen in (None, "auto", []):
+        whole = chosen in (None, "auto", [])
+        if whole:
             chosen = list(shown.columns)
         chosen = [chosen] if isinstance(chosen, str) else chosen
         names = [name for name in chosen
@@ -246,6 +272,12 @@ def deduplicated_codes(
                 rows = pd.concat([shown[names], gone.reindex(columns=names)])
                 numbers = np.empty(len(frame), dtype=np.int64)
                 numbers[rows.index] = loose_codes(rows, names)
+
+                # 会員の番号などが空の行は, 同じ会員の行とは限らない (全て
+                # の列で比べるなら, 空の値も含めて同じ中身の行)
+                if not whole:
+                    early = gone.index[blank_rows(gone.reindex(columns=names))]
+                    numbers[early] = len(frame) + np.arange(len(early))
             codes[1].append(numbers)
 
     return codes

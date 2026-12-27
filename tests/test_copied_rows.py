@@ -496,23 +496,25 @@ def old_ml_eda(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize("lagged", [True, False])
 def test_old_ml_eda_is_refused(tmp_path: Path, lagged: bool) -> None:
     """
-    重複を除く推論パッケージでは, ML-EDA が古いと, 起きることと直し方の分かる
-    文で止めることを確かめる関数
+    重複とみなした行が別の行の値で予測される推論パッケージでは, ML-EDA が
+    古いと, 起きることと直し方の分かる文で止めることを確かめる関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
     lagged: bool
-        過去の値の列を作るか
+        過去の値の列を作り, その前と後ろで重複を除くか
 
     Returns
     ----------
     None
     """
-    lag = [{"op": "lag", "columns": ["temp"], "lags": [1]}] * lagged
+    lag = [
+        ONE_A_DAY, {"op": "lag", "columns": ["temp"], "lags": [1]}
+    ] * lagged
     steps = [
-        {"op": "cast", "columns": ["temp"], "to": "float"}, ONE_A_DAY, *lag,
+        {"op": "cast", "columns": ["temp"], "to": "float"}, *lag, ONE_A_DAY,
         {"op": "drop_columns", "columns": ["day", "date"]}
     ]
     bundle = lagged_bundle(tmp_path, steps, [1.0] + [0.0] * lagged)
@@ -536,6 +538,38 @@ def test_old_ml_eda_is_refused(tmp_path: Path, lagged: bool) -> None:
     with pytest.raises(ValueError, match=refused):
         set_aside_rows(bundle, tmp_path / "train.csv", tmp_path / "to")
     assert not (tmp_path / "to").exists()
+
+
+@pytest.mark.usefixtures("old_ml_eda")
+def test_old_ml_eda_is_enough_before_lag(tmp_path: Path) -> None:
+    """
+    過去の値の列を作る前に重複を除く推論パッケージは, ML-EDA が新しくても
+    残した行の値で予測するので, 古くても止めないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    bundle = lagged_bundle(tmp_path, [
+        ONE_A_DAY, {"op": "lag", "columns": ["temp"], "lags": [1]},
+        {"op": "drop_columns", "columns": ["day", "date"]}
+    ], [1.0, 0.0])
+
+    # 4 行目は 3 行目と同じ日で気温が違う. 1 行目は過去の値が無い
+    given = visits(38).iloc[30:].reset_index(drop=True)
+    given.loc[4, ["day", "temp"]] = [given.loc[3, "day"], 90.0]
+    result = infer(bundle, given)
+    temps = [*given["temp"][1:4], given.loc[3, "temp"], *given["temp"][5:]]
+    assert result["frame"]["prediction"][1:].tolist() == pytest.approx(temps)
+    assert measure_bundle(bundle, given, "mae")["left_out"]["failed"] == 1
+
+    # 残した行の値で予測した行の数は, 古い ML-EDA では分からない
+    assert "copied_rows" not in result
 
 
 @pytest.mark.usefixtures("old_ml_eda")
@@ -592,8 +626,14 @@ def test_ranked_bundles_refuse_old_ml_eda(tmp_path: Path, kind: str) -> None:
     bundle = load_bundle(path)
     assert infer(bundle, frame)["summary"]
     recipe = bundle.cache[f"{kind}_dataset"].recipe
+    steps = recipe["steps"]
+
+    # 需要のレシピには過去の値の手順があるので, その後ろで重複を除く
+    place = max((index + 1 for index, spec in enumerate(steps)
+                 if spec["op"] == "lag"), default=0)
     recipe["steps"] = [
-        {"op": "drop_duplicates", "columns": [key]}, *recipe["steps"]
+        *steps[:place], {"op": "drop_duplicates", "columns": [key]},
+        *steps[place:]
     ]
     with pytest.raises(ValueError, match="ML-EDA を新しくしてから"):
         infer(bundle, frame)
