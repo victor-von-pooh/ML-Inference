@@ -61,14 +61,35 @@ def array_parts(monkeypatch: pytest.MonkeyPatch) -> None:
     ))
     monkeypatch.setitem(ITEM_STEPS, "standardize_array", ItemStep(
         "standardize_array", "array", None,
-        lambda item, params, state: (
+        lambda item, params, state: single(
             (item - per_channel(state["center"], item.ndim))
             / per_channel(state["scale"], item.ndim)
-        ).astype(np.float32)
+        )
     ))
     monkeypatch.setitem(TARGET_STEPS, "align_array", ItemStep(
         "align_array", "array", None, lambda item, params, state: item
     ))
+
+
+def single(array: np.ndarray) -> np.ndarray:
+    """
+    ML-EDA が書き出す型 (単精度) の配列にする関数
+
+    Parameters
+    ----------
+    array: np.ndarray
+        配列
+
+    Returns
+    ----------
+    stored: np.ndarray
+        float32 の配列 (複素数の配列は complex64)
+    """
+    stored = array.astype(
+        np.complex64 if np.iscomplexobj(array) else np.float32
+    )
+
+    return stored
 
 
 def per_channel(values: Any, ndim: int) -> np.ndarray:
@@ -169,13 +190,13 @@ def load_fields(path: Path, **options: Any) -> Data:
         ]
     data = Data(
         kind="array", frame=frame, roles={"path": "path"},
-        item_loader=lambda index: first_axis(
+        item_loader=lambda index: single(first_axis(
             blocks["x"][index], axes[options["input_axis"]]
-        ).astype(np.float32),
+        )),
         file_loader=None if "y" not in blocks else (
-            lambda place: first_axis(
+            lambda place: single(first_axis(
                 blocks["y"][int(place[2:-1])], axes[options["target_axis"]]
-            ).astype(np.float32)
+            ))
         )
     )
 
@@ -247,7 +268,7 @@ def save_fields(
 
 def field_dataset(
     root: Path, inputs: np.ndarray, targets: np.ndarray,
-    axis: Optional[int] = 0
+    axis: Optional[int] = 0, scale: Optional[dict] = None
 ) -> Path:
     """
     ML-EDA が書き出す形の, 数値の配列のデータセットを手で書く関数
@@ -262,6 +283,8 @@ def field_dataset(
         inputs と同じ並びの正解 (元の単位)
     axis: Optional[int] = 0
         元の配列でのチャンネルの軸 (無ければ None)
+    scale: Optional[dict] = None
+        入力の標準化で引く値 center と割る値 scale (省くと CENTER と SCALE)
 
     Returns
     ----------
@@ -270,21 +293,21 @@ def field_dataset(
     """
     # 入力は標準化した値, 正解は元の単位のまま (読み込みと同じく float32 に
     # してから標準化し, 学習に使った件を値で見分けられるように)
-    inputs = inputs.astype(np.float32)
+    inputs = single(inputs)
     dataset = root / "dataset"
     dataset.mkdir()
     count = inputs.shape[1]
     ndim = inputs.ndim - 1
-    state = {"center": CENTER[:count].tolist(),
-             "scale": SCALE[:count].tolist()}
+    state = scale or {"center": CENTER[:count].tolist(),
+                      "scale": SCALE[:count].tolist()}
     splits = {}
     for name, chosen in (("train", slice(None, -2)), ("valid",
                                                       slice(-2, None))):
-        items = np.stack([
+        items = single(np.stack([
             (item - per_channel(state["center"], ndim))
             / per_channel(state["scale"], ndim) for item in inputs[chosen]
-        ]).astype(np.float32)
-        answers = targets[chosen].astype(np.float32)
+        ]))
+        answers = single(targets[chosen])
         np.save(dataset / f"{name}_items.npy", items)
         np.save(dataset / f"{name}_target_items.npy", answers)
         places = range(len(inputs))[chosen]
@@ -298,17 +321,22 @@ def field_dataset(
             "target_items": f"{name}_target_items.npy",
             "target_shape": list(answers.shape),
         }
-    side = {"shape": list(inputs.shape[1:]), "channel_axis": axis}
+    # 複素数の配列の欄だけが dtype を持つ
+    sides = {
+        name: {
+            "name": key, "shape": list(array.shape[1:]),
+            "channel_axis": axis, "channels": CHANNELS[:array.shape[1]],
+            **({"dtype": "complex64"} if np.iscomplexobj(array) else {}),
+        } for name, key, array in (("input", "x", inputs),
+                                   ("target", "y", targets))
+    }
     option = AXIS_OPTIONS[axis]
     info = {
         "format_version": 1, "name": "dataset",
         "created_at": "2026-12-27T00:00:00+09:00", "kind": "array",
         "task": "regression", "target": "target", "features": [],
         "classes": [], "text_column": None, "splits": splits,
-        "arrays": {
-            "input": {"name": "x", **side, "channels": CHANNELS[:count]},
-            "target": {"name": "y", **side, "channels": CHANNELS[:count]},
-        },
+        "arrays": sides,
         "source": {"name": "fields.npz", "loader": "array_file",
                    "options": {"input_axis": option, "target_axis": option}},
         "recipe": "recipe.yaml", "notes": [],

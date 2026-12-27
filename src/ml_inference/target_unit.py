@@ -151,10 +151,13 @@ def original_unit(recipe: dict, values: Any, name: str) -> np.ndarray:
     Returns
     ----------
     result: np.ndarray
-        元の単位の値 (float64)
+        元の単位の値 (float64. 複素数の値は, 虚部が消えないように complex128)
     """
     # かけた順の逆に戻す
-    result = np.asarray(values).astype(np.float64)
+    result = np.array(values)
+    result = result.astype(
+        np.complex128 if np.iscomplexobj(result) else np.float64
+    )
     for spec, column in reversed(unit_steps(recipe, name)):
         if spec["op"] == "log":
             result = np.expm1(result)

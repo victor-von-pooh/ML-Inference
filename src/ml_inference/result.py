@@ -227,8 +227,8 @@ def infer(
         rows) も. 前処理が重複とみなし, 残した行の値で予測した行があれば,
         copied_rows (自分の値が残した行と違う行の数) も. 音声の推論パッケージでは, output_rate (出力の音声の
         サンプリング周波数) も. 数値の配列の推論パッケージでは,
-        output_array (書き出す配列の channel_axis, channels, target_shape)
-        も. データセットから作った文, 時間の区間, 音声, 数値の配列の推論
+        output_array (書き出す配列の channel_axis, channels, target_shape.
+        複素数の配列なら dtype も) も. データセットから作った文, 時間の区間, 音声, 数値の配列の推論
         パッケージでは, truth_metric (truth_metric() が返す, 渡したデータの
         正解と比べた数) も. 数値の配列の 1 件ごとの誤差は truth_metric では
         なく表の列に入れる (rmse, mae, relative_l2 と, チャンネルごとの
@@ -298,8 +298,11 @@ def infer(
         if bundle.form == "audio":
             result[RATE_KEY] = bundle.audio_rate
         if bundle.form == "array":
-            result[ARRAY_KEY] = {name: bundle.output_info[name]
-                                 for name in OUTPUT_KEYS}
+            result[ARRAY_KEY] = {
+                name: bundle.output_info[name]
+                for name in (*OUTPUT_KEYS, "dtype")
+                if name in bundle.output_info
+            }
         if bundle.form in TRUTH_METRICS and bundle.dataset is not None:
             metric = truth_metric(bundle, prediction, source, options)
             items = metric.pop(ITEMS_KEY, None)

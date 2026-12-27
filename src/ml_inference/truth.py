@@ -588,14 +588,16 @@ def numeric_target(raw: Any) -> np.ndarray:
     Returns
     ----------
     target: np.ndarray
-        float32 の配列
+        float32 の配列 (複素数の正解は complex64)
 
     Raises
     ----------
     ValueError
         数でない値がある場合
     """
-    target = np.asarray(raw, dtype=np.float32)
+    target = np.asarray(
+        raw, dtype=np.complex64 if np.iscomplexobj(raw) else np.float32
+    )
     if not np.isfinite(target).all():
         raise ValueError("数でない値 (無限大や欠損) があります。")
 

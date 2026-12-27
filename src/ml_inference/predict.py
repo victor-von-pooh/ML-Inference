@@ -16,7 +16,9 @@ from ml_eda import (
 
 from ml_inference.anomaly import anomaly_of_bundle, predict_anomaly
 from ml_inference.arrayinput import read_arrays, same_axes, shape_advice
-from ml_inference.arrays import original_axes, shape_gap
+from ml_inference.arrays import (
+    COMPLEX_DTYPE, complex_sides, is_complex, original_axes, shape_gap
+)
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
 from ml_inference.items import (
@@ -1241,7 +1243,7 @@ def items_of(
     Raises
     ----------
     ValueError
-        数値の配列で, 全ての件の形が学習と違う場合
+        数値の配列で, 全ての件の形か型 (実数か複素数か) が学習と違う場合
     """
     # 読めない件と, 学習の形 (分からなければ他の件の形) と違う件は理由を
     # 付けて飛ばす
@@ -1249,6 +1251,7 @@ def items_of(
     reasons = []
     misfits = 0
     numeric = bundle.kind == "array"
+    complex_input = complex_sides(bundle.dataset.info)[0]
     trained = trained_shape(bundle)
     shape = trained
     channels = trained_channels(bundle, trained)
@@ -1258,6 +1261,13 @@ def items_of(
             if isinstance(item, str) and not item.strip():
                 arrays.append(None)
                 reasons.append("文が空です。")
+                continue
+            if numeric and np.iscomplexobj(item) != complex_input:
+                # 学習と違う型のまま進むと, 虚部が消えるか, 位相の無い値で
+                # 予測してしまう
+                arrays.append(None)
+                misfits += 1
+                reasons.append(type_reason(complex_input))
                 continue
             if numeric and trained not in (None, np.shape(item)):
                 # 数値の配列の前処理は形を変えないので, かける前に比べる
@@ -1300,6 +1310,34 @@ def items_of(
     items = np.stack([blank if a is None else a for a in arrays])
 
     return items, reasons
+
+
+def type_reason(complex_input: bool) -> str:
+    """
+    入力の配列の型 (実数か複素数か) が学習と違うときの, 理由と直し方の文を
+    返す関数
+
+    Parameters
+    ----------
+    complex_input: bool
+        学習の入力が複素数の配列か
+
+    Returns
+    ----------
+    reason: str
+        理由と直し方の文
+    """
+    reason = (
+        f"入力の配列が実数で、学習の複素数 ({COMPLEX_DTYPE}) と違います。"
+        "大きさだけや実部だけでなく、大きさと位相の両方を持つ複素数の配列で"
+        "保存し直してください。"
+        if complex_input else
+        "入力の配列が複素数で、学習の実数と違います。このモデルは位相を"
+        "使えません。学習と同じ実数の値 (大きさなど) の配列で保存し直して"
+        "ください。"
+    )
+
+    return reason
 
 
 def material_of(
@@ -1449,7 +1487,8 @@ def shape_inputs(
         count = len(next(iter(sources.values()))) if sources else 0
     procedure = bundle.procedure
 
-    # 文の番号の並びは整数, 他は小数. 先頭に足す番号は文の並びだけ
+    # 文の番号の並びは整数, 複素数の配列は複素数のまま, 他は小数. 先頭に足す
+    # 番号は文の並びだけ
     tensors = []
     for name, item in bundle.input_plan().items():
         if item["source"] in STEP_SOURCES:
@@ -1471,9 +1510,9 @@ def shape_inputs(
             array = array[:, item["row"]]
         kind = bundle.kind if material is None else material["kind"]
         integer = item["source"] == "items" and kind == "text"
-        tensor = torch.from_numpy(
-            np.array(array, dtype=np.int64 if integer else np.float32)
-        )
+        dtype = (np.int64 if integer
+                 else np.complex64 if np.iscomplexobj(array) else np.float32)
+        tensor = torch.from_numpy(np.array(array, dtype=dtype))
         if item["prepend"]:
             if not integer:
                 raise ValueError(
@@ -1684,11 +1723,53 @@ def run_steps(
             **(config.get("options") or {})
         )
         out = out.detach().cpu()
-        parts.append((out.float() if out.is_floating_point() else out).numpy())
+        parts.append((plain_output(bundle, out) if out.is_floating_point()
+                      or out.is_complex() else out).numpy())
     model.to("cpu")
     outputs = join_parts(parts, (config.get("options") or {}).get("eos"))
 
     return outputs
+
+
+def plain_output(bundle: Bundle, out: torch.Tensor) -> torch.Tensor:
+    """
+    モデルの出力の桁を, 推論の計算で使う型にそろえる関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    out: torch.Tensor
+        モデルの使う出力
+
+    Returns
+    ----------
+    plain: torch.Tensor
+        float32 の出力 (正解が複素数の推論パッケージは complex64)
+
+    Raises
+    ----------
+    ValueError
+        実数か複素数かが, 推論パッケージの出力と違う場合
+    """
+    # 実部だけを答えにすると, 位相が消えたことに誰も気付けないので止める
+    complex_output = is_complex(bundle.output_info)
+    if out.is_complex() and not complex_output:
+        raise ValueError(
+            "モデルの出力が複素数ですが、この推論パッケージの出力は実数です。"
+            "実部だけを使うと位相が消えるので、推論しません。モデルの最後に "
+            "complex.ToPolar (大きさと位相に分ける部品) などを足して、出力を"
+            "実数にしてください。"
+        )
+    if complex_output and not out.is_complex():
+        raise ValueError(
+            "モデルの出力が実数ですが、正解は複素数です。モデルの最後に "
+            "complex.FromChannels (実部と虚部のチャンネルから複素数を作る"
+            "部品) などを足して、出力を複素数にしてください。"
+        )
+    plain = out.to(torch.complex64 if complex_output else torch.float32)
+
+    return plain
 
 
 def start_states(
@@ -1769,7 +1850,7 @@ def finite_raw(raw: np.ndarray) -> np.ndarray:
     """
     # 整数の出力 (番号の並び) は常に数
     values = np.asarray(raw)
-    if not np.issubdtype(values.dtype, np.floating) or values.ndim == 0:
+    if not np.issubdtype(values.dtype, np.inexact) or values.ndim == 0:
         finite = np.ones(len(values) if values.ndim else 0, dtype=bool)
         return finite
     finite = np.isfinite(values.reshape(len(values), -1)).all(axis=1)
@@ -1829,7 +1910,8 @@ def run_model(
     Raises
     ----------
     ValueError
-        出力が辞書で, 使う出力が決まらない場合
+        出力が辞書で, 使う出力が決まらない場合と, 出力の型 (実数か複素数か)
+        が推論パッケージと違う場合
     """
     # 繰り返しの手順の推論パッケージは手順で
     if bundle.procedure:
@@ -1844,7 +1926,7 @@ def run_model(
         for start in range(0, len(tensors[0]), batch_size):
             batch = [t[start:start + batch_size].to(device) for t in tensors]
             out = pick_output(model(*batch), chosen)
-            parts.append(out.detach().float().cpu().numpy())
+            parts.append(plain_output(bundle, out.detach()).cpu().numpy())
     model.to("cpu")
     outputs = np.concatenate(parts) if parts else np.zeros((0,))
 
@@ -2438,7 +2520,8 @@ def decode_channels(bundle: Bundle, outputs: np.ndarray) -> dict:
     Returns
     ----------
     columns: dict
-        output (1 件ごとの, 元の軸の並びの float32 の配列) の列
+        output (1 件ごとの, 元の軸の並びの float32 の配列. 複素数の出力は
+        complex64) の列
 
     Raises
     ----------
@@ -2456,7 +2539,7 @@ def decode_channels(bundle: Bundle, outputs: np.ndarray) -> dict:
             f"{sizes}) の配列を出すモデルにしてください。"
         )
 
-    # 元の単位の計算は桁を落とさない float64 なので, 1 件ずつ
+    # 元の単位の計算は桁を落とさない倍精度なので, 1 件ずつ
     columns = {
         "output": [
             original_axes(scale_back(bundle, item[None])[0], output)
