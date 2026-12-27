@@ -23,8 +23,9 @@ from ml_inference.items import (
     captured, match_channels, prepare_item, restore_size, work_directory
 )
 from ml_inference.learned import (
-    learned_files, learned_rows, learned_splits, material_rows,
-    original_inputs, read_learned, read_learned_columns
+    compared_by_rows, learned_files, learned_rows, learned_splits,
+    material_rows, original_inputs, photo_table, read_learned,
+    read_learned_columns
 )
 from ml_inference.procedures import (
     fixed_start, get_procedure, make_generator, run_procedure, start_noise
@@ -1337,22 +1338,34 @@ def material_of(
     arrays: list = []
     reasons = []
     shape = trained_shape(bundle, name)
+    # 写真の場所の起点 (読み込んだフォルダか, 表のファイルのあるフォルダ)
+    place = data.source.get("root") or data.source.get("path")
+    root = None if place is None else Path(place)
+    if root is not None and root.is_file():
+        root = root.parent
     for value in data.frame[column]:
+        source = data.source
+        # 渡された表 (DataFrame) は起点が無いが, 絶対パスはそのまま読める
+        if material["kind"] == "image" and root is None and (
+            isinstance(value, (str, Path)) and Path(value).is_absolute()
+        ):
+            source = {"root": str(Path(value).parent)}
         try:
             if material["kind"] == "text" and (
                 pd.isna(value) or not str(value).strip()
             ):
                 raise ValueError("文が空です。")
-            array = bundle.dataset.transform_material(
-                name, value, data.source
-            )
+            array = bundle.dataset.transform_material(name, value, source)
             if shape is not None and array.shape != shape:
                 raise ValueError(
                     f"形が {array.shape} で、学習の {shape} と違います。"
                 )
         except Exception as error:
             arrays.append(None)
-            reasons.append(f"「{column}」を読めません ({inner(error)})。")
+            reasons.append(
+                f"「{column}」を読めません ({inner(error)})。"
+                + photo_hint(material, value, root)
+            )
             continue
         arrays.append(array)
         reasons.append("")
@@ -1363,6 +1376,46 @@ def material_of(
                        for a in arrays])
 
     return values, reasons
+
+
+def photo_hint(material: dict, value: Any, root: Optional[Path]) -> str:
+    """
+    写真の場所が原因で読めないときの, 直し方の文を返す関数
+
+    Parameters
+    ----------
+    material: dict
+        データセットの説明の材料 (kind を読む)
+    value: Any
+        材料の列の値
+    root: Optional[Path]
+        写真の場所の起点 (分からなければ None)
+
+    Returns
+    ----------
+    hint: str
+        直し方の文 (場所が原因でなければ空の文字)
+    """
+    # 場所が書かれていない件と, 文の材料は直し方を足さない
+    if material["kind"] != "image" or not isinstance(value, (str, Path)):
+        return ""
+    if root is None:
+        return "" if Path(value).is_absolute() else (
+            "表のファイルの場所を渡してください。"
+        )
+    # 起点の中にあるファイルなら, 中身の問題
+    path = root / value
+    try:
+        found = path.is_file() and path.resolve().is_relative_to(
+            root.resolve()
+        )
+    except OSError:
+        found = False
+    hint = "" if found else (
+        "写真のパスは、表のファイルのあるフォルダから書いてください。"
+    )
+
+    return hint
 
 
 def shape_inputs(
@@ -2524,6 +2577,17 @@ def read_inputs(
         if values is not None:
             sources[material["name"]] = values
         reasons = [a or b for a, b in zip(reasons, found)]
+    reasons = unlisted_reasons(bundle, data, reasons)
+    # 表が先頭で写真を足した推論パッケージは, 列の値と写真の中身で比べる
+    # (元の行の列で比べる指紋を持つものは, その指紋で比べる)
+    if photo_table(bundle.dataset.info) and not compared_by_rows(
+        bundle.dataset.path
+    ):
+        known = read_learned(bundle.dataset.path)
+        if known is not None:
+            learned = learned_splits(
+                known, material_rows(bundle.dataset.info, sources), reasons
+            )
     if "items" in plan:
         items, found = items_of(bundle, data)
         if items is not None:
@@ -2538,6 +2602,46 @@ def read_inputs(
             )
 
     return sources, reasons, learned
+
+
+def unlisted_reasons(
+    bundle: Bundle, data: Data, reasons: list[str]
+) -> list[str]:
+    """
+    正解の表に行が無い画像の理由を, 行が無いと分かる文にする関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    data: Data
+        読み込んだデータ
+    reasons: list[str]
+        行ごとの予測できない理由 (予測できる行は空の文字)
+
+    Returns
+    ----------
+    reasons: list[str]
+        行ごとの理由
+    """
+    # 読み込みは, 表に行が無い画像の列を全て欠損にする
+    record = data.source.get("metadata") or {}
+    columns = [name for name in record.get("columns") or []
+               if name in data.frame.columns]
+    if not (bundle.dataset.info.get("materials") and record.get("unlisted")
+            and columns):
+        return reasons
+    blank = data.frame[columns].isna().all(axis=1).to_numpy()
+    # 値が全て空の行も同じ形になるので, 数が合わなければ両方を挙げる
+    missing = "この画像の行がありません"
+    if int(blank.sum()) != int(record["unlisted"]):
+        missing = "この画像の行が無いか、行の値が全て空です"
+    written = [
+        f"表の metadata.csv に{missing}。" if reason and empty else reason
+        for reason, empty in zip(reasons, blank)
+    ]
+
+    return written
 
 
 def copied_lines(bundle: Bundle, data: Data) -> np.ndarray:

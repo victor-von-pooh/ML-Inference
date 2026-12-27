@@ -13,8 +13,8 @@ from ml_modelcontrol import build_model
 from torch import nn, optim
 
 from ml_inference import (
-    describe_bundle, explain, load_bundle, make_bundle, predict,
-    set_aside_rows
+    describe_bundle, explain, load_bundle, make_bundle, measure_bundle,
+    predict, set_aside_rows
 )
 
 # 画像の読み書き (任意の依存. 無い環境ではこのファイルのテストを飛ばす)
@@ -738,3 +738,138 @@ def test_photos_not_set_aside(tmp_path: Path) -> None:
     folder, path, _ = make_goods(tmp_path, "table_photo")
     result = set_aside_rows(path, folder / "metadata.csv", tmp_path / "apart")
     assert result["evaluation"] is None and "写真" in result["reason"]
+
+
+@pytest.mark.parametrize("moved", ["folder", "absolute"])
+def test_table_photo_learned_moved(tmp_path: Path, moved: str) -> None:
+    """
+    写真の場所の書き方を変えても, 学習に使った行を同じように示し, 評価の
+    点数に混ぜないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    moved: str
+        folder は写真を別の名前のフォルダに写し, absolute は絶対パスを書く
+
+    Returns
+    ----------
+    None
+    """
+    folder, path, _ = make_goods(tmp_path, "table_photo")
+    base = predict(path, folder / "metadata.csv")
+    rows = load_dataset(tmp_path / "set").info["splits"]
+    learned = rows["train"]["rows"] + rows["valid"]["rows"]
+    assert (base["learned"] != "").sum() == learned
+
+    frame = pd.read_csv(folder / "metadata.csv")
+    other = tmp_path / "other"
+    (other / "new").mkdir(parents=True)
+    for name in frame["photo"]:
+        shutil.copy(folder / name, other / "new" / name)
+    prefix = "new" if moved == "folder" else str(other / "new")
+    frame["photo"] = [f"{prefix}/{name}" for name in frame["photo"]]
+    frame.to_csv(other / "metadata.csv", index=False)
+    result = predict(path, other / "metadata.csv")
+    assert list(result["learned"]) == list(base["learned"])
+    measured = measure_bundle(path, other / "metadata.csv", "accuracy")
+    assert measured["left_out"]["learned"] == learned
+    assert len(measured["items"]) == COUNT - learned
+
+
+def test_table_photo_learned_replaced(tmp_path: Path) -> None:
+    """
+    学習に使った行の写真を同じ名前のまま差し替えるか消すと, 学習に使った件
+    と示さないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    folder, path, _ = make_goods(tmp_path, "table_photo")
+    base = predict(path, folder / "metadata.csv")
+    first, second = np.flatnonzero(base["learned"] == "train")[:2]
+    Image.new("RGB", (8, 8), (1, 2, 3)).save(folder / base["photo"][first])
+    (folder / base["photo"][second]).unlink()
+    result = predict(path, folder / "metadata.csv")
+    assert list(result["learned"][[first, second]]) == ["", ""]
+    assert list(result["status"][[first, second]]) == ["ok", "skipped"]
+    assert result["reason"][second].endswith(
+        "写真のパスは、表のファイルのあるフォルダから書いてください。"
+    )
+
+
+def test_table_photo_learned_by_rows(tmp_path: Path) -> None:
+    """
+    元の行の指紋を持つ推論パッケージは, その指紋のまま比べることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 前に作った推論パッケージと同じく, ML-EDA の指紋を写す
+    folder, path, _ = make_goods(tmp_path, "table_photo")
+    base = predict(path, folder / "metadata.csv")
+    shutil.copy(tmp_path / "set" / "learned.npz", path / "dataset")
+    result = predict(path, folder / "metadata.csv")
+    assert list(result["learned"]) == list(base["learned"])
+
+
+def test_photo_places_without_file(tmp_path: Path) -> None:
+    """
+    表を DataFrame で渡すと, 絶対パスの写真は読め, 他の写真は直し方を伝える
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    folder, path, _ = make_goods(tmp_path, "table_photo")
+    frame = pd.read_csv(folder / "metadata.csv").head(3)
+    result = predict(path, frame)
+    assert list(result["status"]) == ["skipped"] * 3
+    assert all(reason.endswith("表のファイルの場所を渡してください。")
+               for reason in result["reason"])
+    frame["photo"] = [str(folder / name) for name in frame["photo"]]
+    result = predict(path, frame)
+    assert list(result["status"]) == ["ok"] * 3
+
+
+def test_unlisted_photo_reason(tmp_path: Path) -> None:
+    """
+    画像のフォルダで, 表に行が無い画像は行が無いと分かる理由にすることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    folder, path, _ = make_goods(tmp_path, "photo_columns_text")
+    frame = pd.read_csv(folder / "metadata.csv").head(4)
+    few = few_goods(tmp_path, folder, frame)
+    frame.drop(index=2).to_csv(few / "metadata.csv", index=False)
+    result = predict(path, few)
+    assert list(result["status"]) == ["ok", "ok", "skipped", "ok"]
+    assert result["reason"][2] == "表の metadata.csv にこの画像の行がありません。"

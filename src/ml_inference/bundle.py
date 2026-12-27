@@ -3050,7 +3050,8 @@ def make_bundle(
                         writing / "dataset" / recipe_name)
             # 学習に使った件の指紋 (推論で学習に使った件を示すため).
             # 画像などは前処理の後の件で, 列を予測する表と時系列は元の行で
-            # 比べる
+            # 比べる. 表が先頭で写真を足したものは, 写真の場所の文字で比べない
+            # ように, 学習に使う列と写真の配列の組で比べる
             written = write_learned(full, writing / "dataset")
             if not written and full.info.get("kind") in (
                 "table", "timeseries"
