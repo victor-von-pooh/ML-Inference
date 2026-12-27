@@ -3,13 +3,17 @@ CSV に書いてある文字と, 列の種類を見分ける written.py のテ�
 """
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Optional
 
 import pandas as pd
 import pytest
 from test_set_aside import SPLIT, bundle_from, dropping, write_lines
 
 from ml_inference import predict
-from ml_inference.written import is_word
+from ml_inference.bundle import load_bundle
+from ml_inference.written import (
+    WordColumn, is_word, read_words, word_columns
+)
 
 # 店の番号を数にする手順ごとの, 店によって違う数を答える重み
 WEIGHTS = {"one_hot": [[1.0, 2.0, 3.0]], "label_encode": [[1.0]]}
@@ -268,6 +272,71 @@ def test_tidied_words_are_read_as_words(tmp_path: Path) -> None:
     assert answers(tmp_path, bundle, ["2.0", "01", "2"]) == [
         second, first, second
     ]
+    assert answers(tmp_path, bundle, ["2", "2"]) == [second, second]
+
+
+@pytest.mark.parametrize("texts, values, expected", [
+    # 数の 1 が覚えた値に合うので, 書いてある「01」が別の値として残っていても数
+    (["01", "1"], ["01", "1", "本部"], [1, 1]),
+    # 書いてある文字も覚えた値に無ければ, 替えない
+    (["07", "01"], ["01", "本部"], [7, "01"]),
+    # 空の行があって小数で読まれた整数は, 残すときに整数に戻す
+    (["2.0", "", "01"], ["01", "2"], [2, None, "01"])
+], ids=["数で合う", "どちらでも合わない", "小数の形の整数"])
+def test_values_are_read_one_by_one(
+    texts: list[str], values: list[str], expected: list
+) -> None:
+    """
+    覚えた値に合うかを値ごとに確かめて, 読み方を決めることを確かめる関数
+
+    Parameters
+    ----------
+    texts: list[str]
+        CSV に書いてある文字
+    values: list[str]
+        前処理が覚えた値
+    expected: list
+        読み直した値 (欠けた値は None)
+
+    Returns
+    ----------
+    None
+    """
+    column = pd.to_numeric(pd.Series(texts))
+    found = WordColumn(frozenset(values), False)
+    words = read_words(column, pd.Series(texts), found)
+    seen = [None if pd.isna(value) else value for value in words]
+    assert [(type(value), value) for value in seen] == [
+        (type(value), value) for value in expected
+    ]
+
+
+@pytest.mark.parametrize("name, words", [(None, []), ("flag", ["shop"])])
+def test_columns_rewritten_by_a_condition(
+    tmp_path: Path, name: Optional[str], words: list[str]
+) -> None:
+    """
+    条件が書き換えた列は, 覚えた値が文字でも文字の列とみなさず, 別の列に書いた
+    だけなら, 元の列を文字の列とみなすことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    name: Optional[str]
+        条件が書く列の名前 (無ければ, 元の列を書き換える)
+    words: list[str]
+        文字の列とみなす列
+
+    Returns
+    ----------
+    None
+    """
+    rule = {"op": "condition", "column": "shop", "value": "本部",
+            "positive": "01", "negative": "02"}
+    before = [{**rule, "name": name}, *dropping(name)] if name else [rule]
+    bundle = shop_bundle(tmp_path, "one_hot", ["01", "本部"], before, 2)
+    assert list(word_columns(load_bundle(bundle))) == words
 
 
 def test_past_answers_made_by_a_condition(tmp_path: Path) -> None:

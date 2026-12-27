@@ -1483,6 +1483,52 @@ def test_long_numbers_keep_the_rest(tmp_path: Path) -> None:
     assert result["rest"]["rows"] == 201 - len(chosen)
 
 
+def test_long_member_numbers_are_told_apart(tmp_path: Path) -> None:
+    """
+    会員ごとに分けた推論パッケージで, 18 桁の会員の番号に空の行があって小数で読
+    まれても, 番号の近い別の会員を同じまとまりとみなさないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 小数にすると, 隣の会員と同じ値になる番号. 8 人目は番号が無い
+    header = "id,x,member,active"
+    members = ["" if place == 7 else str(10 ** 17 + place * 8)
+               for place in range(50)]
+    lines = [f"{number},{x},{members[place // 4]},{int(x > 0)}"
+             for place, (number, x) in enumerate(signed_rows(200))]
+    data = write_lines(tmp_path / "data.csv", header, lines)
+    previous = bundle_from(tmp_path, "previous", data, {
+        "target": "active", "task": "classification",
+        "steps": dropping("id", "member"),
+        "split": {**SPLIT, "method": "group", "column": "member"}
+    }, SIGN)
+    learned = next(line.split(",")[2] for line in lines
+                   if line.split(",")[0] in used_ids(tmp_path, "previous"))
+
+    # 学習に使った会員と番号の近い, 新しい会員の行も評価に入る
+    lines.append(f"900,0.5,{int(learned) + 1},1")
+    grown = write_lines(tmp_path / "grown.csv", header, lines)
+    made = set_aside_rows(previous, grown, tmp_path / "aside")
+    chosen = ids_in(made["evaluation"])
+    kept = [line for line in lines if line.split(",")[0] in chosen]
+    assert chosen[-1] == "900" and any(",," in line for line in kept)
+
+    # 評価の行が 1 つ消えても, その会員の 4 行だけを外す
+    source = write_lines(tmp_path / "calls.csv", f"{header},calls", [
+        f"{line},{place % 7}" for place, line in enumerate(lines)
+        if line != kept[0]
+    ])
+    result = widened(tmp_path, "wide", previous, made["evaluation"], source)
+    assert result["left_out"] == {"learned": 0, "undecided": 0, "missing": 4}
+
+
 def test_added_words_that_the_old_encoding_lacks(tmp_path: Path) -> None:
     """
     Shift_JIS の評価の行に, Shift_JIS では書けない文字の列を足すと, 文字を
