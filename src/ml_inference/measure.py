@@ -13,7 +13,7 @@ from typing import Any, Optional, Sequence, Union
 
 import numpy as np
 import pandas as pd
-from ml_eda import STEPS, Data, row_digests
+from ml_eda import Data, row_digests
 
 from ml_inference.baseline import current_from_baseline
 from ml_inference.bundle import Bundle, load_bundle
@@ -29,6 +29,11 @@ from ml_inference.learned_types import learned_marks
 from ml_inference.predict import (
     OK, PREPROCESSED, copied_lines, lead_step, load_source, predict,
     refuse_rebuilt, shaped_source
+)
+from ml_inference.recent import (
+    OTHER_FORM, PERIOD_GROUP, PLACE, Ahead, NoRecentPeriod, ahead_form,
+    check_period, learned_until, period_blocks, period_of, period_series,
+    shifted_places
 )
 from ml_inference.scores import item_scores, text_errors
 from ml_inference.shaped import COPIED, shape_steps
@@ -68,9 +73,6 @@ WHOLE_METRICS = {
 # 正解を, モデルの見る長さや音の細かさにそろえてから比べる指標. そろえ方を
 # モデルに依らずに決めないと公平に比べられないので, まだ測らない
 LATER_METRICS = ("segment_error", "si_sdr")
-
-# 評価のデータの行の位置を, 前処理の間だけ運ぶ列の名前
-PLACE = "__evaluation_place"
 
 # 行の対応を決められないときの文
 UNMATCHED = (
@@ -383,7 +385,8 @@ def target_places(
     Raises
     ----------
     ValueError
-        時刻でずらしていないか, 複数の期を予測する推論パッケージの場合
+        時刻でずらしていないか, 複数の期を予測する推論パッケージの場合と,
+        同じ系列に同じ時刻の行がある場合
     """
     # 前処理を済ませた分割の正解は, ずらした後の値
     step = lead_step(bundle)
@@ -395,15 +398,7 @@ def target_places(
             "予測するものだけを評価で測れます。"
         )
 
-    # 学習のときと同じ手順で, 正解の代わりに行の位置をずらす
-    params = {key: value for key, value in step.items()
-              if key not in ("op", "state")}
-    moved = STEPS["lead"].apply(
-        data.frame.assign(**{PLACE: places}),
-        {**params, "column": PLACE, "others": []}, {}
-    )
-    targets = np.full(len(places), -1, dtype=np.int64)
-    targets[moved.index.to_numpy()] = moved[PLACE].to_numpy(dtype=np.int64)
+    targets = shifted_places(data, places, step)[:, 0]
 
     return targets
 
@@ -711,11 +706,6 @@ def bundle_counts(
     count = len(rows.frame)
     aims = target_places(bundle, data, places)
     inside = aims >= 0
-    if len(np.unique(aims[inside])) != int(inside.sum()):
-        raise ValueError(
-            "同じ系列に同じ時刻の行があり、どの予測がどの正解に当たるかを"
-            "決められません。系列と時刻が重ならない表を渡してください。"
-        )
     lines = np.full(count, -1, dtype=np.int64)
     lines[aims[inside]] = np.flatnonzero(inside)
     ok = (lines >= 0) & (table["status"] == OK).to_numpy()[lines]
@@ -797,6 +787,126 @@ def bundle_counts(
     counts["has"] = has
 
     return counts
+
+
+def ahead_truth(
+    bundle: Bundle, form: Ahead, rows: EvaluationRows, data: Data,
+    places: np.ndarray
+) -> np.ndarray:
+    """
+    予測の行ごとの, 先の期の正解の値を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    form: Ahead
+        何期先の何を予測するか
+    rows: EvaluationRows
+        評価のデータ
+    data: Data
+        予測するデータ
+    places: np.ndarray
+        data の行ごとの, 評価のデータの行の位置
+
+    Returns
+    ----------
+    truth: np.ndarray
+        (data の行の数, 予測の数) の正解 (先の行が無いか, 値が空なら NaN)
+    """
+    aims = shifted_places(data, places, lead_step(bundle))
+    parts = []
+    for name in form.targets:
+        values = number_values(
+            truth_column(bundle, rows, name, False), f"正解の列 {name}"
+        )
+        parts.append(np.where(aims >= 0, values[aims], np.nan))
+    truth = np.hstack(parts)
+
+    return truth
+
+
+def period_counts(
+    bundle: Bundle, rows: EvaluationRows, data: Data, places: np.ndarray,
+    table: pd.DataFrame, names: list[str], target: Optional[str],
+    same: bool, period: dict
+) -> tuple[np.ndarray, list[dict], dict]:
+    """
+    期間の中で出した予測だけを正解と比べ, 件ごとの状態と数を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    rows: EvaluationRows
+        評価のデータ
+    data: Data
+        予測したデータ
+    places: np.ndarray
+        data の行ごとの, 評価のデータの行の位置
+    table: pd.DataFrame
+        predict の表
+    names: list[str]
+        指標の名前
+    target: Optional[str]
+        正解の列 (None なら予測する全ての列)
+    same: bool
+        学習のデータと同じ形式のファイルか
+    period: dict
+        recent_period の値
+
+    Returns
+    ----------
+    found: tuple[np.ndarray, list[dict], dict]
+        予測を出した行の, 評価のデータの行の位置 (小さい順) と, その行ごとの
+        groups と at, bundle_counts と同じ形の数
+
+    Raises
+    ----------
+    ValueError
+        期間を使えない場合と, 正解の列が無いか目的変数でない場合
+    """
+    # 期間に, この推論パッケージが学習に使った時期が入らないことの確認
+    form = ahead_form(bundle)
+    texts = rows.texts.reindex(places).reset_index(drop=True)
+    check_period(period, form, learned_until(bundle, form, data, texts, same),
+                 rows.version)
+    if target is not None and target not in form.targets:
+        raise ValueError(
+            f"{target} は、この推論パッケージの目的変数ではありません。正解の"
+            f"列は {'、'.join(form.targets)} から選んでください。"
+        )
+
+    # 期間の中で予測を出した行 (期間の外の行は, 前の期の値として予測に使う
+    # だけで, 数えなかった件にも入れない)
+    times = read_times(data.frame[form.time].reset_index(drop=True))
+    blocks = period_blocks(period, times)
+    lines = np.array([line for line, block in enumerate(blocks)
+                      if block is not None], dtype=np.int64)
+    lines = lines[np.argsort(places[lines])]
+    keys = [{"groups": {PERIOD_GROUP: blocks[line]},
+             "at": times.iloc[line].isoformat()} for line in lines]
+
+    # 1 つの行から予測した全ての期を, 1 件にまとめて比べる
+    if target is not None:
+        form = replace(form, targets=(target,))
+    truth = ahead_truth(bundle, form, rows, data, places)[lines]
+    heads = bundle.targets if form.mode == "range" else form.targets
+    many = [f"prediction:{name}" for name in heads]
+    part = table.iloc[lines]
+    ok = (part["status"] == OK).to_numpy()
+    has = ~np.isnan(truth).any(axis=1)
+    kept = ok & has
+    guess = part[many if many[0] in part.columns else ["prediction"]][
+        kept
+    ].to_numpy(dtype=np.float64)
+    counts = {
+        "ok": ok, "has": has, "learned": np.zeros(len(lines), dtype=bool),
+        "copied": copied_lines(bundle, data)[lines], "checked": True,
+        "unknown": [], "pairs": value_pairs(names, truth[kept], guess),
+    }
+
+    return places[lines], keys, counts
 
 
 def gathered(
@@ -885,6 +995,143 @@ def item_keys(
     return keys
 
 
+def evaluation_input(
+    bundle: Bundle, source: Any, options: Optional[dict]
+) -> tuple[EvaluationRows, Data, np.ndarray, bool]:
+    """
+    評価のデータと, 推論パッケージが予測する行の対応を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    source: Any
+        measure_bundle の source
+    options: Optional[dict]
+        評価のデータの読み込みの設定
+
+    Returns
+    ----------
+    found: tuple[EvaluationRows, Data, np.ndarray, bool]
+        書かれた順の評価のデータ, 予測するデータ, 予測するデータの行ごとの,
+        評価のデータの行の位置, 学習のデータと同じ形式のファイルか
+
+    Raises
+    ----------
+    ValueError
+        行の対応か時刻の順を決められない場合
+    """
+    loaded = load_source(bundle, source, options)
+    rows = evaluation_rows(source, options, loaded)
+    places = file_places(loaded, rows.frame) if (
+        isinstance(source, (str, Path))
+    ) else np.arange(len(rows.frame))
+    loaded = as_words(bundle, loaded, rows.texts.reindex(places).reset_index(
+        drop=True
+    ))
+    loaded, places = timed_source(bundle, loaded, places, options or {})
+    data, places = shaped_places(bundle, loaded, places, len(rows.frame))
+    recorded = bundle.dataset.info.get("source") or {}
+    same = recorded.get("loader") is not None and (
+        loaded.source.get("loader") == recorded["loader"]
+    )
+
+    return rows, data, places, same
+
+
+def recent_period(
+    bundles: Sequence[Union[str, Path, Bundle]],
+    source: Union[str, Path, pd.DataFrame, Data],
+    options: Optional[dict] = None
+) -> dict:
+    """
+    どの推論パッケージも学習に使っていない, いちばん新しい期間を選ぶ関数
+
+    時刻の順に分けて学習し, 何期か先の数を予測する推論パッケージどうしを,
+    評価に使う行を前もって取り分けずに比べるときに使う. 値を measure_bundle
+    の period に渡すと, その期間に出した予測だけを測る. 新しい行の増えた
+    データを渡すと期間も新しいほうへ動くので, 比べる推論パッケージは毎回,
+    同じデータと同じ期間で測り直す
+
+    Parameters
+    ----------
+    bundles: Sequence[Union[str, Path, Bundle]]
+        比べる推論パッケージかそのディレクトリの並び
+    source: Union[str, Path, pd.DataFrame, Data]
+        評価のデータ. 学習に使った行も, 取り除かずに渡す (いつまでのデータで
+        学習したかを探すためと, 前の期の値として予測に使うため)
+    options: Optional[dict] = None
+        評価のデータの読み込みの設定 (推論パッケージの設定に上書きする)
+
+    Returns
+    ----------
+    period: dict
+        - start, end: 測る予測を出した, 最初と最後の時刻 (ISO 8601 の文字.
+          end は, 予測した全ての期の正解が分かる最後の時刻)
+        - blocks, days: まとまりの数と, 1 つのまとまりの日数. 日数は, 予測
+          する最も先の期までの長さを, 日ごとの記録なら 1 週間の倍数に, 日より
+          細かい記録なら 1 日の倍数に切り上げたもの
+        - learned_until: 推論パッケージごとの, 学習に使った最後の正解の時刻.
+          この後に出した予測だけが期間に入る
+        - series: 期間の中の系列 (店など) の, 列の名前 (columns) と数 (count)
+        - horizon, mode, freq, targets: 何期先の何を予測するか (mode は,
+          horizon 期先だけなら point, 1 期先からの全てなら range)
+        - data_version: 評価のデータの中身の印 (measure_bundle と同じ)
+
+    Raises
+    ----------
+    NoRecentPeriod
+        期間を選べない場合. 1 つの推論パッケージの理由なら, その位置が place
+        に入る
+        - 時刻の順に分けて学習し, 時刻の列で数えた先の数を予測するもので
+          ない
+        - 学習に使った最後の時刻が分からない (学習に使った行の記録が無いか,
+          記録のいちばん新しい行がデータに見つからない)
+        - 推論パッケージによって, 予測する列か先の期が違う
+        - 学習に使っていない期間が, 1 つのまとまりに足りない
+    ValueError
+        推論パッケージを渡していない場合と, データを読めない場合
+    """
+    loaded = [bundle if isinstance(bundle, Bundle) else load_bundle(bundle)
+              for bundle in bundles]
+    if not loaded:
+        raise ValueError("比べる推論パッケージを 1 つ以上渡してください。")
+
+    # 同じ期を予測する推論パッケージどうしだけ
+    forms = []
+    for place, bundle in enumerate(loaded):
+        try:
+            forms.append(ahead_form(bundle))
+        except NoRecentPeriod as error:
+            raise NoRecentPeriod(str(error), place) from error
+    if any(form.record() != forms[0].record() for form in forms):
+        raise NoRecentPeriod(OTHER_FORM)
+
+    # 推論パッケージごとの, 学習に使った最後の時刻と, 正解の分かる予測を
+    # 出した時刻
+    ends, lasts = [], []
+    for place, (bundle, form) in enumerate(zip(loaded, forms)):
+        rows, data, places, same = evaluation_input(bundle, source, options)
+        texts = rows.texts.reindex(places).reset_index(drop=True)
+        try:
+            ends.append(learned_until(bundle, form, data, texts, same))
+        except NoRecentPeriod as error:
+            raise NoRecentPeriod(str(error), place) from error
+        truth = ahead_truth(bundle, form, rows, data, places)
+        times = read_times(data.frame[form.time].reset_index(drop=True))
+        times = times.where(~np.isnan(truth).any(axis=1))
+        lasts.append(times.max())
+
+    # 全ての推論パッケージの, 学習に使った最後の時刻より後
+    period = period_of(forms[0], ends, min(lasts))
+    period["series"] = period_series(
+        period, lead_step(loaded[-1]), data.frame, times
+    )
+    period["data_version"] = rows.version
+
+    return period
+
+
 def measure_bundle(
     bundle: Union[str, Path, Bundle],
     source: Union[str, Path, pd.DataFrame, Data, dict],
@@ -892,7 +1139,8 @@ def measure_bundle(
     target: Optional[str] = None,
     id_column: Union[str, Sequence[str], None] = None,
     group_column: Optional[str] = None, time_column: Optional[str] = None,
-    positive: Any = None, batch_size: int = 256, device: str = "cpu"
+    positive: Any = None, batch_size: int = 256, device: str = "cpu",
+    period: Optional[dict] = None
 ) -> dict:
     """
     推論パッケージを評価のデータで測り, 1 件ごとの数を返す関数
@@ -931,6 +1179,12 @@ def measure_bundle(
         1 回に渡す件数
     device: str = "cpu"
         使うデバイス
+    period: Optional[dict] = None
+        recent_period の値. 渡すと, その期間に出した予測だけを測る (値を予測
+        する推論パッケージだけ). 1 件は予測を出した 1 行で, 1 期先から N 期
+        先の全てを予測する推論パッケージなら, 分子は N 期の誤差の和, 分母は
+        N. 識別子は予測を出した行のもの, at は予測を出した時刻, groups は
+        期間を区切ったまとまりになるので, group_column は選べない
 
     Returns
     ----------
@@ -940,7 +1194,8 @@ def measure_bundle(
         - items: 1 件ごとの id, groups, at, values (指標の名前から
           [分子, 分母]. rmse の分子は 2 乗誤差). 数えた件だけ
         - left_out: 数えなかった件の数. failed (予測できなかった件),
-          unlabeled (正解の無い件), learned (学習に使った件)
+          unlabeled (正解の無い件), learned (学習に使った件). period を
+          渡すと, 期間の外の行は入れない
         - unit: 数えた単位の名前 (表は行, 画像と音声は件)
         - data_version: 評価のデータの中身の印. 置き場所やファイルの形式を
           変えても同じで, 値か行の順が変わると変わる
@@ -969,35 +1224,37 @@ def measure_bundle(
         測れない指標か推論パッケージの場合, 正解の列が無いか予測と書き方か
         単位が合わない場合, 識別子が空か重なる場合, 行の対応か時刻の順を
         決められない場合
+    NoRecentPeriod
+        渡した period を, この推論パッケージに使えない場合 (学習に使った時期
+        が期間に入る場合など)
     """
     # 指標の確認
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
     names = checked_metrics(metrics, measurable_metrics(bundle), positive)
     refuse_rebuilt(bundle, source, "評価")
+    if period is not None and group_column is not None:
+        raise ValueError(
+            "期間を区切ったまとまりで数えるので、まとまりの列は選べません。"
+        )
 
     # 評価のデータの並びと, 推論パッケージが予測する行の対応
-    loaded = load_source(bundle, source, options)
-    rows = evaluation_rows(source, options, loaded)
+    rows, data, places, same = evaluation_input(bundle, source, options)
     keys = item_keys(rows, id_column, group_column, time_column)
-    places = file_places(loaded, rows.frame) if (
-        isinstance(source, (str, Path))
-    ) else np.arange(len(rows.frame))
-    loaded = as_words(bundle, loaded, rows.texts.reindex(places).reset_index(
-        drop=True
-    ))
-    loaded, places = timed_source(bundle, loaded, places, options or {})
-    data, places = shaped_places(bundle, loaded, places, len(rows.frame))
 
     # 予測を正解と比べる
-    recorded = bundle.dataset.info.get("source") or {}
-    same = recorded.get("loader") is not None and (
-        loaded.source.get("loader") == recorded["loader"]
-    )
     table = predict(bundle, data, batch_size=batch_size, device=device)
-    result = gathered(rows, keys, bundle_counts(
-        bundle, rows, data, places, table, names, target, positive, same
-    ))
+    if period is None:
+        counts = bundle_counts(
+            bundle, rows, data, places, table, names, target, positive, same
+        )
+    else:
+        origins, marks, counts = period_counts(
+            bundle, rows, data, places, table, names, target, same, period
+        )
+        keys = [{**keys[place], **mark}
+                for place, mark in zip(origins, marks)]
+    result = gathered(rows, keys, counts)
 
     return result
 

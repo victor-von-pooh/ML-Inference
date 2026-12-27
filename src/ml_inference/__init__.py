@@ -38,7 +38,9 @@ if TYPE_CHECKING:
         group_far, group_representatives, group_summary, make_group_bundle
     )
     from ml_inference.items import POINT_KINDS, backproject, describe_items
-    from ml_inference.measure import measure_answers, measure_bundle
+    from ml_inference.measure import (
+        measure_answers, measure_bundle, recent_period
+    )
     from ml_inference.names import (
         BUNDLE_KIND_NAMES, CLUSTER_COLUMN_NAMES, CLUSTER_STATUS_NAMES,
         FALLBACK_NAMES, FORM_NAMES, SCORE_NAMES, SPLIT_NAMES
@@ -58,6 +60,7 @@ if TYPE_CHECKING:
     )
     from ml_inference.ranking import make_rank_bundle, rank_metrics
     from ml_inference.ready import READY_LIBRARIES
+    from ml_inference.recent import NoRecentPeriod
     from ml_inference.remeasure import remeasure, restore_uncertainty
     from ml_inference.result import (
         RESULT_FORMAT_VERSION, artifact_path, infer, read_result, write_result
@@ -135,6 +138,7 @@ SOURCES = {
     "describe_items": "ml_inference.items",
     "measure_answers": "ml_inference.measure",
     "measure_bundle": "ml_inference.measure",
+    "recent_period": "ml_inference.measure",
     "BUNDLE_KIND_NAMES": "ml_inference.names",
     "CLUSTER_COLUMN_NAMES": "ml_inference.names",
     "CLUSTER_STATUS_NAMES": "ml_inference.names",
@@ -166,6 +170,7 @@ SOURCES = {
     "make_rank_bundle": "ml_inference.ranking",
     "rank_metrics": "ml_inference.ranking",
     "READY_LIBRARIES": "ml_inference.ready",
+    "NoRecentPeriod": "ml_inference.recent",
     "remeasure": "ml_inference.remeasure",
     "restore_uncertainty": "ml_inference.remeasure",
     "RESULT_FORMAT_VERSION": "ml_inference.result",
@@ -219,6 +224,7 @@ __all__ = [
     "GUARD_PER_PERIOD",
     "GUARD_UNCOUNTED",
     "NO_PREDICTION",
+    "NoRecentPeriod",
     "GuardedPolicy",
     "ITEM_SCORE_METRICS",
     "OK",
@@ -292,6 +298,7 @@ __all__ = [
     "read_result",
     "read_reviews",
     "read_source",
+    "recent_period",
     "record_review",
     "register_procedure",
     "register_units",
