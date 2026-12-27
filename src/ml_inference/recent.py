@@ -115,6 +115,25 @@ class Ahead:
 
         return reach
 
+    @property
+    def shifts(self) -> tuple[int, ...]:
+        """
+        1 つの行から, 何期先を予測するかの並びを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        shifts: tuple[int, ...]
+            horizon 期先だけなら 1 つ, 1 期先からの全てなら horizon 個
+        """
+        first = 1 if self.mode == "range" else self.horizon
+        shifts = tuple(range(first, self.horizon + 1))
+
+        return shifts
+
     def record(self) -> dict[str, Any]:
         """
         期間に残す, 予測するものの説明を返す関数
@@ -529,6 +548,26 @@ def period_blocks(
     return names
 
 
+def series_columns(step: dict) -> list[str]:
+    """
+    正解を先へずらす手順の, 系列 (店など) を分ける列を並びにして返す関数
+
+    Parameters
+    ----------
+    step: dict
+        手順
+
+    Returns
+    ----------
+    columns: list[str]
+        列の名前 (系列が 1 つなら空)
+    """
+    by = step.get("by") or []
+    columns = [by] if isinstance(by, str) else list(by)
+
+    return columns
+
+
 def period_series(
     period: dict[str, Any], step: dict, frame: pd.DataFrame,
     times: pd.Series
@@ -552,8 +591,7 @@ def period_series(
     series: dict[str, Any]
         系列を分ける列の名前 (columns) と, 系列の数 (count)
     """
-    by = step.get("by") or []
-    columns = [by] if isinstance(by, str) else list(by)
+    columns = series_columns(step)
     inside = [name is not None for name in period_blocks(period, times)]
     count = len(frame.loc[inside, columns].drop_duplicates()) if (
         columns

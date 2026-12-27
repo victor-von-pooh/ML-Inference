@@ -7,7 +7,7 @@
 どうしで差を数えられるように, 識別子は外す件を外す前の並びから決める
 """
 from collections import Counter
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Optional, Sequence, Union
 
@@ -33,7 +33,7 @@ from ml_inference.predict import (
 from ml_inference.recent import (
     OTHER_FORM, PERIOD_GROUP, PLACE, Ahead, NoRecentPeriod, ahead_form,
     check_period, learned_until, period_blocks, period_of, period_series,
-    shifted_places
+    series_columns, shifted_places
 )
 from ml_inference.scores import item_scores, text_errors
 from ml_inference.shaped import COPIED, shape_steps
@@ -826,13 +826,191 @@ def ahead_truth(
     return truth
 
 
+@dataclass(frozen=True)
+class PeriodRows:
+    """
+    学習に使った時期より後で, 期間の最後までに予測を出した行
+
+    Attributes
+    ----------
+    form: Ahead
+        何期先の何を予測するか (正解の列は, 測るもの)
+    until: pd.Timestamp
+        学習に使った最後の正解の時刻
+    lines: np.ndarray
+        予測するデータの中の行の位置 (評価のデータに書かれた順)
+    marks: list[dict]
+        行ごとの groups と at (期間に入らない行の groups は空)
+    inside: np.ndarray
+        行ごとの, 期間に入るか. 入らないのは, 期間の始まりより前の行
+    truth: np.ndarray
+        (行の数, 予測の数) の正解 (分からなければ NaN)
+    series: np.ndarray
+        行ごとの, 系列の番号 (0 から)
+    """
+    form: Ahead
+    until: pd.Timestamp
+    lines: np.ndarray
+    marks: list[dict]
+    inside: np.ndarray
+    truth: np.ndarray
+    series: np.ndarray
+
+
+def period_rows(
+    bundle: Bundle, rows: EvaluationRows, data: Data, places: np.ndarray,
+    target: Optional[str], same: bool, period: dict
+) -> PeriodRows:
+    """
+    学習に使った時期より後に予測を出した行と, その予測の正解を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    rows: EvaluationRows
+        評価のデータ
+    data: Data
+        予測するデータ
+    places: np.ndarray
+        data の行ごとの, 評価のデータの行の位置
+    target: Optional[str]
+        正解の列 (None なら予測する全ての列)
+    same: bool
+        学習のデータと同じ形式のファイルか
+    period: dict
+        recent_period の値
+
+    Returns
+    ----------
+    found: PeriodRows
+        期間の中の行と, 学習に使った時期の後だが期間の始まりより前の行
+
+    Raises
+    ----------
+    ValueError
+        期間を使えない場合と, 正解の列が無いか目的変数でない場合
+    """
+    # 期間に, この推論パッケージが学習に使った時期が入らないことの確認
+    form = ahead_form(bundle)
+    texts = rows.texts.reindex(places).reset_index(drop=True)
+    until = learned_until(bundle, form, data, texts, same)
+    check_period(period, form, until, rows.version)
+    if target is not None and target not in form.targets:
+        raise ValueError(
+            f"{target} は、この推論パッケージの目的変数ではありません。正解の"
+            f"列は {'、'.join(form.targets)} から選んでください。"
+        )
+
+    # 学習に使った時期の行は, 前の期の値として予測に使うだけで, 数えなかった件
+    # にも入れない
+    times = read_times(data.frame[form.time].reset_index(drop=True))
+    unused = (times > until) & (times <= pd.Timestamp(period["end"]))
+    lines = np.flatnonzero(unused.to_numpy())
+    lines = lines[np.argsort(places[lines])]
+    blocks = period_blocks(period, times.iloc[lines])
+    marks = [
+        {"groups": {} if block is None else {PERIOD_GROUP: block},
+         "at": time.isoformat()}
+        for block, time in zip(blocks, times.iloc[lines])
+    ]
+    if target is not None:
+        form = replace(form, targets=(target,))
+    columns = series_columns(lead_step(bundle))
+    part = data.frame.iloc[lines]
+    found = PeriodRows(
+        form=form, until=until, lines=lines, marks=marks,
+        inside=np.array([block is not None for block in blocks], dtype=bool),
+        truth=ahead_truth(bundle, form, rows, data, places)[lines],
+        series=part.groupby(columns, dropna=False, sort=False).ngroup(
+        ).to_numpy() if columns else np.zeros(len(lines), dtype=np.int64)
+    )
+
+    return found
+
+
+def counted_part(counts: dict, chosen: np.ndarray) -> dict:
+    """
+    行ごとの状態と数を, 選んだ行だけにする関数
+
+    Parameters
+    ----------
+    counts: dict
+        bundle_counts と同じ形の数
+    chosen: np.ndarray
+        行ごとの, 残すか
+
+    Returns
+    ----------
+    part: dict
+        同じ形の数
+    """
+    kept = counts["ok"] & counts["has"] & ~counts["learned"]
+    part = {
+        **counts,
+        **{name: counts[name][chosen]
+           for name in ("ok", "has", "learned", "copied") if name in counts},
+        "pairs": {name: tuple(np.asarray(one)[chosen[kept]] for one in pair)
+                  for name, pair in counts["pairs"].items()},
+    }
+
+    return part
+
+
+def period_result(
+    rows: EvaluationRows, keys: list[dict], found: PeriodRows, counts: dict
+) -> dict:
+    """
+    期間の中の件と数を, 測った結果の形にまとめる関数
+
+    Parameters
+    ----------
+    rows: EvaluationRows
+        評価のデータ
+    keys: list[dict]
+        found の行ごとの id, groups, at
+    found: PeriodRows
+        学習に使った時期より後に予測を出した行
+    counts: dict
+        found の行ごとの, bundle_counts と同じ形の数
+
+    Returns
+    ----------
+    result: dict
+        measure_bundle の結果 (recut も入る)
+    """
+    parts = [
+        gathered(rows, [key for key, one in zip(keys, chosen) if one],
+                 counted_part(counts, chosen))
+        for chosen in (found.inside, ~found.inside)
+    ]
+
+    # 時刻ごとの, 数えなかった行の数と, 正解の分かる系列
+    table = pd.DataFrame({
+        "at": [mark["at"] for mark in found.marks],
+        "failed": ~counts["ok"], "unlabeled": counts["ok"] & ~counts["has"],
+        "series": np.where(counts["has"], found.series, -1),
+    })
+    times = [
+        {"at": at, "failed": int(part["failed"].sum()),
+         "unlabeled": int(part["unlabeled"].sum()),
+         "series": sorted({int(one) for one in part["series"] if one >= 0})}
+        for at, part in table.groupby("at", sort=True)
+    ]
+    result = {**parts[0],
+              "recut": {"items": parts[1]["items"], "times": times}}
+
+    return result
+
+
 def period_counts(
     bundle: Bundle, rows: EvaluationRows, data: Data, places: np.ndarray,
     table: pd.DataFrame, names: list[str], target: Optional[str],
     same: bool, period: dict
-) -> tuple[np.ndarray, list[dict], dict]:
+) -> tuple[PeriodRows, dict]:
     """
-    期間の中で出した予測だけを正解と比べ, 件ごとの状態と数を返す関数
+    学習に使った時期より後に出した予測だけを正解と比べ, 件ごとの状態と数を
+    返す関数
 
     Parameters
     ----------
@@ -857,40 +1035,18 @@ def period_counts(
 
     Returns
     ----------
-    found: tuple[np.ndarray, list[dict], dict]
-        予測を出した行の, 評価のデータの行の位置 (小さい順) と, その行ごとの
-        groups と at, bundle_counts と同じ形の数
+    counted: tuple[PeriodRows, dict]
+        予測を出した行と, その行ごとの, bundle_counts と同じ形の数
 
     Raises
     ----------
     ValueError
         期間を使えない場合と, 正解の列が無いか目的変数でない場合
     """
-    # 期間に, この推論パッケージが学習に使った時期が入らないことの確認
-    form = ahead_form(bundle)
-    texts = rows.texts.reindex(places).reset_index(drop=True)
-    check_period(period, form, learned_until(bundle, form, data, texts, same),
-                 rows.version)
-    if target is not None and target not in form.targets:
-        raise ValueError(
-            f"{target} は、この推論パッケージの目的変数ではありません。正解の"
-            f"列は {'、'.join(form.targets)} から選んでください。"
-        )
-
-    # 期間の中で予測を出した行 (期間の外の行は, 前の期の値として予測に使う
-    # だけで, 数えなかった件にも入れない)
-    times = read_times(data.frame[form.time].reset_index(drop=True))
-    blocks = period_blocks(period, times)
-    lines = np.array([line for line, block in enumerate(blocks)
-                      if block is not None], dtype=np.int64)
-    lines = lines[np.argsort(places[lines])]
-    keys = [{"groups": {PERIOD_GROUP: blocks[line]},
-             "at": times.iloc[line].isoformat()} for line in lines]
+    found = period_rows(bundle, rows, data, places, target, same, period)
+    form, lines, truth = found.form, found.lines, found.truth
 
     # 1 つの行から予測した全ての期を, 1 件にまとめて比べる
-    if target is not None:
-        form = replace(form, targets=(target,))
-    truth = ahead_truth(bundle, form, rows, data, places)[lines]
     heads = bundle.targets if form.mode == "range" else form.targets
     many = [f"prediction:{name}" for name in heads]
     part = table.iloc[lines]
@@ -906,7 +1062,7 @@ def period_counts(
         "unknown": [], "pairs": value_pairs(names, truth[kept], guess),
     }
 
-    return places[lines], keys, counts
+    return found, counts
 
 
 def gathered(
@@ -1222,6 +1378,11 @@ def measure_bundle(
           値で予測した件の数. 推論でも同じ予測が返るので, 外さずに測る. 自分
           の正解と合わずに誤差が大きく見えることがある (無いか, ML-EDA が
           古くて数えられなければキーを入れない)
+        - recut: period を渡したときだけの, 違う期間で測ったほかの結果と, 重なる
+          期間に切りそろえるための記録. items は, 学習に使った時期の後だが期間
+          の始まりより前の件 (groups は空). times は, その日も含めた時刻ごと
+          の, 数えなかった行の数 (failed, unlabeled) と, 正解の分かる系列の番号
+          (series)
 
     Raises
     ----------
@@ -1250,16 +1411,17 @@ def measure_bundle(
     # 予測を正解と比べる
     table = predict(bundle, data, batch_size=batch_size, device=device)
     if period is None:
-        counts = bundle_counts(
+        result = gathered(rows, keys, bundle_counts(
             bundle, rows, data, places, table, names, target, positive, same
-        )
+        ))
     else:
-        origins, marks, counts = period_counts(
+        found, counts = period_counts(
             bundle, rows, data, places, table, names, target, same, period
         )
-        keys = [{**keys[place], **mark}
-                for place, mark in zip(origins, marks)]
-    result = gathered(rows, keys, counts)
+        result = period_result(rows, [
+            {**keys[place], **mark}
+            for place, mark in zip(places[found.lines], found.marks)
+        ], found, counts)
 
     return result
 

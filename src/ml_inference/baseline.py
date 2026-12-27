@@ -174,7 +174,7 @@ def interval_freq(times: pd.Series) -> Optional[str]:
 
 def current_from_baseline(
     data: Union[pd.DataFrame, Data], baseline: dict,
-    target: Optional[str] = None
+    target: Optional[str] = None, gap: int = 1
 ) -> pd.Series:
     """
     今のやり方の決まりから, 行ごとの今のやり方の値の列を作る関数
@@ -194,6 +194,9 @@ def current_from_baseline(
         最頻値), target (目的の列) も書ける
     target: Optional[str] = None
         目的の列 (決まりに target が無い場合に使う)
+    gap: int = 1
+        平均を何期前の値から始めるか. 1 期前の値もまだ分からない時点で決める
+        なら, 分かっている期まで前にずらす
 
     Returns
     ----------
@@ -245,8 +248,9 @@ def current_from_baseline(
         params["lags"] = [k]
         column = f"{name}_lag{k}"
     else:
-        params.update(lags=[], windows=[k])
-        column = f"{name}_mean{k}"
+        params.update(lags=[], windows=[k], gap=gap)
+        # (ML-EDA は, 1 期前から始めない平均の列の名前に gap を付ける)
+        column = f"{name}_mean{k}" + (f"_gap{gap}" if gap > 1 else "")
     shifted = STEPS["lag"].apply(numbers, params, {})
     values = pd.to_numeric(shifted[column], errors="coerce").rename(
         BASELINE_NAME
