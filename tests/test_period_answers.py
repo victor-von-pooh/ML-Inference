@@ -201,7 +201,8 @@ def test_mean_known_when_predicting(
 
 @pytest.mark.parametrize("rule", [
     {"type": "lag", "periods": 1}, {"type": "lag", "periods": 7},
-    {"type": "mean", "periods": 5}
+    {"type": "mean", "periods": 5},
+    {"type": "mean", "periods": 8, "freq": "43200s"}
 ])
 @pytest.mark.parametrize("lag", [0, 1, 4])
 def test_unknown_values_do_not_change_answers(
@@ -244,6 +245,53 @@ def test_unknown_values_do_not_change_answers(
     assert (answers[0] == answers[2]).all() == (
         rule["type"] == "mean" and lag == 0
     )
+
+
+@pytest.mark.parametrize("rule, backs", [
+    # 半日を 1 期として 14 期前は 7 日前. 予測を出す日の 5 日前の分までしか
+    # 分からないので, 3 日先は, もう 7 日さかのぼって 11 日前の値になる
+    ({"type": "lag", "periods": 14}, [6, 5, 11]),
+    # 前の期と同じなら, 分かっている中で一番新しい 5 日前の値
+    ({"type": "lag", "periods": 1}, [5, 5, 5]),
+])
+def test_rule_with_shorter_interval(
+    tmp_path: Path, rule: dict, backs: list[int]
+) -> None:
+    """
+    決まりの 1 期がモデルの 1 期より短くても, 何日前の分まで分かっているかは
+    モデルの 1 期で数えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    rule: dict
+        今のやり方の決まり
+    backs: list[int]
+        何日先かごとの, 予測を出す日から何日前の値を使うか
+
+    Returns
+    ----------
+    None
+    """
+    frame = weekly(200)
+    path = ahead_bundle(tmp_path, "model", frame, "range", 3, [2.0, 1.0])
+    period = recent_period([path], frame)
+    result = measure_period_answers(
+        path, frame, [{**DAILY, **rule, "freq": "43200s"}], "mae", period,
+        available_lag=5
+    )[0]
+    want = hand_errors(
+        frame, period, [1, 2, 3],
+        lambda sold, day, shop, shift: sold[day - backs[shift - 1], shop]
+    )
+    found = {item["id"]: item["values"]["mae"] for item in result["items"]}
+    assert len(want) >= 28 and list(found) == list(want)
+    for name, pair in found.items():
+        assert pair == pytest.approx(want[name], abs=1e-6)
+    assert result["backs"] == [
+        2 * (shift + backs[shift - 1]) for shift in (1, 2, 3)
+    ]
 
 
 def test_same_answer_every_time(tmp_path: Path) -> None:

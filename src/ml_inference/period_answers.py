@@ -65,9 +65,12 @@ def past_answers(
         "by": rule.get("by") or by,
         "freq": rule.get("freq") or f"{int(form.step.total_seconds())}s",
     }
+    # 何期前の分まで分かっているかは, モデルの 1 期で数える. 決まりに違う長さの
+    # freq が書いてあると, 決まりの期で数えてはまだ分からない値を使ってしまう
+    freq, unknown = pd.to_timedelta(rule["freq"]), form.step * available_lag
     if rule["type"] == "mean":
         # 予測を出す時点で 1 度だけ求め, どの先の期にも同じ値を答える
-        gap = max(available_lag, 1)
+        gap = max(-(-unknown // freq), 1)
         values = current_from_baseline(rows.frame, rule, gap=gap)
         answers = np.column_stack([values] * len(form.shifts))
         return answers, []
@@ -75,12 +78,11 @@ def past_answers(
     # 当てる期の k 期前がまだ分からなければ, 分かっている値になるまで k 期ずつ
     # さかのぼる. 分かっている中で一番新しい値に替えると, 前の週の同じ曜日と比べる
     # つもりが違う曜日の値になり, 相手が弱くなってモデルが実際より良く見えるため
-    freq = pd.to_timedelta(rule["freq"])
     cycle = freq * int(rule["periods"])
     parts, backs = [], []
     for shift in form.shifts:
         ahead = form.step * shift
-        times = max(-(-(ahead + freq * available_lag) // cycle), 1)
+        times = max(-(-(ahead + unknown) // cycle), 1)
         backs.append(times * int(rule["periods"]))
         back = cycle * times - ahead
         parts.append(
@@ -347,7 +349,7 @@ def measure_period_answers(
         - periods: season が何期ごとの繰り返しと見たか (繰り返しが無ければ 1.
           season でなければ None)
         - backs: season と lag の, 先の期ごとの, 当てる期から数えて何期前の値と
-          比べたか (ほかは空)
+          比べたか (ほかは空). 決まりに freq があれば, その間隔で数える
 
     Raises
     ----------
