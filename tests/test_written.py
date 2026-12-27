@@ -1,6 +1,7 @@
 """
 CSV に書いてある文字と, 列の種類を見分ける written.py のテスト
 """
+import math
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Optional
@@ -54,7 +55,7 @@ def shop_bundle(root: Path, op: str, shops: list[str],
     ])
     path = bundle_from(root, "shops", source, {
         "target": "y", "task": "regression",
-        "steps": [*dropping("day"), *before, {"op": op, "columns": ["shop"]}],
+        "steps": [*before, *dropping("day"), {"op": op, "columns": ["shop"]}],
         "split": {**SPLIT, "method": "time"}
     }, [row[:kinds] for row in WEIGHTS[op]], {"time_column": "day"})
 
@@ -278,16 +279,22 @@ def test_tidied_words_are_read_as_words(tmp_path: Path) -> None:
 @pytest.mark.parametrize("texts, values, expected", [
     # 数の 1 が覚えた値に合うので, 書いてある「01」が別の値として残っていても数
     (["01", "1"], ["01", "1", "本部"], [1, 1]),
-    # 書いてある文字も覚えた値に無ければ, 替えない
-    (["07", "01"], ["01", "本部"], [7, "01"]),
-    # 空の行があって小数で読まれた整数は, 残すときに整数に戻す
-    (["2.0", "", "01"], ["01", "2"], [2, None, "01"])
-], ids=["数で合う", "どちらでも合わない", "小数の形の整数"])
-def test_values_are_read_one_by_one(
+    # 替える値が 1 つも無い列は, 知らない値があっても数のまま
+    (["7", "10"], ["01", "10", "本部"], [7, 10]),
+    (["07", "10"], ["01", "10", "本部"], [7, 10]),
+    # 1 つでも替える値があれば, 数で合う値も, どちらでも合わない値も文字にする
+    (["10", "01"], ["01", "10", "本部"], ["10", "01"]),
+    (["07", "01"], ["01", "本部"], ["07", "01"]),
+    # 空の行があって小数で読まれた整数は, 覚えた値と同じ文字にする
+    (["2.0", "", "01"], ["01", "2"], ["2", None, "01"])
+], ids=["数で合う", "知らない数", "知らない番号", "数でも合う値",
+        "どちらでも合わない", "小数の形の整数"])
+def test_whole_column_becomes_words(
     texts: list[str], values: list[str], expected: list
 ) -> None:
     """
-    覚えた値に合うかを値ごとに確かめて, 読み方を決めることを確かめる関数
+    書いてある文字でだけ覚えた値に合う値があれば, 列の値を全て文字にし, 無けれ
+    ば全て数のまま残すことを確かめる関数
 
     Parameters
     ----------
@@ -302,13 +309,68 @@ def test_values_are_read_one_by_one(
     ----------
     None
     """
-    column = pd.to_numeric(pd.Series(texts))
+    # 空の行は, 文字で読んだ表でも欠損になる
+    written = pd.Series(texts).replace("", None)
     found = WordColumn(frozenset(values), False)
-    words = read_words(column, pd.Series(texts), found)
+    words = read_words(pd.to_numeric(written), written, found)
     seen = [None if pd.isna(value) else value for value in words]
     assert [(type(value), value) for value in seen] == [
         (type(value), value) for value in expected
     ]
+
+
+def test_filtered_shops_are_all_kept(tmp_path: Path) -> None:
+    """
+    店を絞って学習したモデルで, 数の行だけの CSV を渡しても, 絞った店の行が
+    1 つも外れないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    chosen = {"op": "filter_rows", "column": "shop", "compare": "in",
+              "value": ["01", "02", "10"]}
+    bundle = shop_bundle(
+        tmp_path, "one_hot", ["01", "02", "10", "12", "本部"], [chosen]
+    )
+    whole = answers(tmp_path, bundle, ["01", "02", "10", "12", "本部"])
+    assert len(set(whole[:3])) == 3
+    assert [math.isnan(value) for value in whole] == [False] * 3 + [True] * 2
+    found = answers(tmp_path, bundle, ["01", "02", "10", "12"])
+    assert found[:3] == whole[:3] and math.isnan(found[3])
+
+
+def test_summed_rows_keep_the_order_of_shops(tmp_path: Path) -> None:
+    """
+    日と店ごとに行をまとめるモデルの結果が, 数の行だけの CSV でも, 学習したとき
+    と同じ番号の順に並ぶことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    summed = {"op": "aggregate_rows", "by": ["day", "shop"],
+              "columns": ["y"], "time": "day"}
+    bundle = shop_bundle(tmp_path, "label_encode",
+                         ["01", "02", "10", "12", "本部"], [summed])
+    source = write_lines(tmp_path / "days.csv", "day,shop", [
+        f"2026-05-{day:02d},{shop}"
+        for day in (1, 2) for shop in ("12", "02", "10", "01", "02")
+    ])
+    result = predict(bundle, source)
+    assert result["shop"].tolist() == ["01", "02", "10", "12"] * 2
+    values = result["prediction"].tolist()
+    assert values == values[:4] * 2 and values[:4] == sorted(set(values))
 
 
 @pytest.mark.parametrize("name, words", [(None, []), ("flag", ["shop"])])

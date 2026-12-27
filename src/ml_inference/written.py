@@ -5,7 +5,7 @@ CSV には列の型が書かれていないので, 「01」「02」のような�
 ような文字の行が 1 つでもあれば文字の列に, 無ければ数の列になる. 学習のときに
 文字だった列が推論のときに数になると, 「01」が 1 になり, モデルは知らない値として
 受け取る. 前処理が覚えた値から学習のときの種類を見分け, 数のままでは覚えた値に
-合わず, 書いてある文字なら合う値だけを, 文字で読む
+合わず, 書いてある文字なら合う値がある列を, 文字の列に戻す
 """
 import re
 import tempfile
@@ -405,8 +405,11 @@ def read_words(
     column: pd.Series, texts: pd.Series, found: WordColumn
 ) -> pd.Series:
     """
-    数として読まれた列の値のうち, 前処理が覚えた値に無く, 書いてある文字なら
-    ある値だけを, その文字に替える関数
+    数として読まれた列に, 書いてある文字なら前処理が覚えた値に合う値があれば,
+    文字の列に戻す関数
+
+    数と文字が混ざると, 並べ替えや行を絞る手順で, 数のまま残った値だけが別の値
+    として扱われる. 1 つでも替える値があれば, 残りの値も文字にする
 
     Parameters
     ----------
@@ -420,27 +423,18 @@ def read_words(
     Returns
     ----------
     words: pd.Series
-        替えた列 (替える値が無ければ, 渡した列のまま)
+        文字に戻した列 (替える値が無ければ, 渡した列のまま)
     """
     # 前処理は, 整数の値の小数を整数の文字にして覚えた値と比べる
     keys = column.map(group_key)
     known = keys.isin(found.values).to_numpy()
     chosen = ~known & texts.isin(found.values).to_numpy()
-    if found.tidied:
-        # 文字の書き方をそろえる手順は, 数のままではエラーになる
-        return keys.where(known, texts)
-    if not chosen.any():
+    # 文字の書き方をそろえる手順は, 数のままではエラーになる
+    if not found.tidied and not chosen.any():
         return column
 
-    # 替えない値は数のまま残す. 後で文字にしても覚えた値と同じになるように,
-    # 整数の値の小数は整数にする
-    words = pd.Series([
-        text if replaced else int(value)
-        if isinstance(value, float) and value.is_integer() else value
-        for value, text, replaced in zip(column, texts, chosen)
-    ], index=column.index, name=column.name, dtype=object)
-
-    return words
+    # 数で読んで合う値は, 覚えた値と同じ文字にする. ほかは書いてあるとおりにする
+    return keys.where(known, texts)
 
 
 def as_words(bundle: Bundle, data: Data, texts: pd.DataFrame) -> Data:
