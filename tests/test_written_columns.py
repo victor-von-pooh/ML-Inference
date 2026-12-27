@@ -3,6 +3,7 @@
 が, 新しいデータと取り分けた行も同じ読み方で読むことのテスト
 """
 import json
+from importlib import import_module
 from pathlib import Path
 
 import pandas as pd
@@ -11,7 +12,7 @@ from ml_eda import load_data
 from test_set_aside import bundle_from
 
 from ml_inference import load_bundle, predict, set_aside_rows
-from ml_inference.predict import load_source, without_written
+from ml_inference.predict import load_source, written_names
 
 # 数として読むと「001」と「1」が同じ値になる番号
 CODES = ("001", "1", "None")
@@ -22,6 +23,12 @@ RECIPE = {"target": "label", "task": "classification", "steps": [
     {"op": "one_hot", "columns": ["code"]}
 ]}
 WRITTEN = {"as_written": ["code", "label"]}
+
+# 予測に使わない, 行の番号の列と, それを外すレシピ
+NUMBERS = [f"{row:03}" for row in range(60)]
+NUMBERED = {**RECIPE, "steps": [
+    *RECIPE["steps"], {"op": "drop_columns", "columns": ["row"]}
+]}
 
 
 def coded_table() -> pd.DataFrame:
@@ -117,7 +124,7 @@ def test_missing_input_is_told(coded: Path, tmp_path: Path) -> None:
     frame = coded_table()
     path = write_table(pd.DataFrame({"number": frame["code"]}),
                        tmp_path / "new.csv")
-    with pytest.raises(ValueError, match="列 code が、表にありません"):
+    with pytest.raises(ValueError, match="列がありません: code。"):
         predict(coded, path)
 
 
@@ -136,17 +143,67 @@ def test_answers_in_the_table_stay_words(coded: Path, tmp_path: Path) -> None:
     assert set(frame["label"]) == {"01", "1"}
 
 
-@pytest.mark.parametrize(("written", "kept"), [
-    (["code", "label"], ["code"]), ("code, label", ["code"]),
-    (["label"], None), ("label", None), (["code"], ["code"]),
-    ("code", "code"), (None, None)
+@pytest.mark.parametrize("answered", [True, False])
+def test_new_data_without_unused_column(
+    tmp_path: Path, answered: bool
+) -> None:
+    """
+    予測に使わない列が文字のまま読む列にあっても, その列の無い新しいデータを予
+    測する
+    """
+    frame = coded_table()
+    source = write_table(frame.assign(row=NUMBERS), tmp_path / "data.csv")
+    bundle = bundle_from(tmp_path, "coded", source, NUMBERED, WEIGHT,
+                         {"as_written": ["code", "label", "row"]})
+    given = frame if answered else frame.drop(columns="label")
+    result = predict(bundle, write_table(given, tmp_path / "new.csv"))
+    assert list(result["code"]) == list(frame["code"])
+    assert list(result["prediction"]) == list(frame["label"])
+
+
+def test_readable_table_is_read_once(
+    coded: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    文字のまま読む列が全てある表は, 1 回だけ読む
+    """
+    counted = []
+
+    def counting(*args: object, **options: object) -> object:
+        """
+        読んだ回数を数えて, 元の読み込みで読む関数
+
+        Parameters
+        ----------
+        *args: object
+            読む場所
+        **options: object
+            読み込みの設定
+
+        Returns
+        ----------
+        data: object
+            読んだデータ
+        """
+        counted.append(options)
+        return load_data(*args, **options)
+
+    monkeypatch.setattr(import_module("ml_inference.predict"), "load_data",
+                        counting)
+    load_source(load_bundle(coded),
+                write_table(coded_table(), tmp_path / "new.csv"))
+    assert len(counted) == 1
+
+
+@pytest.mark.parametrize(("value", "names"), [
+    (["code", "label"], ["code", "label"]), ("code, label", ["code", "label"]),
+    ("code", ["code"]), ("a, b", ["a, b"])
 ])
-def test_answers_are_taken_out(written: object, kept: object) -> None:
+def test_written_names(value: object, names: list[str]) -> None:
     """
-    画面の欄に書いた文字の設定からも, 正解の列だけを外す
+    画面の欄に書いた文字は, 1 つの列の名前か, カンマで区切った名前として読む
     """
-    options = without_written({"as_written": written, "sep": ","}, ["label"])
-    assert options == {"as_written": kept, "sep": ","}
+    assert written_names(value, ["code", "a, b"]) == names
 
 
 @pytest.mark.parametrize("suffix", ["csv", "parquet", "json"])
@@ -155,14 +212,10 @@ def test_rows_set_aside_stay_words(tmp_path: Path, suffix: str) -> None:
     評価に使う行を取り分けた CSV と, 残りの行の CSV を, 返す設定で読めば, 番
     号は元の文字のまま
     """
-    frame = coded_table()
-    frame["row"] = [f"{row:03}" for row in range(len(frame))]
+    frame = coded_table().assign(row=NUMBERS)
     source = write_table(frame, tmp_path / f"data.{suffix}")
     written = {"as_written": ["code", "label", "row"]}
-    recipe = {**RECIPE, "steps": [
-        *RECIPE["steps"], {"op": "drop_columns", "columns": ["row"]}
-    ]}
-    bundle = bundle_from(tmp_path, "coded", source, recipe, WEIGHT, written)
+    bundle = bundle_from(tmp_path, "coded", source, NUMBERED, WEIGHT, written)
     result = set_aside_rows(bundle, source, tmp_path / "aside")
     for side in ("evaluation", "rest"):
         given = result[side]
