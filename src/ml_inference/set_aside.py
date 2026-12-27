@@ -38,7 +38,7 @@ from ml_inference.measure import (
 from ml_inference.predict import TABLE_KINDS, load_source, read_inputs
 from ml_inference.row_links import (
     DEDUPLICATE, deduplicated_codes, key_codes, linked_rows, loose_codes,
-    loose_key, repeated_rows
+    loose_key, near_rows, repeated_rows
 )
 from ml_inference.shaped import SHAPE_OPS
 from ml_inference.truth import INPUT_MARK, is_blank
@@ -731,9 +731,7 @@ def side_places(
     # ない. 次のモデルがその手順を外すと, 評価の会員の行で学習してしまう.
     # 評価の行を選んだ後に外すのは, 選ぶときにつなぐと, 落ちた行のまとまりが
     # 学習に使われているだけで, 測れる行まで評価から外れるため
-    near = np.zeros(len(held), dtype=bool)
-    for numbers in wide:
-        near |= (np.bincount(numbers, weights=held & counted) > 0)[numbers]
+    near = near_rows(held & counted, wide)
     places = {"evaluation": np.flatnonzero(held & ~spare),
               "rest": np.flatnonzero(~held & ~near)}
 

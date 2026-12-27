@@ -12,11 +12,12 @@ import pytest
 from ml_eda import load_dataset
 from test_measure import values_of
 from test_set_aside import (
-    SIGN, SPLIT, bundle_from, dropping, ids_in, signed_rows, write_lines
+    SIGN, SPLIT, bundle_from, dropping, ids_in, signed_rows, text_bundle,
+    write_lines
 )
 
 from ml_inference import (
-    measure_bundle, set_aside_rows, widen, widen_evaluation
+    load_bundle, measure_bundle, set_aside_rows, widen, widen_evaluation
 )
 from ml_inference.csv_rows import read_rows, with_added
 from ml_inference.evaluation import table_rows
@@ -791,6 +792,136 @@ def test_dropped_duplicates_are_kept_apart(tmp_path: Path) -> None:
             ]
 
 
+@pytest.mark.parametrize("early", [
+    {"op": "drop_missing", "columns": ["z"]},
+    {"op": "filter_rows", "column": "z", "compare": ">=", "value": 0}
+])
+def test_rows_dropped_early_are_kept_apart(
+    tmp_path: Path, early: dict
+) -> None:
+    """
+    前のモデルが欠損や条件の手順で先に落とす行も, 評価の会員の行なら残りに
+    入れず, 次のモデルが学習に使っていれば評価から外すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    early: dict
+        会員ごとに 1 行だけ残す前の手順
+
+    Returns
+    ----------
+    None
+    """
+    # 1 人 2 行で, 2 行目は先に落ちる. 行を足した会員の 3 行目も落ちる
+    header = "id,x,member,z,active"
+    gone = "" if early["op"] == "drop_missing" else "-1"
+    lines = [
+        f"{number},{x},m{place // 2},{gone if place % 2 else 1},{int(x > 0)}"
+        for place, (number, x) in enumerate(signed_rows(200))
+    ]
+    plain = dropping("id", "member", "z")
+    previous, evaluation = set_aside(tmp_path, lines, header, {
+        **RECIPE, "steps": [
+            early, {"op": "drop_duplicates", "columns": ["member"]}, *plain
+        ]
+    })
+    chosen = [int(number) for number in ids_in(evaluation)]
+    people = {place // 2 for place in chosen}
+    assert len(chosen) > 20 and all(place % 2 == 0 for place in chosen)
+    source = write_lines(tmp_path / "calls.csv", f"{header},calls", [
+        *(f"{line},{calls_of(place)}" for place, line in enumerate(lines)),
+        f"300,5.5,m{chosen[0] // 2},{gone},1,0"
+    ])
+
+    # 学習の前. 残りに入れないのは, 評価の会員の行だけ
+    result = widened(tmp_path, "wide", previous, evaluation, source)
+    assert [int(number) for number in ids_in(result["evaluation"])] == chosen
+    rest = {int(number) for number in ids_in(result["rest"])}
+    assert rest == {place for place in range(200) if place // 2 not in people}
+
+    # 学習の後. 前の手順を外したモデルが, 会員の別の行を学習に使っている
+    bundle = next_bundle(tmp_path, "next", source, 1,
+                         {**RECIPE, "steps": plain}, test=0.75)
+    used = {int(number) for number in used_ids(tmp_path, "next")}
+    owners = {chosen[0] // 2 if place == 300 else place // 2
+              for place in used}
+    kept = [place for place in chosen if place // 2 not in owners]
+    result = widened(tmp_path, "after", previous, evaluation, source, bundle)
+    assert [int(number) for number in ids_in(result["evaluation"])] == kept
+    assert set(chosen) - used > set(kept)
+
+
+@pytest.mark.parametrize("names", [["member"], ["member", "shop"]])
+def test_rows_without_number_stay_in_the_rest(
+    tmp_path: Path, names: list[str]
+) -> None:
+    """
+    会員の番号が空の行は別の人のことがあるので, 先に落ちた行なら残りに入れ,
+    番号のある会員の行は, 評価の会員なら 1 行も残りに入れないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    names: list[str]
+        重複を比べる列
+
+    Returns
+    ----------
+    None
+    """
+    # 1 人 3 行で, 2 行目は z が無いので落ちる. 2 人に 1 人は番号が空
+    header = "id,member,shop,x,z,active"
+    lines, early, empty = [], set(), set()
+    for place, (number, x) in enumerate(signed_rows(200)):
+        person = place // 3
+        member, z = f"m{person}", "1"
+        if person % 2:
+            empty.add(place)
+            member = ""
+        if place % 3 == 1:
+            early.add(place)
+            z = ""
+        lines.append(f"{number},{member},s{person % 3},{x},{z},{int(x > 0)}")
+    plain = dropping("id", "member", "shop", "z")
+    previous, evaluation = set_aside(tmp_path, lines, header, {
+        **RECIPE, "steps": [
+            {"op": "drop_missing", "columns": ["z"]},
+            {"op": "drop_duplicates", "columns": names}, *plain
+        ], "split": {**SPLIT, "seed": 2}
+    })
+    chosen = {int(number) for number in ids_in(evaluation)}
+    people = {place // 3 for place in chosen - empty}
+    assert people and chosen & empty
+
+    # 列を足しただけの表では, 取り分けたときの残りと 1 行も変わらない
+    source = write_lines(tmp_path / "calls.csv", f"{header},calls", [
+        f"{line},{calls_of(place)}" for place, line in enumerate(lines)
+    ])
+    result = widened(tmp_path, "wide", previous, evaluation, source)
+    rest = {int(number) for number in ids_in(result["rest"])}
+    aside = set_aside_rows(previous, tmp_path / "data.csv", tmp_path / "again")
+    assert rest == {int(number) for number in ids_in(aside["rest"])}
+    assert early & empty <= rest
+    assert not people & {place // 3 for place in rest}
+
+    # 学習の後. 前の手順を外したモデルが, 先に落ちた番号の空の行を学習に使って
+    # も, 評価の番号の空の行とは別の人のことがあるので外さない
+    data = write_lines(tmp_path / "rest.csv", f"{header},calls", [
+        f"{line},{calls_of(place)}" for place, line in enumerate(lines)
+        if place in (early & empty) | chosen
+    ])
+    bundle = next_bundle(tmp_path, "next", data, 1,
+                         {**RECIPE, "steps": plain}, test=0.75)
+    used = {int(number) for number in used_ids(tmp_path, "next")}
+    result = widened(tmp_path, "after", previous, evaluation, data, bundle)
+    kept = {int(number) for number in ids_in(result["evaluation"])}
+    assert used & early & empty and kept & empty == (chosen & empty) - used
+
+
 def test_model_that_keeps_one_row_a_member(tmp_path: Path) -> None:
     """
     会員ごとに初めの 1 行だけを残して学習するモデルでも, 学習に使っていない
@@ -1019,7 +1150,15 @@ def test_codes_stay_words_for_both_models(tmp_path: Path, cast: bool) -> None:
     }, weight)
     result = widened(tmp_path, "wide", previous, evaluation, source, bundle)
     if cast:
-        assert "前のモデルが元のデータと違う値として読む列" in result["reason"]
+        # 新しいデータに「本部」の行が 1 つも無くても, 元の評価の行と比べて
+        # 見つける
+        plain = write_lines(tmp_path / "plain.csv", f"{header},calls", [
+            f"{line},{calls_of(place)}" for place, line in enumerate(lines)
+            if "本部" not in line
+        ])
+        for one in (result, widened(tmp_path, "plain", previous, evaluation,
+                                    plain)):
+            assert "前のモデルが元のデータと違う値として読む列" in one["reason"]
         return
     side = result["evaluation"]
     kept = [number for number in chosen if number not in head]
@@ -1033,6 +1172,49 @@ def test_codes_stay_words_for_both_models(tmp_path: Path, cast: bool) -> None:
         assert values_of(measured(path, side), "accuracy") == {
             number: before[number] for number in kept
         }
+
+
+def test_previous_model_is_checked_with_a_table_it_reads(
+    tmp_path: Path
+) -> None:
+    """
+    前のモデルの使う列が元の評価の行に無ければ, その列のある新しいデータと
+    比べて, 読む値が変わらないかを確かめることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    header, lines = "id,x,shop,active", coded_lines()
+    source = write_lines(tmp_path / "data.csv", header, lines)
+    previous = load_bundle(bundle_from(tmp_path, "previous", source, {
+        **RECIPE, "steps": [
+            *dropping("id", "x"),
+            {"op": "cast", "columns": ["shop"], "to": "str"},
+            {"op": "one_hot", "columns": ["shop"]}
+        ]
+    }, [[0.0, 0.0, 0.0], [-1.0, 5.0, -1.0]]))
+    short = write_lines(tmp_path / "short.csv", "id,x,active", [
+        ",".join(line.split(",")[place] for place in (0, 1, 3))
+        for line in lines
+    ])
+    kept = write_lines(tmp_path / "kept.csv", header, lines[:5])
+    first, every = np.arange(5), np.arange(len(lines))
+    with pytest.raises(widen.NotSetAside, match="前のモデルが"):
+        widen.check_previous(previous, [
+            (short, {}, first), (source, {}, first)
+        ], kept, {})
+    widen.check_previous(previous, [
+        (short, {}, every), (source, {}, every)
+    ], source, {})
+
+    # どれも読めなければ, 測るときに理由が出るので, ここでは断らない
+    widen.check_previous(previous, [(short, {}, first)], kept, {})
 
 
 def test_reasons_when_few_rows_are_left(tmp_path: Path) -> None:
@@ -1160,9 +1342,12 @@ def test_long_numbers_are_not_rounded(tmp_path: Path, suffix: str) -> None:
     ----------
     None
     """
+    # 2 行ずつ, 小数にすると同じ値になる番号
     header = "id,plan,active"
-    lines = [f"{10 ** 17 + place},{'AB'[place // 2 % 2]},{place // 4 % 2}"
-             for place in range(200)]
+    numbers = [str(10 ** 17 + place // 2 * 64 + place % 2)
+               for place in range(200)]
+    lines = [f"{number},{'AB'[place // 2 % 2]},{place // 4 % 2}"
+             for place, number in enumerate(numbers)]
     recipe = {**RECIPE, "steps": [*dropping("id"),
                                   {"op": "one_hot", "columns": ["plan"]}]}
     data = write_lines(tmp_path / "data.csv", header, lines)
@@ -1172,13 +1357,15 @@ def test_long_numbers_are_not_rounded(tmp_path: Path, suffix: str) -> None:
         "evaluation"
     ]
 
-    # 評価の行を 10 行抜き, 番号の無い行を 1 行足す
+    # 評価の行を 10 行抜き, 番号の無い行を 1 行足す. 足した列の会員の番号も
+    # 18 桁で, 空の行がある
     chosen = ids_in(evaluation)
     gone = chosen[::6]
-    rows = [f"{line},{place}" for place, line in enumerate(lines)
-            if line.split(",")[0] not in gone]
-    source = write_lines(tmp_path / "calls.csv", f"{header},calls",
-                         [*rows, ",A,1,999"])
+    rows = {number: f"{line},{10 ** 17 + place}"
+            for place, (number, line) in enumerate(zip(numbers, lines))
+            if number not in gone}
+    source = write_lines(tmp_path / "calls.csv", f"{header},member",
+                         [*rows.values(), ",A,1,"])
     if suffix == "parquet":
         frame = pd.read_csv(source)
         assert pd.api.types.is_float_dtype(frame["id"])
@@ -1189,15 +1376,23 @@ def test_long_numbers_are_not_rounded(tmp_path: Path, suffix: str) -> None:
     # 書いてある文字の残っていない表では, 誰の行かを決められない
     if suffix == "parquet":
         assert result["evaluation"] is None
-        assert result["left_out"]["undecided"] > 0
+        assert result["left_out"] == {"learned": 0, "undecided": len(chosen),
+                                      "missing": 0}
         return
     assert result["left_out"] == {"learned": 0, "undecided": 0,
                                   "missing": len(gone)}
-    side = result["evaluation"]
-    assert ids_in(side) == [number for number in chosen if number not in gone]
-    text = Path(side["path"]).read_text(encoding="utf-8").splitlines()[1:]
-    assert all(int(line.split(",")[0]) - 10 ** 17 == int(line.split(",")[-1])
-               for line in text)
+    text = Path(result["evaluation"]["path"]).read_text(encoding="utf-8")
+    kept = [number for number in chosen if number not in gone]
+    assert text.splitlines()[1:] == [rows[number] for number in kept]
+
+    # 会員の番号の下の桁だけが違う行が 2 つあれば, どちらの値かを決めない
+    twin = rows[kept[0]]
+    source = write_lines(tmp_path / "twins.csv", f"{header},member", [
+        *rows.values(), ",A,1,", f"{twin[:-1]}{(int(twin[-1]) + 1) % 10}"
+    ])
+    result = widened(tmp_path, "twins", previous, evaluation, source)
+    assert result["left_out"]["undecided"] == 1
+    assert ids_in(result["evaluation"]) == kept[1:]
 
 
 def test_added_words_that_the_old_encoding_lacks(tmp_path: Path) -> None:
@@ -1236,6 +1431,46 @@ def test_added_words_that_the_old_encoding_lacks(tmp_path: Path) -> None:
                          for number in ids_in(side))
     ]
     assert len(measured(previous, side)["items"]) == 60
+
+
+def test_texts_are_widened(tmp_path: Path) -> None:
+    """
+    文を分けるモデルでも, 引用符の中に改行のある文を同じ行として見付け, 前の
+    モデルの値が変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    lines = [f'{place:03d},"文 {place:03d}\n次, 行目",{"ab"[place % 2]}'
+             for place in range(100)]
+    data = write_lines(tmp_path / "data.csv", "id,text,label", lines)
+    previous = text_bundle(tmp_path, "previous", data)
+    evaluation = set_aside_rows(previous, data, tmp_path / "aside")[
+        "evaluation"
+    ]
+    order = np.random.default_rng(5).permutation(100)
+    source = write_lines(tmp_path / "calls.csv", "id,text,label,calls", [
+        f"{lines[place]},{calls_of(place)}" for place in order
+    ])
+
+    # 学習の前に残りの行を書き, その行で学習したモデルを同じ行で測る
+    result = widened(tmp_path, "wide", previous, evaluation, source)
+    side, rest = result["evaluation"], result["rest"]
+    chosen = ids_in(evaluation)
+    assert ids_in(side) == chosen and not set(ids_in(rest)) & set(chosen)
+    bundle = text_bundle(tmp_path, "next", Path(rest["path"]))
+    result = widened(tmp_path, "after", previous, evaluation, source, bundle)
+    assert result["left_out"] == {"learned": 0, "undecided": 0, "missing": 0}
+    before = values_of(measured(previous, evaluation), "accuracy")
+    assert values_of(measured(previous, result["evaluation"]),
+                     "accuracy") == before
+    assert set(values_of(measured(bundle, side), "accuracy")) == set(before)
 
 
 def test_column_made_by_a_condition(tmp_path: Path) -> None:
@@ -1387,6 +1622,21 @@ def test_written_file_is_checked(
             ).replace(old, new))
             result = widened(tmp_path, name, previous, evaluation, source)
         assert result["evaluation"] is None and reason in result["reason"]
+
+    # 値は同じでも, 書いた評価の行だけが予測できなくなるなら断る
+    bundle, first = next_bundle(tmp_path, "next", source), widen.read_table
+
+    def unready(*given: Any) -> Any:
+        table = first(*given)
+        return table if given[1] == source else (
+            replace(table, ready=np.zeros_like(table.ready))
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(widen, "read_table", unready)
+        result = widened(tmp_path, "unready", previous, evaluation, source,
+                         bundle)
+    assert "新しいモデルが元のデータと違う値" in result["reason"]
 
     left = tmp_path / ".wide.writing"
     left.mkdir()

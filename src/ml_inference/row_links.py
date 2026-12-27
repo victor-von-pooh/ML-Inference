@@ -66,6 +66,31 @@ def key_codes(keys: Sequence[Any]) -> np.ndarray:
     return codes
 
 
+def near_rows(marks: np.ndarray, codes: list[np.ndarray]) -> np.ndarray:
+    """
+    印の付いた行と, どれかの番号が同じ行を返す関数
+
+    linked_rows と違い, 番号が同じ行の先まではたどらない
+
+    Parameters
+    ----------
+    marks: np.ndarray
+        行ごとの真偽値
+    codes: list[np.ndarray]
+        決まりごとの, 行の番号
+
+    Returns
+    ----------
+    near: np.ndarray
+        行ごとの真偽値 (番号が無ければ全て偽)
+    """
+    near = np.zeros(len(marks), dtype=bool)
+    for numbers in codes:
+        near |= (np.bincount(numbers, weights=marks) > 0)[numbers]
+
+    return near
+
+
 def loose_codes(frame: pd.DataFrame, names: Sequence[str]) -> np.ndarray:
     """
     選んだ列の値が, 書き方の違いを除いて同じ行に, 同じ番号を付ける関数

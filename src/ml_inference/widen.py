@@ -29,7 +29,7 @@ from ml_inference.evaluation import (
     table_rows
 )
 from ml_inference.learned_types import is_narrow, shortest
-from ml_inference.row_links import linked_rows, loose_codes
+from ml_inference.row_links import linked_rows, loose_codes, near_rows
 from ml_inference.set_aside import (
     KEPT_OPTIONS, NO_ROWS, NOT_PLAIN, NOT_TABLE, NotSetAside, ReadTable,
     as_csv, changed_words, check_file, content_columns, group_name,
@@ -491,7 +491,7 @@ def match_rows(
 def new_codes(
     previous: Bundle, bundle: Optional[Bundle], evaluation: EvaluationRows,
     table: ReadTable, evaluation_options: dict, options: dict
-) -> list[np.ndarray]:
+) -> tuple[list[np.ndarray], list[np.ndarray]]:
     """
     新しいデータの, 学習と評価に分けて置けない行に同じ番号を付ける関数
 
@@ -512,8 +512,9 @@ def new_codes(
 
     Returns
     ----------
-    codes: list[np.ndarray]
-        決まりごとの, 行の番号
+    codes: tuple[list[np.ndarray], list[np.ndarray]]
+        決まりごとの行の番号と, 重複を落とす手順ごとの行の番号. 2 つ目では,
+        先の手順で落ちた行も同じ会員の行などと同じ番号になる
 
     Raises
     ----------
@@ -529,11 +530,14 @@ def new_codes(
 
     # 同じまとまり, 同じ文, 前処理が重複とみなす行 (取り分けたときと同じ)
     codes += same_rows(previous, table, options)
-    codes += repeated_codes(previous, table, options)
-    if bundle is not None:
-        codes += repeated_codes(bundle, table, options)
+    wide = []
+    for model in (previous, bundle):
+        if model is not None:
+            repeats, others = repeated_codes(model, table, options)
+            codes += repeats
+            wide += others
 
-    return codes
+    return codes, wide
 
 
 def left_out_rows(
@@ -959,10 +963,14 @@ def chosen_rows(
             blurred |= rounded(frame[name])
     matches = match_rows(joint, count, added_digests(table.rows, names),
                          blurred)
-    codes = new_codes(previous, bundle, evaluation, table,
-                      evaluation_options, options)
-    left_out = left_out_rows(previous, evaluation, matches,
-                             linked_rows(table.learned, codes))
+    codes, wide = new_codes(previous, bundle, evaluation, table,
+                            evaluation_options, options)
+
+    # 片方のモデルだけが欠損や条件の手順で先に落とす行も, 同じ会員の行なら,
+    # 学習と評価に分けて置かない
+    learned = linked_rows(table.learned, codes) | near_rows(table.learned,
+                                                            wide)
+    left_out = left_out_rows(previous, evaluation, matches, learned)
     result["left_out"] = {name: int(rows.sum())
                           for name, rows in left_out.items()}
     result["corrected"] = corrected_answers(previous, joint,
@@ -975,8 +983,9 @@ def chosen_rows(
     # 評価から外した行も, 新しいモデルの学習には渡さない
     held = np.zeros(len(table.order), dtype=bool)
     held[[place for rows in matches.found for place in rows]] = True
+    held = linked_rows(held, codes)
     places = {"evaluation": matches.places[kept],
-              "rest": np.flatnonzero(~linked_rows(held, codes))}
+              "rest": np.flatnonzero(~(held | near_rows(held, wide)))}
 
     return kept, places
 
