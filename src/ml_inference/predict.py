@@ -426,29 +426,103 @@ def load_source(
         data = read_arrays(path, bundle.dataset.info, options or {})
         return data
     merged = {**(recorded.get("options") or {}), **(options or {})}
+    try:
+        data = read_place(bundle, path, merged)
+    except ValueError:
+        # 文字のまま読む列に正解の列もあると, 正解の無い新しいデータは読めない
+        # ので, 正解の列を外して読む
+        fewer = without_written(merged, bundle.targets)
+        if fewer is merged:
+            raise
+        data = read_place(bundle, path, fewer)
+
+        # 正解の列の一部だけがある表では, ある列は文字のまま読む
+        lacking = [name for name in bundle.targets
+                   if name not in data.frame.columns]
+        settled = without_written(merged, lacking)
+        if settled != fewer:
+            data = read_place(bundle, path, settled)
+
+    return data
+
+
+def read_place(bundle: Bundle, path: Path, options: dict) -> Data:
+    """
+    ファイルかディレクトリを, 学習のときと同じ読み込みで読む関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    path: Path
+        ファイルかディレクトリ
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    data: Data
+        読み込んだデータ
+
+    Raises
+    ----------
+    ValueError
+        読めない場合
+    """
     # 画像のディレクトリは置いた表をラベルに使わない (学習のときの設定
     # には混ぜず, 読むときだけ足す. 読み込みの名前が無ければ判定で決める)
-    loader = chosen_loader(path, recorded.get("loader"), merged)
+    recorded = bundle.dataset.info.get("source") or {}
+    loader = chosen_loader(path, recorded.get("loader"), options)
     try:
         data = load_data(
             path, loader=loader,
-            **{**merged, **folder_options(path, loader)}
+            **{**options, **folder_options(path, loader)}
         )
     except Exception as first:
         try:
-            again = chosen_loader(path, None, merged)
+            again = chosen_loader(path, None, options)
             data = load_data(
                 path, loader=again,
-                **{**merged, **folder_options(path, again)}
+                **{**options, **folder_options(path, again)}
             )
         except Exception:
             raise ValueError(
                 f"{path.name} を読めません ({inner(first)})。"
             ) from first
-    if kind in TABLE_KINDS:
-        data = reread_table(path, data, recorded.get("columns"), merged)
+    if bundle.kind in TABLE_KINDS:
+        data = reread_table(path, data, recorded.get("columns"), options)
 
     return data
+
+
+def without_written(options: dict, names: list[str]) -> dict:
+    """
+    読み込みの設定の, 文字のまま読む列 (as_written) から列を外す関数
+
+    Parameters
+    ----------
+    options: dict
+        読み込みの設定
+    names: list[str]
+        外す列の名前
+
+    Returns
+    ----------
+    result: dict
+        読み込みの設定 (外す列が無ければ, 渡した設定のまま)
+    """
+    # 画面の欄に書いた文字は, 1 つの列の名前か, カンマで区切った名前
+    written = options.get("as_written")
+    if isinstance(written, str):
+        written = [written] if written in names else [
+            name.strip() for name in written.split(",")
+        ]
+    kept = [name for name in written or [] if name not in names]
+    if len(kept) == len(written or []):
+        return options
+    result = {**options, "as_written": kept or None}
+
+    return result
 
 
 def reread_table(
