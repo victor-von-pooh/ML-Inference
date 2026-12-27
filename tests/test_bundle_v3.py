@@ -261,7 +261,8 @@ def test_newer_bundle_stops(tmp_path: Path, table_dataset: Path) -> None:
     ----------
     None
     """
-    # バージョンごとの要る項目 (バージョン 24 は読めない. バージョン 23 は数値の配列の
+    # バージョンごとの要る項目 (バージョン 25 は読めない. バージョン 24 は材料を 2 つ
+    # 以上持つデータセットだけ. バージョン 23 は数値の配列の
     # 出力の形だけ, バージョン 22 は音声の出力の形だけ, バージョン 21 は時間の区間の出力の
     # 形だけ, バージョン 20 は CTC の空白の番号. バージョン 19 は行を選ぶ入力.
     # バージョン 18 は効果の出力の形だけ, バージョン 17
@@ -270,8 +271,8 @@ def test_newer_bundle_stops(tmp_path: Path, table_dataset: Path) -> None:
     # は表の出力だけ. バージョン 6 は ready. バージョン 5 は dataset 無し. バージョン 4 は items)
     path = table_bundle(tmp_path, table_dataset)
     original = read_info(path)
-    rewrite(path, {**original, "format_version": 24})
-    with pytest.raises(ValueError, match="format_version 24 .*読めません"):
+    rewrite(path, {**original, "format_version": 25})
+    with pytest.raises(ValueError, match="format_version 25 .*読めません"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 23})
     with pytest.raises(ValueError, match="array だけ"):

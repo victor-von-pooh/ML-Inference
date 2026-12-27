@@ -239,7 +239,7 @@ def column_effect(
         table = shuffled(frame, column, target, series, rng)
         try:
             changed = measure_of(
-                bundle, predict(bundle, rows_source(data, table), None,
+                bundle, predict(bundle, rows_source(bundle, data, table), None,
                                 batch_size, device),
                 chosen
             )
@@ -327,7 +327,7 @@ def explain(
     )
 
     # 並べ替える前の予測
-    base = predict(bundle, rows_source(data, frame), None, batch_size,
+    base = predict(bundle, rows_source(bundle, data, frame), None, batch_size,
                    device)
     if not (base["status"] == "ok").any():
         raise ValueError("予測できる行が無いので、列の重要度を求められません。")
@@ -419,7 +419,7 @@ def row_effect(
         table = shuffled(frame, column, target, series, rng)
         try:
             changed = measure_of(
-                bundle, predict(bundle, rows_source(data, table), None,
+                bundle, predict(bundle, rows_source(bundle, data, table), None,
                                 batch_size, device),
                 chosen
             )
@@ -533,7 +533,7 @@ def explain_rows(
     frame = data.frame.reset_index(drop=True)
 
     # 並べ替える前の予測
-    base = predict(bundle, rows_source(data, frame), None, batch_size,
+    base = predict(bundle, rows_source(bundle, data, frame), None, batch_size,
                    device)
     if not (base["status"] == "ok").any():
         raise ValueError("予測できる行が無いので、行ごとの理由を求められません。")

@@ -10,8 +10,9 @@ import numpy as np
 import torch
 import yaml
 from ml_eda import (
-    DATASET_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS, PLACEMENTS, Dataset,
-    ItemDataset, load_dataset, load_items, model_inputs
+    DATASET_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS, MATERIALS_FORMAT_VERSION,
+    PLACEMENTS, Dataset, ItemDataset, load_dataset, load_items, model_inputs,
+    readable_version
 )
 from ml_modelcontrol import build_model, dump_spec, load_spec
 
@@ -62,8 +63,9 @@ from ml_inference.weights import (
 # 出力の形が時間の区間 (segments) の推論パッケージは, 行を選ぶ入力があっても
 # バージョン 21 で書く. 出力の形が音声 (audio) の推論パッケージは, 行を選ぶ入力が
 # あってもバージョン 22 で書く. 出力の形が数値の配列 (array) の推論パッケージは
-# バージョン 23 で書く)
-BUNDLE_FORMAT_VERSION = 23
+# バージョン 23 で書く. 材料を 2 つ以上持つデータセットの推論パッケージは, 出力の
+# 形や入力の行の選び方によらずバージョン 24 で書く)
+BUNDLE_FORMAT_VERSION = 24
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -85,6 +87,11 @@ CTC_BUNDLE_VERSION = 20
 SEGMENTS_BUNDLE_VERSION = 21
 AUDIO_BUNDLE_VERSION = 22
 ARRAY_BUNDLE_VERSION = 23
+
+# 材料を 2 つ以上持つデータセット (ML-EDA のバージョン 4) の推論パッケージの
+# バージョン. 出力の形や行の選び方で番号を分けない (組み合わせの数だけ番号が
+# 増えるため). 形ごとの決まりは, 材料が 1 つのときの番号 (form_version) で見る
+MATERIAL_BUNDLE_VERSION = 24
 
 # 既製のモデルの前処理 (ML-EDA の model_inputs の入力が持つキー) ごとの,
 # 推論に必要なものの注意書きの主語, 述語, ファイルの呼び方
@@ -842,8 +849,34 @@ class Bundle:
                 plan[name]["row"] = int(item["row"])
             if item.get("tokenizer") is not None:
                 plan[name]["tokenizer"] = dict(item["tokenizer"])
+            # 足した材料の中身を受ける入力 (書いていなければ先頭の材料)
+            if item.get("material") is not None:
+                plan[name]["material"] = str(item["material"])
 
         return plan
+
+    @property
+    def added_materials(self) -> dict[str, dict]:
+        """
+        足した材料のうち, 中身を列の値から読むものを返す関数 (表の列は
+        学習に使う列 features に入るので除く)
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        materials: dict[str, dict]
+            材料の名前から, データセットの説明の材料 (kind と column)
+        """
+        materials = {
+            item["name"]: item
+            for item in (self.dataset.info.get("materials") or [])[1:]
+            if item["kind"] != "table"
+        }
+
+        return materials
 
     @property
     def state_start(self) -> Optional[str]:
@@ -1235,6 +1268,22 @@ def check_info(info: Any) -> list[str]:
             errors.append(f"inputs.{name}.prepend は整数の並びにしてください。")
         errors.extend(check_row(name, item))
 
+    # 足した材料を受ける入力はバージョン 24 だけ (知らない読む側が, 先頭の
+    # 材料を渡して読み違えないように). 24 の残りの決まりは, 材料が 1 つの
+    # ときの番号で確かめる
+    added = any(isinstance(item, dict) and item.get("material") is not None
+                for item in inputs.values())
+    if added and version != MATERIAL_BUNDLE_VERSION:
+        errors.append(
+            "足した材料 (material) を受ける入力がある推論パッケージはバージョン "
+            f"{MATERIAL_BUNDLE_VERSION} にしてください。"
+        )
+    if version == MATERIAL_BUNDLE_VERSION:
+        output = info.get("output")
+        version = form_version(
+            output if isinstance(output, dict) else {}, inputs
+        )
+
     # 行を選ぶ入力とバージョン 19 は必ずセットにする (バージョン 20, 21, 22
     # も行を選ぶ入力を持てる)
     rows = any(
@@ -1409,6 +1458,39 @@ def check_info(info: Any) -> list[str]:
     return errors
 
 
+def form_version(output: dict, inputs: dict) -> int:
+    """
+    バージョン 1 のデータセットの推論パッケージの, 出力の形と入力の行の
+    選び方で決まるバージョンを返す関数
+
+    Parameters
+    ----------
+    output: dict
+        出力の形 (form と blank を読む)
+    inputs: dict
+        モデルの入力ごとの出どころ
+
+    Returns
+    ----------
+    version: int
+        数値の配列は 23, 音声は 22, 時間の区間は 21, CTC の空白の番号が
+        あれば 20, 行を選ぶ入力があれば 19, 他は 3
+    """
+    forms = {"array": ARRAY_BUNDLE_VERSION, "audio": AUDIO_BUNDLE_VERSION,
+             "segments": SEGMENTS_BUNDLE_VERSION}
+    if output.get("form") in forms:
+        version = forms[output["form"]]
+    elif output.get("blank") is not None:
+        version = CTC_BUNDLE_VERSION
+    elif any(isinstance(item, dict) and item.get("row") is not None
+             for item in inputs.values()):
+        version = ROW_BUNDLE_VERSION
+    else:
+        version = COLUMN_BUNDLE_VERSION
+
+    return version
+
+
 def check_row(name: str, item: dict) -> list[str]:
     """
     入力の row (1 件の配列の行) と tokenizer (番号にした tokenizer) を
@@ -1435,6 +1517,14 @@ def check_row(name: str, item: dict) -> list[str]:
         errors.append(f"inputs.{name}.row は 0 以上の整数にしてください。")
     elif row is not None and item.get("source", "items") != "items":
         errors.append(f"inputs.{name}.row は source が items の入力だけに書けます。")
+    material = item.get("material")
+    if material is not None and (
+        not isinstance(material, str) or item.get("source", "items") != "items"
+    ):
+        errors.append(
+            f"inputs.{name}.material は source が items の入力の、材料の名前に"
+            "してください。"
+        )
 
     # tokenizer はモデルの名前 (model) と revision の辞書
     tokenizer = item.get("tokenizer")
@@ -2145,6 +2235,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
             "書いてください。"
         )
     check_items_bundle(bundle)
+    check_material_bundle(bundle)
     check_audio_bundle(bundle)
     if form == "array":
         # 出力の欄が, 推論パッケージの中のデータセットの正解の配列と同じか
@@ -2276,6 +2367,51 @@ def check_audio_bundle(bundle: Bundle) -> None:
             "出力の形 audio の推論パッケージには、1 件ごとの前処理に "
             "resample (サンプリング周波数をそろえる手順) のあるレシピが"
             "必要です (出力の音声を同じ周波数で書くため)。"
+        )
+
+
+def check_material_bundle(bundle: Bundle) -> None:
+    """
+    材料を 2 つ以上持つデータセットの推論パッケージの, バージョンと入力の
+    材料の名前を確かめる関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        読んだ推論パッケージ
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        バージョン 24 とデータセットの材料の数が合わない場合と, 入力の
+        material がデータセットの足した材料に無い場合
+    """
+    # 材料を 2 つ以上持つデータセットとバージョン 24 は組
+    if bool(bundle.dataset.info.get("materials")) != (
+        bundle.info.get("format_version") == MATERIAL_BUNDLE_VERSION
+    ):
+        raise ValueError(
+            "材料を 2 つ以上持つデータセットの推論パッケージは、バージョン "
+            f"{MATERIAL_BUNDLE_VERSION} にしてください。材料が 1 つのデータ"
+            f"セットの推論パッケージは、バージョン {MATERIAL_BUNDLE_VERSION} に"
+            "できません。"
+        )
+
+    # 入力が指す材料
+    unknown = [
+        name for name, item in bundle.input_plan().items()
+        if item.get("material") is not None
+        and item["material"] not in bundle.added_materials
+    ]
+    if unknown:
+        raise ValueError(
+            f"入力 {'、'.join(unknown)} の material が、データセットの足した材料に"
+            f"ありません ({'、'.join(bundle.added_materials)} のどれかにして"
+            "ください)。"
         )
 
 
@@ -2420,12 +2556,12 @@ def read_dataset(
 
     # バージョン 1 のコピーは説明とレシピ (バージョンの確認と, レシピが外を指さないことの
     # 確認)
-    if not isinstance(version, int) or version > DATASET_FORMAT_VERSION:
+    if not readable_version(version):
         raise ValueError(
             f"format_version {version} のデータセットは、入っている ML-EDA "
             f"(バージョン {DATASET_FORMAT_VERSION} と "
-            f"{' と '.join(str(v) for v in ITEMS_FORMAT_VERSIONS)}) では"
-            "読めません。"
+            f"{' と '.join(str(v) for v in ITEMS_FORMAT_VERSIONS)} と "
+            f"{MATERIALS_FORMAT_VERSION}) では読めません。"
         )
     file = inside(path, str(info.get("recipe", "recipe.yaml")))
     recipe = yaml.safe_load(file.read_text(encoding="utf-8"))
@@ -2505,6 +2641,68 @@ def row_inputs(
         written[name] = item
 
     return written, notes
+
+
+def material_plan(
+    spec: dict, data_dir: Path, dataset: Dataset, inputs: Optional[dict]
+) -> tuple[dict, list[str]]:
+    """
+    材料を 2 つ以上持つデータセットで, モデルの入力ごとの材料を決める関数
+
+    定義の入力の名前と, ML-EDA の model_inputs の入力の名前で当てる
+
+    Parameters
+    ----------
+    spec: dict
+        モデルの定義
+    data_dir: Path
+        ML-EDA で書き出したデータセットのディレクトリ
+    dataset: Dataset
+        データセット
+    inputs: Optional[dict]
+        渡されたモデルの入力ごとの出どころ (prepend など)
+
+    Returns
+    ----------
+    inputs: dict
+        source, material, row, tokenizer を書き足した入力ごとの出どころ
+    notes: list[str]
+        推論に必要なものの注意書き
+
+    Raises
+    ----------
+    ValueError
+        定義の入力の名前がデータセットの入力の名前と合わない場合
+    """
+    # データから受け取る入力 (手順の中身と時刻を除く) の名前をそろえる
+    found = {item["name"]: item for item in model_inputs(data_dir)["inputs"]}
+    written = dict(inputs or {})
+    asked = [name for name in spec["inputs"]
+             if (written.get(name) or {}).get("source") not in NOISE_SOURCES]
+    if set(asked) != set(found):
+        raise ValueError(
+            f"モデルの入力 {'、'.join(asked)} の名前を、データセットの材料の"
+            f"入力 {'、'.join(found)} とそろえてください。"
+        )
+
+    # 表の列は features, 他は items から読み, 足した材料は名前を書く
+    kinds = {item["name"]: item["kind"] for item in dataset.info["materials"]}
+    main = dataset.info["materials"][0]["name"]
+    for name in asked:
+        item = dict(written.get(name) or {})
+        material = found[name]["material"]
+        item["source"] = (
+            "features" if kinds[material] in ("table", "timeseries")
+            else "items"
+        )
+        if item["source"] == "items" and material != main:
+            item["material"] = material
+        for key in ("row", "tokenizer"):
+            if found[name].get(key) is not None:
+                item[key] = found[name][key]
+        written[name] = item
+
+    return written, source_notes(list(found.values()))
 
 
 def source_notes(found: list) -> list[str]:
@@ -2654,7 +2852,8 @@ def make_bundle(
     spec: Union[str, Path, dict]
         モデルの定義 (ML-ModelControl の形) かそのファイル
     dataset: Union[str, Path, None]
-        ML-EDA で書き出したデータセットのディレクトリ (バージョン 1 か, バージョン 2 の
+        ML-EDA で書き出したデータセットのディレクトリ (バージョン 1 か, 材料を
+        2 つ以上持つバージョン 4 か, バージョン 2 の
         ファイルの組). None は雑音だけの推論パッケージ (データセットを持たず, 件数
         と種で推論する. バージョン 5. 表の出力はバージョン 7)
     weights: Union[str, Path]
@@ -2663,7 +2862,10 @@ def make_bundle(
     inputs: Optional[dict] = None
         モデルの入力ごとの source と prepend (入力が 1 つなら省略可).
         source は features, items, state, time のどれかで, state と time
-        は繰り返しの手順の中身と時刻
+        は繰り返しの手順の中身と時刻. 材料を 2 つ以上持つデータセットでは,
+        定義の入力の名前を材料の名前 (ML-EDA の model_inputs の名前) に
+        そろえる. source と, 足した材料の中身を受ける入力の material (材料の
+        名前) は名前から決めて書く
     output: Optional[str] = None
         出力が辞書のモデルで使う出力の名前
     kind: Optional[str] = None
@@ -2807,9 +3009,9 @@ def make_bundle(
                              "ます。")
         if isinstance(target_scale, str):
             target_scale = train_scale(full, target_scale)
-        inputs, token_notes = row_inputs(
-            spec_dict, data_dir, full, inputs
-        )
+        inputs, token_notes = (
+            material_plan if full.info.get("materials") else row_inputs
+        )(spec_dict, data_dir, full, inputs)
         # 前処理と重みのモデルの比べ (違えば保存の前に止め, リビジョンを確かめ
         # られなければ注意に残す)
         unchecked = compare_sources(spec_dict, full.recipe or {})
@@ -2848,7 +3050,8 @@ def make_bundle(
                         writing / "dataset" / recipe_name)
             # 学習に使った件の指紋 (推論で学習に使った件を示すため).
             # 画像などは前処理の後の件で, 列を予測する表と時系列は元の行で
-            # 比べる
+            # 比べる. 表が先頭で写真を足したものは, 写真の場所の文字で比べない
+            # ように, 学習に使う列と写真の配列の組で比べる
             written = write_learned(full, writing / "dataset")
             if not written and full.info.get("kind") in (
                 "table", "timeseries"
@@ -2862,7 +3065,8 @@ def make_bundle(
         elif copy_weights:
             shutil.copy(source, writing / "final_model.pt")
         info = {
-            "format_version": bundle_version(
+            "format_version": MATERIAL_BUNDLE_VERSION
+            if full.info.get("materials") else bundle_version(
                 data_dir, item_info, kinds["output"]["form"], inputs,
                 kinds["output"].get("blank") is not None
             ),
@@ -3982,17 +4186,22 @@ def split_sources(
     sources: dict
         features と items の配列 (あるものだけ)
     """
-    # 中身の配列はファイルから必要な行だけを読む
-    x, _ = dataset.arrays(split)
+    # 中身の配列はファイルから必要な行だけを読む (材料が 2 つ以上なら, 足した
+    # 材料は材料の名前で)
+    found = dataset.materials(split)
+    main, *added = found
     sources = {}
     if bundle.kind in ("table", "timeseries"):
-        sources["features"] = np.asarray(x[start:stop])
+        sources["features"] = np.asarray(found[main][start:stop])
     else:
-        sources["items"] = np.asarray(x[start:stop])
+        sources["items"] = np.asarray(found[main][start:stop])
         if dataset.features:
             sources["features"] = dataset.frames[split][
                 dataset.features
             ].to_numpy(dtype=np.float32)[start:stop]
+    for name in added:
+        if name in bundle.added_materials:
+            sources[name] = np.asarray(found[name][start:stop])
 
     return sources
 

@@ -380,7 +380,7 @@ def step_errors(
         )
         part.loc[inside, target] = np.nan
         result = forecast(
-            bundle, rows_source(data, part.reset_index(drop=True))
+            bundle, rows_source(bundle, data, part.reset_index(drop=True))
         )
         step = result["step"].to_numpy(dtype=float)
         counted = inside & keep[part.index] & ~np.isnan(step) & np.isfinite(

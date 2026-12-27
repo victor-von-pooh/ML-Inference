@@ -33,20 +33,26 @@ COLUMNS_KEY = "columns"
 READ_BYTES = 1 << 20
 
 
-def item_digest(array: np.ndarray) -> bytes:
+def item_digest(array: Any) -> bytes:
     """
     1 件ごとの前処理をかけた後の配列の指紋を返す関数
 
     Parameters
     ----------
-    array: np.ndarray
-        1 件の配列
+    array: Any
+        1 件の配列. 材料が 2 つ以上なら, 材料ごとの配列の組 (全ての材料が
+        同じ件だけを, 学習に使った件とみなすため. 材料の順には依らない)
 
     Returns
     ----------
     digest: bytes
         型, 形, バイト列の SHA-256 の先頭 16 バイト
     """
+    if isinstance(array, tuple):
+        parts = sorted(item_digest(part) for part in array)
+        digest = hashlib.sha256(b"".join(parts)).digest()[:DIGEST_BYTES]
+        return digest
+
     # 型と形も混ぜる (同じバイト列の別の形を取り違えないため)
     value = np.ascontiguousarray(array)
     hasher = hashlib.sha256()
@@ -56,6 +62,79 @@ def item_digest(array: np.ndarray) -> bytes:
     digest = hasher.digest()[:DIGEST_BYTES]
 
     return digest
+
+
+def material_rows(info: dict, sources: dict) -> Any:
+    """
+    指紋を取る 1 件ごとの配列の並びを返す関数
+
+    Parameters
+    ----------
+    info: dict
+        データセットの説明 (材料が 2 つ以上なら materials を持つ)
+    sources: dict
+        features, items と足した材料の配列 (材料が 2 つ以上なら, items が無く
+        ても表の列の配列と写真の配列の組にする)
+
+    Returns
+    ----------
+    rows: Any
+        1 件ごとの配列 (材料が 2 つ以上なら, 1 件ごとの材料の組)
+    """
+    if info.get("materials"):
+        rows = list(zip(*sources.values()))
+    else:
+        rows = sources["items"]
+
+    return rows
+
+
+def photo_table(info: dict) -> bool:
+    """
+    表が先頭の材料で, 写真を足したデータセットかを返す関数
+
+    このデータセットは, 学習に使った件を列の値と写真の中身で比べる. 元の行の
+    指紋 (ML-EDA が書く) は写真の場所の文字で比べるため使わない
+
+    Parameters
+    ----------
+    info: dict
+        データセットの説明 (材料が 2 つ以上なら materials を持つ)
+
+    Returns
+    ----------
+    found: bool
+        先頭の材料が表か時系列で, 足した材料に写真があるか
+    """
+    materials = info.get("materials") or []
+    found = bool(materials) and (
+        materials[0]["kind"] in ("table", "timeseries")
+    ) and any(item["kind"] == "image" for item in materials[1:])
+
+    return found
+
+
+def compared_by_rows(dataset_dir: Path) -> bool:
+    """
+    推論パッケージの指紋が, 元の行の列で比べる指紋かを返す関数
+
+    Parameters
+    ----------
+    dataset_dir: Path
+        推論パッケージの dataset のディレクトリ
+
+    Returns
+    ----------
+    found: bool
+        指紋のファイルが比べる列の名前を持つか
+    """
+    path = dataset_dir / LEARNED_FILE
+    if not path.is_file():
+        return False
+    with np.load(path, allow_pickle=False) as stored:
+        found = COLUMNS_KEY in stored.files
+
+    return found
 
 
 def write_learned(dataset: Any, directory: Path) -> bool:
@@ -74,14 +153,18 @@ def write_learned(dataset: Any, directory: Path) -> bool:
     written: bool
         書いたか (中身の配列のある分割が無ければ書かない)
     """
-    # 中身の配列 (items) を持つ分割だけ
+    # 中身の配列 (items) を持つ分割だけ. 表が先頭で写真を足した分割は, 学習に
+    # 使う列の配列と写真の配列の組で比べる
     splits = dataset.info.get("splits") or {}
+    photos = photo_table(dataset.info)
     arrays = {}
     for name in LEARNED_SPLITS:
-        if not (splits.get(name) or {}).get("items"):
+        described = splits.get(name) or {}
+        if not (described.get("items") or photos and described.get("rows")):
             continue
         x, _ = dataset.arrays(name)
-        digests = {item_digest(x[index]) for index in range(len(x))}
+        rows = list(zip(*x)) if isinstance(x, tuple) else x
+        digests = {item_digest(row) for row in rows}
         arrays[name] = np.array(
             sorted(digests), dtype=f"S{DIGEST_BYTES}"
         )

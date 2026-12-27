@@ -29,7 +29,7 @@ from ml_inference.evaluation import (
     EvaluationRows, exact_rows, named_frame, plain_rows, table_rows
 )
 from ml_inference.learned import (
-    item_digest, read_learned, read_learned_columns
+    item_digest, material_rows, read_learned, read_learned_columns
 )
 from ml_inference.learned_types import is_narrow, learned_marks, shortest
 from ml_inference.measure import (
@@ -84,6 +84,11 @@ NO_RECORD = (
     "この推論パッケージでは、どの行を学習に使ったかを見分けられません。学習に"
     "使った行の記録が無いか、同じ中身の行が多い表で学習しています。評価に使う"
     "行は取り分けられません。"
+)
+WITH_PHOTOS = (
+    "この推論パッケージは、表の列に書いた場所の写真も使います。取り分けた行は"
+    "別のフォルダに書くので、書いてある場所では写真を読めなくなります。そのため、"
+    "評価に使う行は取り分けられません。"
 )
 NO_ROWS = (
     "このデータには行が 1 つも無いので、評価に使う行を取り分けられません。"
@@ -263,10 +268,14 @@ def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
     Raises
     ----------
     NotSetAside
-        1 つの表ではない場合と, 学習に使った行の記録と比べられない場合
+        1 つの表ではない場合, 表の列に書いた場所から写真も読む場合と,
+        学習に使った行の記録と比べられない場合
     ValueError
         読めない場合
     """
+    if any(item["kind"] == "image"
+           for item in bundle.added_materials.values()):
+        raise NotSetAside(WITH_PHOTOS)
     data = load_source(bundle, path, options)
     if data.source.get("loader") not in TABLE_FILES or (
         data.kind not in (*TABLE_KINDS, "text")
@@ -307,7 +316,8 @@ def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
     if "items" in inputs:
         known = read_learned(bundle.dataset.path) or {}
         missing = len(set().union(*known.values()) - {
-            item_digest(item) for item in inputs["items"]
+            item_digest(item)
+            for item in material_rows(bundle.dataset.info, inputs)
         })
 
     # 時刻の順に読んだ行を, ファイルの順に戻す
@@ -624,9 +634,10 @@ def same_rows(
         words = rows.words(table.data.roles["text"])
         codes.append(key_codes([loose_key(value) for value in words]))
     if "items" in table.inputs:
-        codes.append(key_codes(
-            [item_digest(item) for item in table.inputs["items"]]
-        ))
+        codes.append(key_codes([
+            item_digest(item)
+            for item in material_rows(bundle.dataset.info, table.inputs)
+        ]))
 
     # 同じ人や同じ店. 前処理で表記をそろえてから分けた場合があるので, 書き方
     # の違いは同じまとまりとみなす. 空の値は 1 つのまとまり
