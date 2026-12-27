@@ -45,7 +45,7 @@ from ml_inference.shaped import (
     transform_shaped
 )
 from ml_inference.tables import decode_table_rows, table_width
-from ml_inference.target_unit import original_unit, rebuilt_steps
+from ml_inference.target_unit import original_unit, unrestorable_steps
 from ml_inference.texts import (
     ctc_collapse, ids_to_text, target_texts, target_tokenizer_step,
     text_vocabulary
@@ -952,8 +952,7 @@ def refuse_preprocessed(source: Any, what: str) -> None:
 
 def refuse_rebuilt(bundle: Bundle, source: Any, what: str) -> None:
     """
-    作り直した目的変数を当てる数の予測を, 作り直す前の値と比べようとしたら
-    止める関数
+    元の値に戻せない数の予測を, 元の値と比べようとしたら止める関数
 
     Parameters
     ----------
@@ -971,17 +970,17 @@ def refuse_rebuilt(bundle: Bundle, source: Any, what: str) -> None:
     Raises
     ----------
     ValueError
-        目的変数を条件や番号で作り直した回帰か予測の推論パッケージに, 前処理
-        の前の表を渡した場合
+        目的変数に前の値に戻せない手順をかけた回帰か予測の推論パッケージに,
+        前処理の前の表を渡した場合
     """
-    # 書き出した分割の正解は, 予測と同じ作り直した後の値
+    # 書き出した分割の正解は, 予測と同じ手順の後の値
     if bundle.task == "classification" or is_preprocessed(source):
         return
-    steps = rebuilt_steps(bundle.dataset.recipe, bundle.targets)
+    steps = unrestorable_steps(bundle.dataset.recipe, bundle.targets)
     if steps:
         raise ValueError(
-            f"この推論パッケージは、目的変数の値を「{'」と「'.join(steps)}」で"
-            f"作り直して学習しているので、元の値の表では{what}ができません。"
+            f"この推論パッケージは、目的変数に「{'」と「'.join(steps)}」の手順"
+            f"をかけた後の値を予測するので、元の値の表では{what}ができません。"
             "書き出したデータセットの分割を渡してください。"
         )
 

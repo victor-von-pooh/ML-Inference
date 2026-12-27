@@ -38,7 +38,8 @@ from ml_inference.tables import (
     check_table_columns, read_table_columns, table_width
 )
 from ml_inference.target_unit import (
-    ORIGINAL_UNIT, moved_unit, target_steps, unit_notes, unit_steps
+    UNIT_RULE, restoring_changed, target_steps, unit_notes, unit_steps,
+    unrestorable_steps
 )
 from ml_inference.texts import target_tokenizer_step
 from ml_inference.units import check_units
@@ -2099,7 +2100,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
             f"(入力: {'、'.join(spec['inputs'])})。"
         )
     bundle = Bundle(path=root, info=info, dataset=dataset, spec=spec)
-    drop_moved_records(bundle)
+    drop_old_records(bundle)
     if info.get("model") is not None and not bundle.weights_path.is_file():
         raise FileNotFoundError(
             f"重み {bundle.weights_path} がありません (実験のディレクトリを"
@@ -3739,10 +3740,9 @@ def measure_column(
 
 def mark_unit(bundle: Bundle, measured: Optional[dict]) -> None:
     """
-    測った値に, 元の単位である印を付ける関数
+    測った値に, 予測を元の単位に戻す決まりの番号を付ける関数
 
-    印は, 前のバージョンが対数などのままの単位で測っていた形のデータセット
-    にだけ付ける
+    番号は, 前のバージョンと今とで予測の単位が違うデータセットにだけ付ける
 
     Parameters
     ----------
@@ -3755,16 +3755,36 @@ def mark_unit(bundle: Bundle, measured: Optional[dict]) -> None:
     ----------
     None
     """
-    if measured and moved_unit(bundle.dataset.recipe, bundle.targets):
-        measured["unit"] = ORIGINAL_UNIT
+    if measured and units_changed(bundle):
+        measured["unit_rule"] = UNIT_RULE
 
 
-def drop_moved_records(bundle: Bundle) -> None:
+def units_changed(bundle: Bundle) -> bool:
     """
-    前のバージョンが対数などのままの単位で測った値を, 使わないようにする
-    関数
+    前のバージョンと今とで, 予測の単位が違う推論パッケージかを返す関数
 
-    元の単位の予測に, 違う単位の予測誤差を当てると, 幅と量の判断が何も
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+
+    Returns
+    ----------
+    changed: bool
+        単位が違うか (分類は値を戻さないので, いつも違わない)
+    """
+    changed = bundle.task != "classification" and restoring_changed(
+        bundle.dataset.recipe, bundle.targets
+    )
+
+    return changed
+
+
+def drop_old_records(bundle: Bundle) -> None:
+    """
+    前のバージョンが今と違う単位で測った値を, 使わないようにする関数
+
+    今の単位の予測に, 違う単位の予測誤差を当てると, 幅と量の判断が何も
     言わずに誤るため
 
     Parameters
@@ -3777,19 +3797,94 @@ def drop_moved_records(bundle: Bundle) -> None:
     None
     """
     info = bundle.info
-    old = [key for key in ("check", "uncertainty")
-           if info.get(key) and info[key].get("unit") != ORIGINAL_UNIT]
-    if not old or not moved_unit(bundle.dataset.recipe, bundle.targets):
+    if units_changed(bundle):
+        old = [key for key in ("uncertainty", "check")
+               if info.get(key) and info[key].get("unit_rule") != UNIT_RULE]
+        bundle.cache["old_uncertainty"] = "uncertainty" in old
+        info.update(dict.fromkeys(old))
+        note = old_unit_note(bundle, old)
+    else:
+        # 予測の単位は同じでも, 記録との比べは単位をそろえていなかった
+        old = ["check"] if compared_across_units(bundle) else []
+        note = (
+            "この推論パッケージは、元の単位で測った誤差を、前処理の後の単位で残した"
+            "実験の記録と比べる古いバージョンで作ったものです。単位が違うので、"
+            "この比較は使いません。推論パッケージを作り直すと、単位をそろえて"
+            "比べ直します。"
+        )
+        if old:
+            info["check"] = {
+                **info["check"], "recorded": None, "matches": None
+            }
+    if not old:
         return
-    info.update(dict.fromkeys(old))
-    info["notes"] = [*(info.get("notes") or []), (
-        "この推論パッケージは、予測を対数変換などの前処理の後の単位のまま出す"
-        "古いバージョンで作ったものです。今のバージョンは元の単位で予測する"
-        "ので、作ったときに前処理の後の単位で測った予測誤差と実験の記録との"
-        "比較は使いません。推論パッケージを作り直すと、元の単位で測り直し"
-        "ます。結論や意思決定の決め方に前処理の後の単位の値を書いている場合は、"
-        "元の単位の値に直してください。"
-    )]
+
+    # 違う単位の値で書いた「合いません」の注意も外す
+    notes = [
+        text for text in info.get("notes") or []
+        if not ("実験の記録" in text and "合いません" in text)
+    ]
+    info["notes"] = [*notes, note]
+
+
+def compared_across_units(bundle: Bundle) -> bool:
+    """
+    元の単位の誤差が, 前処理の後の単位の実験の記録と合わないとした, 前の
+    バージョンの比べかを返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        読み込んだ推論パッケージ
+
+    Returns
+    ----------
+    across: bool
+        違う単位のまま比べたか (今のバージョンは, 元の単位で合わなければ単位を
+        そろえた 2 つの値を scaled に残す)
+    """
+    check = bundle.info.get("check") or {}
+    across = (
+        bundle.task != "classification" and check.get("metric") == "mae"
+        and check.get("matches") is False and "scaled" not in check
+        and any(unit_steps(bundle.dataset.recipe, name)
+                for name in bundle.targets)
+    )
+
+    return across
+
+
+def old_unit_note(bundle: Bundle, old: list[str]) -> str:
+    """
+    前のバージョンが違う単位で測った値を使わないことの, 注意の文を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    old: list[str]
+        使わない記録 (uncertainty, check)
+
+    Returns
+    ----------
+    note: str
+        注意の文
+    """
+    steps = unrestorable_steps(bundle.dataset.recipe, bundle.targets)
+    unit = (
+        f"「{'」と「'.join(steps)}」の手順をかけた後の値"
+        if steps else "元の単位の値"
+    )
+    names = {"uncertainty": "予測誤差", "check": "実験の記録との比較"}
+    note = (
+        "この推論パッケージは、予測を今と違う単位で出す古いバージョンで作った"
+        f"ものです。今のバージョンの予測は{unit}なので、作ったときに前の単位で"
+        f"測った{'と'.join(names[key] for key in old)}は使いません。推論パッケージ"
+        "を作り直すと、今の単位で測り直します。結論や意思決定の決め方に前の単位の"
+        "値を書いている場合は、今の単位の値に直してください。"
+    )
+
+    return note
 
 
 def output_fields(

@@ -465,11 +465,18 @@ def residual_samples(bundle: Bundle) -> tuple[str, np.ndarray]:
     Raises
     ----------
     ValueError
-        予測誤差を残していない推論パッケージ (バージョン 1) の場合
+        予測誤差を残していない推論パッケージ (バージョン 1) の場合と, 予測誤差が
+        予測と違う単位の場合
     """
     # バージョン 2 の推論パッケージが作るときに残す
     uncertainty = bundle.info.get("uncertainty") or {}
     kind = uncertainty.get("kind")
+    if not kind and bundle.cache.get("old_uncertainty"):
+        raise ValueError(
+            "この推論パッケージの予測誤差は、予測を今と違う単位で出す古いバージョン"
+            "で測ったものなので、量を決めるのに使えません。推論パッケージを作り直すか、"
+            "新しい実績で予測誤差を測り直してください。"
+        )
     if not kind or not uncertainty.get(kind):
         raise ValueError(
             "この推論パッケージは予測誤差を残していません。量を決めるには推論パッケージを"

@@ -8,7 +8,9 @@ import pandas as pd
 import yaml
 from ml_eda import Data
 
-from ml_inference.bundle import Bundle, load_bundle, mark_unit
+from ml_inference.bundle import (
+    Bundle, drop_old_records, load_bundle, mark_unit
+)
 from ml_inference.decision import amount_text, label_text
 from ml_inference.forecast import forecast
 from ml_inference.predict import (
@@ -626,7 +628,13 @@ def write_uncertainty(bundle: Bundle, uncertainty: dict) -> None:
         encoding="utf-8"
     )
     temporary.replace(path)
-    bundle.info["uncertainty"] = uncertainty
+
+    # 古い記録を外した知らせも, 新しい予測誤差に合わせる
+    bundle.info.update({
+        key: info[key] for key in ("check", "notes", "uncertainty")
+        if key in info
+    })
+    drop_old_records(bundle)
 
 
 def remeasure(

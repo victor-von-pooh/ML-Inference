@@ -24,9 +24,10 @@ SAME_UNIT_STEPS = (
     "clip", "one_hot", "datetime_parts", "lag"
 )
 
-# 作ったときに測った値 (予測誤差と, 実験の記録との比べ) が元の単位である
-# ことの印
-ORIGINAL_UNIT = "original"
+# 予測を元の単位に戻す決まりの番号. 作ったときに測った値 (予測誤差と, 実験の
+# 記録との比べ) に残し, 戻す決まりを変えたら上げる. 番号の無い記録は, 正解の
+# 列と同じ名前の列にかけた UNIT_STEPS を全て戻していたバージョンのもの
+UNIT_RULE = 2
 
 
 def written_columns(spec: dict) -> list[str]:
@@ -88,6 +89,26 @@ def target_steps(recipe: dict, name: str) -> list[tuple[dict, str]]:
     return steps
 
 
+def is_unrestorable(op: str) -> bool:
+    """
+    かける前の値に戻せない手順かを返す関数
+
+    Parameters
+    ----------
+    op: str
+        手順の名前
+
+    Returns
+    ----------
+    unrestorable: bool
+        値を作り直す手順か, 値をどう変えるかが分からない手順 (後から登録した
+        手順) か
+    """
+    unrestorable = op not in (*UNIT_STEPS, *SAME_UNIT_STEPS)
+
+    return unrestorable
+
+
 def unit_steps(recipe: dict, name: str) -> list[tuple[dict, str]]:
     """
     正解の列の値の単位を変えた, 元に戻せる手順をかけた順に返す関数
@@ -102,12 +123,13 @@ def unit_steps(recipe: dict, name: str) -> list[tuple[dict, str]]:
     Returns
     ----------
     steps: list[tuple[dict, str]]
-        手順と, その手順をかけたときの列の名前の組. 値を作り直した手順が
-        あれば, その後の手順だけ (前の手順を戻しても元の値にならない)
+        手順と, その手順をかけたときの列の名前の組. 前の値に戻せない手順が
+        あれば, その後の手順だけ (それより前の手順を戻しても, 元の値にも
+        手順の後の値にもならない)
     """
     steps = target_steps(recipe, name)
     start = max((place + 1 for place, (spec, _) in enumerate(steps)
-                 if spec["op"] in REBUILT_STEPS), default=0)
+                 if is_unrestorable(spec["op"])), default=0)
     steps = [step for step in steps[start:] if step[0]["op"] in UNIT_STEPS]
 
     return steps
@@ -143,12 +165,13 @@ def original_unit(recipe: dict, values: Any, name: str) -> np.ndarray:
     return result
 
 
-def moved_unit(recipe: dict, names: Sequence[str]) -> bool:
+def restoring_changed(recipe: dict, names: Sequence[str]) -> bool:
     """
-    単位を変えた後で, 先へずらして正解の列を作ったデータセットかを返す関数
+    前のバージョンと今とで, 予測の単位が違うデータセットかを返す関数
 
-    この形のデータセットは, 前のバージョンが元の単位に戻していなかった. その
-    ときに測った値を見分けるために使う
+    前のバージョンは, 正解の列と同じ名前の列にかけた UNIT_STEPS を全て戻して
+    いた. 先へずらして正解の列を作る前の手順は戻さず, 前の値に戻せない手順
+    より前の手順は戻していたので, そのときに測った値を見分けるために使う
 
     Parameters
     ----------
@@ -159,18 +182,23 @@ def moved_unit(recipe: dict, names: Sequence[str]) -> bool:
 
     Returns
     ----------
-    moved: bool
-        単位を変えた手順が, 先へずらす手順より前にあるか
+    changed: bool
+        戻す手順が, どれかの正解の列で前のバージョンと違うか
     """
-    moved = any(column != name for name in names
-                for _, column in unit_steps(recipe, name))
+    specs = [spec for spec in recipe.get("steps") or []
+             if spec["op"] in UNIT_STEPS]
+    changed = any(
+        [spec for spec in specs if name in written_columns(spec)]
+        != [spec for spec, _ in unit_steps(recipe, name)]
+        for name in names
+    )
 
-    return moved
+    return changed
 
 
-def rebuilt_steps(recipe: dict, names: Sequence[str]) -> list[str]:
+def unrestorable_steps(recipe: dict, names: Sequence[str]) -> list[str]:
     """
-    目的変数の値を作り直した手順の, 画面に出す名前を返す関数
+    目的変数にかけた, 前の値に戻せない手順の名前を返す関数
 
     Parameters
     ----------
@@ -182,12 +210,12 @@ def rebuilt_steps(recipe: dict, names: Sequence[str]) -> list[str]:
     Returns
     ----------
     steps: list[str]
-        手順の名前 (重なりは除く)
+        画面に出す手順の名前 (重なりは除く)
     """
     steps = list(dict.fromkeys(
-        STEP_NAMES[spec["op"]] for name in names
+        STEP_NAMES.get(spec["op"], spec["op"]) for name in names
         for spec, _ in target_steps(recipe, name)
-        if spec["op"] in REBUILT_STEPS
+        if is_unrestorable(spec["op"])
     ))
 
     return steps
@@ -209,8 +237,11 @@ def unit_notes(recipe: dict, names: Sequence[str]) -> list[str]:
     notes: list[str]
         理由の文 (元の単位に戻せれば空)
     """
+    remake = [STEP_NAMES[op] for op in REBUILT_STEPS]
+    steps = unrestorable_steps(recipe, names)
+    rebuilt = [step for step in steps if step in remake]
+    others = [step for step in steps if step not in remake]
     notes = []
-    rebuilt = rebuilt_steps(recipe, names)
     if rebuilt:
         notes.append(
             f"目的変数の値を「{'」と「'.join(rebuilt)}」で作り直して学習して"
@@ -219,16 +250,12 @@ def unit_notes(recipe: dict, names: Sequence[str]) -> list[str]:
         )
 
     # 後から登録した手順は, 値をどう変えたかが分からない
-    known = (*UNIT_STEPS, *REBUILT_STEPS, *SAME_UNIT_STEPS)
-    others = list(dict.fromkeys(
-        STEP_NAMES.get(spec["op"], spec["op"]) for name in names
-        for spec, _ in target_steps(recipe, name) if spec["op"] not in known
-    ))
     if others:
         notes.append(
-            f"目的変数に「{'」と「'.join(others)}」の手順をかけています。"
-            "値をどう変える手順かが分からないので、予測をこの手順の前の値に"
-            "戻していません。"
+            f"目的変数に「{'」と「'.join(others)}」の手順をかけて学習してい"
+            "ます。値をどう変える手順かが分からないので、予測はこの手順を"
+            "かけた後の値です。元の値を予測するには、この手順を前処理から"
+            "外して学習し直してください。"
         )
 
     return notes

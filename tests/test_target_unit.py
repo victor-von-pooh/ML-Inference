@@ -175,6 +175,59 @@ def constant_bundle(
     return root / name
 
 
+def add_halved(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    値を半分にする自作の手順を, 手順の登録簿に足す関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        テストの後に登録簿を戻すための差し替え
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setitem(STEPS, "halved", Step(
+        name="halved", description="半分にする", params={"columns": "列"},
+        fit=None, apply=lambda frame, params, state: frame.assign(**{
+            name: frame[name] / 2 for name in params["columns"]
+        })
+    ))
+
+
+def make_old(path: Path) -> dict:
+    """
+    推論パッケージを, 予測を今と違う単位で出していたバージョンで作ったものの
+    形にする関数
+
+    Parameters
+    ----------
+    path: Path
+        推論パッケージのディレクトリ (inference.yaml を書き換える)
+
+    Returns
+    ----------
+    info: dict
+        書き換えた inference.yaml の中身
+    """
+    # 記録に戻す決まりの番号が無く, 単位の違う記録と比べた注意が残る
+    file = path / "inference.yaml"
+    info = yaml.safe_load(file.read_text(encoding="utf-8"))
+    for key in ("check", "uncertainty"):
+        info[key].pop("unit_rule", None)
+    info["check"].pop("scaled", None)
+    info["check"].update(recorded=0.5, matches=False)
+    info["notes"] = ["前からある注意。", (
+        "valid の分割を推論パッケージで推論した mae 9.9 が、実験の記録 0.5 と"
+        "合いません。"
+    )]
+    file.write_text(yaml.safe_dump(info, allow_unicode=True, sort_keys=False),
+                    encoding="utf-8")
+
+    return info
+
+
 @pytest.mark.parametrize("before, lead, after, targets", [
     (["log"], None, [], ("y",)),
     ([], None, ["log", "standardize"], ("y",)),
@@ -346,33 +399,208 @@ def test_old_records_not_used(tmp_path: Path) -> None:
     assert load_bundle(path).info["uncertainty"] == info["uncertainty"]
     assert load_bundle(path).info["check"] == info["check"]
 
-    # 単位の印の無い記録 (前のバージョンで作った推論パッケージ)
-    info["notes"] = []
-    for key in ("check", "uncertainty"):
-        del info[key]["unit"]
-    text = yaml.safe_dump(info, allow_unicode=True, sort_keys=False)
-    file.write_text(text, encoding="utf-8")
+    # 前のバージョンで作った推論パッケージ (ファイルは書き換えない)
+    make_old(path)
+    text = file.read_text(encoding="utf-8")
     described = describe_bundle(path)
     assert described["check"] is None and described["uncertainty"] is None
-    assert len(described["notes"]) == 1
-    assert "作り直すと、元の単位で測り直します" in described["notes"][0]
+    first, told = described["notes"]
+    assert first == "前からある注意。"
+    assert "今のバージョンの予測は元の単位の値なので" in told
+    assert "予測誤差と実験の記録との比較は使いません" in told
     assert file.read_text(encoding="utf-8") == text
     assert np.allclose(predict(path, daily_frame())["prediction"], 7.0,
                        atol=1e-4)
 
-    # 書き出した分割で測り直した予測誤差は, 元の単位なので使う
-    remeasure(path, {"dataset": str(dataset), "split": "test"})
-    again = load_bundle(path).info
-    assert again["uncertainty"]["split"] == "recent"
-    assert again["check"] is None
+    # 量の判断は, 予測誤差を使えない理由と, 次にすることを言って止まる
+    split = {"dataset": str(dataset), "split": "test"}
+    decision = {"type": "quantity", "under_cost": 1, "over_cost": 1}
+    with pytest.raises(ValueError, match="作り直すか、新しい実績で"):
+        backtest(path, split, decision)
 
-    # 先へずらす前に単位を変えていなければ, 印が無くてもそのまま使う
+    # 書き出した分割で測り直した予測誤差は, 元の単位なので使う
+    bundle = load_bundle(path)
+    remeasure(bundle, split)
+    for again in (bundle.info, load_bundle(path).info):
+        assert again["uncertainty"]["split"] == "recent"
+        assert again["check"] is None
+        first, told = again["notes"]
+        assert "測った実験の記録との比較は使いません" in told
+    assert backtest(path, split, decision)
+
+
+@pytest.mark.parametrize("steps, value, unit", [
+    (["log", "label_encode"], 4.81, "「ラベルエンコード」の手順をかけた後"),
+    (["standardize", "condition"], 0.54, "「条件で列を作る」の手順をかけた後"),
+    (["log", "halved"], 1.17, "「halved」の手順をかけた後"),
+])
+def test_old_rebuilt_records_not_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, steps: list[str],
+    value: float, unit: str
+) -> None:
+    """
+    前の値に戻せない手順の前の対数まで戻していた推論パッケージの予測誤差を,
+    読むときに外すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        手順の登録簿に自作の手順を足すための差し替え
+    steps: list[str]
+        目的変数にかける手順
+    value: float
+        モデルが出す値
+    unit: str
+        注意に出る, 今の予測の単位
+
+    Returns
+    ----------
+    None
+    """
+    add_halved(monkeypatch)
+    frame = daily_frame()
+    frame["y"] = frame["y"].round()
+    dataset = written_dataset(tmp_path, [
+        {"op": op, "column": "y", "compare": ">", "value": 0}
+        if op == "condition" else {"op": op, "columns": ["y"]}
+        for op in steps
+    ], task="regression", frame=frame)
+    path = constant_bundle(tmp_path, dataset, value)
+    kept = load_bundle(path).info
+    assert kept["uncertainty"] and kept["check"]
+    make_old(path)
+    bundle = load_bundle(path)
+    assert bundle.info["check"] is None
+    assert bundle.info["uncertainty"] is None
+    assert len(bundle.info["notes"]) == 2
+    assert unit in bundle.info["notes"][1]
+    prediction = predict(bundle, daily_frame())["prediction"]
+    assert np.allclose(prediction, value, atol=1e-6)
+
+
+def test_old_records_still_used(tmp_path: Path) -> None:
+    """
+    前のバージョンから予測の単位が変わらない推論パッケージは, 予測誤差を
+    そのまま使い, 違う単位で比べた注意だけを外すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 対数にした目的変数 (記録だけが対数のままの単位)
+    dataset = written_dataset(tmp_path, lead_steps(["log"], ("point", 1), []))
+    path = constant_bundle(tmp_path, dataset, 2.0, 0.5)
+    info = load_bundle(path).info
+    assert "unit_rule" not in info["check"]
+    old = make_old(path)
+    described = describe_bundle(path)
+    assert load_bundle(path).info["uncertainty"] == old["uncertainty"]
+    assert described["check"] == {
+        **old["check"], "recorded": None, "matches": None
+    }
+    first, told = described["notes"]
+    assert first == "前からある注意。"
+    assert "単位をそろえて比べ直します" in told
+
+    # 単位を変えていなければ, 合わない記録の注意も残す
     root = tmp_path / "plain"
     root.mkdir()
-    dataset = written_dataset(root, lead_steps(["log"], ("point", 1), []))
+    dataset = written_dataset(root, [], task="regression")
     path = constant_bundle(root, dataset, 2.0, 0.5)
+    old = make_old(path)
     info = load_bundle(path).info
-    assert "unit" not in info["check"] and "unit" not in info["uncertainty"]
+    assert info["check"] == old["check"] and info["notes"] == old["notes"]
+
+
+def test_old_class_records_still_used(tmp_path: Path) -> None:
+    """
+    対数にしてから条件で分けた分類は, 前から値を戻していないので, 記録を
+    そのまま使うことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    dataset = written_dataset(tmp_path, [
+        {"op": "log", "columns": ["y"]},
+        {"op": "condition", "column": "y", "compare": ">", "value": 1.8},
+    ], task="classification")
+    x, _ = load_dataset(dataset).arrays("train")
+    spec = linear_spec(x.shape[1], 2)
+    weights = tmp_path / "final_model.pt"
+    torch.save(build_model(spec).state_dict(), weights)
+    make_bundle(tmp_path / "bundle", spec, dataset, weights)
+    info = load_bundle(tmp_path / "bundle").info
+    for key in ("check", "uncertainty"):
+        assert info[key] and "unit_rule" not in info[key]
+
+
+@pytest.mark.parametrize("steps", [
+    [{"op": "halved", "columns": ["y"]}],
+    [{"op": "log", "columns": ["y"]}, {"op": "halved", "columns": ["y"]}],
+    [{"op": "halved", "columns": ["y"]}, {"op": "log", "columns": ["y"]}],
+    [{"op": "log", "columns": ["y"]}, {"op": "halved", "columns": ["y"]},
+     *lead_steps([], ("range", 2), [])],
+])
+def test_unknown_step_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, steps: list[dict]
+) -> None:
+    """
+    自作の手順をかけた目的変数は, いつもその手順の後の値で予測し, 理由と
+    次にすることを伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        手順の登録簿に自作の手順を足すための差し替え
+    steps: list[dict]
+        目的変数にかける手順
+
+    Returns
+    ----------
+    None
+    """
+    # 前処理の後の正解をモデルの出力とみなして戻す
+    add_halved(monkeypatch)
+    dataset = written_dataset(tmp_path, steps)
+    path = constant_bundle(tmp_path, dataset, 0.5)
+    bundle, loaded = load_bundle(path), load_dataset(dataset)
+    _, y = loaded.arrays("valid")
+    columns = decode(bundle, y.reshape(len(y), -1).astype(float))
+    truth = daily_frame()["y"].to_numpy()
+    if steps[0]["op"] == "log":
+        truth = np.log1p(truth)
+    rows = loaded.frames["valid"]["row"].to_numpy().astype(int)
+    ranged = len(bundle.targets) == 2
+    for place, name in enumerate(bundle.targets):
+        found = columns[f"prediction:{name}" if ranged else "prediction"]
+        assert np.allclose(found, truth[rows + ranged * (place + 1)] / 2,
+                           atol=1e-4)
+
+    # 注意と結論の文と, 元の値の表とは比べないこと
+    told = "予測はこの手順をかけた後の値です。元の値を予測するには"
+    assert any(told in text for text in describe_bundle(path)["notes"])
+    assert any(told in text for text in infer(
+        path, daily_frame()
+    )["sentences"])
+    with pytest.raises(ValueError, match="「halved」の手順をかけた後の値"):
+        measure_bundle(path, daily_frame(), ["mae"])
+    split = {"dataset": str(dataset), "split": "test"}
+    assert measure_bundle(path, split, ["mae"])["items"]
 
 
 def test_rebuilt_target_told(tmp_path: Path) -> None:
@@ -415,7 +643,7 @@ def test_rebuilt_target_told(tmp_path: Path) -> None:
         lambda source: backtest(path, source, decision),
         lambda source: remeasure(path, source, write=False),
     ):
-        with pytest.raises(ValueError, match="作り直して学習している"):
+        with pytest.raises(ValueError, match="手順をかけた後の値を予測する"):
             run(daily_frame())
         assert run(split)
 
@@ -438,12 +666,7 @@ def test_unrestorable_steps_told(
     ----------
     None
     """
-    monkeypatch.setitem(STEPS, "halved", Step(
-        name="halved", description="半分にする", params={"columns": "列"},
-        fit=None, apply=lambda frame, params, state: frame.assign(**{
-            name: frame[name] / 2 for name in params["columns"]
-        })
-    ))
+    add_halved(monkeypatch)
     for number, (steps, told) in enumerate([
         ([{"op": "label_encode", "columns": ["y"]}], "作り直した後の値です"),
         ([{"op": "halved", "columns": ["y"]}], "「halved」"),
