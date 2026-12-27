@@ -184,15 +184,20 @@ def name_advice(info: dict, options: dict, switched: bool) -> str:
     Returns
     ----------
     advice: str
-        「入力を x、正解を y という名前で」の形の文の一部
+        「入力を x、正解を y という名前で」の形の文の一部 (正解が 1 件に 1 つ
+        の値の推論パッケージでは「入力を x という名前で」)
     """
-    # 推論の設定で選んだ名前, 学習のときの名前, 決まった名前の順
-    names = [
-        options.get(key) or (
-            usual if switched else info["arrays"][key]["name"]
-        ) for key, usual in USUAL_NAMES.items()
-    ]
-    advice = f"入力を {names[0]}、正解を {names[1]} という名前で"
+    # 推論の設定で選んだ名前, 学習のときの名前, 決まった名前の順. 正解が
+    # 1 件に 1 つの値 (クラスか数) なら, 正解の配列は無い
+    names = {}
+    for key, usual in USUAL_NAMES.items():
+        side = info["arrays"][key]
+        if side is not None:
+            names[key] = options.get(key) or (
+                usual if switched else side["name"]
+            )
+    truth = f"、正解を {names['target']}" if "target" in names else ""
+    advice = f"入力を {names['input']}{truth} という名前で"
 
     return advice
 
