@@ -24,7 +24,9 @@ from ml_inference.conclude import NO_PREDICTION, is_number, plain
 from ml_inference.grouping import read_table
 from ml_inference.names import SPLIT_NAMES
 from ml_inference.price import decimal_of, number_values
-from ml_inference.shaped import SHAPED, shape_table
+from ml_inference.shaped import (
+    SHAPED, copied_marks, note_copied, shape_table
+)
 from ml_inference.units import check_units
 from ml_inference.uplift import read_json
 
@@ -1458,6 +1460,9 @@ def predict_demand(
         result[quantile_name(level)] = values[:, index]
     if record:
         result.attrs[SHAPED] = record
+    note_copied(result, copied_marks(
+        bundle.cache["demand_dataset"], frame, bool(record)
+    )[positions])
 
     return result
 

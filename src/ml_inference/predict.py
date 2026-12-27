@@ -40,7 +40,9 @@ from ml_inference.ready import folder_options, read_images, weights_file
 from ml_inference.search import predict_search, search_of_bundle
 from ml_inference.segments import segments_from_logits
 from ml_inference.sentences import inner
-from ml_inference.shaped import SHAPED, shape_table, transform_shaped
+from ml_inference.shaped import (
+    SHAPED, copied_marks, note_copied, shape_table, transform_shaped
+)
 from ml_inference.tables import decode_table_rows, table_width
 from ml_inference.texts import (
     ctc_collapse, ids_to_text, target_texts, target_tokenizer_step,
@@ -2575,6 +2577,12 @@ def predict(
     )
     if data.source.get(SHAPED):
         result.attrs[SHAPED] = dict(data.source[SHAPED])
+
+    # 前処理をかけた行のうち, 重複とみなされて残した行の値で予測した行の数
+    if "features" in sources and not is_preprocessed(data):
+        note_copied(result, copied_marks(
+            bundle.dataset, data.frame, bool(data.source.get(SHAPED))
+        ))
 
     return result
 

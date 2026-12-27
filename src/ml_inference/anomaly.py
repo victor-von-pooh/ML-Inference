@@ -22,7 +22,9 @@ from ml_inference.conclude import NO_PREDICTION, is_number, plain
 from ml_inference.grouping import read_table
 from ml_inference.names import SCORE_NAMES, SPLIT_NAMES
 from ml_inference.sentences import inner
-from ml_inference.shaped import SHAPED, shape_steps, shape_table
+from ml_inference.shaped import (
+    SHAPED, copied_marks, note_copied, shape_steps, shape_table
+)
 from ml_inference.units import check_units
 
 # 実験の中の成果物 (ML-Quest の異常の検知の骨組みが書く名前)
@@ -845,6 +847,9 @@ def predict_anomaly(
     )
     if record:
         result.attrs[SHAPED] = record
+    note_copied(result, copied_marks(
+        bundle.cache["anomaly_dataset"], frame, bool(record)
+    ))
 
     return result
 

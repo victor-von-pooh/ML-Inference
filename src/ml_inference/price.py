@@ -23,7 +23,9 @@ from ml_inference.bundle import (
 from ml_inference.conclude import NO_PREDICTION, is_number, plain
 from ml_inference.grouping import read_table
 from ml_inference.names import SPLIT_NAMES
-from ml_inference.shaped import SHAPED, shape_table
+from ml_inference.shaped import (
+    SHAPED, copied_marks, note_copied, shape_table
+)
 from ml_inference.units import check_units
 from ml_inference.uplift import read_json
 
@@ -1082,6 +1084,9 @@ def predict_price(
     result = price_rows(bundle, frame, batch_size, device)
     if record:
         result.attrs[SHAPED] = record
+    note_copied(result, copied_marks(
+        bundle.cache["price_dataset"], frame, bool(record)
+    ))
 
     return result
 
