@@ -34,6 +34,7 @@ from ml_inference.price import conclude_price
 from ml_inference.ranking import conclude_ranking, request_users
 from ml_inference.search import conclude_search
 from ml_inference.shaped import COPIED, SHAPED, shaped_sentence
+from ml_inference.target_unit import unit_notes
 from ml_inference.truth import (
     ITEMS_KEY, TRUTH_METRICS, error_columns, truth_metric
 )
@@ -339,6 +340,10 @@ def infer(
     sentence = origin_sentence(target_of(bundle))
     if sentence:
         conclusion["sentences"].append(sentence)
+    if bundle.task != "classification":
+        conclusion["sentences"].extend(
+            unit_notes(bundle.dataset.recipe, bundle.targets)
+        )
     sentence = shaped_sentence(record)
     if sentence:
         conclusion["sentences"].append(sentence)

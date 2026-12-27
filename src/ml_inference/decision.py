@@ -14,7 +14,7 @@ from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.conclude import is_number, plain
 from ml_inference.demand import check_order_decision, decide_order
 from ml_inference.names import SPLIT_NAMES
-from ml_inference.predict import lag_settings, predict
+from ml_inference.predict import lag_settings, predict, refuse_rebuilt
 from ml_inference.price import check_price_decision, decide_price
 from ml_inference.search import check_search_decision, decide_search
 from ml_inference.shaped import SHAPED, check_row_marks
@@ -465,11 +465,18 @@ def residual_samples(bundle: Bundle) -> tuple[str, np.ndarray]:
     Raises
     ----------
     ValueError
-        予測誤差を残していない推論パッケージ (バージョン 1) の場合
+        予測誤差を残していない推論パッケージ (バージョン 1) の場合と, 予測誤差が
+        予測と違う単位の場合
     """
     # バージョン 2 の推論パッケージが作るときに残す
     uncertainty = bundle.info.get("uncertainty") or {}
     kind = uncertainty.get("kind")
+    if not kind and bundle.cache.get("old_uncertainty"):
+        raise ValueError(
+            "この推論パッケージの予測誤差は、予測を今と違う単位で出す古いバージョン"
+            "で測ったものなので、量を決めるのに使えません。推論パッケージを作り直すか、"
+            "新しい実績で予測誤差を測り直してください。"
+        )
     if not kind or not uncertainty.get(kind):
         raise ValueError(
             "この推論パッケージは予測誤差を残していません。量を決めるには推論パッケージを"
@@ -2212,6 +2219,7 @@ def backtest(
     errors = check_guard(guard, str(decision["type"]))
     if errors:
         raise ValueError("ガードレール指標のエラー: " + "".join(errors))
+    refuse_rebuilt(bundle, source, "バックテスト")
     table = predict(bundle, source, options)
     target = bundle.dataset.info.get("target")
     if target not in table.columns:

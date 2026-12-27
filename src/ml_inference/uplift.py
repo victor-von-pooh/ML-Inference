@@ -29,6 +29,7 @@ from ml_inference.sentences import inner
 from ml_inference.shaped import (
     SHAPED, copied_marks, note_copied, shape_table
 )
+from ml_inference.target_unit import outcome_notes
 from ml_inference.units import check_units
 
 # 実験の中の成果物 (ML-Quest の効果の見積もりの骨組みが書く名前)
@@ -37,6 +38,9 @@ RECIPE_FILE = "uplift_recipe.yaml"
 EFFECTS_FILE = "uplift_effects.csv"
 EVALUATION_FILE = "evaluations/uplift_{split}.json"
 CURVE_FILE = "evaluations/qini_curve_{split}.json"
+
+# 結果の単位を変えて学習した場合に, 答えがどう変わるか
+UNIT_EFFECT = "見積もる効果は元の単位ではありません。"
 
 # 読める効果の決め方の成果物のバージョンと, 効果の決め方 (t_learner は処置の群と
 # 対照の群の 2 つの予測, s_learner は処置の列を入力の最後に足した 1 つの
@@ -1243,7 +1247,8 @@ def make_uplift_bundle(
             },
             "check": None,
             "uncertainty": None,
-            "notes": bundle_notes(empty, sources["run"]) + weight_notes,
+            "notes": bundle_notes(empty, sources["run"]) + weight_notes
+            + outcome_notes(sources["recipe"], UNIT_EFFECT),
             "uplift": uplift_section(sources),
         }
 
@@ -1814,6 +1819,9 @@ def conclude_uplift(bundle: Bundle, prediction: pd.DataFrame) -> dict:
         )
     elif unmeasured is not None:
         sentences.append(unmeasured)
+    sentences.extend(outcome_notes(
+        bundle.cache["uplift_dataset"].recipe, UNIT_EFFECT
+    ))
     conclusion = {"frame": frame, "summary": summary,
                   "sentences": sentences, "rules": {}}
 

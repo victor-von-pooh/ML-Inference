@@ -8,11 +8,14 @@ import pandas as pd
 import yaml
 from ml_eda import Data
 
-from ml_inference.bundle import Bundle, load_bundle
+from ml_inference.bundle import (
+    Bundle, drop_old_records, load_bundle, mark_unit
+)
 from ml_inference.decision import amount_text, label_text
 from ml_inference.forecast import forecast
 from ml_inference.predict import (
-    lag_settings, predict, read_source, refuse_preprocessed, rows_source
+    lag_settings, predict, read_source, refuse_preprocessed, refuse_rebuilt,
+    rows_source
 )
 from ml_inference.shaped import SHAPED, check_row_marks
 from ml_inference.uncertainty import (
@@ -625,7 +628,13 @@ def write_uncertainty(bundle: Bundle, uncertainty: dict) -> None:
         encoding="utf-8"
     )
     temporary.replace(path)
-    bundle.info["uncertainty"] = uncertainty
+
+    # 古い記録を外した知らせも, 新しい予測誤差に合わせる
+    bundle.info.update({
+        key: info[key] for key in ("check", "notes", "uncertainty")
+        if key in info
+    })
+    drop_old_records(bundle)
 
 
 def remeasure(
@@ -682,6 +691,7 @@ def remeasure(
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
     bundle.require_column("予測誤差の測り直し")
+    refuse_rebuilt(bundle, source, "予測誤差の測り直し")
     if horizon is not None:
         refuse_preprocessed(source, "何期も先の予測誤差")
     data = read_source(bundle, source, options)
@@ -735,6 +745,7 @@ def remeasure(
     )
     if original:
         uncertainty["original"] = original
+    mark_unit(bundle, uncertainty)
 
     # 何期も先の予測誤差 (1 期先の記録と同じ形)
     if horizon is not None:

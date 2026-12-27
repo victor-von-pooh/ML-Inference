@@ -74,7 +74,7 @@ info = make_bundle(
 experiment.logger.info(f"検証用の分割の評価: {info['check']}")
 ```
 
-作った推論パッケージで新しいデータを推論し, 結論を出す. ML-Provide の画面からも同じことができる.
+作った推論パッケージで新しいデータを推論し, 結論を出す. ML-Provide の画面からも同じことができる. 前処理で目的変数に対数変換や標準化をかけていても, 予測は元の単位で返す.
 
 ```python
 from ml_inference import infer, write_result
