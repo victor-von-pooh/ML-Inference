@@ -18,7 +18,6 @@ import numpy as np
 import pandas as pd
 from ml_eda import Data, load_data, readable_as_datetime, row_digests
 
-from ml_inference.decision import group_key
 from ml_inference.learned import file_digest
 from ml_inference.predict import (
     TABLE_KINDS, chosen_loader, is_split, table_loader
@@ -27,7 +26,7 @@ from ml_inference.ready import folder_options
 from ml_inference.sentences import inner
 from ml_inference.truth import is_blank
 from ml_inference.written import (
-    derived_names, is_number, read_times, written_texts
+    derived_names, group_key, is_number, read_times, written_texts
 )
 
 # 並びや列の役割だけを決める読み込みの設定 (行の並びを変えるか, 列を足す
@@ -43,6 +42,10 @@ ZERO_LED = re.compile(r"\s*[+-]?0\d")
 # 年から書いた日付. 時刻だけの文字 (10:30) は読んだ日の日付が付き, 番号
 # (1-2-3) も日付に読めるので, 値の書き方をそろえる列はこの形だけにする
 YEAR_FIRST = re.compile(r"\s*\d{4}\s*[-/年]\s*\d")
+
+# 小数で 1 ずつ数えられる整数の上限. これより大きい番号は, 小数で読まれると下の
+# 桁が落ち, 別の番号と同じ値になる
+LARGEST = 2 ** 53
 
 
 def zero_led(value: Any) -> bool:
@@ -312,6 +315,52 @@ def plain_rows(rows: EvaluationRows, names: Sequence[str]) -> pd.DataFrame:
     })
 
     return plain
+
+
+def rounded(column: pd.Series) -> np.ndarray:
+    """
+    小数で読まれて, 下の桁が落ちたかもしれない値の行を返す関数
+
+    Parameters
+    ----------
+    column: pd.Series
+        読んだ列
+
+    Returns
+    ----------
+    marks: np.ndarray
+        行ごとの真偽値 (小数の列でなければ全て偽)
+    """
+    if not pd.api.types.is_float_dtype(column):
+        return np.zeros(len(column), dtype=bool)
+    marks = column.abs().ge(LARGEST).fillna(False).to_numpy(dtype=bool)
+
+    return marks
+
+
+def exact_rows(rows: EvaluationRows, names: Sequence[str]) -> pd.DataFrame:
+    """
+    同じ行かを比べるために, 選んだ列の値の書き方をそろえた表を返す関数
+
+    Parameters
+    ----------
+    rows: EvaluationRows
+        評価のデータ
+    names: Sequence[str]
+        列の名前
+
+    Returns
+    ----------
+    exact: pd.DataFrame
+        plain_rows の表. 桁が落ちた番号のある列は, 書かれている文字にする (文字
+        が分からなければ, 数のまま)
+    """
+    exact = plain_rows(rows, names)
+    for name in names:
+        if name in rows.texts.columns and rounded(rows.frame[name]).any():
+            exact[name] = rows.words(name)
+
+    return exact
 
 
 def rows_version(rows: EvaluationRows, made: Sequence[Any] = ()) -> str:

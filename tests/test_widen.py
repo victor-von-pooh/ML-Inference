@@ -1395,6 +1395,39 @@ def test_long_numbers_are_not_rounded(tmp_path: Path, suffix: str) -> None:
     assert ids_in(result["evaluation"]) == kept[1:]
 
 
+def test_long_numbers_keep_the_rest(tmp_path: Path) -> None:
+    """
+    新しいデータの 18 桁の番号に空の行が 1 つあって小数で読まれても, 評価の行と
+    違う番号の行を残りから除かないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 小数にすると同じ値になる, 続き番号
+    header = "id,plan,active"
+    lines = [f"{10 ** 17 + place},{'AB'[place % 2]},{place // 2 % 2}"
+             for place in range(200)]
+    recipe = {**RECIPE, "steps": [*dropping("id"),
+                                  {"op": "one_hot", "columns": ["plan"]}]}
+    data = write_lines(tmp_path / "data.csv", header, lines)
+    previous = bundle_from(tmp_path, "previous", data, recipe,
+                           [[0.0, 0.0], [1.0, -1.0]])
+    made = set_aside_rows(previous, data, tmp_path / "aside")
+    source = write_lines(tmp_path / "calls.csv", f"{header},calls", [
+        f"{line},{place % 7}" for place, line in enumerate([*lines, ",A,1"])
+    ])
+    result = widened(tmp_path, "wide", previous, made["evaluation"], source)
+    chosen = ids_in(made["evaluation"])
+    assert ids_in(result["evaluation"]) == chosen
+    assert result["rest"]["rows"] == 201 - len(chosen)
+
+
 def test_added_words_that_the_old_encoding_lacks(tmp_path: Path) -> None:
     """
     Shift_JIS の評価の行に, Shift_JIS では書けない文字の列を足すと, 文字を

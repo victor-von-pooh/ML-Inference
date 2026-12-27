@@ -25,8 +25,8 @@ from ml_inference.csv_rows import (
     added_options, in_utf8, joined, with_added
 )
 from ml_inference.evaluation import (
-    EvaluationRows, exact_numbers, plain_column, plain_rows, table_data,
-    table_rows
+    EvaluationRows, exact_numbers, exact_rows, plain_column, rounded,
+    table_data, table_rows
 )
 from ml_inference.learned_types import is_narrow, shortest
 from ml_inference.row_links import linked_rows, loose_codes, near_rows
@@ -94,10 +94,6 @@ OTHER_VALUES = (
     "列「{}」の値か書き方が前のデータと違います。前のデータとそろえると見つか"
     "ります。"
 )
-
-# 小数で 1 ずつ数えられる整数の上限. これより大きい番号は, 小数で読まれると下の
-# 桁が落ち, 別の番号と同じ値になる
-LARGEST = 2 ** 53
 
 
 @dataclass
@@ -246,27 +242,6 @@ def file_columns(rows: EvaluationRows, options: dict) -> list[str]:
     names = [name for name in rows.frame.columns if name not in made]
 
     return names
-
-
-def rounded(column: pd.Series) -> np.ndarray:
-    """
-    小数で読まれて, 下の桁が落ちたかもしれない値の行を返す関数
-
-    Parameters
-    ----------
-    column: pd.Series
-        読んだ列
-
-    Returns
-    ----------
-    marks: np.ndarray
-        行ごとの真偽値 (小数の列でなければ全て偽)
-    """
-    if not pd.api.types.is_float_dtype(column):
-        return np.zeros(len(column), dtype=bool)
-    marks = column.abs().ge(LARGEST).fillna(False).to_numpy(dtype=bool)
-
-    return marks
 
 
 def joint_column(
@@ -442,11 +417,7 @@ def added_digests(rows: EvaluationRows, names: list[str]) -> list[bytes]:
     """
     if not names:
         return [b""] * len(rows.frame)
-    frame = plain_rows(rows, names)
-    for name in names:
-        if rounded(rows.frame[name]).any() and name in rows.texts.columns:
-            frame[name] = rows.words(name)
-    digests = row_digests(frame, names)
+    digests = row_digests(exact_rows(rows, names), names)
 
     return digests
 
@@ -526,7 +497,7 @@ def new_codes(
     names = [name for name in content_columns(previous, evaluation,
                                               evaluation_options)
              if name in table.rows.frame.columns]
-    codes = [loose_codes(plain_rows(table.rows, names), names)]
+    codes = [loose_codes(exact_rows(table.rows, names), names)]
 
     # 同じまとまり, 同じ文, 前処理が重複とみなす行 (取り分けたときと同じ)
     codes += same_rows(previous, table, options)
@@ -577,7 +548,7 @@ def left_out_rows(
     # 推論パッケージではまとまりごと外す
     column = group_name(previous)
     codes = [] if column not in evaluation.frame.columns else [
-        loose_codes(plain_rows(evaluation, [column]), [column])
+        loose_codes(exact_rows(evaluation, [column]), [column])
     ]
     counted = np.zeros(len(matches.places), dtype=bool)
     left_out = {}

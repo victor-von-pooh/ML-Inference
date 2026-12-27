@@ -4,12 +4,14 @@ CSV に書いてある文字と, 列の種類
 CSV には列の型が書かれていないので, 「01」「02」のような番号の列は, 「本部」の
 ような文字の行が 1 つでもあれば文字の列に, 無ければ数の列になる. 学習のときに
 文字だった列が推論のときに数になると, 「01」が 1 になり, モデルは知らない値として
-受け取る. 前処理が覚えた値から学習のときの種類を見分け, 書いてある文字で読む
+受け取る. 前処理が覚えた値から学習のときの種類を見分け, 数のままでは覚えた値に
+合わず, 書いてある文字なら合う値だけを, 文字で読む
 """
 import re
 import tempfile
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
@@ -20,9 +22,44 @@ from ml_inference.bundle import Bundle
 # 列ごとの値の並びを覚える前処理の手順 (値は文字にして覚えている)
 CATEGORY_OPS = ("one_hot", "label_encode")
 
-# 数の列の値を変える前処理の手順. この後に覚えた値からは, 元の列の種類が分から
-# ない
-VALUE_OPS = ("cast", "clip", "log", "standardize", "minmax")
+# 列の値を元のまま残す前処理の手順 (欠けた値を埋めるか, 書き方をそろえるだけの
+# 手順と, 値を別の列に書く手順を含む). ほかの手順が書き換えた列の値からは, 元の列
+# の種類が分からない
+KEEPING_OPS = (
+    "drop_columns", "drop_missing", "drop_duplicates", "filter_rows",
+    "impute", "normalize_text", "datetime_parts", "lag", "lead"
+)
+
+
+# 学習のときに文字だった列. values は前処理が覚えた値, tidied は, その前に文字の
+# 書き方をそろえる手順があるか
+class WordColumn(NamedTuple):
+    values: frozenset[str]
+    tidied: bool
+
+
+def group_key(value: Any) -> Optional[str]:
+    """
+    カテゴリの値を, 前処理と予測誤差の記録が使う名前にそろえる関数
+
+    Parameters
+    ----------
+    value: Any
+        値
+
+    Returns
+    ----------
+    key: Optional[str]
+        名前 (整数の値の小数は整数の文字. 欠けた値は None)
+    """
+    # 空欄で小数に読まれた整数 (1.0) も 1 にそろえる
+    if value is None or (not isinstance(value, str) and pd.isna(value)):
+        return None
+    if isinstance(value, (float, np.floating)) and float(value).is_integer():
+        value = int(value)
+    key = str(value)
+
+    return key
 
 
 def is_number(column: pd.Series) -> bool:
@@ -255,9 +292,55 @@ def is_word(value: str) -> bool:
     return value != known
 
 
-def word_columns(bundle: Bundle) -> list[str]:
+def listed_names(value: Any) -> list[str]:
     """
-    学習のときに, 文字の列だったと分かる列の名前を返す関数
+    手順に書いた列の名前を並びにする関数
+
+    Parameters
+    ----------
+    value: Any
+        手順の columns (列の名前の並びか, 1 つの名前)
+
+    Returns
+    ----------
+    names: list[str]
+        列の名前 (無ければ空)
+    """
+    names = [value] if isinstance(value, str) else list(value or [])
+
+    return names
+
+
+def changed_columns(spec: dict) -> list[str]:
+    """
+    前処理の手順が, 元と違う値に書き換える列の名前を返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        当てはめた手順
+
+    Returns
+    ----------
+    names: list[str]
+        列の名前 (値を変えない手順は空)
+    """
+    if spec["op"] in KEEPING_OPS:
+        return []
+    if spec["op"] == "condition":
+        return [spec.get("name") or spec["column"]]
+    state = spec.get("state") or {}
+    names = listed_names(state.get("columns") or spec.get("columns"))
+
+    return names
+
+
+def word_columns(bundle: Bundle) -> dict[str, WordColumn]:
+    """
+    学習のときに, 文字の列だったと分かる列を返す関数
+
+    前処理が覚えた値のうち, 元の列に初めから入っていた値だけから決める. 前の
+    手順が入れた「不明」や「多い」は, 数の列にも入る
 
     Parameters
     ----------
@@ -266,27 +349,37 @@ def word_columns(bundle: Bundle) -> list[str]:
 
     Returns
     ----------
-    names: list[str]
-        前処理が覚えた値に, 数の列からは覚えられないものがある列
+    columns: dict[str, WordColumn]
+        列の名前から, 前処理が覚えた値への表
     """
-    names: list[str] = []
+    columns: dict[str, WordColumn] = {}
     changed: set[str] = set()
+    tidied: set[str] = set()
+    filled: dict[str, str] = {}
     for spec in bundle.dataset.recipe.get("steps", []):
         state = spec.get("state") or {}
-        if spec["op"] in VALUE_OPS:
-            changed.update(state.get("columns") or [])
+        if spec["op"] == "normalize_text":
+            tidied.update(listed_names(state.get("columns")))
+        if spec["op"] == "impute" and spec.get("strategy") == "constant":
+            filled.update({name: str(value)
+                           for name, value in state["values"].items()})
         if spec["op"] in CATEGORY_OPS:
-            names += [
-                name for name, values in state["categories"].items()
-                if name not in changed and any(map(is_word, values))
-            ]
+            columns.update({
+                name: WordColumn(frozenset(values), name in tidied)
+                for name, values in state["categories"].items()
+                if name not in changed and any(
+                    is_word(value) for value in values
+                    if value != filled.get(name)
+                )
+            })
+        changed.update(changed_columns(spec))
 
-    return names
+    return columns
 
 
-def lost_words(bundle: Bundle, data: Data) -> list[str]:
+def lost_words(bundle: Bundle, data: Data) -> dict[str, WordColumn]:
     """
-    学習のときは文字の列で, 今は数として読まれた列の名前を返す関数
+    学習のときは文字の列で, 今は数として読まれた列を返す関数
 
     Parameters
     ----------
@@ -297,19 +390,63 @@ def lost_words(bundle: Bundle, data: Data) -> list[str]:
 
     Returns
     ----------
-    names: list[str]
-        列の名前
+    columns: dict[str, WordColumn]
+        word_columns のうち, 数として読まれた列
     """
-    names = [name for name in word_columns(bundle)
-             if name in data.frame.columns and is_number(data.frame[name])]
+    columns = {
+        name: found for name, found in word_columns(bundle).items()
+        if name in data.frame.columns and is_number(data.frame[name])
+    }
 
-    return names
+    return columns
+
+
+def read_words(
+    column: pd.Series, texts: pd.Series, found: WordColumn
+) -> pd.Series:
+    """
+    数として読まれた列の値のうち, 前処理が覚えた値に無く, 書いてある文字なら
+    ある値だけを, その文字に替える関数
+
+    Parameters
+    ----------
+    column: pd.Series
+        数として読まれた列
+    texts: pd.Series
+        同じ行の, CSV に書かれている文字
+    found: WordColumn
+        前処理が覚えた値
+
+    Returns
+    ----------
+    words: pd.Series
+        替えた列 (替える値が無ければ, 渡した列のまま)
+    """
+    # 前処理は, 整数の値の小数を整数の文字にして覚えた値と比べる
+    keys = column.map(group_key)
+    known = keys.isin(found.values).to_numpy()
+    chosen = ~known & texts.isin(found.values).to_numpy()
+    if found.tidied:
+        # 文字の書き方をそろえる手順は, 数のままではエラーになる
+        return keys.where(known, texts)
+    if not chosen.any():
+        return column
+
+    # 替えない値は数のまま残す. 後で文字にしても覚えた値と同じになるように,
+    # 整数の値の小数は整数にする
+    words = pd.Series([
+        text if replaced else int(value)
+        if isinstance(value, float) and value.is_integer() else value
+        for value, text, replaced in zip(column, texts, chosen)
+    ], index=column.index, name=column.name, dtype=object)
+
+    return words
 
 
 def as_words(bundle: Bundle, data: Data, texts: pd.DataFrame) -> Data:
     """
-    学習のときは文字の列で, 今は数として読まれた列を, CSV に書いてある文字に
-    戻す関数
+    学習のときは文字の列で, 今は数として読まれた列を, 前処理が覚えた値に合う
+    ように読み直す関数
 
     Parameters
     ----------
@@ -323,14 +460,15 @@ def as_words(bundle: Bundle, data: Data, texts: pd.DataFrame) -> Data:
     Returns
     ----------
     table: Data
-        文字に戻したデータ (戻す列が無ければ, 渡したもののまま)
+        読み直したデータ (読み直す列が無ければ, 渡したもののまま)
     """
-    names = [name for name in lost_words(bundle, data)
-             if name in texts.columns]
-    if not names:
+    columns = {
+        name: read_words(data.frame[name], texts[name], found)
+        for name, found in lost_words(bundle, data).items()
+        if name in texts.columns
+    }
+    if not columns:
         return data
-    table = replace(data, frame=data.frame.assign(
-        **{name: texts[name] for name in names}
-    ))
+    table = replace(data, frame=data.frame.assign(**columns))
 
     return table

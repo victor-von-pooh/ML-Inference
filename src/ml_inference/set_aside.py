@@ -26,7 +26,7 @@ from ml_inference.csv_rows import (
     CsvRows, added_options, joined, read_rows, with_cell
 )
 from ml_inference.evaluation import (
-    EvaluationRows, named_frame, plain_rows, table_rows
+    EvaluationRows, exact_rows, named_frame, plain_rows, table_rows
 )
 from ml_inference.learned import (
     item_digest, read_learned, read_learned_columns
@@ -616,7 +616,7 @@ def same_rows(
     # 日付, 数, 文字の書き方をそろえると同じ行
     rows = table.rows
     names = content_columns(bundle, rows, options)
-    codes = [loose_codes(plain_rows(rows, names), names)]
+    codes = [loose_codes(exact_rows(rows, names), names)]
 
     # 文は, 書き方の違いと, 前処理をかけると同じになる文も同じとみなす
     if table.data.kind == "text":
@@ -631,7 +631,7 @@ def same_rows(
     # の違いは同じまとまりとみなす. 空の値は 1 つのまとまり
     column = group_name(bundle)
     if column is not None:
-        codes.append(loose_codes(plain_rows(rows, [column]), [column]))
+        codes.append(loose_codes(exact_rows(rows, [column]), [column]))
 
     return codes
 

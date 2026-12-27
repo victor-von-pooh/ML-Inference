@@ -19,6 +19,7 @@ from ml_inference.price import check_price_decision, decide_price
 from ml_inference.search import check_search_decision, decide_search
 from ml_inference.shaped import SHAPED, check_row_marks
 from ml_inference.uplift import check_uplift_decision, decide_uplift
+from ml_inference.written import group_key
 
 # 意思決定の型と, 型ごとに書ける項目
 DECISION_KEYS = {
@@ -477,30 +478,6 @@ def residual_samples(bundle: Bundle) -> tuple[str, np.ndarray]:
     samples = (kind, np.asarray(uncertainty[kind], dtype=float))
 
     return samples
-
-
-def group_key(value: Any) -> Optional[str]:
-    """
-    行の種類の値を, 予測誤差の記録の名前にそろえる関数
-
-    Parameters
-    ----------
-    value: Any
-        分ける列の値
-
-    Returns
-    ----------
-    key: Optional[str]
-        記録の名前 (整数の小数は整数の文字. 欠けた値は None)
-    """
-    # 空欄で小数に読まれた整数 (1.0) も 1 にそろえる
-    if value is None or (not isinstance(value, str) and pd.isna(value)):
-        return None
-    if isinstance(value, (float, np.floating)) and float(value).is_integer():
-        value = int(value)
-    key = str(value)
-
-    return key
 
 
 def group_quantiles(

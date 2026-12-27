@@ -9,7 +9,7 @@ import yaml
 from ml_eda import Data
 
 from ml_inference.bundle import Bundle, load_bundle
-from ml_inference.decision import amount_text, group_key, label_text
+from ml_inference.decision import amount_text, label_text
 from ml_inference.forecast import forecast
 from ml_inference.predict import (
     lag_settings, predict, read_source, refuse_preprocessed, rows_source
@@ -19,6 +19,7 @@ from ml_inference.uncertainty import (
     adjusted_levels, class_calibration, interval, residual_quantiles,
     residual_values
 )
+from ml_inference.written import group_key
 
 # 測り直すのに要る行の数の下限
 REMEASURE_MIN_ROWS = 20

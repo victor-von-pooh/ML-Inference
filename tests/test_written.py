@@ -14,8 +14,13 @@ from ml_inference.written import is_word
 # 店の番号を数にする手順ごとの, 店によって違う数を答える重み
 WEIGHTS = {"one_hot": [[1.0, 2.0, 3.0]], "label_encode": [[1.0]]}
 
+# 値を 2 つに書き換える手順の, 書き換えた後の値
+MANY = {"positive": "多い", "negative": "少ない"}
+YES = {"positive": "はい", "negative": "いいえ"}
 
-def shop_bundle(root: Path, op: str, shops: list[str]) -> Path:
+
+def shop_bundle(root: Path, op: str, shops: list[str],
+                before: Sequence[dict] = (), kinds: int = 3) -> Path:
     """
     日付の順に並ぶデータから, 店の番号だけで値を答えるモデルの推論パッケージを
     作る関数
@@ -27,7 +32,11 @@ def shop_bundle(root: Path, op: str, shops: list[str]) -> Path:
     op: str
         店の番号を数にする手順
     shops: list[str]
-        店の番号 (行ごとに順に繰り返す. 全部で 3 種類)
+        店の番号 (行ごとに順に繰り返す)
+    before: Sequence[dict] = ()
+        店の番号を数にする前の手順
+    kinds: int = 3
+        前の手順をかけた後の, 店の番号の種類の数
 
     Returns
     ----------
@@ -41,9 +50,9 @@ def shop_bundle(root: Path, op: str, shops: list[str]) -> Path:
     ])
     path = bundle_from(root, "shops", source, {
         "target": "y", "task": "regression",
-        "steps": [*dropping("day"), {"op": op, "columns": ["shop"]}],
+        "steps": [*dropping("day"), *before, {"op": op, "columns": ["shop"]}],
         "split": {**SPLIT, "method": "time"}
-    }, WEIGHTS[op], {"time_column": "day"})
+    }, [row[:kinds] for row in WEIGHTS[op]], {"time_column": "day"})
 
     return path
 
@@ -156,3 +165,139 @@ def test_numbers_stay_numbers(tmp_path: Path) -> None:
     plain = answers(tmp_path, bundle, ["1", "2"])
     assert answers(tmp_path, bundle, ["1.0", "02"]) == plain
     assert plain[0] != plain[1]
+
+
+@pytest.mark.parametrize("op", list(WEIGHTS))
+@pytest.mark.parametrize("before, shops, kinds", [
+    ([{"op": "condition", "column": "shop", "compare": ">", "value": 10,
+       **MANY}], ["5", "15", "25"], 2),
+    ([{"op": "condition", "column": "shop", "value": 1, **YES}],
+     ["0", "1"], 2),
+    ([{"op": "impute", "columns": ["shop"], "strategy": "constant",
+       "value": "不明"}], ["1.0", "", "3.0"], 3),
+    # 埋めた値と同じ文字が書いてあっても, 元の列は数
+    ([{"op": "impute", "columns": ["shop"], "strategy": "constant",
+       "value": "05"}], ["1", "", "3"], 3),
+    ([{"op": "impute", "columns": ["shop"], "strategy": "most_frequent"},
+      {"op": "clip", "columns": ["shop"], "factor": 0.0},
+      {"op": "condition", "column": "shop", "compare": ">=", "value": 3,
+       "positive": "01", "negative": "02"}], ["1", "", "3", "9"], 2)
+], ids=["多い", "はい", "不明", "05", "切り詰めてから 01"])
+def test_values_made_by_steps_are_not_words(
+    tmp_path: Path, op: str, before: list[dict], shops: list[str], kinds: int
+) -> None:
+    """
+    数の列に前の手順が入れた文字を, 元の列が文字だった印とみなさず, 数のまま
+    予測することを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    op: str
+        店の番号を数にする手順
+    before: list[dict]
+        値を書き換えるか, 欠けた値を埋める手順
+    shops: list[str]
+        店の番号
+    kinds: int
+        手順をかけた後の, 店の番号の種類の数
+
+    Returns
+    ----------
+    None
+    """
+    bundle = shop_bundle(tmp_path, op, shops, before, kinds)
+    given = [*shops, "05", "01", ""]
+    found = answers(tmp_path, bundle, given)
+    frame = pd.read_csv(tmp_path / "shops.csv")
+    expected = predict(bundle, frame)["prediction"].tolist()
+    assert found == expected and len(set(found[:len(shops)])) == kinds
+
+
+@pytest.mark.parametrize("op", list(WEIGHTS))
+def test_only_values_that_do_not_fit_become_words(
+    tmp_path: Path, op: str
+) -> None:
+    """
+    数のままで学習のときの値に合う行は数のまま, 合わない行だけを書いてある文字
+    で予測することを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    op: str
+        店の番号を数にする手順
+
+    Returns
+    ----------
+    None
+    """
+    bundle = shop_bundle(tmp_path, op, ["01", "2", "本部"])
+    first, second = answers(tmp_path, bundle, ["01", "2", "本部"])[:2]
+    unknown = answers(tmp_path, bundle, ["7", "本部"])[0]
+    assert len({first, second, unknown}) == 3
+
+    # 空の行のある整数の列は, 表のソフトで書き直すと 1.0 の形になる
+    for shops in (["2.0", "", "2.0"], ["01", "2.0", "", "2"], ["2", "01"],
+                  ["7", "01", "2.0"], ["7.0", "2"]):
+        places = {"01": first, "2": second, "2.0": second}
+        assert answers(tmp_path, bundle, shops) == [
+            places.get(shop, unknown) for shop in shops
+        ]
+
+
+def test_tidied_words_are_read_as_words(tmp_path: Path) -> None:
+    """
+    文字の書き方をそろえる手順のあるモデルでも, 数の行だけの CSV を予測できる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    tidy = {"op": "normalize_text", "columns": ["shop"]}
+    bundle = shop_bundle(tmp_path, "one_hot", ["01", "2", "本部"], [tidy])
+    first, second = answers(tmp_path, bundle, ["01", "2", "本部"])[:2]
+    assert answers(tmp_path, bundle, ["2.0", "01", "2"]) == [
+        second, first, second
+    ]
+
+
+def test_past_answers_made_by_a_condition(tmp_path: Path) -> None:
+    """
+    雨の量を「雨」か「晴れ」に書き換えて, 前の日の答えから予測するモデルが, 今
+    までと同じに予測することを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    days = pd.date_range("2026-01-01", periods=60).strftime("%Y-%m-%d")
+    source = write_lines(tmp_path / "rain.csv", "day,rain", [
+        f"{day},{place * 7 % 5 % 3}" for place, day in enumerate(days)
+    ])
+    bundle = bundle_from(tmp_path, "rain", source, {
+        "target": "rain", "task": "classification", "steps": [
+            *dropping("day"),
+            {"op": "condition", "column": "rain", "compare": ">", "value": 0,
+             "positive": "雨", "negative": "晴れ"},
+            {"op": "label_encode", "columns": ["rain"]},
+            {"op": "lag", "columns": ["rain"], "lags": [1]}
+        ], "split": {**SPLIT, "method": "time"}
+    }, [[-1.0], [1.0]], {"time_column": "day"})
+    found = predict(bundle, source)["prediction"]
+    expected = predict(bundle, pd.read_csv(source))["prediction"]
+    assert found.tolist() == expected.tolist()
+    assert found.iloc[1:].nunique() == 2
