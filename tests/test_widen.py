@@ -523,6 +523,61 @@ def test_split_target_is_compared_by_its_class(
     assert measured(bundle, side)["left_out"]["unlabeled"] == 0
 
 
+@pytest.mark.parametrize("changes", [
+    [("label_encode", {}), ("cast", {"to": "float"})],
+    [("minmax", {}), ("cast", {"to": "int"}), ("label_encode", {})]
+])
+def test_changed_classes_are_read_as_written(
+    tmp_path: Path, changes: list[tuple[str, dict]]
+) -> None:
+    """
+    正解を番号や別の目盛りに変えて学習した前のモデルでも, 列を足した評価の行の
+    正解と陽性を, データに書いてある値で読むことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    changes: list[tuple[str, dict]]
+        目的変数にかける手順の名前と引数
+
+    Returns
+    ----------
+    None
+    """
+    lines = [f"{number},{x},{2 if x > 0 else 1}"
+             for number, x in signed_rows(200)]
+    recipe = {"target": "label", "task": "classification", "steps": [
+        *({"op": op, "columns": ["label"], **params}
+          for op, params in changes), *dropping("id")
+    ]}
+    header = "id,x,label"
+    source = write_lines(tmp_path / "data.csv", header, lines)
+    previous = bundle_from(tmp_path, "previous", source, recipe, SIGN)
+    evaluation = set_aside_rows(previous, source, tmp_path / "aside")[
+        "evaluation"
+    ]
+    source = write_lines(tmp_path / "calls.csv", f"{header},calls", [
+        f"{line},{calls_of(place)}" for place, line in enumerate(lines)
+    ])
+    result = widened(tmp_path, "wide", previous, evaluation, source)
+    side = result["evaluation"]
+    assert ids_in(side) == ids_in(evaluation)
+    found = [measure_bundle(
+        previous, rows["path"], ["accuracy", "precision"],
+        options=rows["options"], positive=2
+    ) for rows in (evaluation, side)]
+    for name in ("accuracy", "precision"):
+        before, after = (values_of(item, name) for item in found)
+        assert before == after and sum(
+            total for _, total in after.values()
+        ) == (len(ids_in(side)) if name == "accuracy" else sum(
+            line.split(",")[2] == "2" for line in lines
+            if line.split(",")[0] in ids_in(side)
+        ))
+        assert all(top == total for top, total in after.values())
+
+
 def test_groups_are_left_out_together(tmp_path: Path) -> None:
     """
     まとまりで分けた推論パッケージでは, 同じまとまりの別の行が学習に使われて
