@@ -22,7 +22,7 @@ from ml_inference.learned import file_digest
 from ml_inference.predict import (
     TABLE_KINDS, chosen_loader, is_split, table_loader
 )
-from ml_inference.ready import folder_options
+from ml_inference.ready import IMAGE_LOADER, folder_options
 from ml_inference.sentences import inner
 from ml_inference.truth import is_blank
 from ml_inference.written import (
@@ -32,6 +32,9 @@ from ml_inference.written import (
 # 並びや列の役割だけを決める読み込みの設定 (行の並びを変えるか, 列を足す
 # ので, ファイルの順のまま読むときは使わない)
 ROLE_OPTIONS = ("time_column", "text_column")
+
+# 画像のフォルダの直下に置くラベルの表の拡張子
+LABEL_TABLES = (".csv", ".tsv")
 
 # 識別子の列が複数のときに, 値の間に入れる文字
 ID_SEPARATOR = " / "
@@ -536,6 +539,51 @@ def table_rows(
     return rows
 
 
+def labeled_frame(path: Path, data: Data, options: dict) -> pd.DataFrame:
+    """
+    画像のフォルダの表に, 直下のラベルの表に書いてある正解を足す関数
+
+    推論の読み込みは, 表に無い画像も予測するために, ラベルの表を使わない.
+    正解を読むときは, 学習のデータを読むときと同じく使う
+
+    Parameters
+    ----------
+    path: Path
+        フォルダ
+    data: Data
+        推論の読み込みで読んだデータ
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    frame: pd.DataFrame
+        件の並びは変えず, クラスのフォルダが無くラベルの表がある場合だけ,
+        正解の列 label を足した表 (表に行の無い画像は None)
+    """
+    frame = named_frame(data.frame)
+    if data.source.get("loader") != IMAGE_LOADER or not path.is_dir() or (
+        "label" in frame.columns
+        or not any(item.suffix.lower() in LABEL_TABLES
+                   for item in path.iterdir())
+    ):
+        return frame
+
+    # 画像と合わない表は, 正解の表ではない
+    try:
+        named = load_data(path, loader=IMAGE_LOADER,
+                          **{**options, "digest": False})
+    except Exception:
+        return frame
+    if named.source.get("label_table"):
+        labels = dict(zip(named.frame["path"], named.frame["label"]))
+        frame["label"] = pd.Series(
+            [labels.get(place) for place in frame["path"]], dtype=object
+        )
+
+    return frame
+
+
 def evaluation_rows(
     source: Any, options: Optional[dict] = None,
     loaded: Optional[Data] = None
@@ -620,7 +668,8 @@ def evaluation_rows(
             raise ValueError(
                 f"評価のデータ {path.name} を読めません ({inner(error)})。"
             ) from error
-    rows = EvaluationRows(named_frame(loaded.frame), "件", path_version(path))
+    rows = EvaluationRows(labeled_frame(path, loaded, given), "件",
+                          path_version(path))
 
     return rows
 

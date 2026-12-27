@@ -2226,7 +2226,7 @@ def test_reasons_not_to_set_aside(
     result = set_aside_rows(bundle, source, tmp_path / "aside")
     assert reason in result["reason"]
     assert result == {"evaluation": None, "rest": None, "excluded": 0,
-                      "reason": result["reason"]}
+                      "unit": "行", "reason": result["reason"]}
     assert not list(tmp_path.glob("*aside*"))
 
 
