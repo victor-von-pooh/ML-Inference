@@ -695,8 +695,8 @@ def bundle_counts(
         評価のデータの行ごとの真偽値 ok (予測できたか), has (正解が
         あるか), learned (学習に使った件か) と, checked (照らし合わせられ
         たか), 比べる件だけの pairs (指標の名前から分子と分母), unknown
-        (答えに無いクラスが正解だった件の名前), split_target (正解が分ける
-        前の値とも読めるか)
+        (答えに無いクラスが正解だった件の名前), split_target (正解か陽性の
+        クラスが分ける前の値とも読めるか)
 
     Raises
     ----------
@@ -738,12 +738,18 @@ def bundle_counts(
         truth = matched_names(columns[0], classes)
         if not split:
             check_truth_labels(bundle, rows.frame[targets[0]], truth, classes)
-            counts["split_target"] = reads_both_ways(
-                bundle, rows.frame[targets[0]], truth, classes
-            )
         require_known(truth, classes, f"正解の列 {targets[0]} の値",
                       "推論パッケージのクラス")
         chosen = positive_name(names, positive, classes)
+
+        # 書き出した分割の正解は分けた後の値と決まっているので, どちらとも
+        # 読めるのは陽性のクラスだけ
+        doubt = rows.frame[targets[0]] if not split else pd.Series(
+            [] if chosen is None else [chosen], dtype=object
+        )
+        counts["split_target"] = reads_both_ways(
+            bundle, doubt, truth if not split else doubt.to_numpy(), classes
+        )
         has = np.array([name is not None for name in truth], dtype=bool)
         kept = ok & has & ~learned
         part = table.iloc[lines[kept]]
@@ -938,7 +944,9 @@ def measure_bundle(
           知らせるか. 目的変数を「0 なら 1」のように分けて学習した推論
           パッケージで, 渡された正解が分ける前の値とも分けた後の値とも読め,
           どちらと読むかで結果が変わるなら真. 分ける前の値を渡していたら,
-          正解の列を分けた後の値に直して測り直す
+          正解の列を分けた後の値に直して測り直す. 書き出した分割の正解は
+          分けた後の値と決まっているので, 陽性のクラスがどちらとも読めるとき
+          だけ真. 分ける前の値で選んでいたら, 分けた後の値で選び直す
 
     Raises
     ----------

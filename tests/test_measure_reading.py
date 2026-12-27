@@ -22,7 +22,7 @@ from ml_inference import (
     infer, load_bundle, make_bundle, make_rank_bundle, measure_answers,
     measure_bundle, read_source
 )
-from ml_inference.class_labels import class_names
+from ml_inference.class_labels import class_names, rewriting_steps
 from ml_inference.evaluation import plain_column
 from ml_inference.learned_types import distinct_forms, form_choices
 
@@ -125,7 +125,8 @@ def test_split_target_is_told(
 ) -> None:
     """
     条件で 2 つに分けた目的変数の正解が, 分ける前の値とも分けた後の値とも
-    読めるときだけ印を付け, 書いてあるとおりに読むことを確かめる関数
+    読めるときだけ印を付け, 書いてあるとおりに読むことを確かめる関数. 書き
+    出した分割では, 陽性のクラスがどちらとも読めるときに印を付ける
 
     Parameters
     ----------
@@ -159,12 +160,14 @@ def test_split_target_is_told(
         float(int(name) == guess) for name, guess in zip(truth, [1, 0, 1, 0])
     ]
 
-    # 書き出した分割は分けた後の値と決まっていて, 答えには分け方が無い
-    split = measure_bundle(path, {
-        "dataset": tmp_path / "split_dataset", "split": "train"
-    }, "accuracy")
+    # 書き出した分割の正解は分けた後の値と決まっているので, 陽性のクラスを
+    # 使う指標のときだけ. 答えには分け方が無い
+    source = {"dataset": tmp_path / "split_dataset", "split": "train"}
+    split = measure_bundle(path, source, "accuracy")
+    chosen = measure_bundle(path, source, "recall", positive="1")
     answers = measure_answers(frame, truth, "accuracy", "y")
     assert split["split_target"] is False
+    assert chosen["split_target"] is told
     assert answers["split_target"] is False
 
 
@@ -302,6 +305,13 @@ ENCODE = on_target("label_encode")
     ((1, 2), [on_target("minmax"), on_target("log"), ENCODE,
               on_target("cast", to="float")]),
     ((1, 2), [on_target("clip")]),
+    # 目盛りを変えた後に, 数を変えない型の変換をする手順
+    ((1, 2), [on_target("minmax"), on_target("cast", to="float")]),
+    ((1, 2), [on_target("minmax"), on_target("cast", to="int"), ENCODE]),
+    ((1, 2), [on_target("cast", to="float"), on_target("minmax"),
+              on_target("cast", to="int"), on_target("standardize")]),
+    ((1, 2), [on_target("standardize"), on_target("cast", to="str"), ENCODE]),
+    ((0.1, 0.3), [on_target("log"), on_target("cast", to="category")]),
     # ほかの列と一緒にかけた手順
     ((1, 2), [on_target("label_encode", columns=["z", "y"]),
               on_target("cast", to="float", columns=["z", "y"])]),
@@ -397,6 +407,33 @@ def test_numbers_of_classes_are_refused(tmp_path: Path) -> None:
     }, SIGNED, [0.0, 0.0])
     with pytest.raises(ValueError, match="前の値.*継続、解約 のどれか"):
         measure_bundle(path, frame, "accuracy")
+
+
+def test_cut_numbers_are_not_restored(tmp_path: Path) -> None:
+    """
+    標準化した値を整数にしたクラスは, 端数が無くなって元の値が分からないので,
+    別の値の名前を付けず, 元の値の正解を渡すと止まることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    x = [-1.0] * 8 + [1.0] * 22
+    train = pd.DataFrame({"x": x, "y": [1 if value < 0 else 2
+                                        for value in x]})
+    path = fixed_bundle(tmp_path, "cut", train, {**CLASSIFY, "steps": [
+        on_target("standardize"), on_target("cast", to="int")
+    ]}, SIGNED, [0.0, 0.0])
+    bundle = load_bundle(path)
+    assert class_names(bundle) == bundle.classes == ["-1", "0"]
+    assert rewriting_steps(bundle) == []
+    with pytest.raises(ValueError, match="前の値.*-1、0 のどれか"):
+        measure_bundle(path, train.assign(x=train["x"] * 3), "accuracy")
 
 
 def test_unlearned_class_after_steps(tmp_path: Path) -> None:

@@ -24,6 +24,9 @@ SCALE_STEPS = ("standardize", "minmax", "log")
 LABEL_STEPS = ("condition", "cast", "normalize_text", "label_encode", "clip",
                *SCALE_STEPS)
 
+# 数を変えない型の変換 (数の文字にしても, 数に戻せる)
+KEPT_CASTS = ("float", "str", "category")
+
 # 数の文字
 NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")
 
@@ -148,7 +151,7 @@ def class_names(bundle: Bundle) -> list[str]:
     ----------
     names: list[str]
         bundle.classes と同じ順の名前 (番号に変えるか目盛りを変えて学習した
-        クラスは, 変える前の値. 元に戻せない手順の後の値はそのまま)
+        クラスは, 変える前の値. 元に戻せなければそのまま)
     """
     # 番号に変えた手順から後は, 番号に変える前の値に同じ手順をかけて, どの
     # クラスになったかを求める (番号の型を変えた後でも戻せる)
@@ -164,9 +167,12 @@ def class_names(bundle: Bundle) -> list[str]:
         names = [found[name][0] if len(found.get(name, [])) == 1 else name
                  for name in names]
 
-    # 目盛りを変えた手順は, 当てはめた値から戻す
-    for spec in reversed(steps[start:encoded]):
-        names = [unscaled_name(name, spec, target) for name in names]
+    # 目盛りを変えた手順は, 間の型の変換で値が変わっていなければ, 当てはめた
+    # 値から戻す
+    if keeps_numbers(steps[start:encoded]):
+        for spec in reversed(steps[start:encoded]):
+            if spec["op"] in SCALE_STEPS:
+                names = [unscaled_name(name, spec, target) for name in names]
 
     return names
 
@@ -194,11 +200,43 @@ def undone_steps(steps: Sequence[dict]) -> tuple[int, int]:
                  if spec["op"] == "condition"), default=0)
     encoded = next((place for place in range(first, len(steps))
                     if steps[place]["op"] == "label_encode"), len(steps))
+
+    # 目盛りを変えた手順まで, その後の型の変換も飛ばしてさかのぼる
     start = encoded
-    while start > first and steps[start - 1]["op"] in SCALE_STEPS:
-        start -= 1
+    for place in range(encoded - 1, first - 1, -1):
+        if steps[place]["op"] in SCALE_STEPS:
+            start = place
+        elif steps[place]["op"] != "cast":
+            break
 
     return start, encoded
+
+
+def keeps_numbers(steps: Sequence[dict]) -> bool:
+    """
+    目盛りを変えた後の型の変換が, 数を変えていないかを返す関数
+
+    Parameters
+    ----------
+    steps: Sequence[dict]
+        目盛りを変えた手順から後の, 目盛りの手順と型の変換
+
+    Returns
+    ----------
+    result: bool
+        変えていないか. 整数への変換は端数を切り捨てるので, 初めから 0 と 1
+        の, 最小と最大にそろえた直後だけ
+    """
+    scale = None
+    for spec in steps:
+        if spec["op"] in SCALE_STEPS:
+            scale = spec["op"]
+        elif spec.get("to") not in KEPT_CASTS and (
+            scale != "minmax" or spec.get("to") != "int"
+        ):
+            return False
+
+    return True
 
 
 def unscaled_name(name: str, spec: dict, target: str) -> str:
@@ -274,7 +312,8 @@ def rewriting_steps(bundle: Bundle) -> list[dict]:
     Returns
     ----------
     steps: list[dict]
-        label_steps のうち, class_names が元の値に戻す手順を除いたもの
+        label_steps のうち, 目盛りと番号に変えた手順から後を除いたもの (元の
+        値に戻せるので, 除いた手順の前の値が正解の書き方になる)
     """
     steps = label_steps(bundle)
     steps = steps[:undone_steps(steps)[0]]

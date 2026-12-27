@@ -519,15 +519,24 @@ def test_renamed_classes_are_written(tmp_path: Path) -> None:
                                                 "accuracy").values())
 
 
-def test_encoded_classes_stay_as_written(tmp_path: Path) -> None:
+@pytest.mark.parametrize("changes", [
+    [("label_encode", {}), ("cast", {"to": "float"})],
+    [("minmax", {}), ("cast", {"to": "float"})],
+    [("minmax", {}), ("cast", {"to": "int"}), ("label_encode", {})],
+])
+def test_changed_classes_stay_as_written(
+    tmp_path: Path, changes: list[tuple[str, dict]]
+) -> None:
     """
-    番号に変えた後に型を変えたクラスは, 評価の行に番号ではなく書いてある値を
-    残し, 次のモデルとも同じ値で比べられることを確かめる関数
+    番号に変えるか目盛りを変えた後に型を変えたクラスは, 評価の行に書いてある
+    値を残し, 次のモデルとも同じ値で比べられることを確かめる関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
+    changes: list[tuple[str, dict]]
+        目的変数にかける手順の名前と引数
 
     Returns
     ----------
@@ -539,8 +548,8 @@ def test_encoded_classes_stay_as_written(tmp_path: Path) -> None:
     encode = {"op": "label_encode", "columns": ["label"]}
     recipe = {"target": "label", "task": "classification"}
     bundle = bundle_from(tmp_path, "typed", source, {**recipe, "steps": [
-        encode, {"op": "cast", "columns": ["label"], "to": "float"},
-        *dropping("id")
+        *({"op": op, "columns": ["label"], **params}
+          for op, params in changes), *dropping("id")
     ]}, SIGN)
     result = set_aside_rows(bundle, source, tmp_path / "aside")
     found = pd.read_csv(result["evaluation"]["path"])
