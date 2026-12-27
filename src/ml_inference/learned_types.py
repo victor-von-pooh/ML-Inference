@@ -528,7 +528,7 @@ def form_choices(
 def learned_marks(
     bundle: Bundle, data: Data, table: pd.DataFrame, texts: pd.DataFrame,
     same: bool
-) -> tuple[np.ndarray, bool, int]:
+) -> tuple[np.ndarray, bool, set[bytes]]:
     """
     予測の表の行ごとに, 学習に使った件かを返す関数
 
@@ -547,11 +547,11 @@ def learned_marks(
 
     Returns
     ----------
-    found: tuple[np.ndarray, bool, int]
+    found: tuple[np.ndarray, bool, set[bytes]]
         行ごとの真偽値, 照らし合わせられたか (偽でも, 学習に使ったと
         分かった行は真にする), 表の行の指紋の記録のうち, データに見つから
-        ない指紋の数 (学習に使った行の一部だけを渡せば, 正しいデータでも
-        0 にならない. 行の指紋で比べない場合は 0)
+        ない指紋 (学習に使った行の一部だけを渡せば, 正しいデータでも空に
+        ならない. 行の指紋で比べない場合は空)
     """
     # 書き出した分割は名前で分かる (前処理の後の値なので, 元の行の指紋と
     # は比べられない)
@@ -559,27 +559,27 @@ def learned_marks(
         marks = np.full(
             len(table), data.source.get("split") in LEARNED_SPLITS
         )
-        return marks, True, 0
+        return marks, True, set()
 
     # 渡したデータに元からある learned の列は, 照らし合わせの結果ではない
     if "learned" not in table.columns or (
         "learned" in data.frame.columns
         and f"learned{INPUT_MARK}" not in table.columns
     ):
-        return np.zeros(len(table), dtype=bool), False, 0
+        return np.zeros(len(table), dtype=bool), False, set()
     marks = np.array(
         [not is_blank(value) for value in table["learned"]], dtype=bool
     )
     columns = read_learned_columns(bundle.dataset.path)
     if columns is None or data.kind not in TABLE_KINDS:
-        return marks, True, 0
+        return marks, True, set()
 
     # 学習に使ったファイルそのものなら, 読んだままの値で記録が全て見つかる
     learned = set().union(*read_learned(bundle.dataset.path).values())
     digests = row_digests(data.frame, columns)
     if learned and learned <= set(digests):
         marks |= np.array([one in learned for one in digests], dtype=bool)
-        return marks, True, 0
+        return marks, True, set()
 
     # 桁区切りの数などは, どの形式で学習しても数として読まれている
     frame = data.frame[columns].reset_index(drop=True)
@@ -630,4 +630,4 @@ def learned_marks(
         for name, reason in doubts.items()
     )
 
-    return marks, sure, len(missing)
+    return marks, sure, missing

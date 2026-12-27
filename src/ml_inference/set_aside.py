@@ -299,10 +299,11 @@ def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
         )
     seen = {f"learned{INPUT_MARK}": "", "learned": splits}
     recorded = bundle.dataset.info.get("source") or {}
-    marks, sure, missing = learned_marks(
+    marks, sure, unseen = learned_marks(
         bundle, data, pd.DataFrame(seen), texts,
         data.source["loader"] == recorded.get("loader")
     )
+    missing = len(unseen)
     if "items" in inputs:
         known = read_learned(bundle.dataset.path) or {}
         missing = len(set().union(*known.values()) - {
