@@ -12,7 +12,7 @@ from typing import Any, Optional, Sequence
 
 import numpy as np
 import pandas as pd
-from ml_eda import LEARNED_SPLITS, STEPS, Data
+from ml_eda import LEARNED_SPLITS, STEP_NAMES, STEPS, Data
 
 from ml_inference.bundle import Bundle
 from ml_inference.learned import (
@@ -28,7 +28,8 @@ from ml_inference.written import read_times
 PLACE = "__evaluation_place"
 
 # まとまりの長さを切り上げる単位 (曜日の違いと, 1 日の中の時間帯の違いが, どの
-# まとまりにも同じだけ入るように)
+# まとまりにも同じだけ入るように). 1 日以上先を予測するなら週, 1 日に満たない
+# なら日
 DAY = pd.Timedelta(days=1)
 WEEK = pd.Timedelta(days=7)
 
@@ -37,6 +38,9 @@ PERIOD_GROUP = "period"
 
 # 期間を選べる分割の方法
 TIME_ORDER_SPLIT = "time"
+
+# 行を落とす手順のうち, 正解の列の値を見られるもの
+FILTER = "filter_rows"
 
 # 期間に, 測る推論パッケージと合っているかを確かめるために残す項目
 FORM_KEYS = ("horizon", "mode", "freq", "targets")
@@ -159,7 +163,8 @@ def ahead_form(bundle: Bundle) -> Ahead:
     ):
         raise NoRecentPeriod(
             "新しい期間で測れるのは、時刻の列で数えて何期か先の数を予測する"
-            "推論パッケージだけです。"
+            f"推論パッケージだけです。分析の「{STEP_NAMES['lead']}」で時刻の"
+            "列を選び、学習し直してください。"
         )
     if (recipe.get("split") or {}).get("method") != TIME_ORDER_SPLIT:
         raise NoRecentPeriod(
@@ -174,6 +179,16 @@ def ahead_form(bundle: Bundle) -> Ahead:
     # 目的変数から作ったもの
     mode = str(step.get("mode", "point"))
     targets = [recipe["target"]] if mode == "range" else bundle.targets
+    truths = {*targets, *bundle.targets}
+    if any(spec["op"] == FILTER and spec.get("column") in truths
+           for spec in recipe["steps"][recipe["steps"].index(step):]):
+        # (先の期の正解で絞っているので, 予測を出す日には絞れない)
+        raise NoRecentPeriod(
+            "この推論パッケージは、目的変数を先へずらした後に、目的変数の値で行を"
+            "絞っています。先の値で絞る行は予測を出す日に分からないので、測りま"
+            f"せん。分析で「{STEP_NAMES[FILTER]}」を「{STEP_NAMES['lead']}」"
+            "より前に置いて、学習し直してください。"
+        )
     form = Ahead(
         str(step["time"]), pd.to_timedelta(step.get("freq", "1D")),
         int(step["horizon"]), mode, tuple(map(str, targets))
@@ -182,37 +197,88 @@ def ahead_form(bundle: Bundle) -> Ahead:
     return form
 
 
+def learned_shape(bundle: Bundle, frame: pd.DataFrame) -> pd.DataFrame:
+    """
+    正解を先へずらす手順より前の手順を, 学習のときと同じようにかける関数
+
+    前処理で除いた行の値は, 学習では正解にならない. 休業日を除いて学習した
+    モデルを, 休業日の売上の 0 と比べないように, 正解を探す前に同じ行を除く
+
+    Parameters
+    ----------
+    bundle: Bundle
+        正解を先へずらした推論パッケージ
+    frame: pd.DataFrame
+        予測するデータの表 (行の名前は 0 からの位置)
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        手順をかけた表 (残った行の名前は元のまま)
+    """
+    dataset = bundle.dataset
+    steps = dataset.recipe["steps"]
+    truths = [name for name in dataset.truth_names() if name in frame.columns]
+    known = frame[truths].notna().all(axis=1)
+    shaped = shape_steps(dataset)
+    result = frame
+    for spec in steps[:steps.index(lead_step(bundle))]:
+        # 表を整える手順は, データを読んだときにかけてある
+        if spec["op"] in shaped:
+            continue
+        if spec["op"] == "drop_duplicates":
+            # 学習のときは, 正解の分かる行だけの中から残す行を選ぶ
+            result = result.loc[
+                result.index[np.argsort(~known[result.index], kind="stable")]
+            ]
+        elif STEPS[spec["op"]].changes_rows:
+            result = dataset.drop_rows(result, spec, {})
+            continue
+        params = {key: value for key, value in spec.items()
+                  if key not in ("op", "state")}
+        state = dict(spec.get("state") or {})
+        if isinstance(state.get("columns"), list):
+            # (落とす列は, 渡されたデータに無くてよい)
+            params["columns"] = [name for name in state["columns"]
+                                 if name in result.columns]
+        result = STEPS[spec["op"]].apply(result, params, state)
+
+    return result
+
+
 def shifted_places(
-    data: Data, places: np.ndarray, step: dict
+    bundle: Bundle, data: Data, places: np.ndarray
 ) -> np.ndarray:
     """
     予測の行ごとに, 先の期の正解がどの行にあるかを返す関数
 
     Parameters
     ----------
+    bundle: Bundle
+        正解を先へずらした推論パッケージ
     data: Data
         予測するデータ
     places: np.ndarray
         data の行ごとの, 評価のデータの行の位置
-    step: dict
-        正解を先へずらす手順
 
     Returns
     ----------
     targets: np.ndarray
         (data の行の数, 予測する期の数) の, 正解のある行の位置 (予測する期の
-        どれかの行が無ければ, その行は全て -1)
+        どれかの行が無いか, 前処理で除く行なら, その行は全て -1)
 
     Raises
     ----------
-    ValueError
+    NoRecentPeriod
         同じ系列に同じ時刻の行がある場合
     """
     # 学習のときと同じ手順で, 正解の代わりに行の位置をずらす
+    step = lead_step(bundle)
     params = {key: value for key, value in step.items()
               if key not in ("op", "state")}
+    kept = learned_shape(bundle, data.frame.reset_index(drop=True))
     moved = STEPS["lead"].apply(
-        data.frame.assign(**{PLACE: places}),
+        kept.assign(**{PLACE: places[kept.index]}),
         {**params, "column": PLACE, "others": []}, {}
     )
     names = [PLACE] if step.get("mode", "point") == "point" else [
@@ -224,7 +290,7 @@ def shifted_places(
     # 2 つの行の正解が同じ行なら, どの予測の正解かが決まらない
     known = targets[(targets >= 0).all(axis=1)]
     if any(len(np.unique(column)) != len(column) for column in known.T):
-        raise ValueError(
+        raise NoRecentPeriod(
             "同じ系列に同じ時刻の行があり、どの予測がどの正解に当たるかを"
             "決められません。系列と時刻が重ならない表を渡してください。"
         )
@@ -321,19 +387,20 @@ def block_length(form: Ahead) -> pd.Timedelta:
     Returns
     ----------
     length: pd.Timedelta
-        最も先の期までの長さを, 日より細かい記録なら 1 日の倍数に, 週より
-        細かい記録なら 1 週間の倍数に切り上げたもの
+        最も先の期までの長さを, 1 日以上なら 1 週間の倍数に, 1 日に満たな
+        ければ 1 日に切り上げたもの. 1 週間以上の間隔の記録なら, そのままの
+        長さ
     """
     if form.step >= WEEK:
         return form.reach
-    unit = WEEK if form.step >= DAY else DAY
+    unit = WEEK if form.reach >= DAY else DAY
     length = unit * -(-form.reach // unit)
 
     return length
 
 
 def period_of(
-    form: Ahead, ends: Sequence[pd.Timestamp], last: pd.Timestamp
+    form: Ahead, ends: Sequence[pd.Timestamp], times: Sequence[pd.Series]
 ) -> dict[str, Any]:
     """
     学習に使った最後の時刻から, 測る期間とまとまりを決める関数
@@ -344,13 +411,13 @@ def period_of(
         何期先の何を予測するか
     ends: Sequence[pd.Timestamp]
         推論パッケージごとの, 学習に使った最後の正解の時刻
-    last: pd.Timestamp
-        正解の分かる予測を出した, 最後の時刻 (無ければ欠損)
+    times: Sequence[pd.Series]
+        推論パッケージごとの, 予測を出した時刻 (正解の分からない行は欠損)
 
     Returns
     ----------
     period: dict[str, Any]
-        start, end, blocks, days, learned_until と, FORM_KEYS の項目
+        start, end, blocks, days, narrow, learned_until と, FORM_KEYS の項目
 
     Raises
     ----------
@@ -359,6 +426,8 @@ def period_of(
     """
     # 後ろから区切り, 1 つに足りない古い側の端は使わない (正解が 1 つも無ければ
     # last は欠損)
+    lasts = pd.Series([one.max() for one in times])
+    last = pd.NaT if lasts.isna().any() else lasts.min()
     length = block_length(form)
     spare = pd.Timedelta(0) if pd.isna(last) else (
         max(last - max(ends), pd.Timedelta(0))
@@ -371,10 +440,15 @@ def period_of(
             f"{spare / DAY:g} 日分しかありません。測るには {days:g} 日分以上が"
             "要ります。新しい行を足したファイルで測り直してください。"
         )
+
+    # 記録の間隔が 1 期と違うと, 区切りのすぐ後に行があるとは限らないので,
+    # 始まりは行のある時刻から取る
+    edge = last - length * blocks
     period = {
-        "start": (last - length * blocks + form.step).isoformat(),
+        "start": min(one[one > edge].min() for one in times).isoformat(),
         "end": last.isoformat(), "blocks": int(blocks),
         "days": int(days) if days.is_integer() else days,
+        "narrow": bool(form.reach < DAY),
         "learned_until": [end.isoformat() for end in ends], **form.record(),
     }
 
@@ -429,6 +503,9 @@ def period_blocks(
     """
     予測を出した時刻ごとに, どのまとまりに入るかを返す関数
 
+    まとまりは期間の最後から数えて区切るので, 期間の長さが違っても, 同じ時刻は
+    同じ名前のまとまりに入る
+
     Parameters
     ----------
     period: dict[str, Any]
@@ -439,19 +516,15 @@ def period_blocks(
     Returns
     ----------
     names: list[Optional[str]]
-        まとまりの最初の時刻 (ISO 8601 の文字. 期間に入らない時刻は None)
+        まとまりの最後の時刻 (ISO 8601 の文字. 期間に入らない時刻は None)
     """
-    # 最後の時刻から何番目のまとまりか
     end = pd.Timestamp(period["end"])
     length = pd.Timedelta(days=period["days"])
-    start = pd.Timestamp(period["start"])
     names: list[Optional[str]] = []
     for time in times:
         order = -1 if pd.isna(time) or time > end else (end - time) // length
         inside = 0 <= order < period["blocks"]
-        names.append((
-            start + length * (period["blocks"] - 1 - order)
-        ).isoformat() if inside else None)
+        names.append((end - length * order).isoformat() if inside else None)
 
     return names
 

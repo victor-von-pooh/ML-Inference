@@ -200,7 +200,7 @@ def test_same_period_for_old_and_new(
     version = period.pop("data_version")
     assert period == {
         "start": day_name(119), "end": day_name(139), "blocks": 3, "days": 7,
-        "learned_until": [day_name(84), day_name(118)],
+        "narrow": False, "learned_until": [day_name(84), day_name(118)],
         "horizon": 3, "mode": mode, "freq": "P1DT0H0M0S", "targets": ["y"],
         "series": {"columns": ["shop"], "count": 2},
     }
@@ -224,7 +224,7 @@ def test_same_period_for_old_and_new(
                       - FIRST).days
             assert item["at"] == day_name(number)
             assert item["groups"] == {
-                "period": day_name(119 + (number - 119) // 7 * 7)
+                "period": day_name(125 + (number - 119) // 7 * 7)
             }
 
     # 表で渡しても同じ
@@ -321,6 +321,159 @@ def test_missing_truth_and_input(tmp_path: Path) -> None:
     assert len(result["items"]) == 27 - 6
 
 
+@pytest.mark.parametrize("mode, shifts", [("point", [1]),
+                                          ("range", [1, 2])])
+def test_closed_days_are_not_truth(
+    tmp_path: Path, mode: str, shifts: list[int]
+) -> None:
+    """
+    休業日の行を除いて学習した推論パッケージを, 休業日の売上の 0 と比べない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    mode: str
+        point か range
+    shifts: list[int]
+        予測する期
+
+    Returns
+    ----------
+    None
+    """
+    # 水曜日が休業日. 測るデータでは, 130 日目 (月曜日) の売上が分からない
+    frame = sales(143)
+    days = pd.to_datetime(frame["day"])
+    frame["open"] = (days.dt.day_of_week != 2).astype(int)
+    frame.loc[frame["open"] == 0, "y"] = 0.0
+    path = ahead_bundle(
+        tmp_path, "open", frame, mode, len(shifts), [2.0, 0.0], steps=[
+            {"op": "filter_rows", "column": "open", "compare": "==",
+             "value": 1},
+            {"op": "lead", "mode": mode, "horizon": len(shifts),
+             "by": ["shop"], "time": "day", "freq": "1D"},
+            {**DROP, "columns": ["day", "shop", "open"]},
+        ]
+    )
+    frame.loc[frame["day"] == day_name(130)[:10], "y"] = np.nan
+    period = recent_period([path], frame)
+
+    # 予測を出した日と, 予測した全ての日が営業日の件だけを, 1 行ずつ数える
+    truth = {(row.day, row.shop): row.y for row in frame.itertuples()
+             if row.open and not np.isnan(row.y)}
+    want = {}
+    for place, row in enumerate(frame.itertuples()):
+        ahead = [
+            truth.get(((pd.Timestamp(row.day) + pd.Timedelta(days=shift))
+                       .strftime("%Y-%m-%d"), row.shop)) for shift in shifts
+        ]
+        inside = period["start"] <= pd.Timestamp(row.day).isoformat() <= (
+            period["end"]
+        )
+        if inside and row.open and None not in ahead:
+            want[str(place)] = [
+                sum(abs(2.0 * row.x - value) for value in ahead),
+                float(len(shifts))
+            ]
+    result = measure_bundle(path, frame, "mae", period=period)
+    found = {item["id"]: item["values"]["mae"] for item in result["items"]}
+    assert list(found) == list(want) and len(want) >= 20
+    for name, pair in found.items():
+        assert pair == pytest.approx(want[name], abs=1e-3)
+
+    # 売上の分からない日に出した予測も, 先の売上が分かれば数える (2 日先は
+    # 休業日)
+    assert any(frame["day"][int(name)] == day_name(130)[:10]
+               for name in found) == (mode == "point")
+
+    # 期間を渡さずに測るときも, 休業日の行は正解にしない
+    if mode == "point":
+        whole = measure_bundle(path, frame, "mae")
+        assert all(frame["open"][int(item["id"])] == 1
+                   for item in whole["items"])
+
+
+def test_dropped_rows_are_not_truth(tmp_path: Path) -> None:
+    """
+    前処理で除く重なった行と返品の行があっても, 除いた後の行だけで正解を
+    決めて, きれいな表と同じ値になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    clean = sales(143)
+    number = (pd.to_datetime(clean["day"]) - FIRST).dt.days
+    twins = clean[number.isin([20, 125])]
+    returned = clean[number.isin([60, 128])].assign(y=-5.0)
+    blank = clean[number == 131].assign(y=np.nan)
+    frame = pd.concat([blank, clean, returned, twins], ignore_index=True)
+    lead = {"op": "lead", "mode": "range", "horizon": 3, "by": ["shop"],
+            "time": "day", "freq": "1D"}
+    names = [("clean", clean, [lead, DROP]), ("messy", frame, [
+        {"op": "filter_rows", "column": "y", "compare": ">", "value": 0},
+        {"op": "drop_duplicates", "columns": ["day", "shop"]}, lead, DROP,
+    ])]
+    values = []
+    for name, table, steps in names:
+        path = ahead_bundle(tmp_path, name, table, "range", 3, [2.0, 0.0],
+                            steps=steps)
+        period = recent_period([path], table)
+        assert (period["start"], period["end"]) == (day_name(119),
+                                                    day_name(139))
+        items = measure_bundle(path, table, "mae", period=period)["items"]
+        values.append({
+            (table["day"][int(item["id"])], table["shop"][int(item["id"])]):
+            item["values"]["mae"] for item in items
+        })
+        assert len(items) == len(values[-1]) == 42
+    assert values[0] == values[1]
+
+    # 除く手順が無ければ, どの行が正解かが決まらないので断る
+    good = ahead_bundle(tmp_path, "good", clean, "range", 3, [2.0, 0.0])
+    with pytest.raises(NoRecentPeriod, match="同じ系列に同じ時刻の行") as (
+        caught
+    ):
+        recent_period([good], frame)
+    assert caught.value.place == 0
+
+
+def test_period_starts_at_counted_row(tmp_path: Path) -> None:
+    """
+    記録の間隔が 1 期の長さと違っても, 期間の最初と最後が実際に数えた行の
+    時刻になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 日ごとの記録で, 7 日後だけを予測する
+    frame = sales(143)
+    path = ahead_bundle(tmp_path, "week", frame, "point", 1, [2.0, 0.0],
+                        steps=[{"op": "lead", "horizon": 1, "by": ["shop"],
+                                "time": "day", "freq": "7D"}, DROP])
+    period = recent_period([path], frame)
+    items = measure_bundle(path, frame, "mae", period=period)["items"]
+    times = [item["at"] for item in items]
+    assert (period["start"], period["end"]) == (min(times), max(times))
+    assert len(items) == 2 * 7 * period["blocks"]
+    assert len({item["groups"]["period"] for item in items}) == (
+        period["blocks"]
+    )
+
+
 def test_rows_from_learning_period(tmp_path: Path) -> None:
     """
     学習に使った期間のいちばん新しい行が 1 行でも見つからなければ測らず, 古い
@@ -397,6 +550,10 @@ def test_refused_bundles(tmp_path: Path) -> None:
             "steps": [fill, timed, DROP]
         }),
         "unrecorded": ("学習に使った行の記録がありません", {}),
+        "after": ("先へずらした後に、目的変数の値で行を絞っています", {
+            "steps": [timed, {"op": "filter_rows", "column": "y",
+                              "compare": ">", "value": 0}, DROP]
+        }),
     }
     for name, (reason, more) in cases.items():
         mode = "range" if name == "unrecorded" else "point"
@@ -491,13 +648,13 @@ def test_period_belongs_to_data(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("step, horizon, days", [
     ("1D", 1, 7), ("1D", 7, 7), ("1D", 8, 14), ("1D", 28, 28),
-    ("1h", 1, 1), ("1h", 24, 1), ("30min", 49, 2),
-    ("7D", 1, 7), ("7D", 4, 28), ("30D", 2, 60),
+    ("1h", 1, 1), ("1h", 23, 1), ("1h", 24, 7), ("30min", 49, 7),
+    ("1h", 169, 14), ("7D", 1, 7), ("7D", 4, 28), ("30D", 2, 60),
 ])
 def test_block_length(step: str, horizon: int, days: int) -> None:
     """
-    まとまりが, 予測する最も先の期より短くならず, 曜日と時間帯の区切りで
-    切り上がることを確かめる関数
+    まとまりが, 予測する最も先の期より短くならず, 1 日以上先を予測するなら
+    記録の細かさによらず週の単位に切り上がることを確かめる関数
 
     Parameters
     ----------

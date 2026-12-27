@@ -398,7 +398,7 @@ def target_places(
             "予測するものだけを評価で測れます。"
         )
 
-    targets = shifted_places(data, places, step)[:, 0]
+    targets = shifted_places(bundle, data, places)[:, 0]
 
     return targets
 
@@ -814,7 +814,7 @@ def ahead_truth(
     truth: np.ndarray
         (data の行の数, 予測の数) の正解 (先の行が無いか, 値が空なら NaN)
     """
-    aims = shifted_places(data, places, lead_step(bundle))
+    aims = shifted_places(bundle, data, places)
     parts = []
     for name in form.targets:
         values = number_values(
@@ -1067,10 +1067,13 @@ def recent_period(
     ----------
     period: dict
         - start, end: 測る予測を出した, 最初と最後の時刻 (ISO 8601 の文字.
-          end は, 予測した全ての期の正解が分かる最後の時刻)
+          予測した全ての期の正解が分かるものの中から)
         - blocks, days: まとまりの数と, 1 つのまとまりの日数. 日数は, 予測
-          する最も先の期までの長さを, 日ごとの記録なら 1 週間の倍数に, 日より
-          細かい記録なら 1 日の倍数に切り上げたもの
+          する最も先の期までの長さを, 1 日以上なら 1 週間の倍数に, 1 日に
+          満たなければ 1 日に切り上げたもの
+        - narrow: 信頼区間が実際より狭めに出やすいか. 予測する先が 1 日に
+          満たないと真. 外れ方が何日も続くと, 1 日ごとのまとまりどうしも
+          似るため
         - learned_until: 推論パッケージごとの, 学習に使った最後の正解の時刻.
           この後に出した予測だけが期間に入る
         - series: 期間の中の系列 (店など) の, 列の名前 (columns) と数 (count)
@@ -1087,6 +1090,8 @@ def recent_period(
           ない
         - 学習に使った最後の時刻が分からない (学習に使った行の記録が無いか,
           記録のいちばん新しい行がデータに見つからない)
+        - 同じ系列に同じ時刻の行があり, どの正解を予測したかが決まらない
+        - 先へずらした後の目的変数の値で, 行を絞って学習している
         - 推論パッケージによって, 予測する列か先の期が違う
         - 学習に使っていない期間が, 1 つのまとまりに足りない
     ValueError
@@ -1109,21 +1114,21 @@ def recent_period(
 
     # 推論パッケージごとの, 学習に使った最後の時刻と, 正解の分かる予測を
     # 出した時刻
-    ends, lasts = [], []
+    ends, origins = [], []
     for place, (bundle, form) in enumerate(zip(loaded, forms)):
         rows, data, places, same = evaluation_input(bundle, source, options)
         texts = rows.texts.reindex(places).reset_index(drop=True)
         try:
             ends.append(learned_until(bundle, form, data, texts, same))
+            truth = ahead_truth(bundle, form, rows, data, places)
         except NoRecentPeriod as error:
             raise NoRecentPeriod(str(error), place) from error
-        truth = ahead_truth(bundle, form, rows, data, places)
         times = read_times(data.frame[form.time].reset_index(drop=True))
         times = times.where(~np.isnan(truth).any(axis=1))
-        lasts.append(times.max())
+        origins.append(times)
 
     # 全ての推論パッケージの, 学習に使った最後の時刻より後
-    period = period_of(forms[0], ends, min(lasts))
+    period = period_of(forms[0], ends, origins)
     period["series"] = period_series(
         period, lead_step(loaded[-1]), data.frame, times
     )
