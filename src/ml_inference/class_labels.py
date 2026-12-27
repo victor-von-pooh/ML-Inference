@@ -17,8 +17,12 @@ from ml_inference.decision import group_key
 from ml_inference.evaluation import is_number, zero_led
 from ml_inference.truth import is_blank
 
+# 数の目盛りを変える手順 (当てはめた値から元の数に戻せる)
+SCALE_STEPS = ("standardize", "minmax", "log")
+
 # 学習のときに目的変数の値を書き換え, クラスの名前を変える表の手順
-LABEL_STEPS = ("condition", "cast", "normalize_text", "label_encode")
+LABEL_STEPS = ("condition", "cast", "normalize_text", "label_encode", "clip",
+               *SCALE_STEPS)
 
 # 数の文字
 NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")
@@ -143,21 +147,90 @@ def class_names(bundle: Bundle) -> list[str]:
     Returns
     ----------
     names: list[str]
-        bundle.classes と同じ順の名前 (番号に変えて学習したクラスは, 番号に
-        変える前の値. 元に戻せない手順の後の値はそのまま)
+        bundle.classes と同じ順の名前 (番号に変えるか目盛りを変えて学習した
+        クラスは, 変える前の値. 元に戻せない手順の後の値はそのまま)
     """
-    # 目的変数を書き換えた手順を, 後ろから戻せる所まで戻す
-    names = list(bundle.classes)
-    for spec in reversed(label_steps(bundle)):
-        if spec["op"] != "label_encode":
-            break
-        values = spec["state"]["categories"][bundle.dataset.target]
-        numbers = [int(name) if name.lstrip("-").isdigit() else -1
-                   for name in names]
-        names = [group_key(values[number]) if 0 <= number < len(values)
-                 else name for name, number in zip(names, numbers)]
+    # 番号に変えた手順から後は, 番号に変える前の値に同じ手順をかけて, どの
+    # クラスになったかを求める (番号の型を変えた後でも戻せる)
+    names, target = list(bundle.classes), bundle.dataset.target
+    steps = label_steps(bundle)
+    start, encoded = undone_steps(steps)
+    if encoded < len(steps):
+        values = steps[encoded]["state"]["categories"][target]
+        labels = learned_labels(bundle, pd.Series(values), steps[encoded:])
+        found: dict[str, list[str]] = {}
+        for value, label in zip(values, labels):
+            found.setdefault(label, []).append(group_key(value))
+        names = [found[name][0] if len(found.get(name, [])) == 1 else name
+                 for name in names]
+
+    # 目盛りを変えた手順は, 当てはめた値から戻す
+    for spec in reversed(steps[start:encoded]):
+        names = [unscaled_name(name, spec, target) for name in names]
 
     return names
+
+
+def undone_steps(steps: Sequence[dict]) -> tuple[int, int]:
+    """
+    目的変数を書き換えた手順のうち, 元に戻せるものの始まりを返す関数
+
+    条件で 2 つに分けた目的変数は, 分けた後の値を正解に書くので, 条件より前
+    には戻さない
+
+    Parameters
+    ----------
+    steps: Sequence[dict]
+        label_steps の手順
+
+    Returns
+    ----------
+    start: int
+        戻せる手順の始まりの位置 (無ければ手順の数)
+    encoded: int
+        条件より後で, 初めに番号へ変えた手順の位置 (無ければ手順の数)
+    """
+    first = max((place + 1 for place, spec in enumerate(steps)
+                 if spec["op"] == "condition"), default=0)
+    encoded = next((place for place in range(first, len(steps))
+                    if steps[place]["op"] == "label_encode"), len(steps))
+    start = encoded
+    while start > first and steps[start - 1]["op"] in SCALE_STEPS:
+        start -= 1
+
+    return start, encoded
+
+
+def unscaled_name(name: str, spec: dict, target: str) -> str:
+    """
+    目盛りを変えたクラスの名前を, 変える前の数の名前に戻す関数
+
+    Parameters
+    ----------
+    name: str
+        クラスの名前
+    spec: dict
+        目盛りを変えた手順 (SCALE_STEPS)
+    target: str
+        目的変数
+
+    Returns
+    ----------
+    unscaled: str
+        変える前の数の名前 (数の文字でなければそのまま). 計算の誤差が出ない
+        ように, 12 桁に丸める
+    """
+    if number_name(name) is None:
+        return name
+    number = float(name)
+    if spec["op"] == "log":
+        number = float(np.expm1(number))
+    else:
+        center, scale = spec["state"]["values"][target]
+        number = number * scale + center
+    unscaled = group_key(float(f"{number:.12g}"))
+
+    return unscaled
 
 
 def label_steps(bundle: Bundle) -> list[dict]:
@@ -201,12 +274,10 @@ def rewriting_steps(bundle: Bundle) -> list[dict]:
     Returns
     ----------
     steps: list[dict]
-        label_steps のうち, 最後に番号へ変える手順を除いたもの (class_names
-        が番号を元の値に戻すため)
+        label_steps のうち, class_names が元の値に戻す手順を除いたもの
     """
     steps = label_steps(bundle)
-    while steps and steps[-1]["op"] == "label_encode":
-        steps = steps[:-1]
+    steps = steps[:undone_steps(steps)[0]]
 
     return steps
 
@@ -323,9 +394,11 @@ def learned_labels(
                       if key not in ("op", "state")}
             if "columns" in params:
                 params["columns"] = [target]
+            state = {key: {target: value[target]} if isinstance(value, dict)
+                     else value for key, value in (spec.get("state")
+                                                   or {}).items()}
             frame = STEPS[spec["op"]].apply(
-                frame, params,
-                {**(spec.get("state") or {}), "columns": [target]}
+                frame, params, {**state, "columns": [target]}
             )
     except (TypeError, ValueError):
         # 数の手順に文字の列など, 前処理の前の値ではない
@@ -342,6 +415,9 @@ def check_truth_labels(
 ) -> None:
     """
     正解の列に, 推論パッケージの答えの名前が入っているかを確かめる関数
+
+    学習のときの手順をかける前の値と, 番号などに変えた後の値は, 答えの名前と
+    同じ文字でも別のクラスを指すことがあるので, 数えずに止める
 
     Parameters
     ----------
@@ -361,8 +437,8 @@ def check_truth_labels(
     Raises
     ----------
     ValueError
-        2 つに分ける前の数など, 学習のときの手順をかける前の値が入っている
-        場合
+        2 つに分ける前の数など, 学習のときの手順をかける前の値か, 番号などに
+        変えた後の値が入っている場合
     """
     # 答えに無い値のうち, 学習のときの手順をかけるとクラスになるもの
     outside = np.array([
@@ -380,6 +456,16 @@ def check_truth_labels(
             f"前の値 ({shown} など) が入っています。この推論パッケージは "
             f"{'、'.join(names[:5])} のどれかを答えるので、正解の列には同じ"
             "名前を入れてください。"
+        )
+
+    # 答えに無い値があり, 全てクラスの番号と読めるもの
+    if {name for name in truth if name is not None} <= set(bundle.classes):
+        shown = "、".join(dict.fromkeys(truth[outside][:3]))
+        raise ValueError(
+            f"正解の列 {bundle.dataset.target} に、学習のときに番号などへ変えた"
+            f"後の値 ({shown} など) が入っています。この推論パッケージは "
+            f"{'、'.join(names[:5])} のどれかを答えるので、正解の列には変える"
+            "前の値を入れてください。"
         )
 
 

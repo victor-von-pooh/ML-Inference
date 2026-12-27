@@ -519,6 +519,48 @@ def test_renamed_classes_are_written(tmp_path: Path) -> None:
                                                 "accuracy").values())
 
 
+def test_encoded_classes_stay_as_written(tmp_path: Path) -> None:
+    """
+    番号に変えた後に型を変えたクラスは, 評価の行に番号ではなく書いてある値を
+    残し, 次のモデルとも同じ値で比べられることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    source = write_lines(tmp_path / "data.csv", "id,x,label", [
+        f"{number},{x},{2 if x > 0 else 1}" for number, x in signed_rows()
+    ])
+    encode = {"op": "label_encode", "columns": ["label"]}
+    recipe = {"target": "label", "task": "classification"}
+    bundle = bundle_from(tmp_path, "typed", source, {**recipe, "steps": [
+        encode, {"op": "cast", "columns": ["label"], "to": "float"},
+        *dropping("id")
+    ]}, SIGN)
+    result = set_aside_rows(bundle, source, tmp_path / "aside")
+    found = pd.read_csv(result["evaluation"]["path"])
+    assert found["label"].tolist() == [
+        2 if x > 0 else 1 for x in found["x"]
+    ]
+
+    # 型を変えずに学習した次のモデルでも, 同じ正解になる
+    other = bundle_from(tmp_path, "plain", source, {
+        **recipe, "steps": [encode, *dropping("id")]
+    }, SIGN)
+    for path in (bundle, other):
+        measured = measure_bundle(path, result["evaluation"]["path"],
+                                  "accuracy")
+        assert measured["unknown_classes"] == {}
+        assert all(top == 1 for top, total in values_of(
+            measured, "accuracy"
+        ).values())
+
+
 def test_same_rows_stay_together(tmp_path: Path) -> None:
     """
     書き方だけが違う同じ中身の行は, 評価と残りの同じ側に入ることを確かめる

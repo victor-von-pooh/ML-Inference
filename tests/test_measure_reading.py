@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from conftest import linear_spec
-from ml_eda import export_dataset, load_data
+from ml_eda import export_dataset, load_data, load_dataset
 from test_measure import (
     ALL_TRAIN, check_shape, class_bundle, fixed_bundle, line_bundle,
     shuffled_days, values_of
@@ -22,6 +22,7 @@ from ml_inference import (
     infer, load_bundle, make_bundle, make_rank_bundle, measure_answers,
     measure_bundle, read_source
 )
+from ml_inference.class_labels import class_names
 from ml_inference.evaluation import plain_column
 from ml_inference.learned_types import distinct_forms, form_choices
 
@@ -256,6 +257,234 @@ def test_encoded_classes_keep_their_names(tmp_path: Path) -> None:
         "0": [1.0, 1.0], "1": [0.0, 1.0], "2": [1.0, 1.0]
     }
     assert values_of(result, "recall")["0"] == [1.0, 1.0]
+
+
+def on_target(op: str, **params: Any) -> dict:
+    """
+    目的変数にかける手順を作る関数
+
+    Parameters
+    ----------
+    op: str
+        手順の名前
+    **params: Any
+        手順の設定
+
+    Returns
+    ----------
+    spec: dict
+        レシピの手順
+    """
+    spec = {"op": op, "columns": ["y"], **params}
+
+    return spec
+
+
+ENCODE = on_target("label_encode")
+
+
+@pytest.mark.parametrize("values, steps", [
+    # 番号に変えた後に, 番号の型や書き方を変える手順
+    ((1, 2), [ENCODE]), ((1, 2), [ENCODE, on_target("cast", to="float")]),
+    ((1, 2), [ENCODE, on_target("cast", to="category")]),
+    ((1, 2), [ENCODE, on_target("cast", to="datetime")]),
+    ((1, 2), [ENCODE, on_target("cast", to="float"),
+              on_target("cast", to="str")]),
+    ((1, 2), [ENCODE, on_target("cast", to="str"),
+              on_target("normalize_text")]),
+    ((1, 2), [ENCODE, on_target("cast", to="str"), ENCODE]),
+    (("いぬ", "ねこ"), [ENCODE, on_target("cast", to="str")]),
+    # 目盛りを変える手順 (番号に変える前, 後, 番号に変えない場合)
+    ((1, 2), [on_target("minmax")]), ((1, 2), [on_target("standardize")]),
+    ((1, 2), [on_target("log")]), ((0.1, 0.3), [on_target("standardize")]),
+    ((1, 2), [on_target("minmax"), ENCODE]),
+    ((1, 2), [ENCODE, on_target("standardize")]),
+    ((1, 2), [on_target("minmax"), on_target("log"), ENCODE,
+              on_target("cast", to="float")]),
+    ((1, 2), [on_target("clip")]),
+    # ほかの列と一緒にかけた手順
+    ((1, 2), [on_target("label_encode", columns=["z", "y"]),
+              on_target("cast", to="float", columns=["z", "y"])]),
+])
+def test_classes_are_measured_as_written(
+    tmp_path: Path, values: tuple, steps: list
+) -> None:
+    """
+    目的変数を書き換えて学習した推論パッケージも, 正解と陽性のクラスを
+    データに書いてある値で受け取り, 書き出した分割でも同じ値で数えることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    values: tuple
+        x が負の行と正の行の, 目的変数の値
+    steps: list
+        前処理の手順
+
+    Returns
+    ----------
+    None
+    """
+    x = np.array([side * (index + 1) for index in range(20)
+                  for side in (-1.0, 1.0)])
+    train = pd.DataFrame({"x": x, "z": ["a", "b"] * 20,
+                          "y": [values[int(value > 0)] for value in x]})
+    path = fixed_bundle(tmp_path, "steps", train, {
+        **CLASSIFY, "steps": [
+            *map(dict, steps), {"op": "drop_columns", "columns": ["z"]}
+        ],
+        "split": {"method": "random", "valid": 0.2, "test": 0.4, "seed": 0},
+    }, SIGNED, [0.0, 0.0])
+
+    # 3 件のうち 2 件が正の行. 正解の 1 件だけを逆に書く
+    frame = pd.DataFrame({"x": [100.0, 101.0, -102.0], "z": ["a", "b", "a"],
+                          "y": [values[1], values[1], values[1]]})
+    metrics = ["accuracy", "recall"]
+    result = measure_bundle(path, frame, metrics, positive=values[1])
+    assert result["unknown_classes"] == {}
+    assert values_of(result, "accuracy") == {
+        "0": [1.0, 1.0], "1": [1.0, 1.0], "2": [0.0, 1.0]
+    }
+    assert list(values_of(result, "recall").values()) == [
+        [1.0, 1.0], [1.0, 1.0], [0.0, 1.0]
+    ]
+
+    # 書き出した分割. 正の行と負の行の数は違う
+    dataset = tmp_path / "steps_dataset"
+    rows = load_dataset(dataset).frames["test"]["x"]
+    sides = {values[0]: int((rows < 0).sum()), values[1]: int(
+        (rows > 0).sum()
+    )}
+    assert len(set(sides.values())) == 2
+    for positive, count in sides.items():
+        result = measure_bundle(path, {"dataset": dataset, "split": "test"},
+                                metrics, positive=positive)
+        recall = values_of(result, "recall").values()
+        assert sum(total for _, total in recall) == count
+        assert sum(top for top, _ in recall) == count
+
+
+def test_numbers_of_classes_are_refused(tmp_path: Path) -> None:
+    """
+    正解に番号に変えた後の値を渡すと, 書いてある値として数えずに止まり, 入れる
+    値を言うことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    train = pd.DataFrame({"x": [0.5, -0.5, 1.5, -1.5], "y": [2, 1, 2, 1]})
+    path = fixed_bundle(tmp_path, "numbers", train, {
+        **CLASSIFY, "steps": [ENCODE, on_target("cast", to="float")]
+    }, SIGNED, [0.0, 0.0])
+    frame = pd.DataFrame({"x": [1.0, 2.0, -2.0], "y": [1, 1, 0]})
+    with pytest.raises(ValueError, match="後の値 \\(0 など\\).*1、2 のどれか"):
+        measure_bundle(path, frame, "accuracy")
+
+    # 元の値が番号と同じ文字でも, 分ける前の値ならそう言う
+    path = fixed_bundle(tmp_path, "named", train.assign(y=[1, 0, 1, 0]), {
+        **CLASSIFY, "steps": [
+            {"op": "condition", "column": "y", "compare": "==", "value": 1,
+             "positive": "解約", "negative": "継続"}, ENCODE
+        ]
+    }, SIGNED, [0.0, 0.0])
+    with pytest.raises(ValueError, match="前の値.*継続、解約 のどれか"):
+        measure_bundle(path, frame, "accuracy")
+
+
+def test_unlearned_class_after_steps(tmp_path: Path) -> None:
+    """
+    番号に変えて学習していても, 学習に無いクラスが正解に混ざっているだけなら
+    止まらず, 外れとして数えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    train = pd.DataFrame({"x": [0.5, -0.5, 1.5, -1.5], "y": [2, 1, 2, 1]})
+    path = fixed_bundle(tmp_path, "unknown", train, {
+        **CLASSIFY, "steps": [ENCODE, on_target("cast", to="float")]
+    }, SIGNED, [0.0, 0.0])
+    frame = pd.DataFrame({"x": [1.0, 2.0, -2.0], "y": [1, 1, 0]})
+    result = measure_bundle(path, frame.assign(y=[2, 0, 1]), "accuracy")
+    assert result["unknown_classes"] == {"0": 1}
+
+
+@pytest.mark.parametrize("y, steps, names", [
+    # 条件で 2 つに分けたら, 分けた後の値を正解に書く
+    ([1, 2, 1, 2, 1, 2, 1, 2], [ENCODE, {
+        "op": "condition", "column": "y", "compare": "==", "value": 0
+    }], ["0", "1"]),
+    ([1, 2, 1, 2, 1, 2, 1, 2], [on_target("minmax"), {
+        "op": "condition", "column": "y", "compare": "==", "value": 0
+    }, ENCODE], ["0", "1"]),
+    # 切り詰めて 1 と 2 が同じクラスになったら, どちらの名前も付けない
+    ([1, 2, 3, 3, 3, 3, 3, 3], [ENCODE, on_target("clip", factor=0)],
+     ["1.75", "3"]),
+])
+def test_names_that_cannot_be_undone(
+    tmp_path: Path, y: list, steps: list, names: list
+) -> None:
+    """
+    元の値と 1 つずつ対応しない手順の後のクラスは, 元の値の名前にしないこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    y: list
+        学習のデータの目的変数
+    steps: list
+        前処理の手順
+    names: list
+        クラスの名前
+
+    Returns
+    ----------
+    None
+    """
+    train = pd.DataFrame({"x": np.arange(8.0), "y": y})
+    path = fixed_bundle(tmp_path, "names", train, {
+        **CLASSIFY, "steps": [dict(spec) for spec in steps]
+    }, SIGNED, [0.0, 0.0])
+    assert class_names(load_bundle(path)) == names
+
+
+def test_clipped_truth_is_refused(tmp_path: Path) -> None:
+    """
+    切り詰めて学習した推論パッケージに切り詰める前の値を渡すと, 外れとして
+    数えずに止まることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    train = pd.DataFrame({"x": np.arange(8.0),
+                          "y": [1, 2, 3, 3, 3, 3, 3, 3]})
+    path = fixed_bundle(tmp_path, "clipped", train, {
+        **CLASSIFY, "steps": [on_target("clip", factor=0)]
+    }, SIGNED, [0.0, 0.0])
+    frame = pd.DataFrame({"x": [10.0, 11.0], "y": [1, 3]})
+    with pytest.raises(ValueError, match="前の値 \\(1 など"):
+        measure_bundle(path, frame, "accuracy")
 
 
 def test_learned_rows_with_dates(tmp_path: Path) -> None:
