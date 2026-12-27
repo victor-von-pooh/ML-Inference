@@ -834,7 +834,7 @@ def predict_search(
             begun = time.perf_counter()
             chunk = torch.from_numpy(images[index:index + 1]).to(device)
             with torch.no_grad():
-                point = model(chunk).detach().double().cpu().numpy()[0]
+                point = model(chunk).detach().cpu().double().numpy()[0]
             if not np.isfinite(point).all() or not np.linalg.norm(point):
                 rows.append((base, NOT_FINITE, None, math.nan))
                 continue

@@ -814,7 +814,7 @@ def embed(
                 f"モデルの出力に {EMBEDDING_OUTPUT} がありません。"
             )
         out = out[EMBEDDING_OUTPUT] if named else out
-        found = out.detach().double().cpu().numpy()
+        found = out.detach().cpu().double().numpy()
         if found.ndim != 2 or len(found) != len(chunk):
             raise ValueError(
                 f"埋め込みの形 {tuple(found.shape)} が (件数, 幅) では"

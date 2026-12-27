@@ -346,7 +346,7 @@ def tower_outputs(
             f"モデルの出力に {'、'.join(RANK_OUTPUTS)} がありません。"
         )
     outputs = {
-        name: out[name].detach().double().cpu().numpy()
+        name: out[name].detach().cpu().double().numpy()
         for name in RANK_OUTPUTS
     }
 
