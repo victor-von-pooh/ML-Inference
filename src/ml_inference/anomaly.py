@@ -23,7 +23,8 @@ from ml_inference.grouping import read_table
 from ml_inference.names import SCORE_NAMES, SPLIT_NAMES
 from ml_inference.sentences import inner
 from ml_inference.shaped import (
-    SHAPED, copied_marks, note_copied, shape_steps, shape_table
+    SHAPED, copied_marks, note_copied, shape_steps, shape_table,
+    transform_shaped
 )
 from ml_inference.units import check_units
 
@@ -742,14 +743,12 @@ def row_features(
     Raises
     ----------
     ValueError
-        前処理に要る列が無い場合 (ML-EDA のエラー)
+        前処理に要る列が無い場合 (ML-EDA のエラー) と, 重複を除く手順が
+        あり, ML-EDA が古くて別の行の値になる場合
     """
     # 当てはめた値のままの前処理 (行を落とす手順で落ちた行は欠損. 表を
     # 整える手順は呼ぶ側がかけたので, かけ直さない)
-    transformed = (
-        dataset.transform(frame, shaped=True) if shape_steps(dataset)
-        else dataset.transform(frame)
-    )
+    transformed = transform_shaped(dataset, frame, bool(shape_steps(dataset)))
     reasons = [""] * len(transformed)
     for row, op in (transformed.attrs.get("dropped") or {}).items():
         reasons[int(row)] = dropped_reason(str(op))

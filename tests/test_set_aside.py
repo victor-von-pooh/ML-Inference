@@ -1135,6 +1135,174 @@ def test_second_row_is_kept_after_unlabeled_row(tmp_path: Path) -> None:
     assert np.allclose(whole["prediction"], 2 * whole["x"], atol=1e-5)
 
 
+@pytest.mark.parametrize("before", [
+    # 欠損のある行
+    [{"op": "drop_missing", "columns": ["z"]}],
+    # 条件に合わない行. 2 つ目の条件にも合わず, 負の数なので対数を取れない.
+    # 会員の番号の尺度は, 落ちた行も同じく変えないと比べられない
+    [{"op": "filter_rows", "column": "z", "compare": ">=", "value": 0},
+     {"op": "filter_rows", "column": "z", "compare": "!=", "value": -5},
+     {"op": "log", "columns": ["z"]},
+     {"op": "standardize", "columns": ["member"]}],
+])
+@pytest.mark.parametrize("grouped", [False, True])
+def test_rows_dropped_early_leave_the_rest(
+    tmp_path: Path, before: list[dict], grouped: bool
+) -> None:
+    """
+    重複を除く前に欠損や条件の手順で落ちた行も, 評価で測る会員の行なら残りに
+    入れず, 測る行は減らさないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    before: list[dict]
+        重複を除く前の手順
+    grouped: bool
+        店ごとに分けるか
+
+    Returns
+    ----------
+    None
+    """
+    # 1 人 3 行. 5 人に 1 人は全ての行が, ほかの会員は 2 行目が落ちる. 落ちる
+    # 行の店は, 会員の他の行と違う
+    missing = before[0]["op"] == "drop_missing"
+    lines, early = [], set()
+    for place, (number, x) in enumerate(signed_rows(300)):
+        person = place // 3
+        shop, z = person % 20, 1.0
+        if person % 5 == 0 or place % 3 == 1:
+            early.add(place)
+            shop, z = (person + 7) % 20, "" if missing else -5.0
+        lines.append(f"{number},{person},s{shop},{x},{z},{2 * x}")
+    recipe = {
+        "target": "y", "task": "regression", "steps": [
+            *before, {"op": "drop_duplicates", "columns": ["member"]},
+            *dropping("id", "member", "shop", "z")
+        ],
+        "split": {**SPLIT, "method": "group", "column": "shop"}
+        if grouped else SPLIT
+    }
+    source = write_lines(tmp_path / "data.csv", "id,member,shop,x,z,y", lines)
+    bundle = bundle_from(tmp_path, "members", source, recipe, [[2.0]])
+    result = set_aside_rows(bundle, source, tmp_path / "aside")
+    held, rest = result["evaluation"], result["rest"]
+    measured = measure_bundle(bundle, held["path"], "mae", id_column="id",
+                              options=held["options"])
+    chosen = [int(item["id"]) for item in measured["items"]]
+    kept = {int(number) for number in ids_in(rest)}
+    people = {place // 3 for place in chosen}
+    assert len(chosen) > 10 and all(place % 3 == 0 for place in chosen)
+
+    # 評価で測る会員の行は残りに無い. どちらにも入れないのは, その会員の行
+    # だけ (店ごとに分けると, 落ちた行も店ごと評価に入ることがある)
+    assert not people & {place // 3 for place in kept}
+    sides = kept | {int(number) for number in ids_in(held)}
+    left = set(range(300)) - sides
+    assert {place // 3 for place in left} <= people
+    assert left & early and result["excluded"] == len(left)
+
+    # 評価で測る行の無い会員の行は, 落ちた行も残りに入る
+    assert kept & early and {place // 3 for place in kept & early} & set(
+        range(0, 100, 5)
+    )
+
+    # 測る行は, 落ちる行が初めから無い表を取り分けたときと同じ
+    plain = write_lines(tmp_path / "plain.csv", "id,member,shop,x,z,y", [
+        line for place, line in enumerate(lines) if place not in early
+    ])
+    other = bundle_from(tmp_path, "plain", plain, recipe, [[2.0]])
+    again = set_aside_rows(other, plain, tmp_path / "again")
+    assert [int(number) for number in ids_in(again["evaluation"])] == chosen
+
+
+@pytest.mark.parametrize("names", [["member"], ["member", "shop"]])
+def test_rows_without_number_stay_in_the_rest(
+    tmp_path: Path, names: list[str]
+) -> None:
+    """
+    会員の番号が空の行は, 前処理が同じ会員とみなしても別の人のことがあるので,
+    先に落ちた行なら, 評価で測る行に空の行があっても残りに入ることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    names: list[str]
+        重複を比べる列
+
+    Returns
+    ----------
+    None
+    """
+    # 1 人 3 行で, 2 行目は z が無いので落ちる. 2 人に 1 人は番号が空
+    lines, early, empty = [], set(), set()
+    for place, (number, x) in enumerate(signed_rows(300)):
+        person = place // 3
+        member, z = str(person), "1"
+        if person % 2:
+            empty.add(place)
+            member = ""
+        if place % 3 == 1:
+            early.add(place)
+            z = ""
+        lines.append(f"{number},{member},s{person % 3},{x},{z},{2 * x}")
+    source = write_lines(tmp_path / "data.csv", "id,member,shop,x,z,y", lines)
+    bundle = bundle_from(tmp_path, "members", source, {
+        "target": "y", "task": "regression", "steps": [
+            {"op": "drop_missing", "columns": ["z"]},
+            {"op": "drop_duplicates", "columns": names},
+            *dropping("id", "member", "shop", "z")
+        ], "split": {**SPLIT, "seed": 2}
+    }, [[2.0]])
+    result = set_aside_rows(bundle, source, tmp_path / "aside")
+    held = {int(number) for number in ids_in(result["evaluation"])}
+    kept = {int(number) for number in ids_in(result["rest"])}
+
+    # 番号が空の行を評価で測っていても, 先に落ちた空の行は全て残りにある
+    assert held & empty and early & empty <= kept
+
+    # 番号のある会員は, 先に落ちた行も残りに入れない
+    people = {place // 3 for place in held - empty}
+    assert people and not people & {place // 3 for place in kept}
+
+
+def test_same_rows_with_blanks_leave_the_rest(tmp_path: Path) -> None:
+    """
+    全ての列で重複を比べる推論パッケージでは, 空の値も含めて同じ中身の行を,
+    先に落ちていても残りに入れないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 同じ中身の 2 行のうち, 2 行目は z が無いので落ちる. memo はどちらも空
+    # のことがある
+    lines = [
+        f"{x},{'' if place % 3 else 'a'},{z},{2 * x}"
+        for place, (_, x) in enumerate(signed_rows(120)) for z in ("1", "")
+    ]
+    source = write_lines(tmp_path / "data.csv", "x,memo,z,y", lines)
+    bundle = bundle_from(tmp_path, "whole", source, {
+        "target": "y", "task": "regression", "steps": [
+            {"op": "drop_missing", "columns": ["z"]}, *dropping("z"),
+            {"op": "drop_duplicates"}, *dropping("memo")
+        ]
+    }, [[2.0]])
+    result = set_aside_rows(bundle, source, tmp_path / "aside")
+    held, kept = ids_in(result["evaluation"]), ids_in(result["rest"])
+    assert len(held) > 10 and not set(held) & set(kept)
+    assert result["excluded"] == len(held)
+
+
 def test_one_row_for_each_answer(tmp_path: Path) -> None:
     """
     会員と正解が同じ行を 1 行だけ残す推論パッケージでは, 会員と正解の組ごとに
