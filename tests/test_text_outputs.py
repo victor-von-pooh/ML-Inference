@@ -3,6 +3,7 @@
 戻す処理, 文の 1 件ごとの数のテスト
 """
 from pathlib import Path
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
@@ -63,6 +64,90 @@ def test_fixed_start() -> None:
                        ([1], 0), ([1], True), (None, 1)):
         with pytest.raises(ValueError):
             fixed_start(ids, count)
+
+
+class NoDoubleTensor(torch.Tensor):
+    """
+    cpu に移すまで float64 に変換できない tensor. Apple の GPU (mps) が無い
+    計算機でも, GPU の tensor をそのまま float64 にする書き方を見つけるため
+    """
+
+    @classmethod
+    def __torch_function__(
+        cls, func: Any, types: Any, args: tuple = (),
+        kwargs: Optional[dict] = None
+    ) -> Any:
+        given = kwargs or {}
+        wide = func is torch.Tensor.double or (
+            func is torch.Tensor.to
+            and torch.float64 in (*args, *given.values())
+        )
+        if wide:
+            raise TypeError("float64 には変換できません。")
+        result = super().__torch_function__(func, types, args, given)
+        if func is torch.Tensor.cpu:
+            result = result.as_subclass(torch.Tensor)
+        return result
+
+
+def test_sample_converts_after_moving_to_cpu() -> None:
+    """
+    sample が, モデルの出力を cpu に移してから float64 に変換し, 同じ種なら
+    普通の tensor と同じ番号を引くことを確かめる関数
+
+    Returns
+    ----------
+    None
+    """
+    def gpu_like(state: torch.Tensor) -> torch.Tensor:
+        return counting_model(state).as_subclass(NoDoubleTensor)
+
+    # 代わりの tensor が, そのままの float64 への変換を断ること
+    start = fixed_start([1, 2], 3)
+    with pytest.raises(TypeError):
+        gpu_like(start).double()
+    with pytest.raises(TypeError):
+        gpu_like(start).to(torch.float64)
+
+    options = {"temperature": 0.7, "suppress": [0], "begin_suppress": [4]}
+    out = run_procedure(
+        "sample", gpu_like, start, 5, make_generator(0), **options
+    )
+    expected = run_procedure(
+        "sample", counting_model, start, 5, make_generator(0), **options
+    )
+    assert torch.equal(out, expected)
+
+
+@pytest.mark.skipif(
+    not torch.backends.mps.is_available(), reason="Apple の GPU (mps) が無い"
+)
+@pytest.mark.parametrize("name", ["greedy", "sample"])
+def test_text_procedures_on_mps(name: str) -> None:
+    """
+    文の生成の手順が, Apple の GPU (mps) でも cpu と同じ番号を返すことを
+    確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        手順の名前
+
+    Returns
+    ----------
+    None
+    """
+    def on_mps(state: torch.Tensor) -> torch.Tensor:
+        assert state.device.type == "mps"
+        return counting_model(state.cpu()).to("mps")
+
+    start = fixed_start([1, 2], 3)
+    out = run_procedure(name, on_mps, start.to("mps"), 5, make_generator(0))
+    expected = run_procedure(
+        name, counting_model, start, 5, make_generator(0)
+    )
+    assert out.device.type == "mps"
+    assert torch.equal(out.cpu(), expected)
 
 
 @pytest.mark.parametrize("name", ["greedy", "sample"])

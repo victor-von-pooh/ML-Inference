@@ -523,7 +523,8 @@ def sample(
     state: torch.Tensor
         番号を足した並び
     """
-    # 確率は cpu で求めて引く (デバイスに依らず同じ値)
+    # 確率は cpu の float64 で求めて引く (デバイスに依らず同じ値). Apple の
+    # GPU (mps) は float64 を持てないので, cpu に移してから型を変換
     if steps < 1:
         raise ValueError("sample の回数は 1 以上にしてください。")
     if not temperature > 0:
@@ -531,7 +532,7 @@ def sample(
     done = torch.zeros(len(state), dtype=torch.bool, device=state.device)
     for step in range(steps):
         logits = suppressed(
-            last_logits(model(state)).detach().double().cpu(), suppress, eos
+            last_logits(model(state)).detach().cpu().double(), suppress, eos
         )
         if step == 0:
             logits = first_suppressed(logits, begin_suppress)
