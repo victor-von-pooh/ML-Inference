@@ -414,6 +414,54 @@ def test_twins_stay_on_one_side(tmp_path: Path) -> None:
     )
 
 
+def test_unmeasured_twins_stay_on_one_side(tmp_path: Path) -> None:
+    """
+    正解が無いか予測できないために測らない画像も, 同じ中身の画像と別の側に
+    入らないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    source = tmp_path / "pets"
+    write_folder(source, "metadata")
+    split = {**SPLIT, "method": "group", "column": "person", "test": 0.4}
+    bundle = trained(tmp_path, "first", source,
+                     recipe_of("metadata", split=split), steps=1)
+    frames = load_dataset(tmp_path / "first_dataset").frames
+    fresh = frames["test"]["path"].iloc[0]
+    owner = frames["test"]["person"].iloc[0]
+    people = set(frames["test"]["person"])
+    linked = max(people - {owner})
+    learned = frames["train"]["person"].iloc[0]
+
+    # 評価の画像を別の形式で保存した, 正解も人も分からない画像
+    Image.open(source / fresh).save(source / "files/copy.bmp")
+
+    # 大きさが違うので予測できない同じ画像を, 学習に使った人と評価の人に足す
+    large = np.random.default_rng(5).integers(0, 255, (9, 9, 3), np.uint8)
+    for name in ("files/large0.png", "files/large1.png"):
+        Image.fromarray(large).save(source / name)
+    with (source / "metadata.csv").open("a", encoding="utf-8") as table:
+        table.write(f"files/large0.png,明るい,{learned},1\n"
+                    f"files/large1.png,明るい,{linked},1\n")
+    result = set_aside_rows(bundle, source, tmp_path / "aside")
+    held = items_in(result["evaluation"]["path"])
+    kept = items_in(result["rest"]["path"])
+    assert "files/copy.bmp" in held and fresh in held
+    assert {"files/large0.png", "files/large1.png"} <= set(kept)
+    assert result["excluded"] == 0
+
+    # 学習に使った人とつながった人は, まるごと残りに入る
+    written = pd.read_csv(Path(result["evaluation"]["path"]) / "metadata.csv")
+    assert set(written["person"].dropna()) == people - {linked}
+
+
 def test_groups_stay_on_one_side(tmp_path: Path) -> None:
     """
     人ごとに分けて学習したモデルでは, 学習に使った人の新しい画像も残りに入る
@@ -551,10 +599,10 @@ def test_files_are_copied_when_not_linked(
         set_aside_rows(bundle, source, tmp_path / "full")
     assert len(copied) == 30 and not list(tmp_path.glob("*full*"))
 
-    # コピーした中身が違えば, 取り分けたことにしない
+    # コピーした中身が違えば, 大きさと画素が同じでも取り分けたことにしない
     monkeypatch.setattr(shutil, "copyfile", lambda start, place: Path(
         place
-    ).write_bytes(Path(start).read_bytes() + b"x"))
+    ).write_bytes(Path(start).read_bytes()[:-1] + b"x"))
     broken = set_aside_rows(bundle, source, tmp_path / "broken")
     assert "違う値として読まれる" in broken["reason"]
     assert not list(tmp_path.glob("*broken*"))
@@ -757,9 +805,18 @@ def test_label_table_with_unlisted_images(tmp_path: Path) -> None:
     write_image(source / "files/unlisted.png", True, 80)
     table = pd.read_csv(source / "labels.csv", encoding="cp932")
 
-    # 同じ画像の行が 2 つあれば, 読み込みは先の行を使う
+    # 同じ画像の行が 2 つあれば, 読み込みは先の行を使う. 名前だけではどちらの
+    # 画像か決まらない行は使わない (片方だけを置くと決まってしまう)
     wrong = table.iloc[[0]].assign(label="暗い")
-    pd.concat([table, wrong]).to_csv(source / "labels.csv", index=False)
+    twins = table["path"].iloc[1:3].tolist()
+    for number, name in enumerate(twins):
+        write_image(source / "files/more" / name, True, 81 + number)
+    placed = table.assign(path=[
+        f"files/{name}" if name in twins else name for name in table["path"]
+    ])
+    unclear = table.iloc[1:3].assign(label="暗い")
+    pd.concat([unclear, placed, wrong]).to_csv(source / "labels.csv",
+                                               index=False)
     bundle = trained(tmp_path, "first", source, recipe_of("csv"), steps=1)
     result = set_aside_rows(bundle, source, tmp_path / "aside")
     assert result["evaluation"]["rows"] + result["rest"]["rows"] == 40
@@ -771,9 +828,9 @@ def test_label_table_with_unlisted_images(tmp_path: Path) -> None:
         whole = load_data(source).frame.set_index("path")["label"]
         assert written.to_dict() == whole[written.index].to_dict()
 
-    # 正解の無い 1 件. 答えの並びで測るときも, 同じ正解を読む
+    # 正解の無い 3 件. 答えの並びで測るときも, 同じ正解を読む
     measured = measure_bundle(bundle, source, "accuracy")
-    assert measured["left_out"] == {"failed": 0, "unlabeled": 1,
+    assert measured["left_out"] == {"failed": 0, "unlabeled": 3,
                                     "learned": 28}
     evaluation = result["evaluation"]["path"]
     answers = load_data(evaluation).frame["label"]
