@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 # 型の検査と IDE が定義に飛べるように, 公開の名前を読む (動かすときは
 # 読まない)
 if TYPE_CHECKING:
+    from ml_inference.actions import actions_of
     from ml_inference.anomaly import make_anomaly_bundle
     from ml_inference.arrays import (
         ARRAY_METRICS, array_errors, error_means, relative_l2_note
@@ -88,6 +89,7 @@ if TYPE_CHECKING:
 # (名前の表 (ml_inference.names) だけを使う画面のアプリが, PyTorch を
 # 読まずに使えるように)
 SOURCES = {
+    "actions_of": "ml_inference.actions",
     "make_anomaly_bundle": "ml_inference.anomaly",
     "ARRAY_METRICS": "ml_inference.arrays",
     "array_errors": "ml_inference.arrays",
@@ -242,6 +244,7 @@ __all__ = [
     "SPLIT_NAMES",
     "UNDECIDED",
     "UnregisteredUnitError",
+    "actions_of",
     "apply_guards",
     "array_errors",
     "artifact_path",
