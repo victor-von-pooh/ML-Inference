@@ -1,7 +1,7 @@
 """
 前処理の手順で落ちた行の理由の文
 """
-from typing import Optional
+from typing import Any, Optional
 
 import pandas as pd
 from ml_eda import STEPS
@@ -43,6 +43,49 @@ def dropped_reason(op: str) -> str:
     reason = "前処理で除く行です (学習でも使わない行)。"
 
     return reason
+
+
+def listed(value: Any) -> list:
+    """
+    1 つの値でも並びでも書ける手順の設定を, 並びにして返す関数
+
+    Parameters
+    ----------
+    value: Any
+        設定の値
+
+    Returns
+    ----------
+    values: list
+        並び (書いていなければ空)
+    """
+    values = [] if value is None else (
+        [*value] if isinstance(value, (list, tuple)) else [value]
+    )
+
+    return values
+
+
+def neighbor_name(name: str, offset: int) -> str:
+    """
+    前後の行の値を並べる手順 (ML-EDA の neighbor_rows) が作る列の名前を返す
+    関数
+
+    Parameters
+    ----------
+    name: str
+        元の列の名前
+    offset: int
+        行のずれ (正なら先の行, 負なら前の行)
+
+    Returns
+    ----------
+    made: str
+        列の名前
+    """
+    made = f"{name}_{'next' if offset > 0 else 'prev'}{abs(offset)}"
+
+    return made
 
 
 def missing_reason(reason: str) -> bool:

@@ -3,7 +3,8 @@
 パッケージ
 
 式が使う列だけを新しい表に求める. 学習の表にはあって新しい表には無い列 (これから
-知りたい家賃など) は, 式が使わなければ無くてよい
+知りたい家賃など) は, 式が使わなければ無くてよい. 学習のときだけ使った次の行の値
+も作らないので, 今の 1 行だけからでも計算できる
 """
 from dataclasses import replace
 from math import prod
@@ -13,8 +14,11 @@ import numpy as np
 import pandas as pd
 from ml_eda import STEP_NAMES, Dataset
 
-from ml_inference.dropped import MISSING_PREFIX
+from ml_inference.dropped import (
+    MISSING_PREFIX, listed, missing_reason, neighbor_name
+)
 from ml_inference.formula_points import COLUMN
+from ml_inference.shaped import transform_shaped
 
 if TYPE_CHECKING:
     from ml_inference.bundle import Bundle
@@ -27,6 +31,12 @@ ALONE_STEPS = ("drop_columns", "drop_missing", "drop_duplicates",
                "normalize_text", "filter_rows", "condition", "cast", "impute",
                "clip", "log", "standardize", "minmax", "one_hot",
                "label_encode", "datetime_parts")
+
+# 続けて記録した表の, 前後の行の値を並べる手順
+NEIGHBOR_STEP = "neighbor_rows"
+
+# 日時を分ける手順が作る部分の既定 (ML-EDA の公開の名前に無いので, 写して持つ)
+DATE_PARTS = ("year", "month", "day", "weekday", "hour")
 
 # 列の値を別の大きさの数に変える手順
 SCALING_STEPS = ("clip", "log", "standardize", "minmax")
@@ -133,6 +143,26 @@ def used_columns(bundle: "Bundle") -> list[str]:
     return names
 
 
+def chosen_columns(step: dict) -> list[str]:
+    """
+    手順に名前で書いた列を返す関数
+
+    Parameters
+    ----------
+    step: dict
+        前処理の手順
+
+    Returns
+    ----------
+    names: list[str]
+        列の名前 (省いたか auto なら空)
+    """
+    names = listed(step.get("columns"))
+    names = [] if names == ["auto"] else names
+
+    return names
+
+
 def without_columns(step: dict, lost: set[str]) -> dict:
     """
     前処理の手順 1 つから, 新しい表に無い列を除く関数
@@ -176,12 +206,164 @@ def without_columns(step: dict, lost: set[str]) -> dict:
     if step.get("state", {}).get("columns") and not state["columns"]:
         return {}
     result = {**step, **({"state": state} if "state" in step else {})}
-    if isinstance(step.get("columns"), list):
-        result["columns"] = kept(step["columns"])
-        if step["columns"] and not result["columns"]:
+    if chosen_columns(step):
+        result["columns"] = kept(chosen_columns(step))
+        if not result["columns"]:
             return {}
 
     return result
+
+
+def neighbor_columns(step: dict) -> dict[str, tuple[str, int]]:
+    """
+    前後の行の値を並べる手順が作る列の名前から, 元の列と行のずれを返す関数
+
+    Parameters
+    ----------
+    step: dict
+        neighbor_rows の手順
+
+    Returns
+    ----------
+    made: dict[str, tuple[str, int]]
+        作る列の名前から, 元の列の名前と行のずれ
+    """
+    made = {
+        neighbor_name(name, offset): (name, offset)
+        for name in listed(step.get("columns"))
+        for offset in listed(step.get("offsets", [1]))
+    }
+
+    return made
+
+
+def made_columns(step: dict) -> dict[str, str]:
+    """
+    手順が作る列の名前から, 元の列の名前を返す関数
+
+    Parameters
+    ----------
+    step: dict
+        当てはめた値 (state) を持つ手順
+
+    Returns
+    ----------
+    made: dict[str, str]
+        作る列の名前から, 元の列の名前 (同じ名前の列を変えるだけの手順は空)
+    """
+    op, state, made = step["op"], step.get("state") or {}, {}
+    if op == NEIGHBOR_STEP:
+        made = {name: column
+                for name, (column, _) in neighbor_columns(step).items()}
+    elif op == "one_hot":
+        made = {f"{name}={value}": name
+                for name, values in (state.get("categories") or {}).items()
+                for value in values}
+    elif op == "datetime_parts":
+        made = {f"{name}_{part}": name
+                for name in listed(state.get("columns"))
+                for part in listed(step.get("parts", DATE_PARTS))}
+    elif op == "impute" and step.get("indicator"):
+        made = {f"{name}_missing": name for name in state.get("values") or {}}
+    elif op == "condition":
+        made = {step.get("name") or step["column"]: step["column"]}
+
+    return made
+
+
+def source_columns(steps: list[dict], names: list[str]) -> list[str]:
+    """
+    式が使う列と, それを作るのに使う列の名前を返す関数
+
+    前の行の種類を 0 と 1 の列にしたときのように, 手順を続けて作った列も, 元の表
+    の列までさかのぼる
+
+    Parameters
+    ----------
+    steps: list[dict]
+        前処理の手順
+    names: list[str]
+        式が使う, 前処理の後の列
+
+    Returns
+    ----------
+    names: list[str]
+        重なりの無い列の名前
+    """
+    names = [*names]
+    for step in reversed(steps):
+        made = made_columns(step)
+        names += [made[name] for name in names if name in made]
+    names = [*dict.fromkeys(names)]
+
+    return names
+
+
+def used_neighbors(
+    steps: list[dict], names: list[str], gone: set[str]
+) -> tuple[list[dict], set[str]]:
+    """
+    前後の行の値を並べる手順から, 式が使わない行の値を作る分を除く関数
+
+    動きのモデルは次の行の値を正解にして学ぶが, 学習した後に渡すのは今の行だけ.
+    使わない値まで作ると, 次の行が無い最後の行を計算できない
+
+    Parameters
+    ----------
+    steps: list[dict]
+        前処理の手順
+    names: list[str]
+        式が使う列と, その元の列 (source_columns の値)
+    gone: set[str]
+        渡した表に無い列
+
+    Returns
+    ----------
+    kept: list[dict]
+        残した手順
+    gone: set[str]
+        渡した表に無い列と, それが無いか使わないので作らない列
+    """
+    kept, gone = [], {*gone}
+    for place, step in enumerate(steps):
+        gone |= {name for name, source in made_columns(step).items()
+                 if source in gone}
+        if step["op"] != NEIGHBOR_STEP or step.get("run") in names:
+            kept.append(step)
+            continue
+        made = neighbor_columns(step)
+        used = {name: pair for name, pair in made.items() if name in names}
+        if not used:
+            gone |= {*made, *listed(step.get("run"))}
+            continue
+
+        # 使う行の値は, 表にある列の全てで作る (学習と同じ条件で行を除く)
+        sources = {column for column, _ in used.values()}
+        columns = [name for name in listed(step["columns"])
+                   if name in sources or name not in gone]
+        offsets = [*dict.fromkeys(offset for _, offset in used.values())]
+        lacks = {name: offset for name, (column, offset) in made.items()
+                 if column not in columns or offset not in offsets}
+        gone |= {*lacks}
+        kept.append({
+            **step, "columns": columns, "offsets": offsets,
+            "state": {**(step.get("state") or {}), "columns": columns}
+        })
+
+        # 前後の行が無い行を, 表に無い列で見分けて除いていたら, 使う列で見分け
+        # る. 残すと, 0 と 1 の列が全て 0 になるなどして, そのまま計算される
+        watched = {
+            lacks[name] for later in steps[place:]
+            if later["op"] == "drop_missing"
+            for name in chosen_columns(later) or lacks if name in lacks
+        }
+        short = [name for name, (_, offset) in used.items()
+                 if offset in watched]
+        if short:
+            kept.append({"op": "drop_missing", "columns": short,
+                         "state": {"columns": short}})
+
+    return kept, gone
 
 
 def used_only(
@@ -207,7 +389,7 @@ def used_only(
     Raises
     ----------
     ValueError
-        式が使う列が新しい表に無い場合
+        式が使う列か, 前後の行の値を取り出すのに使う列が新しい表に無い場合
     """
     dataset, names = bundle.dataset, used_columns(bundle)
     given = {str(name) for name in frame.columns}
@@ -215,20 +397,37 @@ def used_only(
         dataset.info.get("source") or {}
     ).get("columns") or []}
     steps, unchecked = dataset.recipe.get("steps") or [], []
-    lost = known - given - {str(name) for name in dataset.truth_names()}
+    gone, truths = known - given, {str(name) for name in dataset.truth_names()}
 
-    # 使う列と, 使う列を作る条件の列は, 無いまま計算しない
-    needed = [name for name in names if name in lost] + [
-        step["column"] for step in steps
-        if step["op"] == "condition" and step.get("column") in lost
-        and (step.get("name") or step["column"]) in names
-    ]
+    # 使わない前後の行の値は作らない. それを読む後の手順からも除く
+    alone = all(step["op"] in (*ALONE_STEPS, NEIGHBOR_STEP)
+                for step in steps)
+    sources, lost = source_columns(steps, names), gone - truths
+    if alone:
+        steps, gone = used_neighbors(steps, sources, gone)
+    neighbors = [step for step in steps if step["op"] == NEIGHBOR_STEP]
+
+    # 使う列と, 使う列を作る元の列は, 無いまま計算しない
+    needed = [name for name in [
+        *sources, *(name for step in neighbors
+                    for name in listed(step.get("columns")))
+    ] if name in lost]
     if needed:
         raise ValueError(
             f"渡した表に、式で使う列 {'、'.join(dict.fromkeys(needed))} があり"
             f"ません。表の列は {'、'.join(map(str, frame.columns))} です。"
         )
-    if lost and all(step["op"] in ALONE_STEPS for step in steps):
+    needed = [name for step in neighbors for name in [
+        *listed(step.get("by")), *listed(step.get("time"))
+    ] if name in lost]
+    if needed:
+        raise ValueError(
+            "この式は、続けて記録した前後の行の値を使います。どの行が続いてい"
+            f"るかを見分ける列 {'、'.join(dict.fromkeys(needed))} も、渡す表に"
+            "入れてください。"
+        )
+    lost = gone - truths
+    if lost and alone:
         unchecked = [step["column"] for step in steps
                      if step["op"] == "filter_rows"
                      and step.get("column") in lost]
@@ -296,6 +495,61 @@ def column_values(
     }
 
     return values, reasons
+
+
+def neighbor_reasons(
+    dataset: Dataset, frame: pd.DataFrame, shaped: bool, reasons: list[str]
+) -> list[str]:
+    """
+    続けて記録した前後の行が足りずに計算しない行の理由を, 何行を一緒に渡せばよ
+    いかの文に替える関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        使う列だけを求めるデータセット (used_only)
+    frame: pd.DataFrame
+        前処理の前の表 (reasons と同じ行の並び)
+    shaped: bool
+        表を整えた後か
+    reasons: list[str]
+        行ごとの計算しない理由 (計算する行は空の文字)
+
+    Returns
+    ----------
+    reasons: list[str]
+        替えた並び
+    """
+    steps = [step for step in dataset.recipe.get("steps") or []
+             if step["op"] == NEIGHBOR_STEP]
+    if not steps or not any(map(missing_reason, reasons)):
+        return reasons
+
+    # 元の値が欠けた行と区別するために, 値を 1 に替えて前後の行を並べる
+    short = np.zeros((2, len(frame)), dtype=int)
+    for step in steps:
+        name = listed(step["columns"])[0]
+        made = {neighbor_name(name, offset): offset
+                for offset in listed(step.get("offsets", [1]))}
+        marks = transform_shaped(replace(
+            dataset, recipe={**dataset.recipe, "steps": [
+                {**step, "columns": [name], "state": {"columns": [name]}}
+            ]}, info={**dataset.info, "features": [
+                {"name": column, "type": "float"} for column in made
+            ]}
+        ), frame.assign(**{name: 1.0}), shaped)
+        for column, offset in made.items():
+            side, lacks = short[int(offset > 0)], marks[column].isna()
+            side[lacks] = np.maximum(side[lacks], abs(offset))
+    reasons = [
+        "続けて記録した行が足りません。この行の" + "と、".join(
+            f"{word}の {count} 行" for word, count in zip("前後", row) if count
+        ) + "も一緒に渡してください。"
+        if any(row) and missing_reason(reason) else reason
+        for row, reason in zip(short.T.tolist(), reasons)
+    ]
+
+    return reasons
 
 
 def scaling_sentence(dataset: Dataset) -> str:
