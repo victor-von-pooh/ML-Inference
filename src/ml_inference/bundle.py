@@ -21,9 +21,11 @@ from ml_inference.arrays import (
 )
 from ml_inference.calibrate import CALIBRATE_METHODS, check_calibrate
 from ml_inference.conclude import check_rules, plain
+from ml_inference.formula_points import COLUMN, is_points, sample_points
 from ml_inference.formulas import (
-    WHOLE_NOTE, check_formula_bundle, check_formula_info, formula_fields,
-    formula_seed, mixes_items, refuse_options, run_weights, used_state
+    CHECKED_ITEMS, WHOLE_NOTE, check_formula_bundle, check_formula_info,
+    formula_fields, formula_seed, mixes_items, refuse_options, run_weights,
+    settle_places, used_state
 )
 from ml_inference.items import (
     ITEM_FORMS, PREPARE_KINDS, check_items, check_point_count
@@ -153,7 +155,8 @@ DATASETLESS_VERSIONS = (
     RANK_BUNDLE_VERSION, GROUP_BUNDLE_VERSION, READY_GROUP_BUNDLE_VERSION,
     ANOMALY_BUNDLE_VERSION, UPLIFT_BUNDLE_VERSION, PRICE_BUNDLE_VERSION,
     DEMAND_BUNDLE_VERSION, SEARCH_BUNDLE_VERSION, FAR_GROUP_BUNDLE_VERSION,
-    READY_FAR_GROUP_BUNDLE_VERSION, SINGLE_UPLIFT_BUNDLE_VERSION
+    READY_FAR_GROUP_BUNDLE_VERSION, SINGLE_UPLIFT_BUNDLE_VERSION,
+    FORMULA_BUNDLE_VERSION
 )
 
 # 出力の形 ranking の推論パッケージのバージョン (ランキングの推論パッケージと検索の推論パッケージ)
@@ -228,7 +231,7 @@ ORIGIN_TYPES = ("process", "annotation", "measurement", "synthetic",
                 "unknown")
 
 # 入力の中身の出どころ (state と time は繰り返しの手順の中身と時刻)
-INPUT_SOURCES = ("features", "items", "state", "time")
+INPUT_SOURCES = ("features", "items", "state", "time", COLUMN)
 
 # 推論パッケージを作るときに確かめる見本の件数 (雑音だけの推論パッケージは作る件数)
 SAMPLE_ROWS = 8
@@ -377,7 +380,8 @@ class Bundle:
         ----------
         kind: str
             table, timeseries, image, text, pointcloud, audio, array, items
-            (バージョン 2 のデータセットの推論パッケージ), noise (雑音だけの推論パッケージ), ready
+            (バージョン 2 のデータセットの推論パッケージ), noise (雑音だけの推論パッケージ),
+            points (座標の式の推論パッケージ), ready
             (既製のモデルの推論パッケージ), rank (ランキングの推論パッケージ), group (群分けの
             推論パッケージ), anomaly (異常の度合いの推論パッケージ), uplift (効果の推論パッケージ),
             price (値段の推論パッケージ), demand (需要の推論パッケージ), search (検索の推論パッケージ)
@@ -413,6 +417,9 @@ class Bundle:
         if self.from_rank:
             kind = "rank"
             return kind
+        if self.from_points:
+            kind = "points"
+            return kind
         if self.from_noise:
             kind = "noise"
             return kind
@@ -437,6 +444,24 @@ class Bundle:
         formula = is_formula(self.spec)
 
         return formula
+
+    @property
+    def from_points(self) -> bool:
+        """
+        座標だけから値を求める式の推論パッケージかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        points: bool
+            モデルの定義が, 座標だけを受け取る式なら True
+        """
+        points = self.from_formula and is_points(self.spec)
+
+        return points
 
     @property
     def from_items(self) -> bool:
@@ -473,11 +498,12 @@ class Bundle:
         """
         # dataset が null で, 既製のモデルの推論パッケージでもランキングの推論パッケージでも群分け
         # の推論パッケージでも異常の度合いの推論パッケージでも効果の推論パッケージでも値段の推論パッケージでも需要の
-        # 推論パッケージでもない推論パッケージ (バージョン 5 と, 表の出力のバージョン 7)
+        # 推論パッケージでも座標の式の推論パッケージでもない推論パッケージ
+        # (バージョン 5 と, 表の出力のバージョン 7)
         noise = self.info.get("dataset") is None and not (
             self.from_ready or self.from_rank or self.from_group
             or self.from_anomaly or self.from_uplift or self.from_price
-            or self.from_demand or self.from_search
+            or self.from_demand or self.from_search or self.from_points
         )
 
         return noise
@@ -880,7 +906,8 @@ class Bundle:
         # 手順の中身)
         written = self.info.get("inputs") or {}
         default = "features" if self.kind in ("table", "timeseries") else (
-            "state" if self.from_noise else "items"
+            "state" if self.from_noise else
+            COLUMN if self.from_points else "items"
         )
         plan = {}
         for name in self.spec["inputs"]:
@@ -1316,6 +1343,14 @@ def check_info(info: Any) -> list[str]:
                 f"inputs.{name}.source は {'、'.join(INPUT_SOURCES)} の"
                 "どちらかにしてください。"
             )
+        elif item.get("source") == COLUMN and (
+            version != FORMULA_BUNDLE_VERSION
+        ):
+            errors.append(
+                f"inputs.{name}.source の {COLUMN} (表の列の座標) は、式の推論"
+                f"パッケージ (バージョン {FORMULA_BUNDLE_VERSION}) だけに書けま"
+                "す。"
+            )
         prepend = item.get("prepend") or []
         if not isinstance(prepend, list) or not all(
             isinstance(v, int) and not isinstance(v, bool) for v in prepend
@@ -1419,7 +1454,9 @@ def check_info(info: Any) -> list[str]:
             f"パッケージだけで、バージョン {ARRAY_BUNDLE_VERSION} の推論パッケージ"
             "の出力の形は array だけです。"
         )
-    if (output.get("form") == "table") != (version == TABLE_BUNDLE_VERSION):
+    if (output.get("form") == "table") != (
+        version == TABLE_BUNDLE_VERSION
+    ) and info.get("format_version") != FORMULA_BUNDLE_VERSION:
         errors.append(
             f"出力の形 table はバージョン {TABLE_BUNDLE_VERSION} のノイズだけの推論パッケージ"
             f"だけで、バージョン {TABLE_BUNDLE_VERSION} の推論パッケージの出力の形は table "
@@ -3111,20 +3148,26 @@ def make_bundle(
     item_info = None
     data_dir = None
     token_notes: list[str] = []
-    if dataset is None and formula:
+    points = formula and is_points(spec_dict)
+    if points:
+        # 学習にデータを使っていても, この式に渡すのは座標だけ
+        dataset = None
+    elif dataset is None and formula:
         raise ValueError(
             "式でつないだモデルの推論パッケージには、学習に使ったデータセット"
-            "が必要です。データを使わない式の推論パッケージは、まだ作れません。"
+            "が必要です。座標だけから計算する式では要りません。"
         )
     if dataset is None:
-        # 雑音だけの推論パッケージ (データセットを持たず, 説明とレシピが空)
+        # 雑音だけの推論パッケージと, 座標の式の推論パッケージ (データセットを
+        # 持たず, 説明とレシピが空)
         full: Union[Dataset, ItemDataset] = Dataset(
             path=final, info={}, frames={}, recipe={}
         )
-        kinds, inputs = noise_fields(
-            spec_dict, inputs, role, form, output_options, target,
-            procedure, target_scale, items
-        )
+        if not points:
+            kinds, inputs = noise_fields(
+                spec_dict, inputs, role, form, output_options, target,
+                procedure, target_scale, items
+            )
     else:
         data_dir = Path(dataset).expanduser().resolve()
         if not data_dir.is_dir():
@@ -3292,6 +3335,11 @@ def make_bundle(
             check_noise_sample(bundle)
             info["check"] = None
             info["uncertainty"] = None
+        elif points:
+            sample_inference(bundle, sample_points(spec_dict, SAMPLE_ROWS))
+            bundle.info["inputs"] = info["inputs"] = settle_places(bundle)
+            info["check"] = None
+            info["uncertainty"] = None
         elif bundle.column_output:
             check_sample(bundle, full)
             measure_column(bundle, full, run, info, calibrate)
@@ -3301,7 +3349,10 @@ def make_bundle(
             info["uncertainty"] = None
         if formula:
             # 見本で, 1 件ずつの答えが一度に計算した答えと同じなら小分けに
-            whole = mixes_items(bundle, sample_tensors(bundle, full))
+            whole = mixes_items(
+                bundle, sample_points(spec_dict, CHECKED_ITEMS) if points
+                else sample_tensors(bundle, full)
+            )
             info["model"]["whole"] = whole
             info["notes"] += [WHOLE_NOTE] if whole else []
         (writing / "inference.yaml").write_text(

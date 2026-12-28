@@ -21,6 +21,7 @@ from ml_inference.conclude import (
 )
 from ml_inference.decision import decide
 from ml_inference.forecast import forecast as forecast_rows
+from ml_inference.formula_points import OUTSIDE, outside_sentence
 from ml_inference.formulas import formula_of_bundle
 from ml_inference.future import (
     blank_future, future_rows, newest_lag, time_keys, time_lag
@@ -238,7 +239,8 @@ def infer(
         なく表の列に入れる (rmse, mae, relative_l2 と, チャンネルごとの
         rmse:<チャンネル> など. 比べなかった件は空). 式でつないだモデルの
         推論パッケージでは, 正解と比べずに, formula (describe_bundle と同じ,
-        値の名前と式と計算の仕方) を入れる
+        値の名前と式と計算の仕方) を入れる. 座標の式では, summary に
+        outside (学習した範囲の外の座標がある, 計算した行の数) も入る
     """
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
@@ -313,6 +315,12 @@ def infer(
             # 答えは正解と同じものとは限らないので, 正解と比べない
             result[FORMULA_KEY] = formula_of_bundle(bundle)
             result["sentences"].extend(result[FORMULA_KEY]["sentences"])
+            if bundle.from_points:
+                count = int((prediction[OUTSIDE] != "").sum())
+                result["summary"][OUTSIDE] = count
+                result["sentences"].append(
+                    outside_sentence(bundle, count)
+                )
         elif bundle.form in TRUTH_METRICS and bundle.dataset is not None:
             metric = truth_metric(bundle, prediction, source, options)
             items = metric.pop(ITEMS_KEY, None)

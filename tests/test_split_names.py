@@ -214,6 +214,7 @@ def test_bundle_kind_names() -> None:
     named = set(KIND_NAMES) | set(TASK_KINDS) | set(BUNDLE_KIND_NAMES)
     assert kinds <= named, kinds - named
 
-    assert set(BUNDLE_KIND_NAMES) == {"items", "noise", "ready", "search"}
+    assert set(BUNDLE_KIND_NAMES) == {"items", "noise", "points", "ready",
+                                      "search"}
     assert not set(BUNDLE_KIND_NAMES) & set(KIND_NAMES)
     assert all(BUNDLE_KIND_NAMES.values())

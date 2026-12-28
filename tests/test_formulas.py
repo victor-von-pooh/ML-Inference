@@ -645,7 +645,7 @@ def test_formula_materials(tmp_path: Path) -> None:
      "は、正解 (answer) も使って計算します"),
     ("E(image) * p", [2, SMALL],
      {**IMAGE, "p": {"shape": [2, 1], "low": 0.0, "high": 1.0}},
-     "は、座標 (p) から計算します"),
+     "は、座標 (p) とデータの両方から計算します"),
     ("E(image)", [2, SMALL],
      {"image": {"shape": [2, *PICTURE], "dtype": "float32"}},
      "の入力 image が、データセットのどの値かが分かりません"),

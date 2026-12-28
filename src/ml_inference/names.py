@@ -38,6 +38,7 @@ BUNDLE_KIND_NAMES: dict[str, str]
 # ML-EDA に名前の無い種類の名前
 OWN_BUNDLE_KIND_NAMES = {
     "noise": "ノイズだけ",
+    "points": "座標の表",
     "ready": "既製のモデル",
     "search": "似た写真の検索",
 }
