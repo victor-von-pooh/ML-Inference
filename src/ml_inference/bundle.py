@@ -29,6 +29,7 @@ from ml_inference.formulas import (
     formula_seed, mixes_items, refuse_options, run_weights, settle_places,
     used_state, whole_note
 )
+from ml_inference.hub_files import copy_hub_settings, has_hub_settings
 from ml_inference.items import (
     ITEM_FORMS, PREPARE_KINDS, check_items, check_point_count
 )
@@ -1149,8 +1150,14 @@ class Bundle:
             record for record in self.info["model"].get("pretrained") or []
             if record.get("place") == "source"
         ]
+
+        # 全ての重みと公開のモデルの設定を写してあれば, 配布元を読まない
+        whole = not sourced and has_hub_settings(self.path)
         try:
-            model = build_model(self.spec, seed=0, load_weights=False)
+            model = build_model(
+                self.spec, seed=0, load_weights=False, base_dir=self.path,
+                pretrained=not whole
+            )
         except Exception as error:
             if not sourced:
                 raise
@@ -1179,7 +1186,9 @@ class Bundle:
                 model, state, sourced, self.spec, self.from_ready
             )
         else:
-            model.load_state_dict(state)
+            # 半分の精度で配られたモデルは, 組み立てた直後の型が学習のときと違う
+            # ことがある. 値が丸められないように, 型ごと置き換える
+            model.load_state_dict(state, assign=whole)
         model.eval()
         if self.from_ready and self.form != "class":
             # 既製のモデルの埋め込みは分類の最後の層の入力
@@ -3304,6 +3313,7 @@ def make_bundle(
             torch.save(kept, writing / "final_model.pt")
         elif copy_weights:
             shutil.copy(source, writing / "final_model.pt")
+        hub_notes = copy_hub_settings(spec_dict, source, writing)
         info = {
             "format_version": FORMULA_BUNDLE_VERSION if formula
             else COMPLEX_BUNDLE_VERSION
@@ -3334,7 +3344,7 @@ def make_bundle(
                 # 式の答えには, 目的変数の前処理の注意は当たらない
                 Dataset(path=final, info={}, frames={}, recipe={})
                 if formula else full, run
-            ) + weight_notes + token_notes,
+            ) + weight_notes + token_notes + hub_notes,
         }
         if formula:
             # 見本で確かめるまでは, 全ての件を一度に計算する
