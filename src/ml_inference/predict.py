@@ -23,6 +23,7 @@ from ml_inference.arrays import (
 )
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
+from ml_inference.formula_points import COLUMN, read_points, with_outside
 from ml_inference.formulas import (
     formula_of_bundle, number_columns, run_formula
 )
@@ -816,7 +817,8 @@ def require_split_bundle(bundle: Bundle) -> None:
         bundle.from_rank or bundle.from_search or bundle.from_group
         or bundle.from_anomaly or bundle.from_uplift or bundle.from_price
         or bundle.from_demand or bundle.from_items or bundle.from_ready
-        or bundle.from_noise or bool(bundle.dataset.info.get("materials"))
+        or bundle.from_noise or bundle.from_points
+        or bool(bundle.dataset.info.get("materials"))
     )
     if special or bundle.kind not in TABLE_KINDS:
         raise ValueError(
@@ -1575,6 +1577,10 @@ def shape_inputs(
             tensors.append(step_placeholder(
                 bundle, item, sources, count, procedure
             ))
+            continue
+        if item["source"] == COLUMN:
+            # 座標は, 式の入力の形と型にそろえてある
+            tensors.append(torch.from_numpy(np.array(sources[name])))
             continue
         if (item.get("material") or item["source"]) not in sources:
             raise ValueError(
@@ -2975,6 +2981,9 @@ def predict(
             )
         result = predict_ready(bundle, source, batch_size, device)
         return result
+    if bundle.from_points:
+        result = predict_points(bundle, source, options, batch_size, device)
+        return result
     if bundle.from_noise:
         if options:
             raise ValueError(
@@ -3068,7 +3077,9 @@ def infer_kept(
     finite = finite_rows(bundle, columns) & finite_raw(raw)
     if not finite.all():
         rows = np.flatnonzero(keep)[~finite]
-        reason = NOT_DECODED if bundle.form == "table" else NOT_FINITE
+        reason = NOT_DECODED if bundle.form == "table" and (
+            not bundle.from_formula
+        ) else NOT_FINITE
         for row in rows:
             reasons[row] = reason
         keep[rows] = False
@@ -3244,6 +3255,43 @@ def predict_noise(
     )
     frame = pd.DataFrame({"sample": np.arange(count), "seed": seed})
     result = attach_columns(bundle, frame, columns, keep, reasons)
+
+    return result
+
+
+def predict_points(
+    bundle: Bundle, source: Any, options: Optional[dict], batch_size: int,
+    device: str
+) -> pd.DataFrame:
+    """
+    座標の式の推論パッケージで, 表の行ごとの座標の値を求める関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        座標の式の推論パッケージ
+    source: Any
+        座標の表かファイルの場所
+    options: Optional[dict]
+        読み込みの設定と, points (座標の名前から, 使う列の名前)
+    batch_size: int
+        1 回に渡す件数
+    device: str
+        使うデバイス
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        渡した表の列と, status, reason, 求めた値の列, outside (学習した範囲の
+        外の座標の名前. 計算しなかった行と, 範囲の中の行は空)
+    """
+    frame, points, reasons, outside = read_points(bundle, source, options)
+    keep = np.array([not reason for reason in reasons], dtype=bool)
+    columns = infer_kept(bundle, points, keep, reasons, batch_size, device)
+    result = attach_columns(bundle, frame, columns, keep, reasons)
+    result = with_outside(result, [
+        names if kept else "" for names, kept in zip(outside, keep)
+    ])
 
     return result
 

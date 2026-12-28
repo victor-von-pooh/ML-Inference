@@ -7,7 +7,7 @@ ML-Found は, 使う値の定義と重みと一覧を実験の formulas/ に残�
 import json
 from pathlib import Path
 import shutil
-from typing import Union
+from typing import Optional, Union
 
 from ml_inference.bundle import make_bundle
 from ml_inference.formulas import FORMULA_DIR, read_index, run_index
@@ -18,8 +18,9 @@ LIST_FILE, LIST_VERSION = "formulas.json", 1
 
 
 def make_formula_bundles(
-    path: Union[str, Path], run: Union[str, Path], dataset: Union[str, Path],
-    copy_weights: bool = True, overwrite: bool = False
+    path: Union[str, Path], run: Union[str, Path],
+    dataset: Union[str, Path, None] = None, copy_weights: bool = True,
+    overwrite: bool = False
 ) -> list[dict]:
     """
     書いた式で学習した実験から, 使う値ごとの推論パッケージを作る関数
@@ -32,8 +33,8 @@ def make_formula_bundles(
         作るディレクトリ (値ごとのディレクトリと, 一覧の formulas.json を置く)
     run: Union[str, Path]
         ML-Found の実験のディレクトリ (formulas/ を持つもの)
-    dataset: Union[str, Path]
-        学習に使ったデータセットのディレクトリ
+    dataset: Union[str, Path, None] = None
+        学習に使ったデータセットのディレクトリ (座標だけで学習したなら省く)
     copy_weights: bool = True
         重みを推論パッケージに写すか (写さなければ, 実験の重みを読む)
     overwrite: bool = False
@@ -89,7 +90,7 @@ def make_formula_bundles(
 
 
 def formula_row(
-    place: Path, run: Path, item: dict, dataset: Union[str, Path],
+    place: Path, run: Path, item: dict, dataset: Union[str, Path, None],
     copy_weights: bool
 ) -> dict:
     """
@@ -103,7 +104,7 @@ def formula_row(
         実験のディレクトリ
     item: dict
         実験の一覧の 1 行 (name, formula, spec, reason)
-    dataset: Union[str, Path]
+    dataset: Union[str, Path, None]
         データセットのディレクトリ
     copy_weights: bool
         重みを推論パッケージに写すか

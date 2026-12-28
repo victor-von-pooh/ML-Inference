@@ -16,6 +16,10 @@ from ml_eda import STEP_NAMES, Dataset
 from torch.overrides import TorchFunctionMode
 
 from ml_inference.arrays import COMPLEX_DTYPE, item_shape
+from ml_inference.formula_points import (
+    COLUMN, COLUMN_LIMIT, free_places, is_points, point_inputs, point_output,
+    points_of, same_points, sample_points
+)
 from ml_inference.procedures import make_generator
 from ml_inference.sentences import inner
 from ml_inference.target_unit import SAME_UNIT_STEPS, target_steps
@@ -28,7 +32,8 @@ if TYPE_CHECKING:
 FORMULA_DIR, INDEX_FILE, INDEX_VERSION = "formulas", "index.json", 1
 
 # 式の推論パッケージの答えの形
-FORMULA_FORMS = ("image", "vector", "array", "audio", "point_cloud")
+FORMULA_FORMS = ("image", "vector", "array", "audio", "point_cloud",
+                 "table")
 
 # 式の中の名前に渡す, 1 件の中身と正解の, データセットの中の名前
 CONTENT, TRUTH = "x", "y"
@@ -42,11 +47,11 @@ CHANGING_STEPS = ("normalize", "standardize_array", "normalize_cloud",
                   "pretrained_feature_extractor",
                   "pretrained_image_processor")
 
-# 数の並びの答えを, 表の列にも入れる個数の上限 (多いと表を読めないため)
-COLUMN_LIMIT = 100
-
 # 件どうしで計算する式かを確かめる件数と, 同じとみなす差の割合
 CHECKED_ITEMS, CLOSE = 4, 1e-4
+
+# 答えに効かない座標かを確かめるときに計算する点の数
+CHECKED_POINTS = 32
 
 # 乱数を引く PyTorch の関数
 DRAWING = (torch.randn, torch.rand, torch.randint)
@@ -231,7 +236,7 @@ def formula_fields(spec: dict, dataset: Dataset) -> tuple[dict, dict]:
     spec: dict
         式の定義
     dataset: Dataset
-        データセット (説明とレシピを読む)
+        データセット (説明とレシピを読む. 座標の式では, 中身の無いもの)
 
     Returns
     ----------
@@ -245,9 +250,15 @@ def formula_fields(spec: dict, dataset: Dataset) -> tuple[dict, dict]:
     ValueError
         まだ推論パッケージにできない式の場合と, データセットと合わない場合
     """
-    inputs = formula_inputs(spec, dataset.info)
-    kinds = {"role": "predict", "output": formula_output(spec, dataset),
-             "target": None}
+    if is_points(spec):
+        inputs = point_inputs(spec)
+        output = point_output(
+            formula_name(spec), *value_item(spec)
+        ) or formula_output(spec, dataset)
+    else:
+        inputs = formula_inputs(spec, dataset.info)
+        output = formula_output(spec, dataset)
+    kinds = {"role": "predict", "output": output, "target": None}
 
     return kinds, inputs
 
@@ -313,8 +324,8 @@ def refuse_formula(spec: dict, kinds: Mapping[str, str]) -> None:
     Raises
     ----------
     ValueError
-        入力の無い式, 座標の式, 正解を使う式, 表の列を使う式の場合と, どの
-        値かが分からない入力がある場合
+        入力の無い式, 座標とデータの両方を使う式, 正解を使う式, 表の列を使う
+        式の場合と, どの値かが分からない入力がある場合
     """
     text, items = f"式「{spec['formula']}」", spec.get("inputs") or {}
     if not items:
@@ -325,8 +336,8 @@ def refuse_formula(spec: dict, kinds: Mapping[str, str]) -> None:
     places = [name for name, item in items.items() if "low" in item]
     if places:
         raise ValueError(
-            f"{text}は、座標 ({'、'.join(places)}) から計算します。座標を渡す"
-            "式の推論パッケージは、まだ作れません。"
+            f"{text}は、座標 ({'、'.join(places)}) とデータの両方から計算しま"
+            "す。両方を渡す式の推論パッケージは、まだ作れません。"
         )
 
     # 正解の無い新しいデータで, 正解の代わりに別の値を渡さない
@@ -579,6 +590,20 @@ def check_formula_info(info: dict) -> list[str]:
     if info.get("procedure") is not None:
         errors.append("式の推論パッケージは procedure を持てません。")
 
+    # 座標だけを受け取る式はデータセットを持たず, ほかの式は必ず持つ
+    inputs = info.get("inputs")
+    sources = [
+        item.get("source") for item in inputs.values()
+        if isinstance(item, dict)
+    ] if isinstance(inputs, dict) else []
+    points = bool(sources) and all(one == COLUMN for one in sources)
+    if points != (info.get("dataset") is None):
+        errors.append(
+            "式の推論パッケージの dataset は、座標だけから計算する式 (inputs の "
+            f"source が全て {COLUMN}) なら null に、ほかの式ならデータセットの"
+            "説明の場所にしてください。"
+        )
+
     # 書いていないまま小分けに計算すると, 違う答えになる式がある
     model = info.get("model")
     model = model if isinstance(model, dict) else {}
@@ -631,10 +656,12 @@ def check_formula_bundle(bundle: "Bundle", version: int) -> None:
 
     # 作ったときと同じ決め方で, もう一度決めて比べる
     kinds, inputs = formula_fields(bundle.spec, bundle.dataset)
-    wrong = [name for name, value, expected in (
-        ("output", bundle.info["output"], kinds["output"]),
-        ("inputs", bundle.info.get("inputs"), inputs),
-    ) if value != expected]
+    given = bundle.info.get("inputs")
+    wrong = [name for name, same in (
+        ("output", bundle.info["output"] == kinds["output"]),
+        ("inputs", same_points(bundle.spec, given) if is_points(bundle.spec)
+         else given == inputs),
+    ) if not same]
     if wrong:
         raise ValueError(
             f"inference.yaml の {'、'.join(wrong)} が、式の定義と合いません。"
@@ -842,6 +869,9 @@ def run_formula(
                 f" で、定義に書いた {(len(batch[0]), *expected)} と違います。"
                 "式の定義を書き出し直してください。"
             )
+        if output["form"] == "table" and value.is_complex():
+            # 表の列は, 実部と虚部に分ける
+            value = torch.view_as_real(value)
         parts.append(value.reshape(len(value), *shape))
     model.to("cpu")
 
@@ -937,6 +967,91 @@ def changes_together(bundle: "Bundle", tensors: list) -> bool:
             return True
 
     return False
+
+
+def settle_places(bundle: "Bundle") -> dict:
+    """
+    渡しても答えが変わらない座標を確かめ, その列を空にした inputs を返す関数
+
+    式の書き方から見分けた後, 効かないとした座標を別の値に替えて計算し直す. 答
+    えが変わった座標は, 見分け方に漏れがあったとみなして, 列を求める座標に戻す
+
+    Parameters
+    ----------
+    bundle: Bundle
+        座標の式の推論パッケージ (乱数の種を決めた後)
+
+    Returns
+    ----------
+    inputs: dict
+        推論パッケージの inputs
+    """
+    model, items = bundle.model(), bundle.spec["inputs"]
+    seed = bundle.info["model"].get("seed")
+    points, others = (
+        dict(zip(items, sample_points(bundle.spec, CHECKED_POINTS, number)))
+        for number in range(2)
+    )
+    lows = {name: torch.full_like(points[name], item["low"])
+            for name, item in items.items()}
+
+    def value_with(replaced: dict) -> torch.Tensor:
+        """
+        一部の座標を替えて, 式の値を計算する関数
+
+        Parameters
+        ----------
+        replaced: dict
+            座標の名前から, 替える値
+
+        Returns
+        ----------
+        value: torch.Tensor
+            式の値 (比べられるように, 全て複素数)
+        """
+        value = formula_value(
+            model, [*{**points, **replaced}.values()],
+            None if seed is None else make_generator(seed)
+        )
+
+        return value.to(torch.complex128)
+
+    def matters(names: list[str]) -> bool:
+        """
+        座標を替えると, 答えが 1 つでも変わるかを返す関数
+
+        Parameters
+        ----------
+        names: list[str]
+            替える座標の名前
+
+        Returns
+        ----------
+        changed: bool
+            変われば True
+        """
+        changed = any(
+            not torch.isclose(
+                value_with({name: given[name] for name in names}), before,
+                rtol=0.0, atol=0.0, equal_nan=True
+            ).all() for given in (lows, others)
+        )
+
+        return changed
+
+    # 計算するときは, 効かない座標を全て範囲の下の端にする. まとめて替えて変わ
+    # るなら, どれが効くかを 1 つずつ調べる
+    free, before = free_places(model, items), value_with({})
+    rest = [name for name in items if name not in free]
+    while rest and matters(rest):
+        found = [name for name in rest if matters([name])] or rest
+        rest = [name for name in rest if name not in found]
+    inputs = {
+        name: {**item, "columns": [] if name in rest else item["columns"]}
+        for name, item in bundle.info["inputs"].items()
+    }
+
+    return inputs
 
 
 def number_columns(bundle: "Bundle", outputs: np.ndarray) -> dict:
@@ -1041,13 +1156,15 @@ def formula_of_bundle(bundle: "Bundle") -> dict:
     ----------
     formula: dict
         name (求める値の名前), formula (式), whole (渡した件を一度に計算する
-        か), seed (乱数の種. 引かない式なら None), sentences (結果に添える文)
+        か), seed (乱数の種. 引かない式なら None), sentences (結果に添える
+        文). 座標の式だけ, points (points_of の座標の説明) も
     """
     model = bundle.info["model"]
     formula = {
         "name": formula_name(bundle.spec), "formula": bundle.spec["formula"],
         "whole": model["whole"], "seed": model.get("seed"),
         "sentences": formula_sentences(bundle),
+        **({"points": points_of(bundle)} if bundle.from_points else {}),
     }
 
     return formula
