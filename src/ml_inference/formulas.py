@@ -1,0 +1,938 @@
+"""
+式でつないだモデル (ML-ModelControl の定義のバージョン 4) の推論パッケージ
+
+画像を縮めて戻す G(E(image)) のように, 学習したモデルを式でつないだ値 1 つを,
+推論パッケージ 1 つにする. データの読み込みと前処理は, ほかの推論パッケージと
+同じ道を使い, ここには, 式の定義から入力と答えの形を決める部分と, 式を計算する
+部分だけを置く
+"""
+from typing import TYPE_CHECKING, Any, Mapping, Optional, Sequence
+
+import numpy as np
+import torch
+from ml_eda import STEP_NAMES, Dataset
+from torch.overrides import TorchFunctionMode
+
+from ml_inference.arrays import COMPLEX_DTYPE, item_shape
+from ml_inference.procedures import make_generator
+from ml_inference.target_unit import SAME_UNIT_STEPS, target_steps
+
+if TYPE_CHECKING:
+    from ml_inference.bundle import Bundle
+
+# 式の推論パッケージの答えの形
+FORMULA_FORMS = ("image", "vector", "array", "audio", "point_cloud")
+
+# 式の中の名前に渡す, 1 件の中身と正解の, データセットの中の名前
+CONTENT, TRUTH = "x", "y"
+
+# 1 件の中身でなく, 列で学ぶデータの種類
+TABLE_KINDS = ("table", "timeseries")
+
+# 値を変える 1 件ごとの前処理. 入力と同じものを求める式では, 答えも前処理の後の
+# 値になる
+CHANGING_STEPS = ("normalize", "standardize_array", "normalize_cloud",
+                  "pretrained_feature_extractor",
+                  "pretrained_image_processor")
+
+# 数の並びの答えを, 表の列にも入れる個数の上限 (多いと表を読めないため)
+COLUMN_LIMIT = 100
+
+# 件どうしで計算する式かを確かめる件数と, 同じとみなす差の割合
+CHECKED_ITEMS, CLOSE = 4, 1e-4
+
+# 乱数を引く PyTorch の関数
+DRAWING = (torch.randn, torch.rand, torch.randint)
+
+# 式の推論パッケージに渡せない設定と, その理由になる呼び方
+UNUSED_OPTIONS = {
+    "inputs": "入力の出どころ", "output": "使う出力", "kind": "出力の扱い方",
+    "target_scale": "目的の値の標準化", "conclusion": "結論の決め方",
+    "decision": "意思決定の決め方", "form": "出力の形",
+    "output_options": "出力の形ごとの欄", "target": "正解の種類",
+    "procedure": "繰り返しの手順", "items": "ファイルの組の扱い",
+    "calibrate": "確率の補正",
+}
+
+# 件どうしで計算する式の注意
+WHOLE_NOTE = (
+    "この式は、一緒に渡した件どうしで計算します。渡す件を変えると、同じ件でも"
+    "答えが変わります。"
+)
+
+
+def refuse_options(options: Mapping[str, Any]) -> None:
+    """
+    式の推論パッケージでは使わない設定を渡されたら, エラーにする関数
+
+    Parameters
+    ----------
+    options: Mapping[str, Any]
+        make_bundle に渡された設定 (UNUSED_OPTIONS の名前ごと)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        使わない設定を渡された場合
+    """
+    given = [f"{UNUSED_OPTIONS[name]} ({name})"
+             for name, value in options.items() if value]
+    if given:
+        raise ValueError(
+            "式でつないだモデルでは、入力と答えの形を式の定義から決めます。"
+            f"{'、'.join(given)} は渡さないでください。"
+        )
+
+
+def formula_name(spec: dict) -> str:
+    """
+    式で求める値の名前を返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+
+    Returns
+    ----------
+    name: str
+        定義に書いた名前 (無ければ式)
+    """
+    name = str(spec.get("name") or spec["formula"])
+
+    return name
+
+
+def formula_fields(spec: dict, dataset: Dataset) -> tuple[dict, dict]:
+    """
+    式の定義とデータセットの説明から, 推論パッケージの項目を決める関数
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+    dataset: Dataset
+        データセット (説明とレシピを読む)
+
+    Returns
+    ----------
+    kinds: dict
+        role, output, target (式の答えに正解は無いので None)
+    inputs: dict
+        入力ごとの出どころ
+
+    Raises
+    ----------
+    ValueError
+        まだ推論パッケージにできない式の場合と, データセットと合わない場合
+    """
+    inputs = formula_inputs(spec, dataset.info)
+    kinds = {"role": "predict", "output": formula_output(spec, dataset),
+             "target": None}
+
+    return kinds, inputs
+
+
+def formula_inputs(spec: dict, info: dict) -> dict:
+    """
+    式の入力ごとに, データセットのどの値を渡すかを決める関数
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+    info: dict
+        dataset.yaml の中身
+
+    Returns
+    ----------
+    inputs: dict
+        入力の名前から, source (items) と, 足した材料なら material
+
+    Raises
+    ----------
+    ValueError
+        まだ推論パッケージにできない式の場合, どの値かが分からない入力がある
+        場合, 1 件の形がデータセットと違う場合
+    """
+    # 材料が 1 つのデータセットの中身は x
+    materials = info.get("materials") or [
+        {"name": CONTENT, "kind": str(info.get("kind", "table"))}
+    ]
+    kinds = {item["name"]: item["kind"] for item in materials}
+    refuse_formula(spec, kinds)
+
+    # 足した材料を受ける入力には, 材料の名前も書く
+    inputs = {}
+    for name, item in spec["inputs"].items():
+        added = item["source"] != materials[0]["name"]
+        check_shape(name, item, item_shape(
+            info, item["source"] if added else None
+        ))
+        inputs[name] = {"source": "items"}
+        if added:
+            inputs[name]["material"] = item["source"]
+
+    return inputs
+
+
+def refuse_formula(spec: dict, kinds: Mapping[str, str]) -> None:
+    """
+    まだ推論パッケージにできない式を, 理由を伝えて断る関数
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+    kinds: Mapping[str, str]
+        データセットの中の名前から, データの種類
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        入力の無い式, 座標の式, 正解を使う式, 表の列を使う式の場合と, どの
+        値かが分からない入力がある場合
+    """
+    text, items = f"式「{spec['formula']}」", spec.get("inputs") or {}
+    if not items:
+        raise ValueError(
+            f"{text}は、データを受け取りません。データを使わない式の推論"
+            "パッケージは、まだ作れません。"
+        )
+    places = [name for name, item in items.items() if "low" in item]
+    if places:
+        raise ValueError(
+            f"{text}は、座標 ({'、'.join(places)}) から計算します。座標を渡す"
+            "式の推論パッケージは、まだ作れません。"
+        )
+
+    # 正解の無い新しいデータで, 正解の代わりに別の値を渡さない
+    sources = {name: item.get("source") for name, item in items.items()}
+    truths = [name for name, source in sources.items()
+              if source == TRUTH and source not in kinds]
+    if truths:
+        raise ValueError(
+            f"{text}は、正解 ({'、'.join(truths)}) も使って計算します。新しい"
+            "データには正解が無いので、推論パッケージを作れません。"
+        )
+    if set(kinds.values()) & set(TABLE_KINDS):
+        raise ValueError(
+            f"{text}のデータには、表の列があります。表の列を渡す式の推論"
+            "パッケージは、まだ作れません。"
+        )
+    unknown = [name for name, source in sources.items()
+               if source not in kinds]
+    if unknown:
+        raise ValueError(
+            f"{text}の入力 {'、'.join(unknown)} が、データセットのどの値かが"
+            "分かりません。定義の inputs に、入力ごとの source を "
+            f"{' か '.join(kinds)} で書いてください。"
+        )
+
+
+def check_shape(name: str, item: dict, known: Optional[tuple]) -> None:
+    """
+    式の入力の 1 件の形が, データセットの 1 件の形と同じかを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        入力の名前
+    item: dict
+        定義の入力 (先頭が件の軸の shape を持つ)
+    known: Optional[tuple]
+        データセットの 1 件の形 (分からなければ None)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        形が違う場合
+    """
+    shape = tuple(item["shape"][1:])
+    if known is not None and shape != known:
+        raise ValueError(
+            f"式の入力 {name} の 1 件の形 {shape} が、データセットの 1 件の形 "
+            f"{known} と違います。学習に使ったデータセットを選んでください。"
+        )
+
+
+def value_item(spec: dict) -> tuple[tuple, str]:
+    """
+    定義に書いた, 式の値の 1 件の形と型を返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+
+    Returns
+    ----------
+    shape: tuple
+        1 件の形 (1 件に 1 つの数なら空)
+    dtype: str
+        型の名前
+
+    Raises
+    ----------
+    ValueError
+        式の値の形が定義に無い場合, 1 件ごとの値でない場合, 値が無い形の場合
+    """
+    item = next(iter((spec.get("outputs") or {}).values()), None)
+    if item is None:
+        raise ValueError(
+            f"式「{spec['formula']}」の定義に、値の形がありません。定義の "
+            "outputs に、値の shape を書いてください。"
+        )
+
+    # 値の先頭の長さが, 入力の仮の件数と同じか
+    count = next(iter(spec["inputs"].values()))["shape"][0]
+    if [*item["shape"][:1]] != [count]:
+        raise ValueError(joined_text(spec))
+    shape = tuple(item["shape"][1:])
+    if 0 in shape:
+        raise ValueError(
+            f"式「{spec['formula']}」の値の 1 件の形 {shape} には、値が 1 つ"
+            "もありません。"
+        )
+
+    return shape, item.get("dtype", "float32")
+
+
+def joined_text(spec: dict) -> str:
+    """
+    1 件ごとの値を求めない式を断る文を返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+
+    Returns
+    ----------
+    text: str
+        エラーの文
+    """
+    text = (
+        f"式「{spec['formula']}」は、渡した件を 1 つにまとめた値を求めます。"
+        "1 件ごとの答えが無いので、推論パッケージを作れません。"
+    )
+
+    return text
+
+
+def formula_output(spec: dict, dataset: Dataset) -> dict:
+    """
+    式の定義から, 推論パッケージの出力の欄を決める関数
+
+    正解の形は使わない. 答えは正解と同じものとは限らない (画像を縮めた数の並び
+    など) ため
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+    dataset: Dataset
+        データセット (説明とレシピを読む)
+
+    Returns
+    ----------
+    output: dict
+        form と, 1 件の形 (shape). 数値の配列なら shape の代わりに
+        channel_axis, channels, target_shape で, 複素数なら dtype も
+    """
+    shape, dtype = value_item(spec)
+    kind, rated = dataset.info.get("kind"), any(
+        step.get("op") == "resample" for step in item_steps(dataset)
+    )
+    if dtype.startswith("complex"):
+        output = array_fields(spec, dataset.info, shape, True)
+    elif len(shape) < 2:
+        # 1 件に 1 つの数は, 長さ 1 の並び
+        output = {"form": "vector", "shape": [*(shape or (1,))]}
+    elif kind == "image" and len(shape) == 3 and shape[0] in (1, 3):
+        output = {"form": "image", "shape": [*shape]}
+    elif kind == "pointcloud" and len(shape) == 2 and shape[1] == 3:
+        output = {"form": "point_cloud", "shape": [*shape]}
+    elif kind == "audio" and rated and shape == item_shape(dataset.info):
+        # 入力と同じ長さの波形だけが, 音として書ける (周波数が分かるため)
+        output = {"form": "audio", "shape": [*shape]}
+    else:
+        output = array_fields(spec, dataset.info, shape, False)
+
+    return output
+
+
+def item_steps(dataset: Dataset) -> list[dict]:
+    """
+    1 件ごとの前処理の手順を返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        データセット
+
+    Returns
+    ----------
+    steps: list[dict]
+        先頭の材料と, 足した材料の手順
+    """
+    recipe = dataset.recipe or {}
+    parts = [recipe, *(recipe.get("materials") or [])]
+    steps = [step for part in parts for step in part.get("item_steps") or []]
+
+    return steps
+
+
+def array_fields(
+    spec: dict, info: dict, shape: tuple, complexed: bool
+) -> dict:
+    """
+    数値の配列の答えの, 出力の欄を返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+    info: dict
+        dataset.yaml の中身
+    shape: tuple
+        式の値の 1 件の形
+    complexed: bool
+        式の値が複素数か
+
+    Returns
+    ----------
+    output: dict
+        form, channel_axis, channels, target_shape と, 複素数なら dtype.
+        渡す配列か正解の配列と同じ形の値は, その配列の元の軸の並びで書き出す
+        (両方と同じ形なら, 渡す配列の並び).
+        ほかの値は, 式の値の並びのまま書き出す
+    """
+    arrays = info.get("arrays") or {}
+    sides = [arrays[name] for name in ("input", "target")
+             if name in arrays and tuple(arrays[name]["shape"]) == shape]
+    count = shape[0] if sides else 1
+    output = {
+        "form": "array",
+        "channel_axis": sides[0]["channel_axis"] if sides else None,
+        "channels": [formula_name(spec)] if count == 1 else [
+            f"チャンネル {number}" for number in range(1, count + 1)
+        ],
+        "target_shape": [*shape] if sides else [1, *(shape or (1,))],
+    }
+    if complexed:
+        output["dtype"] = COMPLEX_DTYPE
+
+    return output
+
+
+def check_formula_info(info: dict) -> list[str]:
+    """
+    式の推論パッケージの inference.yaml だけの決まりを確かめる関数
+
+    Parameters
+    ----------
+    info: dict
+        inference.yaml の中身
+
+    Returns
+    ----------
+    errors: list[str]
+        エラーの一覧 (無ければ空)
+    """
+    errors = []
+    output = info.get("output")
+    if not isinstance(output, dict) or (
+        output.get("form") not in FORMULA_FORMS
+    ):
+        errors.append(
+            "式の推論パッケージの output.form は "
+            f"{'、'.join(FORMULA_FORMS)} のどれかにしてください。"
+        )
+    if info.get("procedure") is not None:
+        errors.append("式の推論パッケージは procedure を持てません。")
+
+    # 書いていないまま小分けに計算すると, 違う答えになる式がある
+    model = info.get("model")
+    model = model if isinstance(model, dict) else {}
+    if not isinstance(model.get("whole"), bool):
+        errors.append(
+            "式の推論パッケージの model.whole (渡した件を一度に計算するか) は "
+            "true か false にしてください。"
+        )
+    seed = model.get("seed")
+    if seed is not None and (
+        isinstance(seed, bool) or not isinstance(seed, int)
+        or not -(2 ** 63) <= seed < 2 ** 64
+    ):
+        errors.append(
+            "model.seed (乱数の種) は整数 (-2^63 以上 2^64 未満) にしてくだ"
+            "さい。"
+        )
+
+    return errors
+
+
+def check_formula_bundle(bundle: "Bundle", version: int) -> None:
+    """
+    読んだ推論パッケージの, 式の定義とほかの項目が合うかを確かめる関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        読んだ推論パッケージ
+    version: int
+        式の推論パッケージのバージョン
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        バージョンと定義が合わない場合と, 項目が定義から決まるものと違う場合
+    """
+    if bundle.from_formula != (bundle.info["format_version"] == version):
+        raise ValueError(
+            "式でつないだモデルの推論パッケージは、バージョン "
+            f"{version} にしてください。ほかの推論パッケージは、バージョン "
+            f"{version} にできません。"
+        )
+    if not bundle.from_formula:
+        return
+
+    # 作ったときと同じ決め方で, もう一度決めて比べる
+    kinds, inputs = formula_fields(bundle.spec, bundle.dataset)
+    wrong = [name for name, value, expected in (
+        ("output", bundle.info["output"], kinds["output"]),
+        ("inputs", bundle.info.get("inputs"), inputs),
+    ) if value != expected]
+    if wrong:
+        raise ValueError(
+            f"inference.yaml の {'、'.join(wrong)} が、式の定義と合いません。"
+            "推論パッケージを作り直してください。"
+        )
+
+
+def formula_seed(bundle: "Bundle", seed: Optional[int]) -> Optional[int]:
+    """
+    推論パッケージに残す, 式の中の乱数の種を決める関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        作っている推論パッケージ
+    seed: Optional[int]
+        渡された種
+
+    Returns
+    ----------
+    settled: Optional[int]
+        種 (渡されなければ 0. 乱数を引かない式なら None)
+
+    Raises
+    ----------
+    ValueError
+        乱数を引かない式に種を渡された場合
+    """
+    if "generator" in bundle.model().needs:
+        settled = 0 if seed is None else seed
+        return settled
+    if seed is not None:
+        raise ValueError(
+            f"式「{bundle.spec['formula']}」は、計算の中で乱数を引きません。"
+            "乱数の種 (seed) は渡さないでください。"
+        )
+
+    return None
+
+
+def used_state(state: Mapping, expected: Mapping) -> dict:
+    """
+    重みのファイルから, 式で使うものだけを取り出す関数
+
+    1 つの実験の式は, 1 つの重みのファイルを一緒に使うので, ほかの式のモデルの
+    重みも入っている
+
+    Parameters
+    ----------
+    state: Mapping
+        重みのファイルの中身
+    expected: Mapping
+        定義から組み立てたモデルの state_dict
+
+    Returns
+    ----------
+    used: dict
+        使う重み
+
+    Raises
+    ----------
+    ValueError
+        使う重みがファイルに無い場合
+    """
+    # models.<モデルの名前>.… か fixed.<値の名前>
+    missing = dict.fromkeys(
+        key.split(".")[1] for key in expected if key not in state
+    )
+    if missing:
+        raise ValueError(
+            f"重みのファイルに、式で使う {'、'.join(missing)} の重みがありま"
+            "せん。学習が式の定義と一緒に書き出した重みを選んでください。"
+        )
+    used = {key: state[key] for key in expected}
+
+    return used
+
+
+class Draws(TorchFunctionMode):
+    # 式が引いた乱数を順に残し, 渡した値があれば, その値に替える部分
+    def __init__(self, given: Sequence[torch.Tensor] = ()):
+        # 親クラスのコンストラクタを呼び出す
+        super(Draws, self).__init__()
+
+        # 引く順に, 替えて渡す値を保存
+        self.given = given
+
+        # 引いた値の入れ物を用意
+        self.values: list[torch.Tensor] = []
+
+    def __torch_function__(
+        self, func: Any, types: Any, args: tuple = (),
+        kwargs: Optional[dict] = None
+    ) -> Any:
+        """
+        PyTorch の関数を呼び, 式の乱数を引いたときだけ値を残して替える関数
+
+        Parameters
+        ----------
+        func: Any
+            呼ぶ関数
+        types: Any
+            渡した値の型 (使わない)
+        args: tuple = ()
+            引数
+        kwargs: Optional[dict] = None
+            名前を付けた引数
+
+        Returns
+        ----------
+        value: Any
+            関数の値
+        """
+        kwargs = kwargs or {}
+        value = func(*args, **kwargs)
+        if func not in DRAWING or kwargs.get("generator") is None:
+            return value
+        order = len(self.values)
+        self.values.append(value)
+        if order < len(self.given) and self.given[order].shape == value.shape:
+            value = self.given[order]
+
+        return value
+
+
+def formula_value(
+    model: Any, tensors: list, generator: Optional[torch.Generator]
+) -> torch.Tensor:
+    """
+    何件かの式の値を計算する関数
+
+    Parameters
+    ----------
+    model: Any
+        式でつないだモデル
+    tensors: list
+        定義の順の入力 (先頭が件の軸)
+    generator: Optional[torch.Generator]
+        乱数の生成器 (乱数を引かない式なら None)
+
+    Returns
+    ----------
+    value: torch.Tensor
+        式の値
+    """
+    given = {"generator": generator, "count": len(tensors[0])}
+    with torch.no_grad():
+        value = model(*tensors, **{name: given[name] for name in model.needs})
+
+    return value
+
+
+def run_formula(
+    bundle: "Bundle", tensors: list, batch_size: int, device: str
+) -> list[torch.Tensor]:
+    """
+    式の値を, 答えが変わらない分け方で計算する関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        式の推論パッケージ
+    tensors: list
+        定義の順の入力 (1 件以上)
+    batch_size: int
+        1 回に渡す件数
+    device: str
+        使うデバイス
+
+    Returns
+    ----------
+    parts: list[torch.Tensor]
+        何件かずつの, 出力の欄の形の値
+
+    Raises
+    ----------
+    ValueError
+        乱数の種の有る無しが式と合わない場合と, 式の値の形が, 定義に書いた形と
+        違う場合
+    """
+    # 件どうしで計算する式は, 全ての件を一度に渡す. 乱数を引く式は, 件数を
+    # 増やしても前の件の答えが変わらないように 1 件ずつ
+    model = bundle.model()
+    count, seed = len(tensors[0]), bundle.info["model"].get("seed")
+    if ("generator" in model.needs) != (seed is not None):
+        raise ValueError(
+            "inference.yaml の model.seed (乱数の種) が、式の定義と合いま"
+            "せん。推論パッケージを作り直してください。"
+        )
+    size = count if bundle.info["model"]["whole"] else (
+        batch_size if seed is None else 1
+    )
+    generator = None if seed is None else make_generator(seed)
+    model.to(device)
+    output = bundle.output_info
+    expected = value_item(bundle.spec)[0]
+    shape = output["target_shape" if output["form"] == "array" else "shape"]
+    parts = []
+    for start in range(0, count, size):
+        batch = [part[start:start + size].to(device) for part in tensors]
+        value = formula_value(model, batch, generator)
+        if value.shape != (len(batch[0]), *expected):
+            raise ValueError(
+                f"式「{bundle.spec['formula']}」の値の形が {tuple(value.shape)}"
+                f" で、定義に書いた {(len(batch[0]), *expected)} と違います。"
+                "式の定義を書き出し直してください。"
+            )
+        parts.append(value.reshape(len(value), *shape))
+    model.to("cpu")
+
+    return parts
+
+
+def mixes_items(bundle: "Bundle", tensors: list) -> bool:
+    """
+    一緒に渡した件で答えが変わる式かを, 見本で確かめる関数
+
+    見本の値が全て同じ大きさにそろっていると, 件どうしの計算が見えないことが
+    ある (全体の最大値で割る式など). 件ごとに大きさを変えた値でも確かめる
+
+    Parameters
+    ----------
+    bundle: Bundle
+        式の推論パッケージ
+    tensors: list
+        定義の順の, 何件かの見本の入力
+
+    Returns
+    ----------
+    mixed: bool
+        変わるなら True (1 件しか無くて確かめられないときも)
+    """
+    tensors = [tensor[:CHECKED_ITEMS] for tensor in tensors]
+    count = len(tensors[0])
+    if count < 2:
+        return True
+    scales = torch.linspace(0.25, 1.0, count)
+    resized = [
+        tensor * scales.reshape(-1, *[1] * (tensor.ndim - 1))
+        if tensor.is_floating_point() or tensor.is_complex() else tensor
+        for tensor in tensors
+    ]
+    mixed = changes_together(bundle, tensors) or (
+        changes_together(bundle, resized)
+    )
+
+    return mixed
+
+
+def changes_together(bundle: "Bundle", tensors: list) -> bool:
+    """
+    1 件ずつ計算した答えが, 一度に計算した答えと違うかを返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        式の推論パッケージ
+    tensors: list
+        定義の順の, 何件かの入力
+
+    Returns
+    ----------
+    changed: bool
+        どれか 1 件でも違えば True
+
+    Raises
+    ----------
+    ValueError
+        1 件ごとの値を求める式でない場合
+    """
+    # 真偽値と整数の答えも, 小数にして比べる
+    def value_of(given: list) -> torch.Tensor:
+        value = formula_value(model, given, generator)
+        return value if value.is_complex() else value.double()
+
+    model, count = bundle.model(), len(tensors[0])
+    seed = bundle.info["model"].get("seed")
+    generator = None if seed is None else make_generator(seed)
+    with Draws() as drawn:
+        together = value_of(tensors)
+
+    # 1 件ずつの計算でも, 一度に計算したときと同じ乱数を使う (1 つの乱数を
+    # 全ての件で使う式では, 件ごとの乱数を取り出せずに違いになる)
+    size = together.abs().nan_to_num(0.0, 0.0, 0.0).max()
+    for index in range(count):
+        picked = slice(index, index + 1)
+        try:
+            with Draws([value[picked] for value in drawn.values]):
+                alone = value_of([tensor[picked] for tensor in tensors])
+        except Exception:
+            # 1 件だけでは計算できない
+            return True
+        if alone.shape != together[picked].shape:
+            # 値の先頭の長さが, 渡した件数で変わらない
+            raise ValueError(joined_text(bundle.spec))
+        if not torch.isclose(
+            alone, together[picked], rtol=0.0, atol=CLOSE * float(size),
+            equal_nan=True
+        ).all():
+            return True
+
+    return False
+
+
+def number_columns(bundle: "Bundle", outputs: np.ndarray) -> dict:
+    """
+    数の並びの答えを, 表の列にする関数
+
+    配列のファイルを開かなくても, 答えを読めるようにする
+
+    Parameters
+    ----------
+    bundle: Bundle
+        式の推論パッケージ
+    outputs: np.ndarray
+        (件数, 個数) の値
+
+    Returns
+    ----------
+    columns: dict
+        値の名前 (2 個以上なら番号も付ける) から, 件ごとの数. 個数が多ければ空
+    """
+    name, width = formula_name(bundle.spec), outputs.shape[1]
+    if width > COLUMN_LIMIT:
+        return {}
+    columns = {
+        name if width == 1 else f"{name} {place + 1}":
+        [float(value) for value in outputs[:, place]]
+        for place in range(width)
+    }
+
+    return columns
+
+
+def formula_sentences(bundle: "Bundle") -> list[str]:
+    """
+    結果に添える, 答えの意味と読み方の文を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        式の推論パッケージ
+
+    Returns
+    ----------
+    sentences: list[str]
+        何を計算したか, 渡す件で答えが変わるか, 乱数の種, 渡したデータと正解の
+        前処理の後の値であること
+    """
+    spec, model = bundle.spec, bundle.info["model"]
+    name = formula_name(spec)
+    sentences = [
+        f"求めた値は「{name}」で、式は「{spec['formula']}」です。"
+        if name != spec["formula"] else
+        f"求めた値の式は「{spec['formula']}」です。"
+    ]
+    if model["whole"]:
+        sentences.append(WHOLE_NOTE)
+    if model.get("seed") is not None:
+        sentences.append(
+            f"式の中の乱数の種は {model['seed']} です。同じデータを渡すと、"
+            "同じ答えになります。"
+        )
+    names = dict.fromkeys(
+        STEP_NAMES.get(step["op"], step["op"])
+        for step in item_steps(bundle.dataset)
+        if step.get("op") in CHANGING_STEPS
+    )
+    if names:
+        sentences.append(
+            f"渡したデータの値は、前処理 ({'、'.join(names)}) で変えてから式に"
+            "入れています。渡したデータと同じものを求める式では、答えも前処理の"
+            "後の値になります。"
+        )
+
+    # 数の正解の単位を変えた手順 (クラスの名前には単位が無い)
+    info, recipe = bundle.dataset.info, bundle.dataset.recipe or {}
+    target = info.get("target")
+    changed = dict.fromkeys(
+        STEP_NAMES.get(step["op"], step["op"])
+        for step, _ in target_steps(recipe, str(target))
+        if step["op"] not in SAME_UNIT_STEPS
+    ) if target and info.get("task") != "classification" else {}
+    if changed:
+        sentences.append(
+            f"学習に使った正解の値は、前処理 ({'、'.join(changed)}) で変えた"
+            "ものです。正解と同じものを求める式では、答えも前処理の後の値に"
+            "なります。"
+        )
+
+    return sentences
+
+
+def formula_of_bundle(bundle: "Bundle") -> dict:
+    """
+    画面が使う, 式の説明を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        式の推論パッケージ
+
+    Returns
+    ----------
+    formula: dict
+        name (求める値の名前), formula (式), whole (渡した件を一度に計算する
+        か), seed (乱数の種. 引かない式なら None), sentences (結果に添える文)
+    """
+    model = bundle.info["model"]
+    formula = {
+        "name": formula_name(bundle.spec), "formula": bundle.spec["formula"],
+        "whole": model["whole"], "seed": model.get("seed"),
+        "sentences": formula_sentences(bundle),
+    }
+
+    return formula

@@ -18,10 +18,14 @@ from ml_inference.actions import action_plan
 from ml_inference.anomaly import anomaly_of_bundle, predict_anomaly
 from ml_inference.arrayinput import read_arrays, same_axes, shape_advice
 from ml_inference.arrays import (
-    COMPLEX_DTYPE, complex_sides, is_complex, original_axes, shape_gap
+    COMPLEX_DTYPE, complex_sides, is_complex, item_shape, original_axes,
+    shape_gap
 )
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
+from ml_inference.formulas import (
+    formula_of_bundle, number_columns, run_formula
+)
 from ml_inference.items import (
     captured, match_channels, prepare_item, restore_size, work_directory
 )
@@ -1259,18 +1263,7 @@ def trained_shape(
     shape: Optional[tuple]
         1 件の形 (件のある分割の説明に形が無ければ None)
     """
-    # 件のある最初の分割の形から件数を除いたもの
-    splits = [
-        split for split in (bundle.dataset.info.get("splits") or {}).values()
-        if isinstance(split, dict) and split.get("rows")
-    ]
-    if material is not None:
-        splits = [(split.get("materials") or {}).get(material) or {}
-                  for split in splits]
-    shape = next((
-        tuple(int(v) for v in split["shape"][1:])
-        for split in splits if split.get("shape")
-    ), None)
+    shape = item_shape(bundle.dataset.info, material)
 
     return shape
 
@@ -2000,9 +1993,15 @@ def run_model(
         出力が辞書で, 使う出力が決まらない場合と, 出力の型 (実数か複素数か)
         が推論パッケージと違う場合
     """
-    # 繰り返しの手順の推論パッケージは手順で
+    # 繰り返しの手順の推論パッケージは手順で, 式の推論パッケージは式で
     if bundle.procedure:
         outputs = run_steps(bundle, tensors, batch_size, device, seed)
+        return outputs
+    if bundle.from_formula:
+        outputs = np.concatenate([
+            plain_output(bundle, part).cpu().numpy()
+            for part in run_formula(bundle, tensors, batch_size, device)
+        ])
         return outputs
 
     # 出力が辞書なら, 書いた名前か 1 つだけの出力
@@ -2303,7 +2302,8 @@ def decode_array(bundle: Bundle, outputs: np.ndarray) -> dict:
     Returns
     ----------
     columns: dict
-        output (1 件ごとの配列) の列
+        output (1 件ごとの配列) の列. 式の推論パッケージの数の並びは, 数ごと
+        の列も (個数が多くなければ)
 
     Raises
     ----------
@@ -2322,6 +2322,8 @@ def decode_array(bundle: Bundle, outputs: np.ndarray) -> dict:
             f"(今は {tuple(outputs.shape)})。"
         )
     columns = {"output": [np.asarray(o, dtype=np.float32) for o in outputs]}
+    if bundle.form == "vector" and bundle.from_formula:
+        columns.update(number_columns(bundle, outputs))
 
     return columns
 
@@ -3524,7 +3526,8 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         (licenses). 材料を 2 つ以上持つデータセットの推論パッケージだけ, 推論
         するデータに要る材料 (materials. 名前, 種類, 列) も入る. 実演を
         まねて行動を出す推論パッケージだけ, 行動の名前と 1 度に出す歩数
-        (actions. names と steps) も入る.
+        (actions. names と steps) も入る. 式でつないだモデルの推論パッケージ
+        だけ, 式の説明 (formula. formula_of_bundle の形) も入る.
         種類ごとの欄 (items, ready, rank, group, anomaly,
         uplift, price, demand, search) は, その種類の推論パッケージで
         なければ None. ready には, 重みのファイルを置く場所
@@ -3556,7 +3559,9 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         "created_at": info.get("created_at"),
         "kind": bundle.kind,
         "task": bundle.task,
-        "target": column if isinstance(column, str) else None,
+        "target": column if isinstance(column, str) and (
+            not bundle.from_formula
+        ) else None,
         "classes": bundle.classes,
         "features": [item["name"] for item in dataset.get("features", [])],
         "text_column": dataset.get("text_column"),
@@ -3612,6 +3617,10 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         description["materials"] = [
             dict(item) for item in dataset["materials"]
         ]
+
+    # 式でつないだモデルの, 求める値と計算の仕方
+    if bundle.from_formula:
+        description["formula"] = formula_of_bundle(bundle)
 
     # 1 度に出す行動 (歩ごとの行動に戻すのは actions_of)
     plan = action_plan(bundle)

@@ -831,7 +831,8 @@ def truth_metric(
     ----------
     ValueError
         出力の形が text, segments, audio, array のどれでもない推論パッケージ
-        か, データセットの無い推論パッケージの場合
+        か, データセットの無い推論パッケージか, 式でつないだモデルの推論
+        パッケージの場合
     """
     # データセットから作った, 文, 区間, 音声, 数値の配列の推論パッケージだけ
     if not isinstance(bundle, Bundle):
@@ -840,6 +841,11 @@ def truth_metric(
         raise ValueError(
             "truth_metric は、データセットから作った、出力の形が text、"
             "segments、audio、array のどれかの推論パッケージだけに使えます。"
+        )
+    if bundle.from_formula:
+        raise ValueError(
+            "式で求めた値は、データの正解と同じものとは限らないので、正解と"
+            "比べられません。"
         )
 
     # 件ごとに, 予測したか, 正解があるか, 学習に使った件か

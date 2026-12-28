@@ -21,6 +21,10 @@ from ml_inference.arrays import (
 )
 from ml_inference.calibrate import CALIBRATE_METHODS, check_calibrate
 from ml_inference.conclude import check_rules, plain
+from ml_inference.formulas import (
+    WHOLE_NOTE, check_formula_bundle, check_formula_info, formula_fields,
+    formula_seed, mixes_items, refuse_options, used_state
+)
 from ml_inference.items import (
     ITEM_FORMS, PREPARE_KINDS, check_items, check_point_count
 )
@@ -45,7 +49,7 @@ from ml_inference.target_unit import (
     unrestorable_steps
 )
 from ml_inference.texts import target_tokenizer_step
-from ml_inference.units import check_units
+from ml_inference.units import check_units, is_formula
 from ml_inference.weights import (
     INFO_KEYS, PLACES, external_records, layers_weights, place_weights,
     lookup_pretrained, node_items, node_keys, pin_spec, state_hash,
@@ -67,8 +71,9 @@ from ml_inference.weights import (
 # あってもバージョン 22 で書く. 出力の形が数値の配列 (array) の推論パッケージは
 # バージョン 23 で書く. 材料を 2 つ以上持つデータセットの推論パッケージは, 出力の
 # 形や入力の行の選び方によらずバージョン 24 で書く. 入力か正解の配列が複素数の
-# データセットの推論パッケージは, 材料の数にもよらずバージョン 25 で書く)
-BUNDLE_FORMAT_VERSION = 25
+# データセットの推論パッケージは, 材料の数にもよらずバージョン 25 で書く.
+# 式でつないだモデルの推論パッケージは, データセットによらずバージョン 26 で書く)
+BUNDLE_FORMAT_VERSION = 26
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -101,9 +106,15 @@ MATERIAL_BUNDLE_VERSION = 24
 # ように番号を分ける. 残りの決まりはバージョン 24 と同じ
 COMPLEX_BUNDLE_VERSION = 25
 
+# 式でつないだモデルの推論パッケージのバージョン. 渡した件どうしで計算する式を,
+# 古い読む側が小分けに計算して違う答えを出さずに, 読めないバージョンとして
+# 止まるように番号を分ける. 残りの決まりはバージョン 24 と 25 と同じ
+FORMULA_BUNDLE_VERSION = 26
+
 # 足した材料を受ける入力を持てるバージョン (出力の形や行の決まりは, 材料が 1 つ
 # のときの番号で見る)
-MIXED_VERSIONS = (MATERIAL_BUNDLE_VERSION, COMPLEX_BUNDLE_VERSION)
+MIXED_VERSIONS = (MATERIAL_BUNDLE_VERSION, COMPLEX_BUNDLE_VERSION,
+                  FORMULA_BUNDLE_VERSION)
 
 # 既製のモデルの前処理 (ML-EDA の model_inputs の入力が持つキー) ごとの,
 # 推論に必要なものの注意書きの主語, 述語, ファイルの呼び方
@@ -226,6 +237,9 @@ NOISE_SAMPLE_ROWS = 2
 # 雑音だけの推論パッケージの入力の出どころ
 NOISE_SOURCES = ("state", "time")
 
+# ML-Found の実験のディレクトリの中の, 式で使う重みのファイル
+FORMULA_WEIGHTS = "formulas/weights.pt"
+
 # 読める ML-Found の run.json のバージョン
 RUN_FORMAT_VERSION = 1
 
@@ -315,7 +329,10 @@ class Bundle:
         task: str
             classification, regression, forecasting など
         """
-        # データセットの説明の task (既製のモデルの推論パッケージは出力の形から)
+        # データセットの説明の task (既製のモデルの推論パッケージは出力の形から.
+        # 式の答えは, データセットの正解と同じものとは限らないので空)
+        if self.from_formula:
+            return ""
         if self.from_ready:
             task = "classification" if self.form == "class" else ""
             return task
@@ -344,6 +361,8 @@ class Bundle:
                 str(c) for c in self.output_info.get("classes") or []
             ]
             return classes
+        if self.from_formula:
+            return []
         classes = [str(c) for c in self.dataset.info.get("classes") or []]
 
         return classes
@@ -403,6 +422,24 @@ class Bundle:
         kind = str(self.dataset.info.get("kind", "table"))
 
         return kind
+
+    @property
+    def from_formula(self) -> bool:
+        """
+        式でつないだモデルの推論パッケージかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        formula: bool
+            モデルの定義が式 (バージョン 26) なら True
+        """
+        formula = is_formula(self.spec)
+
+        return formula
 
     @property
     def from_items(self) -> bool:
@@ -1004,8 +1041,12 @@ class Bundle:
         Returns
         ----------
         targets: list[str]
-            説明の targets (正解の列が 1 つなら, 目的の列 1 つか空)
+            説明の targets (正解の列が 1 つなら, 目的の列 1 つか空. 式の推論
+            パッケージは, 正解の列を予測しないので空)
         """
+        if self.from_formula:
+            return []
+
         # 複数の正解の列は ML-EDA の説明の targets
         info = self.dataset.info if self.dataset is not None else {}
         target = info.get("target")
@@ -1055,6 +1096,11 @@ class Bundle:
         state = torch.load(
             self.weights_path, map_location="cpu", weights_only=True
         )
+        if self.from_formula:
+            # 重みを写さない推論パッケージは, ほかの式と同じファイルを読む
+            built = model.state_dict()
+            state = {key: value for key, value in state.items()
+                     if key in built}
         if sourced:
             self.cache["pretrained_warnings"] = list(
                 self.cache.get("source_warnings") or []
@@ -1280,9 +1326,11 @@ def check_info(info: Any) -> list[str]:
             errors.append(f"inputs.{name}.prepend は整数の並びにしてください。")
         errors.extend(check_row(name, item))
 
-    # 複素数の出力はバージョン 25 だけ
+    # 複素数の出力はバージョン 25 と, 式の推論パッケージだけ
     output = info.get("output")
-    if isinstance(output, dict) and output.get("dtype") is not None and (
+    if version == FORMULA_BUNDLE_VERSION:
+        errors.extend(check_formula_info(info))
+    elif isinstance(output, dict) and output.get("dtype") is not None and (
         version != COMPLEX_BUNDLE_VERSION
     ):
         errors.append(
@@ -1290,8 +1338,8 @@ def check_info(info: Any) -> list[str]:
             f"{COMPLEX_BUNDLE_VERSION} にしてください。"
         )
 
-    # 足した材料を受ける入力はバージョン 24 と 25 だけ (知らない読む側が,
-    # 先頭の材料を渡して読み違えないように). 24 と 25 の残りの決まりは, 材料が
+    # 足した材料を受ける入力はバージョン 24 から 26 だけ (知らない読む側が,
+    # 先頭の材料を渡して読み違えないように). 24 から 26 の残りの決まりは, 材料が
     # 1 つのときの番号で確かめる
     added = any(isinstance(item, dict) and item.get("material") is not None
                 for item in inputs.values())
@@ -2258,7 +2306,8 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
     check_items_bundle(bundle)
     check_material_bundle(bundle)
     check_audio_bundle(bundle)
-    if form == "array":
+    check_formula_bundle(bundle, FORMULA_BUNDLE_VERSION)
+    if form == "array" and not bundle.from_formula:
         # 出力の欄が, 推論パッケージの中のデータセットの正解の配列と同じか
         # (複素数の型だけは, 欄が無ければ実数の意味になるので, 無いことも)
         known = array_output(dataset.info, bundle.output_info)
@@ -2418,8 +2467,13 @@ def check_material_bundle(bundle: Bundle) -> None:
         データセットの配列の型が合わない場合と, 入力の material がデータ
         セットの足した材料に無い場合
     """
-    # 複素数の配列を持つデータセットとバージョン 25 は組
+    # 式の推論パッケージは, 材料の数と配列の型によらずバージョン 26
     version = bundle.info.get("format_version")
+    if version == FORMULA_BUNDLE_VERSION:
+        check_material_names(bundle)
+        return
+
+    # 複素数の配列を持つデータセットとバージョン 25 は組
     if any(complex_sides(bundle.dataset.info)) != (
         version == COMPLEX_BUNDLE_VERSION
     ):
@@ -2442,8 +2496,27 @@ def check_material_bundle(bundle: Bundle) -> None:
             f"セットの推論パッケージは、バージョン {MATERIAL_BUNDLE_VERSION} に"
             "できません。"
         )
+    check_material_names(bundle)
 
-    # 入力が指す材料
+
+def check_material_names(bundle: Bundle) -> None:
+    """
+    入力が指す材料が, データセットの足した材料にあるかを確かめる関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        読んだ推論パッケージ
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        入力の material がデータセットの足した材料に無い場合
+    """
     unknown = [
         name for name, item in bundle.input_plan().items()
         if item.get("material") is not None
@@ -2882,7 +2955,7 @@ def make_bundle(
     form: Optional[str] = None, output_options: Optional[dict] = None,
     target: Optional[dict] = None, procedure: Optional[dict] = None,
     pretrained: Optional[dict] = None, items: Optional[dict] = None,
-    calibrate: Optional[str] = None
+    calibrate: Optional[str] = None, seed: Optional[int] = None
 ) -> dict:
     """
     推論の推論パッケージを作り, 見本を推論できることを確かめる関数
@@ -2892,7 +2965,9 @@ def make_bundle(
     path: Union[str, Path]
         作るディレクトリ
     spec: Union[str, Path, dict]
-        モデルの定義 (ML-ModelControl の形) かそのファイル
+        モデルの定義 (ML-ModelControl の形) かそのファイル. 式でつないだ
+        モデルの定義 (バージョン 4) では, 入力と出力の形を定義から決めるので,
+        name, copy_weights, overwrite, role, pretrained, seed だけを渡せる
     dataset: Union[str, Path, None]
         ML-EDA で書き出したデータセットのディレクトリ (バージョン 1 か, 材料を
         2 つ以上持つバージョン 4 か, バージョン 2 の
@@ -2900,7 +2975,8 @@ def make_bundle(
         と種で推論する. バージョン 5. 表の出力はバージョン 7)
     weights: Union[str, Path]
         重み (state_dict) のファイルか, ML-Found の実験のディレクトリ
-        (final_model.pt を使い, 実験の状態を記録する)
+        (final_model.pt を使い, 実験の状態を記録する. 式でつないだモデルでは
+        formulas/weights.pt を使う)
     inputs: Optional[dict] = None
         モデルの入力ごとの source と prepend (入力が 1 つなら省略可).
         source は features, items, state, time のどれかで, state と time
@@ -2970,6 +3046,8 @@ def make_bundle(
         分類の確率の補正の選び方 (platt か isotonic. 検証用の分割で当て
         はめる). 補正すると, 予測と意思決定は補正した確率を使う. 省くと
         補正しない
+    seed: Optional[int] = None
+        式の中の乱数の種 (乱数を引く式だけ. 省くと 0)
 
     Returns
     ----------
@@ -3006,21 +3084,41 @@ def make_bundle(
             f"ください (今は {calibrate})。"
         )
 
+    # モデルの定義 (式の定義では, 決まりが定義にある設定を断る)
+    if isinstance(spec, (str, Path)) and not Path(spec).expanduser().is_file():
+        raise ValueError(f"モデルの定義 {spec} はファイルではありません。")
+    spec_dict = load_spec(spec)
+    formula = is_formula(spec_dict)
+    if formula:
+        refuse_options({
+            "inputs": inputs, "output": output, "kind": kind,
+            "target_scale": target_scale, "conclusion": conclusion,
+            "decision": decision, "form": form,
+            "output_options": output_options, "target": target,
+            "procedure": procedure, "items": items, "calibrate": calibrate
+        })
+    elif seed is not None:
+        raise ValueError(
+            "乱数の種 (seed) は、式でつないだモデルだけに渡せます。"
+        )
+
     # 重みの場所と, 実験のディレクトリなら記録する状態
     source = Path(weights).expanduser().resolve()
     run = None
     if source.is_dir():
         run = run_summary(source)
-        source = source / "final_model.pt"
+        source = source / (FORMULA_WEIGHTS if formula else "final_model.pt")
     if not source.is_file():
         raise ValueError(f"重み {source} がありません。")
-    if isinstance(spec, (str, Path)) and not Path(spec).expanduser().is_file():
-        raise ValueError(f"モデルの定義 {spec} はファイルではありません。")
-    spec_dict = load_spec(spec)
     check_units(spec_dict)
     item_info = None
     data_dir = None
     token_notes: list[str] = []
+    if dataset is None and formula:
+        raise ValueError(
+            "式でつないだモデルの推論パッケージには、学習に使ったデータセット"
+            "が必要です。データを使わない式の推論パッケージは、まだ作れません。"
+        )
     if dataset is None:
         # 雑音だけの推論パッケージ (データセットを持たず, 説明とレシピが空)
         full: Union[Dataset, ItemDataset] = Dataset(
@@ -3037,7 +3135,15 @@ def make_bundle(
                 f"データセット {data_dir} はディレクトリではありません。"
             )
         full = read_dataset(data_dir, frames=True)
-    if isinstance(full, ItemDataset):
+    if formula:
+        if isinstance(full, ItemDataset):
+            raise ValueError(
+                "式でつないだモデルの推論パッケージは、ファイルの組のデータ"
+                "セットからは、まだ作れません。"
+            )
+        kinds, inputs = formula_fields(spec_dict, full)
+        kinds["role"] = role or kinds["role"]
+    elif isinstance(full, ItemDataset):
         if target_scale is not None:
             raise ValueError("バージョン 2 のデータセットの推論パッケージに target_scale は"
                              "使えません。")
@@ -3107,7 +3213,8 @@ def make_bundle(
         elif copy_weights:
             shutil.copy(source, writing / "final_model.pt")
         info = {
-            "format_version": COMPLEX_BUNDLE_VERSION
+            "format_version": FORMULA_BUNDLE_VERSION if formula
+            else COMPLEX_BUNDLE_VERSION
             if any(complex_sides(full.info)) else MATERIAL_BUNDLE_VERSION
             if full.info.get("materials") else bundle_version(
                 data_dir, item_info, kinds["output"]["form"], inputs,
@@ -3131,8 +3238,15 @@ def make_bundle(
             "run": run,
             "conclusion": plain(conclusion or {}),
             "decision": plain(decision) if decision else None,
-            "notes": bundle_notes(full, run) + weight_notes + token_notes,
+            "notes": bundle_notes(
+                # 式の答えには, 目的変数の前処理の注意は当たらない
+                Dataset(path=final, info={}, frames={}, recipe={})
+                if formula else full, run
+            ) + weight_notes + token_notes,
         }
+        if formula:
+            # 見本で確かめるまでは, 全ての件を一度に計算する
+            info["model"].update(whole=True, seed=seed)
         if item_info is not None:
             info["items"] = item_info
         (writing / "inference.yaml").write_text(
@@ -3169,6 +3283,9 @@ def make_bundle(
                 raise ValueError(
                     "意思決定の決め方のエラー: " + "".join(errors)
                 )
+        if formula:
+            settled = formula_seed(bundle, seed)
+            bundle.info["model"]["seed"] = info["model"]["seed"] = settled
         if bundle.from_items:
             check_item_sample(bundle, full)
             measure_items(bundle, full, run, info)
@@ -3183,6 +3300,11 @@ def make_bundle(
             check_sample(bundle, full)
             info["check"] = None
             info["uncertainty"] = None
+        if formula:
+            # 見本で, 1 件ずつの答えが一度に計算した答えと同じなら小分けに
+            whole = mixes_items(bundle, sample_tensors(bundle, full))
+            info["model"]["whole"] = whole
+            info["notes"] += [WHOLE_NOTE] if whole else []
         (writing / "inference.yaml").write_text(
             yaml.safe_dump(info, allow_unicode=True, sort_keys=False),
             encoding="utf-8"
@@ -3223,13 +3345,16 @@ def plan_weights(
         重ねた外部の重みについて)
     """
     # 学習済みの重みを読むノードの置き方 (無ければ丸ごとのコピー)
+    # 式の重みのファイルは, ほかの式のモデルの重みも入っているので, 使うものだけ
     infos, notes = lookup_pretrained(spec, pretrained)
     records: list = []
     kept = None
-    if infos:
+    if infos or is_formula(spec):
         spec = pin_spec(spec, infos)
         state = torch.load(source, map_location="cpu", weights_only=True)
         fresh = build_model(spec, seed=0, load_weights=False).state_dict()
+        if is_formula(spec):
+            state = used_state(state, fresh)
         records, kept, placed = place_weights(
             infos, state, fresh, copy_weights, spec
         )
@@ -4329,6 +4454,25 @@ def check_sample(bundle: Bundle, dataset: Dataset) -> None:
     ValueError
         モデルに見本を渡せない場合と, 出力の形がタスクに合わない場合
     """
+    sample_inference(bundle, sample_tensors(bundle, dataset))
+
+
+def sample_tensors(bundle: Bundle, dataset: Dataset) -> list:
+    """
+    データセットの学習用の見本を, モデルの入力の順のテンソルにする関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        作っている推論パッケージ
+    dataset: Dataset
+        分割の表を持つデータセット
+
+    Returns
+    ----------
+    tensors: list
+        最初の数件の入力
+    """
     # 予測の関数はこのモジュールを読むので, 使うときに読み込む
     from ml_inference.predict import shape_inputs
 
@@ -4337,7 +4481,9 @@ def check_sample(bundle: Bundle, dataset: Dataset) -> None:
         iter(dataset.frames)
     )
     sources = split_sources(bundle, dataset, split, 0, SAMPLE_ROWS)
-    sample_inference(bundle, shape_inputs(bundle, sources))
+    tensors = shape_inputs(bundle, sources)
+
+    return tensors
 
 
 def check_against_run(

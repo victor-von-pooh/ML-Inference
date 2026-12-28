@@ -119,6 +119,38 @@ def complex_sides(info: dict) -> tuple[bool, bool]:
     return sides
 
 
+def item_shape(info: dict, material: Optional[str] = None) -> Optional[tuple]:
+    """
+    データセットの説明から, 1 件の中身の形を返す関数
+
+    Parameters
+    ----------
+    info: dict
+        dataset.yaml の中身
+    material: Optional[str] = None
+        足した材料の名前 (省略すると先頭の材料)
+
+    Returns
+    ----------
+    shape: Optional[tuple]
+        1 件の形 (件のある分割の説明に形が無ければ None)
+    """
+    # 件のある最初の分割の形から件数を除いたもの
+    splits = [
+        split for split in (info.get("splits") or {}).values()
+        if isinstance(split, dict) and split.get("rows")
+    ]
+    if material is not None:
+        splits = [(split.get("materials") or {}).get(material) or {}
+                  for split in splits]
+    shape = next((
+        tuple(int(v) for v in split["shape"][1:])
+        for split in splits if split.get("shape")
+    ), None)
+
+    return shape
+
+
 def target_info(info: dict) -> dict:
     """
     データセットの説明から, 正解の配列の欄 (arrays.target) を返す関数

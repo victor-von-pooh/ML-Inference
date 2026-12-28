@@ -21,6 +21,7 @@ from ml_inference.conclude import (
 )
 from ml_inference.decision import decide
 from ml_inference.forecast import forecast as forecast_rows
+from ml_inference.formulas import formula_of_bundle
 from ml_inference.future import (
     blank_future, future_rows, newest_lag, time_keys, time_lag
 )
@@ -60,6 +61,9 @@ TRUTH_KEY = "truth_metric"
 # 数値の配列の結果に入れる, 出力の軸の並び, チャンネルの名前, 1 件の形の項目
 # (推論パッケージが無くなっても, 書き出した配列を読めるように)
 ARRAY_KEY = "output_array"
+
+# 式で求めた値の結果に入れる, 値の名前と式と計算の仕方の項目
+FORMULA_KEY = "formula"
 
 # 列の型を残す結果のバージョン (混ざる列の無い結果)
 COLUMN_TYPES_FORMAT_VERSION = 3
@@ -232,7 +236,9 @@ def infer(
         パッケージでは, truth_metric (truth_metric() が返す, 渡したデータの
         正解と比べた数) も. 数値の配列の 1 件ごとの誤差は truth_metric では
         なく表の列に入れる (rmse, mae, relative_l2 と, チャンネルごとの
-        rmse:<チャンネル> など. 比べなかった件は空)
+        rmse:<チャンネル> など. 比べなかった件は空). 式でつないだモデルの
+        推論パッケージでは, 正解と比べずに, formula (describe_bundle と同じ,
+        値の名前と式と計算の仕方) を入れる
     """
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
@@ -303,7 +309,11 @@ def infer(
                 for name in (*OUTPUT_KEYS, "dtype")
                 if name in bundle.output_info
             }
-        if bundle.form in TRUTH_METRICS and bundle.dataset is not None:
+        if bundle.from_formula:
+            # 答えは正解と同じものとは限らないので, 正解と比べない
+            result[FORMULA_KEY] = formula_of_bundle(bundle)
+            result["sentences"].extend(result[FORMULA_KEY]["sentences"])
+        elif bundle.form in TRUTH_METRICS and bundle.dataset is not None:
             metric = truth_metric(bundle, prediction, source, options)
             items = metric.pop(ITEMS_KEY, None)
             if items:
