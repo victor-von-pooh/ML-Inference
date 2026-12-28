@@ -609,7 +609,10 @@ def test_not_points(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("change, message", [
-    ({"inputs": {}}, "座標だけから計算する式"),
+    ({"inputs": {}}, "inputs が、式の定義と合いません"),
+    ({"inputs": {"x": {"source": "image"},
+                 "t": {"source": "column", "columns": ["t"]}}},
+     "座標だけから計算する式"),
     ({"inputs": {"x": {"source": "column", "columns": ["t"]},
                  "t": {"source": "column", "columns": ["x"]}}},
      "inputs が、式の定義と合いません"),

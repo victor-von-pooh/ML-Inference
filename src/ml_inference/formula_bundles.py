@@ -34,7 +34,7 @@ def make_formula_bundles(
     run: Union[str, Path]
         ML-Found の実験のディレクトリ (formulas/ を持つもの)
     dataset: Union[str, Path, None] = None
-        学習に使ったデータセットのディレクトリ (座標だけで学習したなら省く)
+        学習に使ったデータセットのディレクトリ (データを使わずに学習したなら省く)
     copy_weights: bool = True
         重みを推論パッケージに写すか (写さなければ, 実験の重みを読む)
     overwrite: bool = False

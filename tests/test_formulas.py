@@ -638,8 +638,6 @@ def test_formula_materials(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("formula, shape, inputs, message", [
-    ("G(z)", [2, *PICTURE],
-     {"z": {}}, "データを受け取りません"),
     ("G(E(image)) * mean(answer)", [2, *PICTURE],
      {**IMAGE, "answer": {"shape": [2], "dtype": "int64", "source": "y"}},
      "は、正解 (answer) も使って計算します"),
@@ -681,9 +679,6 @@ def test_formula_refused(
     """
     dataset = picture_dataset(tmp_path)
     spec = formula_spec(formula, shape, inputs)
-    if "z" in (inputs or {}):
-        spec.update(inputs={}, fixed={"z": {"shape": [2, SMALL],
-                                            "dtype": "float32"}})
     save_formula(tmp_path, spec)
     with pytest.raises(ValueError) as caught:
         make_bundle(tmp_path / "bundle", spec, dataset, tmp_path / "w.pt")
