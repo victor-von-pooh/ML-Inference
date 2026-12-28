@@ -32,6 +32,9 @@ if TYPE_CHECKING:
     from ml_inference.demand import make_demand_bundle
     from ml_inference.explain import explain, explain_rows
     from ml_inference.forecast import forecast
+    from ml_inference.formula_bundles import (
+        make_formula_bundles, read_formula_bundles
+    )
     from ml_inference.future import (
         blank_future, future_rows, lag_columns, newest_lag, time_keys
     )
@@ -106,6 +109,8 @@ SOURCES = {
     "load_bundle": "ml_inference.bundle",
     "make_bundle": "ml_inference.bundle",
     "make_ready_bundle": "ml_inference.bundle",
+    "make_formula_bundles": "ml_inference.formula_bundles",
+    "read_formula_bundles": "ml_inference.formula_bundles",
     "NO_PREDICTION": "ml_inference.conclude",
     "RULE_KEYS": "ml_inference.conclude",
     "UNDECIDED": "ml_inference.conclude",
@@ -283,6 +288,7 @@ __all__ = [
     "make_anomaly_bundle",
     "make_bundle",
     "make_demand_bundle",
+    "make_formula_bundles",
     "make_generator",
     "make_group_bundle",
     "make_price_bundle",
@@ -300,6 +306,7 @@ __all__ = [
     "pretrained_text",
     "procedure_options",
     "rank_metrics",
+    "read_formula_bundles",
     "read_policy_spec",
     "read_result",
     "read_reviews",
