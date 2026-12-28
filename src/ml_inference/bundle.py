@@ -21,6 +21,7 @@ from ml_inference.arrays import (
 )
 from ml_inference.calibrate import CALIBRATE_METHODS, check_calibrate
 from ml_inference.conclude import check_rules, plain
+from ml_inference.formula_columns import column_values, is_columns
 from ml_inference.formula_points import COLUMN, is_points, sample_points
 from ml_inference.formulas import (
     CHECKED_ITEMS, WHOLE_NOTE, check_formula_bundle, check_formula_info,
@@ -464,6 +465,24 @@ class Bundle:
         return points
 
     @property
+    def from_columns(self) -> bool:
+        """
+        表の列から値を求める式の推論パッケージかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        columns: bool
+            モデルの定義が式で, 学習に使ったデータセットが表なら True
+        """
+        columns = self.from_formula and is_columns(self.dataset.info)
+
+        return columns
+
+    @property
     def from_items(self) -> bool:
         """
         バージョン 2 のデータセットの推論パッケージかを返す関数
@@ -905,9 +924,10 @@ class Bundle:
         # 書かれていない入力は, データの種類から選ぶ (雑音だけの推論パッケージは
         # 手順の中身)
         written = self.info.get("inputs") or {}
-        default = "features" if self.kind in ("table", "timeseries") else (
-            "state" if self.from_noise else
-            COLUMN if self.from_points else "items"
+        default = (
+            COLUMN if self.from_points or self.from_columns else
+            "features" if self.kind in ("table", "timeseries") else
+            "state" if self.from_noise else "items"
         )
         plan = {}
         for name in self.spec["inputs"]:
@@ -4405,8 +4425,15 @@ def split_sources(
     Returns
     ----------
     sources: dict
-        features と items の配列 (あるものだけ)
+        features と items の配列 (あるものだけ). 表の列の式では, 式の入力
+        ごとの値
     """
+    if bundle.from_columns:
+        sources, _ = column_values(
+            bundle, dataset.frames[split].iloc[start:stop]
+        )
+        return sources
+
     # 中身の配列はファイルから必要な行だけを読む (材料が 2 つ以上なら, 足した
     # 材料は材料の名前で)
     found = dataset.materials(split)

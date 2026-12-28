@@ -16,6 +16,9 @@ from ml_eda import STEP_NAMES, Dataset
 from torch.overrides import TorchFunctionMode
 
 from ml_inference.arrays import COMPLEX_DTYPE, item_shape
+from ml_inference.formula_columns import (
+    TABLE_KINDS, column_inputs, is_columns, scaling_sentence
+)
 from ml_inference.formula_points import (
     COLUMN, COLUMN_LIMIT, free_places, is_points, point_inputs, point_output,
     points_of, same_points, sample_points
@@ -37,9 +40,6 @@ FORMULA_FORMS = ("image", "vector", "array", "audio", "point_cloud",
 
 # 式の中の名前に渡す, 1 件の中身と正解の, データセットの中の名前
 CONTENT, TRUTH = "x", "y"
-
-# 1 件の中身でなく, 列で学ぶデータの種類
-TABLE_KINDS = ("table", "timeseries")
 
 # 値を変える 1 件ごとの前処理. 入力と同じものを求める式では, 答えも前処理の後の
 # 値になる
@@ -250,20 +250,22 @@ def formula_fields(spec: dict, dataset: Dataset) -> tuple[dict, dict]:
     ValueError
         まだ推論パッケージにできない式の場合と, データセットと合わない場合
     """
-    if is_points(spec):
-        inputs = point_inputs(spec)
-        output = point_output(
-            formula_name(spec), *value_item(spec)
-        ) or formula_output(spec, dataset)
+    # 表の行ごとの答えは, 表の列にする
+    output = None
+    if is_points(spec) or is_columns(dataset.info):
+        inputs = point_inputs(spec) if is_points(spec) else (
+            formula_inputs(spec, dataset)
+        )
+        output = point_output(formula_name(spec), *value_item(spec))
     else:
-        inputs = formula_inputs(spec, dataset.info)
-        output = formula_output(spec, dataset)
+        inputs = formula_inputs(spec, dataset)
+    output = output or formula_output(spec, dataset)
     kinds = {"role": "predict", "output": output, "target": None}
 
     return kinds, inputs
 
 
-def formula_inputs(spec: dict, info: dict) -> dict:
+def formula_inputs(spec: dict, dataset: Dataset) -> dict:
     """
     式の入力ごとに, データセットのどの値を渡すかを決める関数
 
@@ -271,13 +273,14 @@ def formula_inputs(spec: dict, info: dict) -> dict:
     ----------
     spec: dict
         式の定義
-    info: dict
-        dataset.yaml の中身
+    dataset: Dataset
+        データセット
 
     Returns
     ----------
     inputs: dict
-        入力の名前から, source (items) と, 足した材料なら material
+        入力の名前から, source (items) と, 足した材料なら material. 表の列を
+        渡す式では, column_inputs の結果
 
     Raises
     ----------
@@ -286,11 +289,15 @@ def formula_inputs(spec: dict, info: dict) -> dict:
         場合, 1 件の形がデータセットと違う場合
     """
     # 材料が 1 つのデータセットの中身は x
+    info = dataset.info
     materials = info.get("materials") or [
         {"name": CONTENT, "kind": str(info.get("kind", "table"))}
     ]
     kinds = {item["name"]: item["kind"] for item in materials}
-    refuse_formula(spec, kinds)
+    refuse_formula(spec, kinds, is_columns(info))
+    if is_columns(info):
+        inputs = column_inputs(spec, dataset)
+        return inputs
 
     # 足した材料を受ける入力には, 材料の名前も書く
     inputs = {}
@@ -306,7 +313,9 @@ def formula_inputs(spec: dict, info: dict) -> dict:
     return inputs
 
 
-def refuse_formula(spec: dict, kinds: Mapping[str, str]) -> None:
+def refuse_formula(
+    spec: dict, kinds: Mapping[str, str], columns: bool
+) -> None:
     """
     まだ推論パッケージにできない式を, 理由を伝えて断る関数
 
@@ -316,6 +325,9 @@ def refuse_formula(spec: dict, kinds: Mapping[str, str]) -> None:
         式の定義
     kinds: Mapping[str, str]
         データセットの中の名前から, データの種類
+    columns: bool
+        表の列だけを持つデータセットか (入力の出どころは column_inputs が確か
+        める)
 
     Returns
     ----------
@@ -324,8 +336,8 @@ def refuse_formula(spec: dict, kinds: Mapping[str, str]) -> None:
     Raises
     ----------
     ValueError
-        入力の無い式, 座標とデータの両方を使う式, 正解を使う式, 表の列を使う
-        式の場合と, どの値かが分からない入力がある場合
+        入力の無い式, 座標とデータの両方を使う式, 正解を使う式, 表の列と画像
+        などの両方を持つデータの式の場合と, どの値かが分からない入力がある場合
     """
     text, items = f"式「{spec['formula']}」", spec.get("inputs") or {}
     if not items:
@@ -340,6 +352,9 @@ def refuse_formula(spec: dict, kinds: Mapping[str, str]) -> None:
             "す。両方を渡す式の推論パッケージは、まだ作れません。"
         )
 
+    if columns:
+        return
+
     # 正解の無い新しいデータで, 正解の代わりに別の値を渡さない
     sources = {name: item.get("source") for name, item in items.items()}
     truths = [name for name, source in sources.items()
@@ -351,8 +366,8 @@ def refuse_formula(spec: dict, kinds: Mapping[str, str]) -> None:
         )
     if set(kinds.values()) & set(TABLE_KINDS):
         raise ValueError(
-            f"{text}のデータには、表の列があります。表の列を渡す式の推論"
-            "パッケージは、まだ作れません。"
+            f"{text}のデータには、画像などのほかに表の列があります。両方を持つ"
+            "データの式の推論パッケージは、まだ作れません。"
         )
     unknown = [name for name, source in sources.items()
                if source not in kinds]
@@ -590,18 +605,18 @@ def check_formula_info(info: dict) -> list[str]:
     if info.get("procedure") is not None:
         errors.append("式の推論パッケージは procedure を持てません。")
 
-    # 座標だけを受け取る式はデータセットを持たず, ほかの式は必ず持つ
+    # データセットが無いのは, 座標だけを受け取る式だけ
     inputs = info.get("inputs")
     sources = [
         item.get("source") for item in inputs.values()
         if isinstance(item, dict)
     ] if isinstance(inputs, dict) else []
-    points = bool(sources) and all(one == COLUMN for one in sources)
-    if points != (info.get("dataset") is None):
+    if info.get("dataset") is None and (
+        not sources or any(one != COLUMN for one in sources)
+    ):
         errors.append(
-            "式の推論パッケージの dataset は、座標だけから計算する式 (inputs の "
-            f"source が全て {COLUMN}) なら null に、ほかの式ならデータセットの"
-            "説明の場所にしてください。"
+            "式の推論パッケージの dataset を null にできるのは、座標だけから計算"
+            f"する式 (inputs の source が全て {COLUMN}) だけです。"
         )
 
     # 書いていないまま小分けに計算すると, 違う答えになる式がある
@@ -653,6 +668,14 @@ def check_formula_bundle(bundle: "Bundle", version: int) -> None:
         )
     if not bundle.from_formula:
         return
+
+    # 座標だけを受け取る式はデータセットを持たず, ほかの式は必ず持つ
+    if is_points(bundle.spec) != (bundle.info.get("dataset") is None):
+        raise ValueError(
+            "inference.yaml の dataset が、式の定義と合いません。座標だけから"
+            "計算する式なら null に、ほかの式ならデータセットの説明の場所にして"
+            "ください。"
+        )
 
     # 作ったときと同じ決め方で, もう一度決めて比べる
     kinds, inputs = formula_fields(bundle.spec, bundle.dataset)
@@ -1124,6 +1147,10 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
             "入れています。渡したデータと同じものを求める式では、答えも前処理の"
             "後の値になります。"
         )
+
+    if bundle.from_columns:
+        sentences += [text for text in [scaling_sentence(bundle.dataset)]
+                      if text]
 
     # 数の正解の単位を変えた手順 (クラスの名前には単位が無い)
     info, recipe = bundle.dataset.info, bundle.dataset.recipe or {}

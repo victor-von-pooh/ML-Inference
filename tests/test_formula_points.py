@@ -2,6 +2,7 @@
 座標から値を求める式 (場所と時刻から温度を返すモデルなど) の推論パッケージのテスト
 """
 import copy
+import shutil
 from pathlib import Path
 from typing import Any, Optional
 
@@ -612,7 +613,7 @@ def test_not_points(tmp_path: Path) -> None:
     ({"inputs": {"x": {"source": "column", "columns": ["t"]},
                  "t": {"source": "column", "columns": ["x"]}}},
      "inputs が、式の定義と合いません"),
-    ({"dataset": "dataset"}, "座標だけから計算する式"),
+    ({"dataset": "dataset"}, "dataset が、式の定義と合いません"),
 ])
 def test_points_checked(tmp_path: Path, change: dict, message: str) -> None:
     """
@@ -632,6 +633,8 @@ def test_points_checked(tmp_path: Path, change: dict, message: str) -> None:
     None
     """
     bundle, _ = heat_bundle(tmp_path)
+    if "dataset" in change:
+        shutil.copytree(picture_dataset(tmp_path), bundle / "dataset")
     path = bundle / "inference.yaml"
     info = {**yaml.safe_load(path.read_text("utf-8")), **change}
     path.write_text(yaml.safe_dump(info, allow_unicode=True), "utf-8")

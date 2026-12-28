@@ -23,6 +23,9 @@ from ml_inference.arrays import (
 )
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
+from ml_inference.formula_columns import (
+    UNCHECKED, column_values, used_only
+)
 from ml_inference.formula_points import COLUMN, read_points, with_outside
 from ml_inference.formulas import (
     formula_of_bundle, number_columns, run_formula
@@ -1143,6 +1146,42 @@ def features_of(
         )
 
     return x, reasons
+
+
+def formula_values(
+    bundle: Bundle, data: Data
+) -> tuple[dict[str, np.ndarray], list[str]]:
+    """
+    表に前処理をかけ, 式が使う列の値と行ごとの問題を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        表の列の式の推論パッケージ
+    data: Data
+        読み込んだデータ
+
+    Returns
+    ----------
+    values: dict[str, np.ndarray]
+        式の入力の名前から, 入力の形と型の値
+    reasons: list[str]
+        行ごとの計算できない理由 (計算できる行は空の文字)
+    """
+    # 前処理を済ませた分割は学習に使った列のまま
+    if data.source.get(PREPROCESSED) is True:
+        check_preprocessed(bundle, data)
+        values, reasons = column_values(bundle, data.frame)
+        return values, reasons
+    part, _ = used_only(bundle, data.frame)
+    frame, failed = transformed(part, data)
+    values, reasons = column_values(part, frame)
+    reasons = history_reasons(
+        part.dataset.recipe.get("steps") or [], data.frame,
+        [a or b for a, b in zip(failed, reasons)]
+    )
+
+    return values, reasons
 
 
 def transformed(
@@ -2745,6 +2784,12 @@ def read_inputs(
     if "features" in plan:
         sources["features"], found = features_of(bundle, data)
         reasons = [a or b for a, b in zip(reasons, found)]
+    if bundle.from_columns:
+        # 式が使う列だけに前処理をかける
+        values, found = formula_values(bundle, data)
+        sources.update(values)
+        reasons = [a or b for a, b in zip(reasons, found)]
+    if "features" in plan or bundle.from_columns:
         # 表と時系列は元の行で比べる (比べる列が無いデータでは比べない)
         compared = read_learned_columns(bundle.dataset.path)
         known = read_learned(bundle.dataset.path)
@@ -2840,7 +2885,9 @@ def copied_lines(bundle: Bundle, data: Data) -> np.ndarray:
         分割では全て偽)
     """
     plan = {item["source"] for item in bundle.input_plan().values()}
-    if "features" not in plan or is_preprocessed(data):
+    if is_preprocessed(data) or not (
+        "features" in plan or bundle.from_columns
+    ):
         marks = np.zeros(len(data.frame), dtype=bool)
         return marks
     marks = copied_marks(
@@ -3023,9 +3070,11 @@ def predict(
     )
     if data.source.get(SHAPED):
         result.attrs[SHAPED] = dict(data.source[SHAPED])
+    if bundle.from_columns and not is_preprocessed(data):
+        result.attrs[UNCHECKED] = used_only(bundle, data.frame)[1]
 
     # 前処理をかけた行のうち, 重複とみなされて残した行の値で予測した行の数
-    if "features" in sources:
+    if "features" in sources or bundle.from_columns:
         note_copied(result, copied_lines(bundle, data))
 
     return result
