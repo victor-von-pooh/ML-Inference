@@ -24,7 +24,7 @@ from ml_inference.arrays import (
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
 from ml_inference.formula_columns import (
-    UNCHECKED, column_values, used_only
+    UNCHECKED, column_values, neighbor_reasons, used_only
 )
 from ml_inference.formula_points import COLUMN, read_points, with_outside
 from ml_inference.formulas import (
@@ -1180,6 +1180,8 @@ def formula_values(
         part.dataset.recipe.get("steps") or [], data.frame,
         [a or b for a, b in zip(failed, reasons)]
     )
+    reasons = neighbor_reasons(part.dataset, data.frame,
+                               bool(data.source.get(SHAPED)), reasons)
 
     return values, reasons
 
