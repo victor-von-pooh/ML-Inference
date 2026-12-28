@@ -7,7 +7,7 @@ import torch
 from ml_modelcontrol import LICENSE_STATUS_NAMES, get_unit
 
 from ml_inference.sentences import inner
-from ml_inference.units import SUBGRAPH_PREFIX
+from ml_inference.units import SUBGRAPH_PREFIX, is_formula
 
 # 学習済みの重みの置き方 (推論パッケージの重み, 出どころ)
 PLACES = ("bundle", "source")
@@ -62,7 +62,8 @@ def node_keys(state: dict, node: str) -> list[str]:
     state: dict
         state_dict
     node: str
-        ノードの名前 (部分モデルの中のノードは <外のノード>.<中のノード>)
+        ノードの名前 (部分モデルの中のノードは <外のノード>.<中のノード>.
+        式の定義のノードは <モデル>.<ノード>)
 
     Returns
     ----------
@@ -70,8 +71,12 @@ def node_keys(state: dict, node: str) -> list[str]:
         ノードの重みのキー (並べた順)
     """
     # ML-ModelControl のモデルのノードの保存場所 (nodes の下. 部分モデルの
-    # 中は外のノードの nodes の下)
-    prefix = "nodes." + ".nodes.".join(node.split(".")) + "."
+    # 中は外のノードの nodes の下. 式の定義では models.<モデル> の下)
+    parts = node.split(".")
+    head = f"models.{parts.pop(0)}." if any(
+        key.startswith("models.") for key in state
+    ) else ""
+    prefix = f"{head}nodes." + ".nodes.".join(parts) + "."
     keys = sorted(k for k in state if k.startswith(prefix))
 
     return keys
@@ -124,12 +129,21 @@ def node_items(spec: dict) -> dict[str, tuple[dict, bool]]:
         部分モデルの中のノードは <外のノード>.<中のノード> (ML-ModelControl
         の外部の重みの報告と同じ). 外のノードが weights を持つ場合も重ねる
         とする. どのノードも sub.<名前> で参照しない部分モデルと, 外側の
-        部分モデルを中に含む循環は辿らない
+        部分モデルを中に含む循環は辿らない. 式の定義では, モデルごとの定義の
+        ノードを <モデル>.<ノード> で返す
     """
+    if is_formula(spec):
+        items = {
+            f"{name}.{node}": found
+            for name, model in (spec.get("models") or {}).items()
+            for node, found in node_items(model["spec"]).items()
+        }
+        return items
+
     # 本体から sub.<名前> の参照を順に辿る (同じ部分モデルも使うノードごと)
     subgraphs = spec.get("subgraphs")
     subgraphs = subgraphs if isinstance(subgraphs, dict) else {}
-    items: dict[str, tuple[dict, bool]] = {}
+    items = {}
     pending = [(spec, "", frozenset(), False)]
     while pending:
         graph, prefix, outer, layered = pending.pop(0)

@@ -11,6 +11,28 @@ from ml_modelcontrol import get_unit
 # 定義の部分モデルを指す部品の名前の頭 (登録簿を見ない)
 SUBGRAPH_PREFIX = "sub."
 
+# 式でつないだモデルの定義だけが持つ項目
+FORMULA_KEY = "formula"
+
+
+def is_formula(spec: Any) -> bool:
+    """
+    モデルの定義が, 式でつないだモデルのもの (定義のバージョン 4) かを返す関数
+
+    Parameters
+    ----------
+    spec: Any
+        モデルの定義
+
+    Returns
+    ----------
+    formula: bool
+        式でつないだモデルなら True
+    """
+    formula = isinstance(spec, dict) and FORMULA_KEY in spec
+
+    return formula
+
 # 引数に書く部品の入れ子の上限 (ML-ModelControl のバージョン 3 と同じ. ノードの
 # 引数に書いた部品が 1 段目)
 MAX_UNIT_DEPTH = 10
@@ -108,8 +130,17 @@ def spec_units(spec: dict) -> list[tuple[str, str]]:
         (ノードの名前, 部品の名前). 部分モデルのノードは「部分モデル/
         ノード」, 外部の重みを読む部品 (weights.unit) は「ノード.weights」,
         引数に書いた部品 (バージョン 3) は「ノード.params.引数」(中の部品は
-        「ノード.params.引数.params.引数」)
+        「ノード.params.引数.params.引数」). 式の定義では, モデルごとの定義の
+        場所を「モデル/…」で返す
     """
+    if is_formula(spec):
+        pairs = [
+            (f"{name}/{place}", unit)
+            for name, model in (spec.get("models") or {}).items()
+            for place, unit in spec_units(model["spec"])
+        ]
+        return pairs
+
     # 本体と, 名前を付けた部分モデル
     graphs: list[tuple[str, Any]] = [("", spec)]
     subgraphs = spec.get("subgraphs")
@@ -117,7 +148,7 @@ def spec_units(spec: dict) -> list[tuple[str, str]]:
         graphs += [(f"{name}/", graph) for name, graph in subgraphs.items()]
 
     # ノードごとの部品の名前 (形のエラーは ML-ModelControl の確認に任せる)
-    pairs: list[tuple[str, str]] = []
+    pairs = []
     for prefix, graph in graphs:
         nodes = graph.get("nodes") if isinstance(graph, dict) else None
         if not isinstance(nodes, dict):
