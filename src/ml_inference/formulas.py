@@ -17,7 +17,10 @@ from torch.overrides import TorchFunctionMode
 
 from ml_inference.arrays import COMPLEX_DTYPE, item_shape
 from ml_inference.formula_columns import (
-    TABLE_KINDS, column_inputs, is_columns, scaling_sentence
+    SCALING_STEPS, TABLE_KINDS, column_inputs, is_columns, scaling_sentence
+)
+from ml_inference.formula_draws import (
+    DRAWN_NOTE, check_draws, is_draws, spread_draws
 )
 from ml_inference.formula_points import (
     COLUMN, COLUMN_LIMIT, free_places, is_points, point_inputs, point_output,
@@ -236,12 +239,14 @@ def formula_fields(spec: dict, dataset: Dataset) -> tuple[dict, dict]:
     spec: dict
         式の定義
     dataset: Dataset
-        データセット (説明とレシピを読む. 座標の式では, 中身の無いもの)
+        データセット (説明とレシピを読む. 座標の式と, データセットを渡さなか
+        った入力の無い式では, 中身の無いもの)
 
     Returns
     ----------
     kinds: dict
-        role, output, target (式の答えに正解は無いので None)
+        role (入力の無い式は generate), output, target (式の答えに正解は無いの
+        で None)
     inputs: dict
         入力ごとの出どころ
 
@@ -250,17 +255,21 @@ def formula_fields(spec: dict, dataset: Dataset) -> tuple[dict, dict]:
     ValueError
         まだ推論パッケージにできない式の場合と, データセットと合わない場合
     """
-    # 表の行ごとの答えは, 表の列にする
-    output = None
-    if is_points(spec) or is_columns(dataset.info):
-        inputs = point_inputs(spec) if is_points(spec) else (
-            formula_inputs(spec, dataset)
-        )
-        output = point_output(formula_name(spec), *value_item(spec))
+    drawn = is_draws(spec)
+    if drawn:
+        inputs = {}
+    elif is_points(spec):
+        inputs = point_inputs(spec)
     else:
         inputs = formula_inputs(spec, dataset)
+
+    # 表の行ごとの答えと, 新しく作る 1 件ごとの答えは, 表の列にする
+    output = None
+    if drawn or is_points(spec) or is_columns(dataset.info):
+        output = point_output(formula_name(spec), *value_item(spec))
     output = output or formula_output(spec, dataset)
-    kinds = {"role": "predict", "output": output, "target": None}
+    kinds = {"role": "generate" if drawn else "predict", "output": output,
+             "target": None}
 
     return kinds, inputs
 
@@ -336,15 +345,10 @@ def refuse_formula(
     Raises
     ----------
     ValueError
-        入力の無い式, 座標とデータの両方を使う式, 正解を使う式, 表の列と画像
-        などの両方を持つデータの式の場合と, どの値かが分からない入力がある場合
+        座標とデータの両方を使う式, 正解を使う式, 表の列と画像などの両方を持つ
+        データの式の場合と, どの値かが分からない入力がある場合
     """
-    text, items = f"式「{spec['formula']}」", spec.get("inputs") or {}
-    if not items:
-        raise ValueError(
-            f"{text}は、データを受け取りません。データを使わない式の推論"
-            "パッケージは、まだ作れません。"
-        )
+    text, items = f"式「{spec['formula']}」", spec["inputs"]
     places = [name for name, item in items.items() if "low" in item]
     if places:
         raise ValueError(
@@ -437,9 +441,10 @@ def value_item(spec: dict) -> tuple[tuple, str]:
             "outputs に、値の shape を書いてください。"
         )
 
-    # 値の先頭の長さが, 入力の仮の件数と同じか
-    count = next(iter(spec["inputs"].values()))["shape"][0]
-    if [*item["shape"][:1]] != [count]:
+    # 値の先頭の長さが, 入力の仮の件数と同じか. 入力の無い式では, 値の先頭が
+    # 仮の件数 (件数と一緒に変わるかは, 作ってから確かめる)
+    first = next(iter((spec.get("inputs") or {}).values()), item)
+    if not item["shape"] or item["shape"][0] != first["shape"][0]:
         raise ValueError(joined_text(spec))
     shape = tuple(item["shape"][1:])
     if 0 in shape:
@@ -465,9 +470,12 @@ def joined_text(spec: dict) -> str:
     text: str
         エラーの文
     """
+    joined = "値の先頭に、作る件が並びません" if is_draws(spec) else (
+        "渡した件を 1 つにまとめた値を求めます"
+    )
     text = (
-        f"式「{spec['formula']}」は、渡した件を 1 つにまとめた値を求めます。"
-        "1 件ごとの答えが無いので、推論パッケージを作れません。"
+        f"式「{spec['formula']}」は、{joined}。1 件ごとの答えが無いので、推論"
+        "パッケージを作れません。"
     )
 
     return text
@@ -605,18 +613,19 @@ def check_formula_info(info: dict) -> list[str]:
     if info.get("procedure") is not None:
         errors.append("式の推論パッケージは procedure を持てません。")
 
-    # データセットが無いのは, 座標だけを受け取る式だけ
+    # データセットが無いのは, 座標だけを受け取る式と, 何も受け取らない式だけ
     inputs = info.get("inputs")
     sources = [
         item.get("source") for item in inputs.values()
         if isinstance(item, dict)
     ] if isinstance(inputs, dict) else []
-    if info.get("dataset") is None and (
-        not sources or any(one != COLUMN for one in sources)
+    if info.get("dataset") is None and any(
+        one != COLUMN for one in sources
     ):
         errors.append(
             "式の推論パッケージの dataset を null にできるのは、座標だけから計算"
-            f"する式 (inputs の source が全て {COLUMN}) だけです。"
+            f"する式 (inputs の source が全て {COLUMN}) と、データを受け取らない"
+            "式 (inputs が空) だけです。"
         )
 
     # 書いていないまま小分けに計算すると, 違う答えになる式がある
@@ -669,8 +678,11 @@ def check_formula_bundle(bundle: "Bundle", version: int) -> None:
     if not bundle.from_formula:
         return
 
-    # 座標だけを受け取る式はデータセットを持たず, ほかの式は必ず持つ
-    if is_points(bundle.spec) != (bundle.info.get("dataset") is None):
+    # 座標だけを受け取る式はデータセットを持たず, データを受け取る式は必ず持つ.
+    # 何も受け取らない式は, 答えの形を決めるためだけに使うので, どちらでもよい
+    if not is_draws(bundle.spec) and (
+        is_points(bundle.spec) != (bundle.info.get("dataset") is None)
+    ):
         raise ValueError(
             "inference.yaml の dataset が、式の定義と合いません。座標だけから"
             "計算する式なら null に、ほかの式ならデータセットの説明の場所にして"
@@ -711,8 +723,11 @@ def formula_seed(bundle: "Bundle", seed: Optional[int]) -> Optional[int]:
     Raises
     ----------
     ValueError
-        乱数を引かない式に種を渡された場合
+        乱数を引かない式に種を渡された場合と, 新しい値を作れない, 入力の無い式の
+        場合
     """
+    if is_draws(bundle.spec):
+        check_draws(bundle.spec, bundle.model().needs)
     if "generator" in bundle.model().needs:
         settled = 0 if seed is None else seed
         return settled
@@ -772,8 +787,9 @@ class Draws(TorchFunctionMode):
         # 引く順に, 替えて渡す値を保存
         self.given = given
 
-        # 引いた値の入れ物を用意
+        # 引いた値と, 整数の乱数の上限 (ほかの乱数は None) の入れ物を用意
         self.values: list[torch.Tensor] = []
+        self.limits: list[Optional[int]] = []
 
     def __torch_function__(
         self, func: Any, types: Any, args: tuple = (),
@@ -803,15 +819,17 @@ class Draws(TorchFunctionMode):
         if func not in DRAWING or kwargs.get("generator") is None:
             return value
         order = len(self.values)
-        self.values.append(value)
         if order < len(self.given) and self.given[order].shape == value.shape:
             value = self.given[order]
+        self.values.append(value)
+        self.limits.append(args[0] if func is torch.randint else None)
 
         return value
 
 
 def formula_value(
-    model: Any, tensors: list, generator: Optional[torch.Generator]
+    model: Any, tensors: list, count: int,
+    generator: Optional[torch.Generator]
 ) -> torch.Tensor:
     """
     何件かの式の値を計算する関数
@@ -821,7 +839,9 @@ def formula_value(
     model: Any
         式でつないだモデル
     tensors: list
-        定義の順の入力 (先頭が件の軸)
+        定義の順の入力 (先頭が件の軸. 入力の無い式なら空)
+    count: int
+        件数
     generator: Optional[torch.Generator]
         乱数の生成器 (乱数を引かない式なら None)
 
@@ -830,7 +850,7 @@ def formula_value(
     value: torch.Tensor
         式の値
     """
-    given = {"generator": generator, "count": len(tensors[0])}
+    given = {"generator": generator, "count": count}
     with torch.no_grad():
         value = model(*tensors, **{name: given[name] for name in model.needs})
 
@@ -838,7 +858,8 @@ def formula_value(
 
 
 def run_formula(
-    bundle: "Bundle", tensors: list, batch_size: int, device: str
+    bundle: "Bundle", tensors: list, count: int, batch_size: int,
+    device: str, seed: Optional[int] = None
 ) -> list[torch.Tensor]:
     """
     式の値を, 答えが変わらない分け方で計算する関数
@@ -848,11 +869,15 @@ def run_formula(
     bundle: Bundle
         式の推論パッケージ
     tensors: list
-        定義の順の入力 (1 件以上)
+        定義の順の入力 (入力の無い式なら空)
+    count: int
+        件数 (1 以上)
     batch_size: int
         1 回に渡す件数
     device: str
         使うデバイス
+    seed: Optional[int] = None
+        乱数の種 (省略すると推論パッケージの種)
 
     Returns
     ----------
@@ -862,18 +887,19 @@ def run_formula(
     Raises
     ----------
     ValueError
-        乱数の種の有る無しが式と合わない場合と, 式の値の形が, 定義に書いた形と
-        違う場合
+        乱数の種の有る無しが式と合わない場合, 値の先頭に件が並ばない場合, 式の
+        値の形が, 定義に書いた形と違う場合
     """
     # 件どうしで計算する式は, 全ての件を一度に渡す. 乱数を引く式は, 件数を
     # 増やしても前の件の答えが変わらないように 1 件ずつ
     model = bundle.model()
-    count, seed = len(tensors[0]), bundle.info["model"].get("seed")
-    if ("generator" in model.needs) != (seed is not None):
+    settled = bundle.info["model"].get("seed")
+    if ("generator" in model.needs) != (settled is not None):
         raise ValueError(
             "inference.yaml の model.seed (乱数の種) が、式の定義と合いま"
             "せん。推論パッケージを作り直してください。"
         )
+    seed = settled if seed is None else seed
     size = count if bundle.info["model"]["whole"] else (
         batch_size if seed is None else 1
     )
@@ -885,11 +911,14 @@ def run_formula(
     parts = []
     for start in range(0, count, size):
         batch = [part[start:start + size].to(device) for part in tensors]
-        value = formula_value(model, batch, generator)
-        if value.shape != (len(batch[0]), *expected):
+        rows = min(size, count - start)
+        value = formula_value(model, batch, rows, generator)
+        if value.shape[:1] != (rows,):
+            raise ValueError(joined_text(bundle.spec))
+        if value.shape != (rows, *expected):
             raise ValueError(
                 f"式「{bundle.spec['formula']}」の値の形が {tuple(value.shape)}"
-                f" で、定義に書いた {(len(batch[0]), *expected)} と違います。"
+                f" で、定義に書いた {(rows, *expected)} と違います。"
                 "式の定義を書き出し直してください。"
             )
         if output["form"] == "table" and value.is_complex():
@@ -906,20 +935,34 @@ def mixes_items(bundle: "Bundle", tensors: list) -> bool:
     一緒に渡した件で答えが変わる式かを, 見本で確かめる関数
 
     見本の値が全て同じ大きさにそろっていると, 件どうしの計算が見えないことが
-    ある (全体の最大値で割る式など). 件ごとに大きさを変えた値でも確かめる
+    ある (全体の最大値で割る式など). 件ごとに大きさを変えた値でも確かめる. 入力
+    の無い式では, 引いた乱数の大きさを変える
 
     Parameters
     ----------
     bundle: Bundle
         式の推論パッケージ
     tensors: list
-        定義の順の, 何件かの見本の入力
+        定義の順の, 何件かの見本の入力 (入力の無い式なら空)
 
     Returns
     ----------
     mixed: bool
         変わるなら True (1 件しか無くて確かめられないときも)
     """
+    if is_draws(bundle.spec):
+        with Draws() as drawn:
+            formula_value(
+                bundle.model(), [], CHECKED_ITEMS,
+                make_generator(bundle.info["model"]["seed"])
+            )
+        mixed = any(
+            changes_together(bundle, [], CHECKED_ITEMS, given) for given in (
+                [], spread_draws(drawn.values, CHECKED_ITEMS)
+            )
+        )
+        return mixed
+
     tensors = [tensor[:CHECKED_ITEMS] for tensor in tensors]
     count = len(tensors[0])
     if count < 2:
@@ -930,14 +973,17 @@ def mixes_items(bundle: "Bundle", tensors: list) -> bool:
         if tensor.is_floating_point() or tensor.is_complex() else tensor
         for tensor in tensors
     ]
-    mixed = changes_together(bundle, tensors) or (
-        changes_together(bundle, resized)
+    mixed = changes_together(bundle, tensors, count) or (
+        changes_together(bundle, resized, count)
     )
 
     return mixed
 
 
-def changes_together(bundle: "Bundle", tensors: list) -> bool:
+def changes_together(
+    bundle: "Bundle", tensors: list, count: int,
+    given: Sequence[torch.Tensor] = ()
+) -> bool:
     """
     1 件ずつ計算した答えが, 一度に計算した答えと違うかを返す関数
 
@@ -946,7 +992,11 @@ def changes_together(bundle: "Bundle", tensors: list) -> bool:
     bundle: Bundle
         式の推論パッケージ
     tensors: list
-        定義の順の, 何件かの入力
+        定義の順の, 何件かの入力 (入力の無い式なら空)
+    count: int
+        件数
+    given: Sequence[torch.Tensor] = ()
+        引く順に, 乱数の代わりに使う値
 
     Returns
     ----------
@@ -959,15 +1009,14 @@ def changes_together(bundle: "Bundle", tensors: list) -> bool:
         1 件ごとの値を求める式でない場合
     """
     # 真偽値と整数の答えも, 小数にして比べる
-    def value_of(given: list) -> torch.Tensor:
-        value = formula_value(model, given, generator)
+    def value_of(rows: list, size: int) -> torch.Tensor:
+        value = formula_value(model, rows, size, generator)
         return value if value.is_complex() else value.double()
 
-    model, count = bundle.model(), len(tensors[0])
-    seed = bundle.info["model"].get("seed")
+    model, seed = bundle.model(), bundle.info["model"].get("seed")
     generator = None if seed is None else make_generator(seed)
-    with Draws() as drawn:
-        together = value_of(tensors)
+    with Draws(given) as drawn:
+        together = value_of(tensors, count)
 
     # 1 件ずつの計算でも, 一度に計算したときと同じ乱数を使う (1 つの乱数を
     # 全ての件で使う式では, 件ごとの乱数を取り出せずに違いになる)
@@ -975,14 +1024,18 @@ def changes_together(bundle: "Bundle", tensors: list) -> bool:
     for index in range(count):
         picked = slice(index, index + 1)
         try:
-            with Draws([value[picked] for value in drawn.values]):
-                alone = value_of([tensor[picked] for tensor in tensors])
+            with Draws([value[picked] for value in drawn.values]) as single:
+                alone = value_of([tensor[picked] for tensor in tensors], 1)
         except Exception:
             # 1 件だけでは計算できない
             return True
         if alone.shape != together[picked].shape:
             # 値の先頭の長さが, 渡した件数で変わらない
             raise ValueError(joined_text(bundle.spec))
+        if single.limits != drawn.limits:
+            # randint(件数, 件数) のように, 件数で範囲が変わる整数の乱数. 値を
+            # 替えて比べると違いが見えない
+            return True
         if not torch.isclose(
             alone, together[picked], rtol=0.0, atol=CLOSE * float(size),
             equal_nan=True
@@ -1033,7 +1086,7 @@ def settle_places(bundle: "Bundle") -> dict:
             式の値 (比べられるように, 全て複素数)
         """
         value = formula_value(
-            model, [*{**points, **replaced}.values()],
+            model, [*{**points, **replaced}.values()], CHECKED_POINTS,
             None if seed is None else make_generator(seed)
         )
 
@@ -1107,6 +1160,25 @@ def number_columns(bundle: "Bundle", outputs: np.ndarray) -> dict:
     return columns
 
 
+def whole_note(spec: dict) -> str:
+    """
+    一緒に計算する件で答えが変わることを伝える文を返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+
+    Returns
+    ----------
+    note: str
+        文
+    """
+    note = DRAWN_NOTE if is_draws(spec) else WHOLE_NOTE
+
+    return note
+
+
 def formula_sentences(bundle: "Bundle") -> list[str]:
     """
     結果に添える, 答えの意味と読み方の文を返す関数
@@ -1119,8 +1191,8 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        何を計算したか, 渡す件で答えが変わるか, 乱数の種, 渡したデータと正解の
-        前処理の後の値であること
+        何を計算したか, 渡す件か作る件数で答えが変わるか, 乱数の種, 渡したデー
+        タか学習に使ったデータと正解の前処理の後の値であること
     """
     spec, model = bundle.spec, bundle.info["model"]
     name = formula_name(spec)
@@ -1129,19 +1201,38 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
         if name != spec["formula"] else
         f"求めた値の式は「{spec['formula']}」です。"
     ]
+    drawn = is_draws(spec)
     if model["whole"]:
-        sentences.append(WHOLE_NOTE)
-    if model.get("seed") is not None:
+        sentences.append(whole_note(spec))
+    if drawn:
+        sentences.append(
+            "データは使わず、乱数を引いて新しく作ります。乱数の種が同じなら、"
+            "同じ答えになります。" + (
+                "" if model["whole"] else
+                "作る件数を増やしても、前の件の答えは変わりません。"
+            )
+        )
+    elif model.get("seed") is not None:
         sentences.append(
             f"式の中の乱数の種は {model['seed']} です。同じデータを渡すと、"
             "同じ答えになります。"
         )
+    steps = [step for step in item_steps(bundle.dataset)
+             if step.get("op") in CHANGING_STEPS]
+    if drawn:
+        steps += [step for step in (bundle.dataset.recipe or {}).get(
+            "steps"
+        ) or [] if step["op"] in SCALING_STEPS]
     names = dict.fromkeys(
-        STEP_NAMES.get(step["op"], step["op"])
-        for step in item_steps(bundle.dataset)
-        if step.get("op") in CHANGING_STEPS
+        STEP_NAMES.get(step["op"], step["op"]) for step in steps
     )
-    if names:
+    if names and drawn:
+        sentences.append(
+            "学習に使ったデータの値は、前処理 "
+            f"({'、'.join(names)}) で変えたものです。学習に使ったデータと同じ"
+            "ものを作る式では、答えも前処理の後の値になります。"
+        )
+    elif names:
         sentences.append(
             f"渡したデータの値は、前処理 ({'、'.join(names)}) で変えてから式に"
             "入れています。渡したデータと同じものを求める式では、答えも前処理の"

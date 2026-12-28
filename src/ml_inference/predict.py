@@ -2009,7 +2009,7 @@ def default_batch(bundle: Bundle) -> int:
 
 def run_model(
     bundle: Bundle, tensors: list, batch_size: int, device: str,
-    seed: Optional[int] = None
+    seed: Optional[int] = None, count: Optional[int] = None
 ) -> np.ndarray:
     """
     モデルを推論のモードで決まった件数ずつ動かす関数
@@ -2025,7 +2025,9 @@ def run_model(
     device: str
         使うデバイス
     seed: Optional[int] = None
-        繰り返しの手順の乱数の種 (省略すると推論パッケージの手順の種)
+        繰り返しの手順か式の乱数の種 (省略すると推論パッケージの種)
+    count: Optional[int] = None
+        件数 (入力の無い式だけで要る. ほかは入力の件数)
 
     Returns
     ----------
@@ -2043,9 +2045,11 @@ def run_model(
         outputs = run_steps(bundle, tensors, batch_size, device, seed)
         return outputs
     if bundle.from_formula:
+        count = len(tensors[0]) if tensors else int(count or 0)
         outputs = np.concatenate([
-            plain_output(bundle, part).cpu().numpy()
-            for part in run_formula(bundle, tensors, batch_size, device)
+            plain_output(bundle, part).cpu().numpy() for part in run_formula(
+                bundle, tensors, count, batch_size, device, seed
+            )
         ])
         return outputs
 
@@ -3103,7 +3107,7 @@ def infer_kept(
     device: str
         使うデバイス
     seed: Optional[int] = None
-        繰り返しの手順の乱数の種 (省略すると推論パッケージの手順の種)
+        繰り返しの手順か式の乱数の種 (省略すると推論パッケージの種)
 
     Returns
     ----------
@@ -3118,7 +3122,8 @@ def infer_kept(
         bundle, {k: np.asarray(v)[keep] for k, v in sources.items()},
         int(keep.sum())
     )
-    raw = run_model(bundle, tensors, batch_size, device, seed)
+    raw = run_model(bundle, tensors, batch_size, device, seed,
+                    int(keep.sum()))
     columns = decode(bundle, raw)
 
     # 数でない予測 (入力の無限大など) の行は予測しなかった行に (整数に
@@ -3216,7 +3221,7 @@ def noise_request(bundle: Bundle, source: Any) -> tuple[int, int]:
     count: int
         作る件数
     seed: int
-        乱数の種 (省略すると推論パッケージの手順の種)
+        乱数の種 (省略すると推論パッケージの手順か式の種)
 
     Raises
     ----------
@@ -3242,7 +3247,8 @@ def noise_request(bundle: Bundle, source: Any) -> tuple[int, int]:
         raise ValueError("count (作る件数) は 1 以上の整数にしてください。")
     seed = source.get("seed")
     if seed is None:
-        seed = (bundle.procedure or {})["seed"]
+        seed = (bundle.info["model"] if bundle.from_formula
+                else bundle.procedure or {})["seed"]
     if not is_integer(seed) or not -(2 ** 63) <= int(seed) < 2 ** 64:
         raise ValueError(
             "seed (乱数の種) は整数 (-2^63 以上 2^64 未満) にしてください。"

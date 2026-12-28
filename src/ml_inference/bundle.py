@@ -22,11 +22,12 @@ from ml_inference.arrays import (
 from ml_inference.calibrate import CALIBRATE_METHODS, check_calibrate
 from ml_inference.conclude import check_rules, plain
 from ml_inference.formula_columns import column_values, is_columns
+from ml_inference.formula_draws import is_draws
 from ml_inference.formula_points import COLUMN, is_points, sample_points
 from ml_inference.formulas import (
-    CHECKED_ITEMS, WHOLE_NOTE, check_formula_bundle, check_formula_info,
-    formula_fields, formula_seed, mixes_items, refuse_options, run_weights,
-    settle_places, used_state
+    CHECKED_ITEMS, check_formula_bundle, check_formula_info, formula_fields,
+    formula_seed, mixes_items, refuse_options, run_weights, settle_places,
+    used_state, whole_note
 )
 from ml_inference.items import (
     ITEM_FORMS, PREPARE_KINDS, check_items, check_point_count
@@ -476,11 +477,32 @@ class Bundle:
         Returns
         ----------
         columns: bool
-            モデルの定義が式で, 学習に使ったデータセットが表なら True
+            モデルの定義が式で, 学習に使ったデータセットが表なら True (何も受け
+            取らない式は False)
         """
-        columns = self.from_formula and is_columns(self.dataset.info)
+        columns = self.from_formula and not self.from_draws and (
+            is_columns(self.dataset.info)
+        )
 
         return columns
+
+    @property
+    def from_draws(self) -> bool:
+        """
+        乱数だけから新しい値を作る式の推論パッケージかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        draws: bool
+            モデルの定義が, データも座標も受け取らない式なら True
+        """
+        draws = self.from_formula and is_draws(self.spec)
+
+        return draws
 
     @property
     def from_items(self) -> bool:
@@ -504,7 +526,7 @@ class Bundle:
     @property
     def from_noise(self) -> bool:
         """
-        データセットを持たない雑音だけの推論パッケージかを返す関数
+        データを受け取らない雑音だけの推論パッケージかを返す関数
 
         Parameters
         ----------
@@ -513,8 +535,13 @@ class Bundle:
         Returns
         ----------
         noise: bool
-            dataset が null の推論パッケージ (バージョン 5) なら True
+            dataset が null の推論パッケージ (バージョン 5) か, 乱数だけから
+            作る式の推論パッケージなら True
         """
+        # 式は, 答えの形を決めるためのデータセットを持っていても, 渡すのは件数と種
+        if self.from_draws:
+            return True
+
         # dataset が null で, 既製のモデルの推論パッケージでもランキングの推論パッケージでも群分け
         # の推論パッケージでも異常の度合いの推論パッケージでも効果の推論パッケージでも値段の推論パッケージでも需要の
         # 推論パッケージでも座標の式の推論パッケージでもない推論パッケージ
@@ -3026,7 +3053,9 @@ def make_bundle(
         ML-EDA で書き出したデータセットのディレクトリ (バージョン 1 か, 材料を
         2 つ以上持つバージョン 4 か, バージョン 2 の
         ファイルの組). None は雑音だけの推論パッケージ (データセットを持たず, 件数
-        と種で推論する. バージョン 5. 表の出力はバージョン 7)
+        と種で推論する. バージョン 5. 表の出力はバージョン 7) か, 座標だけか乱数
+        だけから計算する式 (画像などを作る式は, 学習に使ったデータセットを渡す
+        と, 答えを画像として書く)
     weights: Union[str, Path]
         重み (state_dict) のファイルか, ML-Found の実験のディレクトリ
         (final_model.pt を使い, 実験の状態を記録する. 式でつないだモデルでは
@@ -3172,18 +3201,19 @@ def make_bundle(
     if points:
         # 学習にデータを使っていても, この式に渡すのは座標だけ
         dataset = None
-    elif dataset is None and formula:
+    elif dataset is None and formula and not is_draws(spec_dict):
         raise ValueError(
             "式でつないだモデルの推論パッケージには、学習に使ったデータセット"
-            "が必要です。座標だけから計算する式では要りません。"
+            "が必要です。座標だけから計算する式と、データを受け取らない式では"
+            "要りません。"
         )
     if dataset is None:
-        # 雑音だけの推論パッケージと, 座標の式の推論パッケージ (データセットを
-        # 持たず, 説明とレシピが空)
+        # 雑音だけの推論パッケージと, 座標か乱数の式の推論パッケージ (データ
+        # セットを持たず, 説明とレシピが空)
         full: Union[Dataset, ItemDataset] = Dataset(
             path=final, info={}, frames={}, recipe={}
         )
-        if not points:
+        if not formula:
             kinds, inputs = noise_fields(
                 spec_dict, inputs, role, form, output_options, target,
                 procedure, target_scale, items
@@ -3369,12 +3399,13 @@ def make_bundle(
             info["uncertainty"] = None
         if formula:
             # 見本で, 1 件ずつの答えが一度に計算した答えと同じなら小分けに
-            whole = mixes_items(
-                bundle, sample_points(spec_dict, CHECKED_ITEMS) if points
+            samples = [] if bundle.from_draws else (
+                sample_points(spec_dict, CHECKED_ITEMS) if points
                 else sample_tensors(bundle, full)
             )
+            whole = mixes_items(bundle, samples)
             info["model"]["whole"] = whole
-            info["notes"] += [WHOLE_NOTE] if whole else []
+            info["notes"] += [whole_note(spec_dict)] if whole else []
         (writing / "inference.yaml").write_text(
             yaml.safe_dump(info, allow_unicode=True, sort_keys=False),
             encoding="utf-8"
@@ -4067,10 +4098,12 @@ def check_noise_sample(bundle: Bundle) -> None:
 
     # 種は手順の種で数件
     tensors = shape_inputs(bundle, {}, NOISE_SAMPLE_ROWS)
-    sample_inference(bundle, tensors)
+    sample_inference(bundle, tensors, NOISE_SAMPLE_ROWS)
 
 
-def sample_inference(bundle: Bundle, tensors: list) -> None:
+def sample_inference(
+    bundle: Bundle, tensors: list, count: Optional[int] = None
+) -> None:
     """
     見本の入力で推論して読み, 失敗を分かりやすいエラーにする関数
 
@@ -4080,6 +4113,8 @@ def sample_inference(bundle: Bundle, tensors: list) -> None:
         作っている推論パッケージ
     tensors: list
         モデルの入力の順のテンソル
+    count: Optional[int] = None
+        件数 (入力の無い式だけで要る)
 
     Returns
     ----------
@@ -4096,7 +4131,7 @@ def sample_inference(bundle: Bundle, tensors: list) -> None:
     # 形のエラーは分かりやすい文に (つなぎ方のエラーメッセージはそのまま. 長いエラー
     # の文は始めだけ)
     try:
-        outputs = run_model(bundle, tensors, 64, "cpu")
+        outputs = run_model(bundle, tensors, 64, "cpu", count=count)
         decode(bundle, outputs)
     except ValueError:
         raise
