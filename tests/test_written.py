@@ -119,7 +119,13 @@ def test_words_are_told_from_numbers(value: str, word: bool) -> None:
 
 
 @pytest.mark.parametrize("op", list(WEIGHTS))
-def test_codes_are_read_as_learned(tmp_path: Path, op: str) -> None:
+@pytest.mark.parametrize("before", [
+    [], [{"op": "neighbor_rows", "columns": ["shop"], "offsets": [-1]},
+         *dropping("shop_prev1")]
+], ids=["そのまま", "前の行の値を並べてから"])
+def test_codes_are_read_as_learned(
+    tmp_path: Path, op: str, before: list[dict]
+) -> None:
     """
     「本部」の行が無い CSV でも, 学習のときと同じ「01」「02」として予測する
     ことを確かめる関数
@@ -130,12 +136,14 @@ def test_codes_are_read_as_learned(tmp_path: Path, op: str) -> None:
         一時ディレクトリ
     op: str
         店の番号を数にする手順
+    before: list[dict]
+        店の番号を数にする前の, 店の番号の列を読むだけの手順
 
     Returns
     ----------
     None
     """
-    bundle = shop_bundle(tmp_path, op, ["01", "02", "本部"])
+    bundle = shop_bundle(tmp_path, op, ["01", "02", "本部"], before)
     shops = ["01", "02", "", "02", "01"]
     first, second, blank, *others = answers(
         tmp_path, bundle, [*shops, "本部"]

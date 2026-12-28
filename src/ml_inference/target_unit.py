@@ -21,7 +21,7 @@ REBUILT_STEPS = ("condition", "label_encode")
 SAME_UNIT_STEPS = (
     "aggregate_rows", "fill_dates", "drop_columns", "drop_missing",
     "drop_duplicates", "normalize_text", "filter_rows", "cast", "impute",
-    "clip", "one_hot", "datetime_parts", "lag"
+    "clip", "one_hot", "datetime_parts", "lag", "neighbor_rows"
 )
 
 # 予測を元の単位に戻す決まりの番号. 作ったときに測った値 (予測誤差と, 実験の

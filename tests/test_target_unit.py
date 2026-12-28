@@ -673,6 +673,8 @@ def test_unrestorable_steps_told(
         (lead_steps([], ("range", 2), ["clip"]),
          "y_lead1、y_lead2 を外れ値で切り詰めている"),
         (lead_steps(["log"], ("range", 2), []), None),
+        # 前の行の値は別の列に入るので, 目的変数の単位は変わらない
+        ([{"op": "neighbor_rows", "columns": ["y"], "offsets": [-1]}], None),
     ]):
         root = tmp_path / str(number)
         root.mkdir()

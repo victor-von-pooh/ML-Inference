@@ -2188,6 +2188,8 @@ def test_other_formats_become_csv(tmp_path: Path, suffix: str) -> None:
     ({"test": 0.0}, [], "全ての行を学習か検証に使っている"),
     ({}, [{"op": "lag", "columns": ["x"], "lags": [1]},
           {"op": "drop_missing"}], "前後の行の値も使って予測します"),
+    ({}, [{"op": "neighbor_rows", "columns": ["x"], "offsets": [-1]},
+          {"op": "drop_missing"}], "前後の行の値も使って予測します"),
     ({}, [{"op": "aggregate_rows", "by": ["day", "user"],
            "columns": ["x", "y"]}], "前後の行の値も使って予測します"),
 ])
@@ -2218,7 +2220,7 @@ def test_reasons_not_to_set_aside(
         f"{day},{'abcdefghij'[int(number) % 10]},{x},{2 * x}"
         for (number, x), day in zip(signed_rows(), days)
     ])
-    lagged = any(step["op"] == "lag" for step in steps)
+    lagged = any(step["op"] in ("lag", "neighbor_rows") for step in steps)
     bundle = bundle_from(tmp_path, "days", source, {
         "target": "y", "task": "regression", "split": {**SPLIT, **split},
         "steps": [*steps, *dropping("day", "user")]
