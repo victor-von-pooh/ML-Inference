@@ -10,7 +10,9 @@ import torch
 import yaml
 import ml_eda
 from conftest import SUBMISSIONS, add_submission
-from ml_eda import export_capture_clouds, export_image_masks, load_items
+from ml_eda import (
+    export_capture_clouds, export_image_masks, load_items, transform_entry
+)
 from ml_eda.synthetic import write_image_masks, write_shape_captures
 from ml_modelcontrol import build_model
 
@@ -20,7 +22,7 @@ from ml_inference import (
 )
 from ml_inference.items import defined_points, match_channels, restore_size
 from ml_inference.learned import (
-    LEARNED_FILE, learned_files, read_learned, write_item_learned
+    LEARNED_FILE, item_digest, learned_files, read_learned, write_item_learned
 )
 from ml_inference.predict import ItemReader, item_places
 
@@ -687,9 +689,21 @@ def test_resized_mask_bundle(tmp_path: Path) -> None:
     by_dataset = predict(bundle, dataset)
     by_files = predict(bundle, raw["images"])
     assert (by_files["status"] == "ok").all() and len(by_files) == 12
-    # 手順をかけた項目は元のファイルと中身が違うので, 学習に使った件の
-    # 指紋を持たず, learned の列も足さない
-    assert not (tmp_path / "bundle" / "dataset" / "learned.npz").exists()
+    # 学習に使った件の指紋は, 手順の後の画素から取る
+    known = read_learned(tmp_path / "bundle" / "dataset")
+    written = load_items(dataset)
+    for split in ("train", "valid"):
+        part = written.split(split)
+        names = written.items["id"][written.items["split"] == split]
+        assert known[split] == {
+            item_digest(part[index]["image"]) for index in range(len(part))
+        } == {
+            item_digest(transform_entry(
+                written, "image", Path(raw["images"]) / f"{name}.png"
+            )) for name in names
+        }
+
+    # 予測の表は元のファイルの中身で比べるので, learned の列は足さない
     assert "learned" not in by_dataset.columns
     assert "learned" not in by_files.columns
     for a, b, name in zip(by_dataset["output"], by_files["output"],

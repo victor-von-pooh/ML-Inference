@@ -26,6 +26,9 @@ from ml_inference.evaluation import (
     item_times, needed_column, zero_led
 )
 from ml_inference.learned_types import learned_marks
+from ml_inference.mask_pairs import (
+    mask_metrics, mask_value, overlap_counts, read_pairs
+)
 from ml_inference.predict import (
     OK, PREPROCESSED, copied_lines, lead_step, load_source, predict,
     refuse_rebuilt, shaped_source
@@ -44,7 +47,8 @@ from ml_inference.written import (
 
 # 評価で測れる指標. 種類 (クラス, 値, 文) ごとの, 1 件ごとに分子と分母に
 # 分けられるもの (名前は ML-Quest の指標の名前. precision と recall は
-# ML-Quest の一覧に無いので, その他の指標として書く名前)
+# ML-Quest の一覧に無いので, その他の指標として書く名前). 画像の領域の指標は
+# mask_pairs.py
 CLASS_METRICS = ("accuracy", "loss", "precision", "recall")
 VALUE_METRICS = ("mae", "rmse")
 TEXT_METRICS = ("cer",)
@@ -66,7 +70,7 @@ WHOLE_METRICS = {
     "roc_auc": ("loss", *POSITIVE_METRICS),
     "average_precision": POSITIVE_METRICS,
     "precision_at_k": ("precision",), "r2": ("rmse", "mae"),
-    "bleu": ("cer",), "chrf": ("cer",), "iou": (), "miou": (), "map": (),
+    "bleu": ("cer",), "chrf": ("cer",), "miou": ("iou",), "map": (),
     "fid": (), "column_distance": (), "silhouette": (), "qini": (),
 }
 
@@ -161,6 +165,11 @@ def measurable_metrics(bundle: Bundle) -> tuple[str, ...]:
     ValueError
         まだ評価で測れない種類の推論パッケージの場合
     """
+    # 画像の領域
+    if bundle.from_items and bundle.form == "mask":
+        choices = mask_metrics(bundle)
+        return choices
+
     # 1 件に 1 つの正解がある, データセットから作った推論パッケージだけ
     special = (
         bundle.from_rank or bundle.from_search or bundle.from_group
@@ -171,7 +180,7 @@ def measurable_metrics(bundle: Bundle) -> tuple[str, ...]:
     if special or bundle.form not in FORM_METRICS:
         raise ValueError(
             "この種類の推論パッケージは、まだ評価で測れません。測れるのは、"
-            "クラス、値、文を予測する推論パッケージです。"
+            "クラス、値、文、画像の領域を予測する推論パッケージです。"
         )
     choices = FORM_METRICS[bundle.form]
 
@@ -1293,6 +1302,53 @@ def recent_period(
     return period
 
 
+def measure_masks(
+    bundle: Bundle, source: Any, names: list[str], options: Optional[dict],
+    columns: dict, positive: Any, batch_size: int, device: str
+) -> dict:
+    """
+    画像の領域を予測する推論パッケージを, 画像と領域の組で測る関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        領域の推論パッケージ
+    source: Any
+        画像と領域のフォルダの場所
+    names: list[str]
+        指標の名前
+    options: Optional[dict]
+        組の読み込みの設定
+    columns: dict
+        item_keys に渡す, 識別子とまとまりと時刻の列
+    positive: Any
+        IoU を測るクラス
+    batch_size: int
+        1 回に渡す件数
+    device: str
+        使うデバイス
+
+    Returns
+    ----------
+    result: dict
+        measure_bundle の結果
+
+    Raises
+    ----------
+    ValueError
+        クラスを選べない場合と, 画像と領域を組にできない場合
+    """
+    value = mask_value(bundle, positive)
+    pairs = read_pairs(bundle, source, options)
+    keys = item_keys(pairs.rows, **columns)
+    counts, unknown = overlap_counts(
+        bundle, pairs, value, names, batch_size, device
+    )
+    result = {**gathered(pairs.rows, keys, counts), "unknown_values": unknown}
+
+    return result
+
+
 def measure_bundle(
     bundle: Union[str, Path, Bundle],
     source: Union[str, Path, pd.DataFrame, Data, dict],
@@ -1314,28 +1370,40 @@ def measure_bundle(
     bundle: Union[str, Path, Bundle]
         推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict]
-        評価のデータ. infer の source と同じものを渡せる
+        評価のデータ. infer の source と同じものを渡せる. 画像の領域を予測する
+        推論パッケージは, 画像の images と領域の masks を並べて置いたフォルダ
+        (中の images の場所でもよい)
     metrics: Union[str, Sequence[str]]
         指標の名前の並び. 分類は accuracy, loss (cross-entropy),
-        precision, recall, 値は mae, rmse, 文は cer
+        precision, recall, 値は mae, rmse, 文は cer, 画像の領域は iou.
+        iou は, 1 件の分子が重なりの画素数, 分母が和の画素数 (予測にも正解にも
+        無い画像は両方 0). 背景 (値 0) と, 推論パッケージの答えに無い値の
+        画素は数えない. miou は, 背景のほかのクラスが 1 つで iou と同じ値に
+        なるときだけ選べる
     options: Optional[dict] = None
-        評価のデータの読み込みの設定 (推論パッケージの設定に上書きする)
+        評価のデータの読み込みの設定 (推論パッケージの設定に上書きする).
+        画像の領域では masks (領域のフォルダが images の隣に無いときの
+        場所), mask_suffix (領域の名前の終わりに付く文字), groups (画像の
+        拡張子を除いた名前からまとまりへの辞書. group_column に group を選ぶ
+        とき) だけ
     target: Optional[str] = None
         正解の列. 推論パッケージの目的変数の 1 つで, 省くと全ての目的変数.
         書いてある値をそのまま正解にし, 予測のほうを正解の単位や書き方に
         戻して比べる. 数を 2 つに分けて学習した推論パッケージなら, 分けた
-        後の名前を入れておく
+        後の名前を入れておく. 画像の領域では省く (領域のファイルが正解)
     id_column: Union[str, Sequence[str], None] = None
         件の識別子の列 (複数なら値をつなぐ). 省くと評価のデータの中の位置
         (0 から). 時刻の順に並べ替えて読む推論パッケージでも, ファイルに
-        書かれた順で数える
+        書かれた順で数える. 画像の領域では画像の名前の順で, id を選ぶと
+        画像の名前になる
     group_column: Optional[str] = None
         まとまり (同じ人の行など) の列
     time_column: Optional[str] = None
         件の時刻の列
     positive: Any = None
         precision と recall の陽性のクラス. 陽性と予測した件は, 予測した
-        クラスが陽性の件 (結論のしきい値は使わない)
+        クラスが陽性の件 (結論のしきい値は使わない). iou では, 測るクラスの
+        名前か領域の値 (背景のほかのクラスが 1 つなら省ける)
     batch_size: int = 256
         1 回に渡す件数
     device: str = "cpu"
@@ -1378,6 +1446,9 @@ def measure_bundle(
           値で予測した件の数. 推論でも同じ予測が返るので, 外さずに測る. 自分
           の正解と合わずに誤差が大きく見えることがある (無いか, ML-EDA が
           古くて数えられなければキーを入れない)
+        - unknown_values: 画像の領域だけの, 推論パッケージの答えに無い値が
+          正解にある画像の数 (領域の値から画像の数への辞書). その画素は, 学習の
+          段階と同じく数えていない
         - recut: period を渡したときだけの, 違う期間で測ったほかの結果と, 重なる
           期間に切りそろえるための記録. items は, 学習に使った時期の後だが期間
           の始まりより前の件 (groups は空). times は, その日も含めた時刻ごと
@@ -1398,6 +1469,20 @@ def measure_bundle(
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
     names = checked_metrics(metrics, measurable_metrics(bundle), positive)
+    if bundle.from_items:
+        if period is not None:
+            # 期間で測れない理由の文を返す
+            ahead_form(bundle)
+        if target not in (None, bundle.info["items"]["target"]):
+            raise ValueError(
+                f"正解の列 {target} は選べません。画像の領域の正解は、組にした"
+                "領域のファイルから読みます。"
+            )
+        columns = {"id_column": id_column, "group_column": group_column,
+                   "time_column": time_column}
+        result = measure_masks(bundle, source, names, options, columns,
+                               positive, batch_size, device)
+        return result
     refuse_rebuilt(bundle, source, "評価")
     if period is not None and group_column is not None:
         raise ValueError(
