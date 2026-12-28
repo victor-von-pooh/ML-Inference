@@ -21,6 +21,7 @@ from ml_inference.conclude import (
 )
 from ml_inference.decision import decide
 from ml_inference.forecast import forecast as forecast_rows
+from ml_inference.formula_columns import UNCHECKED, unchecked_sentence
 from ml_inference.formula_points import OUTSIDE, outside_sentence
 from ml_inference.formulas import formula_of_bundle
 from ml_inference.future import (
@@ -315,6 +316,9 @@ def infer(
             # 答えは正解と同じものとは限らないので, 正解と比べない
             result[FORMULA_KEY] = formula_of_bundle(bundle)
             result["sentences"].extend(result[FORMULA_KEY]["sentences"])
+            unchecked = unchecked_sentence(prediction.attrs.get(UNCHECKED))
+            if unchecked:
+                result["sentences"].append(unchecked)
             if bundle.from_points:
                 count = int((prediction[OUTSIDE] != "").sum())
                 result["summary"][OUTSIDE] = count
