@@ -483,6 +483,39 @@ def item_places(
     return places, counted
 
 
+def place_file(source: Path, place: Path) -> None:
+    """
+    元のファイルと同じ中身を, まだ無い場所に置く関数
+
+    Parameters
+    ----------
+    source: Path
+        元のファイル (変えない). リンクなら, 指す先の中身を置く
+    place: Path
+        置く場所 (途中のフォルダは作る)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    NotSetAside
+        既に同じ名前のファイルがある場合
+    OSError
+        書けない場合
+    """
+    place.parent.mkdir(parents=True, exist_ok=True)
+    if os.path.lexists(place):
+        raise NotSetAside(SAME_NAMES)
+    source = source.resolve()
+    try:
+        os.link(source, place)
+    except OSError:
+        # 別のディスクや, ハードリンクの無いファイルシステム
+        shutil.copyfile(source, place)
+
+
 def place_files(
     folder: ReadFolder, target: Path, picked: np.ndarray
 ) -> None:
@@ -511,23 +544,18 @@ def place_files(
     """
     target.mkdir()
     for index in picked:
-        path = folder.paths[index]
-        place = target / path
-        place.parent.mkdir(parents=True, exist_ok=True)
-        if os.path.lexists(place):
-            raise NotSetAside(SAME_NAMES)
+        source = folder.root / folder.paths[index]
+        place = target / folder.paths[index]
 
         # 外を指すリンクは, 中身を置くと読める件に変わるので, リンクのまま
         # 置く. 中を指すリンクは, 指す先が別の側に入りうるので中身を置く
-        source = (folder.root / path).resolve()
-        if is_unread_link(folder, index):
-            place.symlink_to(source)
+        if not is_unread_link(folder, index):
+            place_file(source, place)
             continue
-        try:
-            os.link(source, place)
-        except OSError:
-            # 別のディスクや, ハードリンクの無いファイルシステム
-            shutil.copyfile(source, place)
+        place.parent.mkdir(parents=True, exist_ok=True)
+        if os.path.lexists(place):
+            raise NotSetAside(SAME_NAMES)
+        place.symlink_to(source.resolve())
 
 
 def place_key(value: Any) -> str:

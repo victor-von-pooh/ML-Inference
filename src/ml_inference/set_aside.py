@@ -5,7 +5,8 @@
 学習に使ってしまい, 2 つのモデルを同じ行で比べられなくなる. 前のモデルが
 学習にも検証にも使わなかった行を評価に取っておき, 残りの行だけを次の問題に
 渡せるように, 表は 2 つの CSV に, 画像か音声のフォルダは 2 つのフォルダに
-分ける (フォルダの読み書きは folder_sides.py)
+分ける (フォルダの読み書きは folder_sides.py, 画像と領域の組のフォルダは
+pair_sides.py)
 """
 import csv
 import os
@@ -36,6 +37,7 @@ from ml_inference.learned_types import is_narrow, learned_marks, shortest
 from ml_inference.measure import (
     file_places, measurable_metrics, timed_source
 )
+from ml_inference.pair_sides import pair_roots, write_pairs
 from ml_inference.predict import TABLE_KINDS, load_source, read_inputs
 from ml_inference.row_links import (
     deduplicated_codes, key_codes, loose_codes, loose_key
@@ -321,6 +323,8 @@ def check_bundle(bundle: Bundle, path: Path) -> None:
         measurable_metrics(bundle)
     except ValueError as error:
         raise NotSetAside(str(error)) from error
+    if bundle.from_items:
+        return
     if path.is_dir():
         check_folder(bundle)
         return
@@ -952,19 +956,24 @@ def set_aside_rows(
 
     次の問題のモデルを残りの行だけで学習すれば, 前のモデルと次のモデルを,
     どちらも学習に使っていない同じ行で比べられる. 画像か音声のフォルダなら,
-    1 件ごとのファイルを 2 つのフォルダに分ける
+    1 件ごとのファイルを 2 つのフォルダに分ける. 画像の領域を予測する推論
+    パッケージなら, 画像と正解の領域を組のまま分ける
 
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
         前の問題の推論パッケージかそのディレクトリ
     path: Union[str, Path]
-        問題の元のデータ (表のファイルか, 画像か音声のフォルダ)
+        問題の元のデータ (表のファイルか, 画像か音声のフォルダ). 画像の
+        領域では, 画像の images と領域の masks を並べて置いたフォルダ (中の
+        images の場所でもよい)
     directory: Union[str, Path]
         2 つの CSV かフォルダを書くディレクトリ (新しく作る). 名前は, 元の
         データの名前の後ろに _evaluation と _rest を付けたもの
     options: Optional[dict] = None
-        問題のデータの読み込みの設定 (推論パッケージの設定に上書きする)
+        問題のデータの読み込みの設定 (推論パッケージの設定に上書きする).
+        画像の領域では masks, mask_suffix, groups (measure_bundle と同じ).
+        まとまりごとに分けて学習した推論パッケージでは groups が要る
 
     Returns
     ----------
@@ -1006,6 +1015,13 @@ def set_aside_rows(
         ファイルは, 学習に使っていない件とみなす. 学習に使ったファイルが
         1 つでも見つからなければ取り分けない
 
+        画像と領域の組は, どちらの側も images と masks を並べたフォルダに
+        なる. 領域のファイルの名前は画像にそろえる (a_mask.png は a.png に
+        なる) ので, masks と mask_suffix を渡さずに読める. 領域の無い画像は
+        残りに入れ, 画像の無い領域と, フォルダの外を指すリンクはどちらにも
+        入れずに excluded に数える. options には, まとまりを渡されたときだけ,
+        その側にある画像の groups が入る
+
     Raises
     ----------
     FileExistsError
@@ -1013,7 +1029,8 @@ def set_aside_rows(
     ValueError
         データが無いか読めない場合, 推論パッケージの使う列が無い場合, 重複を
         除く手順があり, ML-EDA が古くて別の行の値で予測する場合, 元のデータ
-        のフォルダの中に書こうとした場合
+        のフォルダの中に書こうとした場合, 画像と領域を組にできないか, 大きさ
+        が違うなどで画素が合わない場合
     OSError
         書けない場合
     """
@@ -1025,7 +1042,7 @@ def set_aside_rows(
     final = Path(directory).expanduser().resolve()
     if final.exists():
         raise FileExistsError(f"{final} は既にあります。")
-    folder = path.is_dir()
+    folder = path.is_dir() or bundle.from_items
     if folder:
         # 「.」や「..」で終わる場所でも, フォルダの名前を付けられるように
         path = Path(os.path.abspath(path))
@@ -1038,17 +1055,22 @@ def set_aside_rows(
                     "unit": "件" if folder else "行", "reason": None}
     try:
         check_bundle(bundle, path)
-        if folder and final.is_relative_to(path.resolve()):
+        recorded = bundle.dataset.info.get("source") or {}
+        merged = plain_options({
+            **(recorded.get("options") or {}), **(options or {})
+        })
+        roots = [path] if folder else []
+        if bundle.from_items:
+            roots = pair_roots(path, merged)[1]
+        if any(final.is_relative_to(root.resolve()) for root in roots):
             raise ValueError(
                 "元のデータのフォルダの中には書き出せません。別の場所を選んで"
                 "ください。"
             )
         writing.mkdir(parents=True)
-        recorded = bundle.dataset.info.get("source") or {}
-        merged = plain_options({
-            **(recorded.get("options") or {}), **(options or {})
-        })
-        write = write_folders if folder else write_sides
+        write = write_pairs if bundle.from_items else (
+            write_folders if folder else write_sides
+        )
         sides, excluded = write(bundle, path, writing, merged)
         writing.rename(final)
     except NotSetAside as error:

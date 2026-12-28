@@ -277,6 +277,36 @@ def original_inputs(info: dict) -> Optional[list[str]]:
     return names
 
 
+def stepped_image(info: dict) -> Optional[str]:
+    """
+    バージョン 3 のデータセットで, 大きさをそろえるなどの手順をかけた後の画素で
+    比べる入力の項目を返す関数
+
+    書き出した画像は元のファイルと中身が違うので, 元のファイルの指紋では
+    学習に使った件を見分けられない
+
+    Parameters
+    ----------
+    info: dict
+        データセットの説明 (dataset.yaml の中身)
+
+    Returns
+    ----------
+    name: Optional[str]
+        入力の項目の名前 (入力が手順をかけた画像 1 つでなければ None)
+    """
+    inputs = [
+        (name, spec) for name, spec in (info.get("entries") or {}).items()
+        if isinstance(spec, dict) and spec.get("role") == "input"
+    ]
+    if len(inputs) != 1:
+        return None
+    name, spec = inputs[0]
+    stepped = spec.get("kind") == "image" and bool(spec.get("steps"))
+
+    return name if stepped else None
+
+
 def file_digest(path: Path) -> bytes:
     """
     1 つの入力の場所 (ファイルかディレクトリ) の元の中身の指紋を返す関数
@@ -347,8 +377,11 @@ def files_digest(paths: list[Path]) -> bytes:
 
 def write_item_learned(dataset: ItemDataset, directory: Path) -> bool:
     """
-    バージョン 2 のデータセットの学習用と検証用の件の指紋 (入力の元の
-    ファイルの中身) をファイルに書く関数
+    バージョン 2 と 3 のデータセットの学習用と検証用の件の指紋をファイルに書く
+    関数
+
+    指紋は入力の元のファイルの中身から取る. 1 件ごとの前処理の手順をかけて
+    書き出した画像は, 手順の後の画素から取る (stepped_image)
 
     Parameters
     ----------
@@ -360,13 +393,15 @@ def write_item_learned(dataset: ItemDataset, directory: Path) -> bool:
     Returns
     ----------
     written: bool
-        書いたか (元のファイルで比べられない項目があるか, 指紋を取れる
-        学習用と検証用の件が無ければ書かない)
+        書いたか (元のファイルでも手順の後の画素でも比べられない項目がある
+        か, 指紋を取れる学習用と検証用の件が無ければ書かない)
     """
     # 場所は ML-EDA の読み方で求める (データセットの外を指す場所を読まない)
     names = original_inputs(dataset.info)
-    if names is None:
+    stepped = stepped_image(dataset.info)
+    if names is None and stepped is None:
         return False
+    names = names or [stepped]
     entries = {name: dataset.entries[name] for name in names}
     arrays = {}
     for split in LEARNED_SPLITS:
@@ -375,7 +410,7 @@ def write_item_learned(dataset: ItemDataset, directory: Path) -> bool:
             continue
         part = ItemSplit(
             root=dataset.path, entries=entries,
-            rows=rows.reset_index(drop=True), read=False,
+            rows=rows.reset_index(drop=True), read=stepped is not None,
             follow_links=dataset.follow_links
         )
         digests = set()
@@ -386,6 +421,7 @@ def write_item_learned(dataset: ItemDataset, directory: Path) -> bool:
                 item = part[index]
                 digests.add(
                     files_digest([Path(item[name]) for name in names])
+                    if stepped is None else item_digest(item[stepped])
                 )
             except (OSError, ValueError):
                 continue
