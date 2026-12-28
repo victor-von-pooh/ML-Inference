@@ -83,40 +83,48 @@ def column_inputs(spec: dict, dataset: Dataset) -> dict:
     Returns
     ----------
     inputs: dict
-        入力の名前から, source (column) と columns (列の名前 1 つの並び)
+        入力の名前から, source (column) と columns (列の名前の並び. 前後の何行
+        かの値を並べた入力では, 行の順に何本も)
 
     Raises
     ----------
     ValueError
-        正解の列を使う式の場合, データセットに無い列を使う場合, 1 件に 1 つの数
-        でない入力がある場合
+        正解の列を使う式の場合, データセットに無い列を使う場合, 1 件の数と列の数
+        が合わない入力がある場合
     """
     text = f"式「{spec['formula']}」"
-    sources = {name: str(item.get("source") or "")
+    sources = {name: [*map(str, listed(item.get("source")))]
                for name, item in spec["inputs"].items()}
-    truths = [name for name in sources.values() if name in dataset.targets]
+    truths = [*dict.fromkeys(name for columns in sources.values()
+                             for name in columns if name in dataset.targets)]
     if truths:
         raise ValueError(
             f"{text}は、正解の列 ({'、'.join(truths)}) も使って計算します。新し"
             "いデータには正解が無いので、推論パッケージを作れません。"
         )
-    unknown = [f"{name} ({source or '列の名前が無い'})"
-               for name, source in sources.items()
-               if source not in dataset.features]
+    unknown = [
+        f"{name} ({'、'.join(lacks) or '列の名前が無い'})"
+        for name, columns in sources.items()
+        for lacks in [[one for one in columns if one not in dataset.features]]
+        if lacks or not columns
+    ]
     if unknown:
         raise ValueError(
             f"{text}の入力 {'、'.join(unknown)} の列が、データセットにありませ"
             "ん。学習に使ったデータセットを選んでください。"
         )
-    wide = [name for name, item in spec["inputs"].items()
-            if prod(item["shape"][1:]) != 1]
-    if wide:
+    uneven = [
+        f"{name} (1 行に {prod(item['shape'][1:])} つの数、列は "
+        f"{len(sources[name])} 本)" for name, item in spec["inputs"].items()
+        if prod(item["shape"][1:]) != len(sources[name])
+    ]
+    if uneven:
         raise ValueError(
-            f"{text}の入力 {'、'.join(wide)} は、1 行に 2 つ以上の数を受け取り"
-            "ます。表の列は 1 行に 1 つの数なので、推論パッケージを作れません。"
+            f"{text}の入力 {'、'.join(uneven)} は、受け取る数と表の列の数が合い"
+            "ません。推論パッケージを作れません。"
         )
-    inputs = {name: {"source": COLUMN, "columns": [source]}
-              for name, source in sources.items()}
+    inputs = {name: {"source": COLUMN, "columns": columns}
+              for name, columns in sources.items()}
 
     return inputs
 
@@ -488,10 +496,12 @@ def column_values(
         if names else reason for names, reason in zip(empty, reasons)
     ]
     values = {
-        name: numbers[bundle.info["inputs"][name]["columns"][0]].reshape(
-            len(frame), *item["shape"][1:]
-        ).astype(item.get("dtype", "float32"))
-        for name, item in bundle.spec["inputs"].items()
+        name: np.stack([
+            numbers[column]
+            for column in bundle.info["inputs"][name]["columns"]
+        ], axis=1).reshape(len(frame), *item["shape"][1:]).astype(
+            item.get("dtype", "float32")
+        ) for name, item in bundle.spec["inputs"].items()
     }
 
     return values, reasons

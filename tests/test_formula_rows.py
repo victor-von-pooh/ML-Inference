@@ -14,18 +14,15 @@ from test_formula_columns import direct
 from test_formula_points import HEAT
 from test_formulas import formula_spec, save_formula
 
-from ml_inference import infer, make_bundle, predict
+from ml_inference import infer, load_bundle, make_bundle, predict
 
-# 今の位置と速さから力を決める式の入力
-NOW = {
-    "x": {"shape": [2, 1], "dtype": "float32", "source": "位置"},
-    "t": {"shape": [2, 1], "dtype": "float32", "source": "速さ"},
-}
+# 今の位置と速さから力を決める式の, 入力ごとの列
+NOW = {"x": "位置", "t": "速さ"}
 
 
 def drive_bundle(
     root: Path, offsets: list, sources: Optional[dict] = None,
-    split: str = "回"
+    split: str = "回", formula: str = "u(x, t)", width: int = 1
 ) -> tuple[Path, torch.nn.Module]:
     """
     台車の動きの記録から学習した式の推論パッケージを作る関数
@@ -37,9 +34,13 @@ def drive_bundle(
     offsets: list
         位置と速さを並べる, 前後の行のずれ
     sources: Optional[dict] = None
-        入力の名前から, 使う列 (省くと今の位置と速さ)
+        入力の名前から, 使う列か, 何行かの値の列の並び (省くと今の位置と速さ)
     split: str = "回"
         行のつながりを見分ける列 (回か時刻)
+    formula: str = "u(x, t)"
+        式
+    width: int = 1
+        1 行の答えの数
 
     Returns
     ----------
@@ -69,9 +70,11 @@ def drive_bundle(
         "split": {"method": "random", "valid": 0.25, "seed": 0},
     }
     export_dataset(load_data(root / "drives.csv"), recipe, root / "dataset")
-    spec = formula_spec("u(x, t)", [2, 1], {
-        name: {**item, "source": (sources or {}).get(name, item["source"])}
-        for name, item in NOW.items()
+    spec = formula_spec(formula, [2, width], {
+        name: {
+            "shape": [2, len(source) if isinstance(source, list) else 1],
+            "dtype": "float32", "source": source
+        } for name, source in {**NOW, **(sources or {})}.items()
     }, HEAT)
     model = save_formula(root, spec)
     make_bundle(root / "bundle", spec, root / "dataset", root / "w.pt")
@@ -180,6 +183,69 @@ def test_rows_on_both_sides(tmp_path: Path) -> None:
     assert "この行の前の 1 行と、後の 2 行も一緒に" in rows["reason"][0]
 
 
+def test_past_rows_to_actions(tmp_path: Path) -> None:
+    """
+    直前の何行かの値を 1 つの入力に並べ, 先の何回分かの行動をまとめて求められる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 並びの順を取り違えると違う値になる式
+    bundle, model = drive_bundle(
+        tmp_path, [-2, -1, 1], {"x": ["位置_prev2", "位置_prev1", "位置"]},
+        formula="u(x[:, :1] - 2 * x[:, 2:], t) * (x + 1)", width=3
+    )
+    fresh = pd.DataFrame({"回": ["a"] * 4, "位置": [0.1, 0.2, 0.4, 0.8],
+                          "速さ": [0.5, 0.6, 0.7, 0.9]})
+    rows = predict(bundle, fresh)
+    assert [*rows["status"]] == [*["skipped"] * 2, *["ok"] * 2]
+    assert "この行の前の 2 行も一緒に" in rows["reason"][0]
+    for row, past in ((2, [0.1, 0.2, 0.4]), (3, [0.2, 0.4, 0.8])):
+        past = torch.tensor([past])
+        with torch.no_grad():
+            wanted = model(past, torch.tensor([[fresh["速さ"][row]]],
+                                              dtype=torch.float32))
+        got = rows.loc[row, [f"求めた値 {n}" for n in (1, 2, 3)]]
+        assert np.allclose(got.to_numpy(float), wanted[0], atol=1e-6)
+
+
+def test_columns_fit_input(tmp_path: Path) -> None:
+    """
+    入力が受け取る数と列の数が合わない定義と, 並びの中に無い列がある定義を断る
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    bundle, _ = drive_bundle(tmp_path, [-1], {"x": ["位置_prev1", "位置"]},
+                             formula="u(mean(x, dim=1, keepdim=True), t)")
+    spec = load_bundle(bundle).spec
+    for source, message in (
+        (["位置"], "入力 x (1 行に 2 つの数、列は 1 本) は"),
+        (["位置_prev9", "位置"], "入力 x (位置_prev9) の列が"),
+        (None, "入力 x (列の名前が無い) の列が")
+    ):
+        inputs = {**spec["inputs"], "x": {**spec["inputs"]["x"],
+                                          "source": source}}
+        with pytest.raises(ValueError) as caught:
+            make_bundle(tmp_path / "other", {**spec, "inputs": inputs},
+                        tmp_path / "dataset", tmp_path / "w.pt")
+        assert message in str(caught.value)
+
+
 # 前の行から作る列の手順, 使う列の名前, 3 行目に入る値
 MADE_FROM_BEFORE = {
     "one_hot": ([
@@ -253,7 +319,8 @@ def before_bundle(root: Path, case: str) -> tuple[Path, torch.nn.Module]:
     }
     export_dataset(load_data(root / "drives.csv"), recipe, root / "dataset")
     spec = formula_spec("u(x, t)", [2, 1], {
-        "x": {**NOW["x"], "source": "速さ"}, "t": {**NOW["t"], "source": source}
+        name: {"shape": [2, 1], "dtype": "float32", "source": column}
+        for name, column in {"x": "速さ", "t": source}.items()
     }, HEAT)
     model = save_formula(root, spec)
     make_bundle(root / "bundle", spec, root / "dataset", root / "w.pt")
