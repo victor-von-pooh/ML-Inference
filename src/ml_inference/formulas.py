@@ -6,6 +6,8 @@
 同じ道を使い, ここには, 式の定義から入力と答えの形を決める部分と, 式を計算する
 部分だけを置く
 """
+import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Optional, Sequence
 
 import numpy as np
@@ -15,10 +17,15 @@ from torch.overrides import TorchFunctionMode
 
 from ml_inference.arrays import COMPLEX_DTYPE, item_shape
 from ml_inference.procedures import make_generator
+from ml_inference.sentences import inner
 from ml_inference.target_unit import SAME_UNIT_STEPS, target_steps
 
 if TYPE_CHECKING:
     from ml_inference.bundle import Bundle
+
+# ML-Found の実験の中の, 使う値の定義と重みのディレクトリ, 一覧のファイルと, その
+# 形のバージョン
+FORMULA_DIR, INDEX_FILE, INDEX_VERSION = "formulas", "index.json", 1
 
 # 式の推論パッケージの答えの形
 FORMULA_FORMS = ("image", "vector", "array", "audio", "point_cloud")
@@ -59,6 +66,114 @@ WHOLE_NOTE = (
     "この式は、一緒に渡した件どうしで計算します。渡す件を変えると、同じ件でも"
     "答えが変わります。"
 )
+
+
+def read_index(file: Path, version: int) -> dict:
+    """
+    式で求める値の一覧のファイルを読む関数
+
+    Parameters
+    ----------
+    file: Path
+        一覧の JSON のファイル
+    version: int
+        読めるバージョン
+
+    Returns
+    ----------
+    index: dict
+        formulas に値ごとの name と formula を持つ一覧
+
+    Raises
+    ----------
+    ValueError
+        読めない場合と, 知らないバージョンの場合
+    """
+    try:
+        index = json.loads(file.read_text("utf-8"))
+        known = index["format_version"]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ValueError(
+            f"式で求める値の一覧 {file} を読めません "
+            f"({type(error).__name__}: {inner(error)})。"
+        ) from error
+    if known != version:
+        raise ValueError(
+            f"式で求める値の一覧 {file} のバージョン {known} は読めません "
+            f"(読めるのは {version})。ML-Inference を新しくしてください。"
+        )
+    rows = index.get("formulas")
+    if not isinstance(rows, list) or not all(
+        isinstance(row, dict) and isinstance(row.get("name"), str)
+        and isinstance(row.get("formula"), str) for row in rows
+    ):
+        raise ValueError(
+            f"式で求める値の一覧 {file} の formulas が、name と formula を"
+            "持つ値の並びではありません。"
+        )
+
+    return index
+
+
+def run_index(run: Path) -> dict:
+    """
+    実験に残した, 学習の後に使う値の一覧を読む関数
+
+    Parameters
+    ----------
+    run: Path
+        ML-Found の実験のディレクトリ
+
+    Returns
+    ----------
+    index: dict
+        weights (重みのファイルの名前か None) と formulas (値ごとの name,
+        formula, spec, reason)
+
+    Raises
+    ----------
+    ValueError
+        一覧の無い実験の場合, 読めない場合, ファイルの名前がディレクトリの外を
+        指す場合
+    """
+    file = run / FORMULA_DIR / INDEX_FILE
+    if not file.is_file():
+        raise ValueError(
+            f"実験 {run} に、式で求める値の一覧 ({FORMULA_DIR}/{INDEX_FILE}) "
+            "がありません。書いた式で学習し、学習の後に使う値を決めた実験を"
+            "選んでください。"
+        )
+    index = read_index(file, INDEX_VERSION)
+    for name in (index.get("weights"),
+                 *(row.get("spec") for row in index["formulas"])):
+        if name is not None and Path(str(name)).name != name:
+            raise ValueError(
+                f"式で求める値の一覧 {file} の {name} が、同じディレクトリの"
+                "ファイルの名前ではありません。"
+            )
+
+    return index
+
+
+def run_weights(run: Path) -> Optional[Path]:
+    """
+    実験に残した, 式で使う重みのファイルを返す関数
+
+    Parameters
+    ----------
+    run: Path
+        ML-Found の実験のディレクトリ
+
+    Returns
+    ----------
+    weights: Optional[Path]
+        重みのファイル (測った値から見つけた式のように, 重みの要る式が無い
+        実験なら None)
+    """
+    name = run_index(run).get("weights")
+    weights = None if name is None else run / FORMULA_DIR / name
+
+    return weights
 
 
 def refuse_options(options: Mapping[str, Any]) -> None:

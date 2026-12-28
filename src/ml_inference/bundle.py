@@ -23,7 +23,7 @@ from ml_inference.calibrate import CALIBRATE_METHODS, check_calibrate
 from ml_inference.conclude import check_rules, plain
 from ml_inference.formulas import (
     WHOLE_NOTE, check_formula_bundle, check_formula_info, formula_fields,
-    formula_seed, mixes_items, refuse_options, used_state
+    formula_seed, mixes_items, refuse_options, run_weights, used_state
 )
 from ml_inference.items import (
     ITEM_FORMS, PREPARE_KINDS, check_items, check_point_count
@@ -236,9 +236,6 @@ NOISE_SAMPLE_ROWS = 2
 
 # 雑音だけの推論パッケージの入力の出どころ
 NOISE_SOURCES = ("state", "time")
-
-# ML-Found の実験のディレクトリの中の, 式で使う重みのファイル
-FORMULA_WEIGHTS = "formulas/weights.pt"
 
 # 読める ML-Found の run.json のバージョン
 RUN_FORMAT_VERSION = 1
@@ -2976,7 +2973,7 @@ def make_bundle(
     weights: Union[str, Path]
         重み (state_dict) のファイルか, ML-Found の実験のディレクトリ
         (final_model.pt を使い, 実験の状態を記録する. 式でつないだモデルでは
-        formulas/weights.pt を使う)
+        formulas/ の重みを使う)
     inputs: Optional[dict] = None
         モデルの入力ごとの source と prepend (入力が 1 つなら省略可).
         source は features, items, state, time のどれかで, state と time
@@ -3103,12 +3100,12 @@ def make_bundle(
         )
 
     # 重みの場所と, 実験のディレクトリなら記録する状態
-    source = Path(weights).expanduser().resolve()
+    source: Optional[Path] = Path(weights).expanduser().resolve()
     run = None
     if source.is_dir():
         run = run_summary(source)
-        source = source / (FORMULA_WEIGHTS if formula else "final_model.pt")
-    if not source.is_file():
+        source = run_weights(source) if formula else source / "final_model.pt"
+    if source is not None and not source.is_file():
         raise ValueError(f"重み {source} がありません。")
     check_units(spec_dict)
     item_info = None
@@ -3208,6 +3205,8 @@ def make_bundle(
         elif data_dir is not None and isinstance(full, ItemDataset):
             # バージョン 2 のデータセットは, 入力の元のファイルの中身で比べる
             write_item_learned(full, writing / "dataset")
+        # 重みの要らない式は, 写さないときも空の重みを置く
+        copy_weights = copy_weights or source is None
         if copy_weights and kept is not None:
             torch.save(kept, writing / "final_model.pt")
         elif copy_weights:
@@ -3320,7 +3319,8 @@ def make_bundle(
 
 
 def plan_weights(
-    spec: dict, source: Path, pretrained: Optional[dict], copy_weights: bool
+    spec: dict, source: Optional[Path], pretrained: Optional[dict],
+    copy_weights: bool
 ) -> tuple[dict, list, Optional[dict], list[str], list]:
     """
     学習済みの重みを読むノードの置き方と, 推論パッケージに写す重みを決める関数
@@ -3329,8 +3329,8 @@ def plan_weights(
     ----------
     spec: dict
         モデルの定義
-    source: Path
-        重みのファイル
+    source: Optional[Path]
+        重みのファイル (重みの要らない式なら None)
     pretrained: Optional[dict]
         ノードの名前ごとの重みのライセンスの情報 (省略すると
         pretrained_info で読む)
@@ -3351,7 +3351,9 @@ def plan_weights(
     kept = None
     if infos or is_formula(spec):
         spec = pin_spec(spec, infos)
-        state = torch.load(source, map_location="cpu", weights_only=True)
+        state = {} if source is None else torch.load(
+            source, map_location="cpu", weights_only=True
+        )
         fresh = build_model(spec, seed=0, load_weights=False).state_dict()
         if is_formula(spec):
             state = used_state(state, fresh)
