@@ -29,7 +29,7 @@ TIME_SPLITS = ("time", "group_time")
 GROUP_SPLITS = ("group", "stratified_group")
 
 # 他の行の値を使う前処理の手順. 行を抜き出すと, 前の行が別の行になる
-ROW_ORDER_OPS = ("lag", "lead", *SHAPE_OPS)
+ROW_ORDER_OPS = ("lag", "lead", "neighbor_rows", *SHAPE_OPS)
 
 # 取り分けた 2 つの側 (結果の辞書の鍵と, ファイルやフォルダの名前の終わり)
 SIDES = ("evaluation", "rest")

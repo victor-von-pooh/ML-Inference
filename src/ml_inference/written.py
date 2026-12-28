@@ -27,7 +27,8 @@ CATEGORY_OPS = ("one_hot", "label_encode")
 # の種類が分からない
 KEEPING_OPS = (
     "drop_columns", "drop_missing", "drop_duplicates", "filter_rows",
-    "impute", "normalize_text", "datetime_parts", "lag", "lead"
+    "impute", "normalize_text", "datetime_parts", "lag", "lead",
+    "neighbor_rows"
 )
 
 
