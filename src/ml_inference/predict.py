@@ -17,6 +17,7 @@ from ml_eda import (
 
 from ml_inference.actions import action_plan
 from ml_inference.anomaly import anomaly_of_bundle, predict_anomaly
+from ml_inference.array_sets import set_advice
 from ml_inference.arrayinput import read_arrays, same_axes, shape_advice
 from ml_inference.arrays import (
     COMPLEX_DTYPE, complex_sides, is_complex, item_shape, original_axes,
@@ -489,7 +490,9 @@ def load_source(
             "ください。"
         )
     if kind == "array":
-        data = read_arrays(path, bundle.dataset.info, options or {})
+        data = read_arrays(path, bundle.dataset.info, options or {}, [
+            item["column"] for item in bundle.added_materials.values()
+        ])
         return data
     merged = {**(recorded.get("options") or {}), **(options or {})}
 
@@ -1698,6 +1701,10 @@ def material_of(
     if column not in data.frame.columns:
         raise ValueError(
             pair_advice(bundle, column) or
+            bundle.kind == "array" and set_advice(
+                bundle.dataset.info, data.source,
+                [item["column"] for item in bundle.added_materials.values()]
+            ) or
             f"このモデルは「{column}」の列も使います。データに「{column}」の列を"
             f"足してください。{goal_words(bundle, column)}"
         )
