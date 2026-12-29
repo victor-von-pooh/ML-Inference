@@ -25,16 +25,18 @@ from ml_inference.arrays import (
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
 from ml_inference.formula_beside import (
-    alone_options, column_key, given_columns, needed_materials, read_columns,
-    reads_other_pairs, require_columns, table_place, used_learned
+    alone_options, column_key, given_columns, near_failed, near_sources,
+    needed_materials, read_columns, reads_other_pairs, require_columns,
+    table_place, used_learned
 )
 from ml_inference.formula_columns import (
-    UNCHECKED, column_values, is_filed, neighbor_reasons, used_only,
-    without_blanks
+    UNCHECKED, column_values, is_filed, near_numbers, neighbor_reasons,
+    numbered_rows, used_only, without_blanks
 )
 from ml_inference.formula_files import (
     MIXED_NOTES, TakenFile, taken_files
 )
+from ml_inference.formula_rows import ROWS, NearRows, near_reasons
 from ml_inference.formula_numbers import number_reasons
 from ml_inference.formula_points import COLUMN, read_points, with_outside
 from ml_inference.formula_sounds import (
@@ -1192,7 +1194,7 @@ def features_of(
 
 def formula_values(
     bundle: Bundle, data: Data
-) -> tuple[dict[str, np.ndarray], list[str]]:
+) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray], list[str]]:
     """
     表に前処理をかけ, 式が使う列の値と行ごとの問題を返す関数
 
@@ -1207,6 +1209,8 @@ def formula_values(
     ----------
     values: dict[str, np.ndarray]
         式の入力の名前から, 入力の形と型の値
+    numbers: dict[str, np.ndarray]
+        写真などの前後の行の値を並べる入力の名前から, 並べる行の番号
     reasons: list[str]
         行ごとの計算できない理由 (計算できる行は空の文字)
     """
@@ -1214,8 +1218,10 @@ def formula_values(
     if data.source.get(PREPROCESSED) is True:
         check_preprocessed(bundle, data)
         values, reasons = column_values(bundle, data.frame)
-        return values, number_reasons(bundle, values, reasons)
-    data = replace(data, frame=without_blanks(bundle, data.frame))
+        return values, {}, number_reasons(bundle, values, reasons)
+    data = replace(data, frame=without_blanks(
+        bundle, numbered_rows(bundle, data.frame)
+    ))
     part, _ = used_only(bundle, data.frame)
     frame, failed = transformed(part, data)
     values, reasons = column_values(part, frame)
@@ -1225,8 +1231,9 @@ def formula_values(
     )
     reasons = neighbor_reasons(part.dataset, data.frame,
                                bool(data.source.get(SHAPED)), reasons)
+    reasons = number_reasons(bundle, values, reasons)
 
-    return values, number_reasons(bundle, values, reasons)
+    return values, near_numbers(bundle, frame), reasons
 
 
 def transformed(
@@ -1737,14 +1744,18 @@ def shape_inputs(
             key = column_key(name) if bundle.from_columns else name
             tensors.append(torch.from_numpy(np.array(sources[key])))
             continue
-        if (item.get("material") or item["source"]) not in sources:
+        # 前後の行の値を並べる入力は, 入力ごとの配列
+        place = column_key(name) if item.get(ROWS) else (
+            item.get("material") or item["source"]
+        )
+        if place not in sources:
             raise ValueError(
                 f"入力 {name} の {item['source']} が {bundle.kind} のデータに"
                 "ありません。"
             )
         # 足した材料を受ける入力は, その材料の配列
         material = bundle.added_materials.get(item.get("material"))
-        array = np.asarray(sources[item.get("material") or item["source"]])
+        array = np.asarray(sources[place])
         if item.get("row") is not None:
             # 1 件の配列の行 (既製のモデルの tokenizer の文の input_ids と
             # attention_mask)
@@ -2906,6 +2917,8 @@ def read_inputs(
     count = len(data.frame)
     sources: dict = {}
     reasons = [""] * count
+    numbers: dict[str, np.ndarray] = {}
+    failed: dict[str, list[str]] = {}
     plan = {item["source"] for item in bundle.input_plan().values()
             if item.get("material") is None}
     if bundle.state_start == "items":
@@ -2917,9 +2930,11 @@ def read_inputs(
         reasons = [a or b for a, b in zip(reasons, found)]
     if bundle.from_columns:
         # 式が使う列だけに前処理をかける
-        if bundle.from_beside and bundle.kind not in TABLE_KINDS:
+        if (bundle.from_beside or bundle.from_near) and (
+            bundle.kind not in TABLE_KINDS
+        ):
             require_columns(bundle, data)
-        values, found = formula_values(bundle, data)
+        values, numbers, found = formula_values(bundle, data)
         sources.update({column_key(name): value
                         for name, value in values.items()})
         reasons = [a or b for a, b in zip(reasons, found)]
@@ -2935,6 +2950,7 @@ def read_inputs(
         )
         if values is not None:
             sources[material["name"]] = values
+        failed[material["name"]] = found
         reasons = [a or b for a, b in zip(reasons, found)]
     reasons = unlisted_reasons(bundle, data, reasons)
     # 表が先頭で写真を足した推論パッケージは, 列の値と写真の中身で比べる
@@ -2951,6 +2967,7 @@ def read_inputs(
         items, found = items_of(bundle, data, files.get(None))
         if items is not None:
             sources["items"] = items
+        failed["items"] = found
         reasons = [a or b for a, b in zip(reasons, found)]
         # 学習に使った件 (指紋を持つ推論パッケージだけ)
         known = read_learned(bundle.dataset.path)
@@ -2959,6 +2976,12 @@ def read_inputs(
                 known, material_rows(bundle.dataset.info, sources),
                 reasons if bundle.dataset.info.get("materials") else found
             )
+    if bundle.from_near:
+        # 並べる前後の行の値を引く
+        reasons = near_reasons(
+            numbers, near_failed(bundle, numbers, failed), reasons
+        )
+        sources = near_sources(bundle, sources, numbers)
     if bundle.from_beside:
         # 式が使う値だけで取った指紋と比べる
         learned = used_learned(bundle, sources, reasons)
@@ -3279,7 +3302,10 @@ def infer_kept(
         columns = decode(bundle, empty_output(bundle))
         return columns
     tensors = shape_inputs(
-        bundle, {k: np.asarray(v)[keep] for k, v in sources.items()},
+        bundle, {
+            k: (v if isinstance(v, NearRows) else np.asarray(v))[keep]
+            for k, v in sources.items()
+        },
         int(keep.sum())
     )
     raw = run_model(bundle, tensors, batch_size, device, seed,
@@ -3963,7 +3989,9 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
             not bundle.from_formula
         ) else None,
         "classes": bundle.classes,
-        "features": given_columns(bundle) if bundle.from_beside else [
+        "features": given_columns(bundle) if (
+            bundle.from_beside or bundle.from_near
+        ) else [
             item["name"] for item in dataset.get("features", [])
         ],
         "text_column": dataset.get("text_column"),

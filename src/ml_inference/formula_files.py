@@ -13,6 +13,7 @@ import torch
 from ml_eda import Dataset
 
 from ml_inference.arrays import item_shape
+from ml_inference.formula_rows import plain_source
 
 if TYPE_CHECKING:
     from ml_inference.bundle import Bundle
@@ -72,16 +73,20 @@ def check_filed(spec: dict, kinds: Mapping[str, str]) -> None:
         を 2 つの入力に渡すことになる場合
     """
     filed = filed_inputs(spec)
-    sources = [item.get("source") for item in spec["inputs"].values()]
+    sources = [plain_source(item.get("source"))[0]
+               for item in spec["inputs"].values()]
     for name, item in filed.items():
-        kind, axes = kinds.get(item["source"]), len(item["shape"]) - 1
+        # 前後の行の値を並べたものは, 1 つのファイルでは渡せない
+        source, rows = plain_source(item["source"])
+        kind = None if rows else kinds.get(source)
+        axes = len(item["shape"]) - 1
         if kind not in FILE_WORDS or axes != (3 if kind == "image" else 2):
             raise ValueError(
                 f"式「{spec['formula']}」の {name} は、ファイルで渡せません。"
                 "ファイルで渡せるのは、音と画像だけです。学習の設定の takes で"
                 f"、{name} を配列で渡すようにしてください。"
             )
-        if sources.count(item["source"]) > 1:
+        if sources.count(source) > 1:
             raise ValueError(
                 f"式「{spec['formula']}」は、{name} と同じファイルから、ほかの"
                 "値も読みます。1 つのファイルは 1 つの値にしか使えないので、推"

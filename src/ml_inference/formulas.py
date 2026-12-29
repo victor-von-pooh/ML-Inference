@@ -18,7 +18,8 @@ from torch.overrides import TorchFunctionMode
 from ml_inference.arrays import COMPLEX_DTYPE, item_shape
 from ml_inference.formula_beside import beside_inputs, takes_rows
 from ml_inference.formula_columns import (
-    SCALING_STEPS, TABLE_KINDS, column_inputs, is_columns, scaling_sentence
+    SCALING_STEPS, TABLE_KINDS, column_inputs, is_columns, rows_sentence,
+    scaling_sentence
 )
 from ml_inference.formula_draws import (
     DRAWN_NOTE, check_draws, is_draws, spread_draws
@@ -30,6 +31,7 @@ from ml_inference.formula_points import (
     COLUMN, COLUMN_LIMIT, free_places, is_points, point_inputs, point_output,
     points_of, same_points, sample_points
 )
+from ml_inference.formula_rows import ROWS, is_near, single_inputs
 from ml_inference.formula_sounds import add_sounds, kept_rates, kept_sound
 from ml_inference.formula_takes import (
     TAKES, is_measured, is_takes, takes_of
@@ -299,7 +301,8 @@ def formula_inputs(spec: dict, dataset: Dataset) -> dict:
     ----------
     inputs: dict
         入力の名前から, source (items) と, 足した材料なら material. 表の列を
-        受け取る入力では, column_inputs の結果
+        受け取る入力では, column_inputs の結果. 前後の行の値を並べる入力では,
+        rows (並べる行がどの件かの列の並び) も
 
     Raises
     ----------
@@ -313,11 +316,19 @@ def formula_inputs(spec: dict, dataset: Dataset) -> dict:
         {"name": CONTENT, "kind": str(info.get("kind", "table"))}
     ]
     kinds = {item["name"]: item["kind"] for item in materials}
+    spec, near = single_inputs(spec)
+    near = {name: {ROWS: rows} for name, rows in near.items()}
     placed = beside_inputs(spec, dataset)
     items = {name: item for name, item in spec["inputs"].items()
              if name not in placed}
     refuse_formula({**spec, "inputs": items}, kinds, is_columns(info))
     check_filed(spec, kinds)
+    if is_columns(info) and near:
+        raise ValueError(
+            f"式「{spec['formula']}」の入力 {'、'.join(near)} は、前後の行の値を"
+            "並べたものです。表だけのデータセットでは、前後の行の値の列を作り、列"
+            "の名前で書いてください。推論パッケージを作れません。"
+        )
     if is_columns(info):
         inputs = column_inputs(spec, dataset)
         return inputs
@@ -327,14 +338,14 @@ def formula_inputs(spec: dict, dataset: Dataset) -> dict:
     filed, inputs = filed_inputs(spec), {}
     for name, item in spec["inputs"].items():
         if name in placed:
-            inputs[name] = placed[name]
+            inputs[name] = {**placed[name], **near.get(name, {})}
             continue
         added = item["source"] != materials[0]["name"]
         if name not in filed:
             check_shape(name, item, item_shape(
                 info, item["source"] if added else None
             ))
-        inputs[name] = {"source": "items"}
+        inputs[name] = {"source": "items", **near.get(name, {})}
         if added:
             inputs[name]["material"] = item["source"]
 
@@ -685,8 +696,29 @@ def check_formula_info(info: dict) -> list[str]:
     return errors
 
 
+def formula_version(spec: dict, versions: tuple[int, int, int]) -> int:
+    """
+    式の推論パッケージのバージョンを, 渡す値から決める関数
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+    versions: tuple[int, int, int]
+        ほかの式, 測った値を渡す式, 前後の行の値を渡す式のバージョン
+
+    Returns
+    ----------
+    version: int
+        バージョン (測った値と前後の行の値の両方を渡す式は, 前後の行の方)
+    """
+    version = versions[2 if is_near(spec) else int(is_measured(spec))]
+
+    return version
+
+
 def check_formula_bundle(
-    bundle: "Bundle", versions: tuple[int, int]
+    bundle: "Bundle", versions: tuple[int, int, int]
 ) -> None:
     """
     読んだ推論パッケージの, 式の定義とほかの項目が合うかを確かめる関数
@@ -695,8 +727,8 @@ def check_formula_bundle(
     ----------
     bundle: Bundle
         読んだ推論パッケージ
-    versions: tuple[int, int]
-        式の推論パッケージのバージョン (測った値を渡す式は後の方)
+    versions: tuple[int, int, int]
+        式の推論パッケージのバージョン (formula_version に渡すもの)
 
     Returns
     ----------
@@ -708,15 +740,15 @@ def check_formula_bundle(
         バージョンと定義が合わない場合と, 項目が定義から決まるものと違う場合
     """
     number = bundle.info["format_version"]
-    wanted = versions[is_measured(bundle.spec)] if (
+    wanted = formula_version(bundle.spec, versions) if (
         bundle.from_formula
     ) else None
     if (number if number in versions else None) != wanted:
         raise ValueError(
             "この式の推論パッケージは、バージョン "
             f"{wanted} にしてください。" if wanted else
-            f"バージョン {versions[0]} と {versions[1]} は、式でつないだモデルの"
-            "推論パッケージだけに使えます。"
+            f"バージョン {'、'.join(map(str, versions))} は、式でつないだモデル"
+            "の推論パッケージだけに使えます。"
         )
     if not bundle.from_formula:
         return
@@ -1363,8 +1395,9 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
         )
 
     if bundle.from_columns:
-        sentences += [text for text in [scaling_sentence(bundle.dataset)]
-                      if text]
+        sentences += [text for text in [
+            rows_sentence(bundle), scaling_sentence(bundle.dataset)
+        ] if text]
 
     # 数の正解の単位を変えた手順 (クラスの名前には単位が無い)
     info, recipe = bundle.dataset.info, bundle.dataset.recipe or {}
