@@ -2,15 +2,17 @@
 書いた式で学習した実験から, 学習の後に使う値ごとの推論パッケージをまとめて作る
 
 ML-Found は, 使う値の定義と重みと一覧を実験の formulas/ に残す. 1 つの値を推論
-パッケージ 1 つにし, 作れなかった値の理由も一覧に残す
+パッケージ 1 つにし, 作れなかった値の理由も一覧に残す. 式の中で調整した言語モデ
+ルも, 同じ一覧に 1 行ずつ並べる
 """
 import json
 from pathlib import Path
 import shutil
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 from ml_inference.bundle import make_bundle
 from ml_inference.formulas import FORMULA_DIR, read_index, run_index
+from ml_inference.language import make_language_bundle
 from ml_inference.sentences import inner
 
 # 作った推論パッケージの一覧のファイルと, その形のバージョン
@@ -75,10 +77,7 @@ def make_formula_bundles(
             formula_row(writing, source, item, dataset, copy_weights)
             for item in index["formulas"]
         ]
-        content = {"format_version": LIST_VERSION, "formulas": rows}
-        (writing / LIST_FILE).write_text(
-            json.dumps(content, ensure_ascii=False, indent=2) + "\n", "utf-8"
-        )
+        write_list(writing, rows)
     except Exception:
         shutil.rmtree(writing, ignore_errors=True)
         raise
@@ -132,10 +131,102 @@ def formula_row(
         row["bundle"] = name
     except Exception as error:
         # 1 つの値のエラーで, ほかの値を使えなくしない
-        row["reason"] = str(error) if isinstance(error, ValueError) else (
-            f"推論パッケージを作れませんでした ({type(error).__name__}: "
-            f"{inner(error)})。"
-        )
+        row["reason"] = failed_reason(error)
+
+    return row
+
+
+def failed_reason(error: Exception) -> str:
+    """
+    推論パッケージを作れなかった理由の文を返す関数
+
+    Parameters
+    ----------
+    error: Exception
+        作るときのエラー
+
+    Returns
+    ----------
+    reason: str
+        画面の文 (直し方を書いてあるエラーは, その文のまま)
+    """
+    reason = str(error) if isinstance(error, ValueError) else (
+        f"推論パッケージを作れませんでした ({type(error).__name__}: "
+        f"{inner(error)})。"
+    )
+
+    return reason
+
+
+def write_list(place: Path, rows: list[dict]) -> None:
+    """
+    推論パッケージの一覧を書く関数
+
+    Parameters
+    ----------
+    place: Path
+        一覧を置くディレクトリ
+    rows: list[dict]
+        値ごとの name, formula, bundle, reason
+
+    Returns
+    ----------
+    None
+    """
+    content = {"format_version": LIST_VERSION, "formulas": rows}
+    (place / LIST_FILE).write_text(
+        json.dumps(content, ensure_ascii=False, indent=2) + "\n", "utf-8"
+    )
+
+
+def add_language_bundle(
+    path: Union[str, Path], name: str, formula: str, **settings: Any
+) -> dict:
+    """
+    調整した言語モデルの推論パッケージを作り, 実験の一覧に 1 行足す関数
+
+    作れなくても, 終わった学習の結果とほかの値は使える. 理由を一覧に残し, 画面
+    で伝える
+
+    Parameters
+    ----------
+    path: Union[str, Path]
+        実験の推論パッケージをまとめるディレクトリ (無ければ作る.
+        make_formula_bundles で作ったものにも足せる)
+    name: str
+        一覧に出す名前 (一覧の中で 1 つだけ)
+    formula: str
+        式の中の, モデルの名前
+    **settings: Any
+        make_language_bundle に渡すもの (path と name を除く)
+
+    Returns
+    ----------
+    row: dict
+        足した行 (name, formula, bundle, reason. make_formula_bundles の値と同
+        じ)
+
+    Raises
+    ----------
+    ValueError
+        同じ名前の行が既にあるか, 一覧を読めない場合
+    """
+    place = Path(path).expanduser().resolve()
+    rows = read_index(place / LIST_FILE, LIST_VERSION)["formulas"] if (
+        (place / LIST_FILE).exists()
+    ) else []
+    if any(item["name"] == name for item in rows):
+        raise ValueError(f"「{name}」は、推論パッケージの一覧に既にあります。")
+    place.mkdir(parents=True, exist_ok=True)
+
+    # ディレクトリの名前は, 値ごとのものと同じく番号にする
+    row = {"name": name, "formula": formula,
+           "bundle": f"text_{len(rows) + 1}", "reason": None}
+    try:
+        make_language_bundle(place / row["bundle"], name=name, **settings)
+    except Exception as error:
+        row.update(bundle=None, reason=failed_reason(error))
+    write_list(place, [*rows, row])
 
     return row
 

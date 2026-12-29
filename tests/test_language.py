@@ -15,8 +15,9 @@ from ml_modelcontrol import build_model
 from torch import nn
 
 from ml_inference import (
-    describe_bundle, infer, load_bundle, make_language_bundle,
-    measure_bundle, predict, read_result, write_result
+    add_language_bundle, describe_bundle, infer, load_bundle,
+    make_language_bundle, measure_bundle, predict, read_formula_bundles,
+    read_result, write_result
 )
 from ml_inference.language import CUT, LoraLayer, number_text
 
@@ -802,3 +803,47 @@ def test_broken_file(
         names = ("column", "tokenizer", "chat", "system", "lora",
                  "max_tokens", "new_tokens", "ends")
         assert all(f"language.{name}" in str(error.value) for name in names)
+
+
+def test_listed_with_values(tmp_path: Path, words: dict) -> None:
+    """
+    言語モデルの推論パッケージを, 使う値の一覧に並べて足せることと, 作れなくても
+    理由を残して終わることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    words: dict
+        モデルの定義
+
+    Returns
+    ----------
+    None
+    """
+    place, network = tmp_path / "run/inference", learned(words)
+    given = {"spec": words, "network": network, "column": COLUMN,
+             "tokenizer": word_tokenizer(talks=False), "max_tokens": 20,
+             "new_tokens": LENGTH, "pretrained": {}}
+    value = {"name": "温度", "formula": "u(x)", "bundle": None,
+             "reason": "作れない理由。"}
+    place.mkdir(parents=True)
+    (place / "formulas.json").write_text(json.dumps(
+        {"format_version": 1, "formulas": [value]}
+    ), encoding="utf-8")
+    made = add_language_bundle(place, "policy が書く文", "policy", chat=False,
+                               **given)
+    failed = add_language_bundle(place, "other が書く文", "other", chat=True,
+                                 **given)
+    assert made == {"name": "policy が書く文", "formula": "policy",
+                    "bundle": "text_2", "reason": None}
+    assert failed["bundle"] is None and "chat_template" in failed["reason"]
+    rows = read_formula_bundles(place)
+    assert rows == [value, {**made, "bundle": str(place / "text_2")}, failed]
+    assert sorted(item.name for item in place.iterdir()) == [
+        "formulas.json", "text_2"
+    ]
+    assert load_bundle(rows[1]["bundle"]).info["name"] == made["name"]
+    with pytest.raises(ValueError, match="一覧に既にあります"):
+        add_language_bundle(place, "policy が書く文", "policy", chat=False,
+                            **given)

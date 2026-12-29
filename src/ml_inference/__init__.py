@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from ml_inference.explain import explain, explain_rows
     from ml_inference.forecast import forecast
     from ml_inference.formula_bundles import (
-        make_formula_bundles, read_formula_bundles
+        add_language_bundle, make_formula_bundles, read_formula_bundles
     )
     from ml_inference.future import (
         blank_future, future_rows, lag_columns, newest_lag, time_keys
@@ -110,6 +110,7 @@ SOURCES = {
     "load_bundle": "ml_inference.bundle",
     "make_bundle": "ml_inference.bundle",
     "make_ready_bundle": "ml_inference.bundle",
+    "add_language_bundle": "ml_inference.formula_bundles",
     "make_formula_bundles": "ml_inference.formula_bundles",
     "read_formula_bundles": "ml_inference.formula_bundles",
     "NO_PREDICTION": "ml_inference.conclude",
@@ -252,6 +253,7 @@ __all__ = [
     "UNDECIDED",
     "UnregisteredUnitError",
     "actions_of",
+    "add_language_bundle",
     "apply_guards",
     "array_errors",
     "artifact_path",
