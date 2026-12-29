@@ -312,6 +312,111 @@ def test_lacking_arrays_are_named(
     ] in text
 
 
+def new_arrays(root: Path, way: str, **changed: Any) -> Path:
+    """
+    3 種類の配列の一部を替えて, まとめた配列か .npz に置く関数
+
+    Parameters
+    ----------
+    root: Path
+        置くフォルダ
+    way: str
+        置き方 (stacked か npz)
+    **changed: Any
+        替える配列 (None なら置かない)
+
+    Returns
+    ----------
+    place: Path
+        推論に渡す場所
+    """
+    held = {name: np.ones((FRESH, 8, 8), dtype=np.float32)
+            for name in ("force", "shape", "heat")}
+    held = {name: value for name, value in {**held, **changed}.items()
+            if value is not None}
+    root.mkdir()
+    if way == "npz":
+        np.savez(root / "sets.npz", **held)
+        return root / "sets.npz"
+    for name, value in held.items():
+        np.save(root / f"{name}.npy", value)
+
+    return root
+
+
+@pytest.mark.parametrize("way, ending", [("stacked", ".npy"), ("npz", "")])
+@pytest.mark.parametrize("changed, told", [
+    ({"heat": np.ones((2, 8, 8))}, (
+        "heat{0} は 2 件で、force{0} の 3 件とそろっていません。先頭の軸に同じ件を"
+        "同じ順に並べて、保存し直してください。"
+    )),
+    ({"heat": np.ones(FRESH)}, (
+        "heat{0} は 1 件に 1 つの値で、学習のときの (8, 8) の配列と違います。同じ形"
+        "の配列にして、保存し直してください。"
+    )),
+    ({"heat": np.full((FRESH, 8, 8), "a")}, (
+        "heat{0} は数値の配列として読めません (型 <U1)。数値の型にして、保存し直し"
+        "てください。"
+    )),
+    ({"shape": None, "Shape": np.ones((FRESH, 8, 8))}, (
+        "{1} に、この推論パッケージが使う配列 shape がありません。Shape ならありま"
+        "す。shape という名前にしてください。"
+    )),
+])
+def test_unfit_arrays_are_explained(
+    tmp_path: Path, way: str, ending: str, changed: dict, told: str
+) -> None:
+    """
+    名前の配列があるのに使えないときは, 無いと言わず, 理由と直し方を伝える. 大文字と
+    小文字だけの違いも伝える
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    way: str
+        新しいデータの置き方
+    ending: str
+        文の中の, 配列の名前の後ろ
+    changed: dict
+        替える配列
+    told: str
+        伝える文
+
+    Returns
+    ----------
+    None
+    """
+    bundle = sets_bundle(tmp_path, "npz")
+    place = new_arrays(tmp_path / "fresh", way, **changed)
+    with pytest.raises(ValueError) as found:
+        predict(bundle, place)
+    assert str(found.value) == told.format(ending, place.name)
+
+
+def test_uneven_and_lacking_arrays(tmp_path: Path) -> None:
+    """
+    件数の違う配列と, 無い配列の両方があれば, どちらも伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    bundle = sets_bundle(tmp_path, "stacked")
+    place = new_arrays(tmp_path / "fresh", "stacked", shape=None,
+                       heat=np.ones((2, 8, 8)))
+    with pytest.raises(ValueError) as found:
+        predict(bundle, place)
+    text = str(found.value)
+    assert text.startswith("heat.npy は 2 件で、force.npy の 3 件とそろって")
+    assert "使う配列 shape がありません。force、heat、shape という名前の" in text
+
+
 def test_names_with_breaks(tmp_path: Path) -> None:
     """
     区切りの入った名前の配列も, ファイルの名前の一部から見つけ, 足りない配列だけを伝え

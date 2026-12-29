@@ -12,6 +12,8 @@ import zipfile
 from pathlib import Path
 from typing import Iterable, Optional
 
+import numpy as np
+
 # 種類ごとの配列を組にして読む ML-EDA の設定. フォルダと, 1 つのファイルで名前が
 # 違う. フォルダは, 名前の違う所を決めずに探す値にする
 FOLDER_SETS, FILE_SETS = {"folders": "pair"}, {"extra_arrays": True}
@@ -274,11 +276,124 @@ def held_names(path: Path) -> set[str]:
     return names
 
 
+def held_form(
+    path: Path, name: str
+) -> Optional[tuple[str, Optional[tuple], str]]:
+    """
+    渡された場所にある配列の, 画面に出す名前と, 形と, 型を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        .npz のファイルか, .npy を入れたフォルダ
+    name: str
+        配列の名前
+
+    Returns
+    ----------
+    form: Optional[tuple[str, Optional[tuple], str]]
+        名前 (まとめた配列なら heat.npy の形), 形 (1 件ずつのファイルなら, 始めのファ
+        イルの形), 型. 無ければ None. 数値の型でなければ形は None で, 読めなければ型
+        も空
+    """
+    file, label = path, name
+    if path.is_dir():
+        files = sorted(path.rglob("*.npy"))
+        file = next((
+            place for place in files
+            if place.parent == path and place.stem == name
+        ), None) or next((
+            place for place in files if name in name_parts(place, path)
+        ), None)
+        if file is not None and file.stem == name:
+            label = file.relative_to(path).as_posix()
+    elif path.suffix.lower() != ".npz" or name not in held_names(path):
+        file = None
+    if file is None:
+        return None
+    try:
+        held = np.load(file, mmap_mode="r", allow_pickle=False)
+        array = held[name] if file == path else held
+        numeric = array.dtype.kind in "biufc"
+        form = (label, array.shape if numeric else None, str(array.dtype))
+    except (ValueError, OSError, EOFError, KeyError, zipfile.BadZipFile):
+        form = (label, None, "")
+
+    return form
+
+
+def unfit_advice(
+    path: Path, info: dict, main: str, lacking: list[str]
+) -> dict[str, str]:
+    """
+    渡された場所にはあるのに使えない配列の, 理由と直し方の文を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        渡されたファイルかフォルダ
+    info: dict
+        推論パッケージのデータセットの dataset.yaml の中身
+    main: str
+        入力の配列の名前
+    lacking: list[str]
+        読んだデータに無い, 推論パッケージが使う配列の名前
+
+    Returns
+    ----------
+    advice: dict[str, str]
+        配列の名前から, 画面の文 (件の数の違うものは, 1 つの文にまとめて先頭の名前に
+        入れ, 残りは空. 場所に無い配列は入れない)
+    """
+    shapes = {str(item["place"]): tuple(item["shape"]) for item
+              in (info.get("source") or {}).get("paired_arrays") or []}
+    forms = {name: form for name in (main, *lacking)
+             if (form := held_form(path, name)) is not None}
+    first = forms.get(main)
+
+    # 先頭の軸が件なのは, .npz の中と, まとめた配列のファイル
+    packed = not path.is_dir() or (path / f"{main}.npy").is_file()
+    count = first[1][0] if packed and first and first[1] else None
+    advice, uneven = {}, []
+    for name in lacking:
+        if name not in forms or name == main:
+            continue
+        label, shape, dtype = forms[name]
+        if shape is None or packed and not shape:
+            kind = f" (型 {dtype})" if dtype else ""
+            advice[name] = (f"{label} は数値の配列として読めません{kind}。数値の型"
+                            "にして、保存し直してください。")
+        elif count is not None and shape[0] != count:
+            uneven.append(name)
+        else:
+            item = shape[1:] if packed else shape
+            held = "1 件に 1 つの値" if item in ((), (1,)) else (
+                f"1 件の形が {item}"
+            )
+            advice[name] = (
+                f"{label} は {held}で、学習のときの {shapes.get(name, ())} の配列"
+                "と違います。同じ形の配列にして、保存し直してください。"
+            )
+    if uneven and first is not None:
+        told = "、".join(f"{forms[name][0]} は {forms[name][1][0]:,} 件"
+                        for name in uneven)
+        advice |= dict.fromkeys(uneven, "")
+        advice[uneven[0]] = (
+            f"{told}で、{first[0]} の {count:,} 件とそろっていません。先頭の軸に同"
+            "じ件を同じ順に並べて、保存し直してください。"
+        )
+
+    return advice
+
+
 def lacking_advice(
     path: Path, info: dict, needed: list[str], lacking: list[str]
 ) -> str:
     """
     足りない配列の名前と, 置き方を伝える文を返す関数
+
+    場所にあるのに使えない配列では, その理由を伝える. 大文字と小文字だけの違う名前の
+    配列があれば, その名前も伝える
 
     Parameters
     ----------
@@ -311,8 +426,20 @@ def lacking_advice(
     else:
         way = (f"{listed} の {len(needed)} つのフォルダに、同じ件の .npy を同じ名"
                "前で入れて、それらのフォルダを入れたフォルダを渡してください。")
-    advice = (f"{path.name} に、この推論パッケージが使う配列 {'、'.join(lacking)} "
-              f"がありません。{way}")
+    unfit = unfit_advice(path, info, needed[0], lacking)
+    absent = [name for name in lacking if name not in unfit]
+    lowered = {name.lower(): name for name in held_names(path)}
+    close = {name: lowered[name.lower()] for name in absent
+             if name.lower() in lowered}
+    advice = "".join(unfit.values())
+    if absent:
+        advice += (f"{path.name} に、この推論パッケージが使う配列 "
+                   f"{'、'.join(absent)} がありません。")
+    if close:
+        advice += (f"{'、'.join(close.values())} ならあります。"
+                   f"{'、'.join(close)} という名前にしてください。")
+    if len(close) < len(absent):
+        advice += way
 
     return advice
 
