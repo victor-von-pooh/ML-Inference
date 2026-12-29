@@ -32,6 +32,7 @@ from ml_inference.formula_columns import (
 )
 from ml_inference.formula_draws import is_draws
 from ml_inference.formula_files import taken_files
+from ml_inference.formula_kinds import told_columns, with_kinds
 from ml_inference.formula_numbers import number_checks
 from ml_inference.formula_points import COLUMN, is_points, sample_points
 from ml_inference.formula_rows import (
@@ -3446,6 +3447,11 @@ def make_bundle(
     points = formula and is_points(spec_dict)
     takes = formula and is_takes(spec_dict)
     tabled = formula and is_tabled(spec_dict)
+    if takes and dataset is not None and told_columns(spec_dict):
+        # 番号に直して学習した種類の列は, 名前でも渡せるようにする
+        spec_dict = with_kinds(spec_dict, read_dataset(
+            Path(dataset).expanduser().resolve(), frames=False
+        ).recipe)
     if points or takes:
         # 学習にデータを使っていても, この式に渡すのは座標か測ったデータだけ
         dataset = None

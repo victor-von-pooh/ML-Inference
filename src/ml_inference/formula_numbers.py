@@ -14,6 +14,7 @@ import numpy as np
 import torch
 
 from ml_inference.formula_beside import column_tensors
+from ml_inference.formula_kinds import ENCODED
 from ml_inference.formula_points import COLUMN
 from ml_inference.formulas import CHECKED_ITEMS, formula_value
 from ml_inference.procedures import make_generator
@@ -23,9 +24,6 @@ if TYPE_CHECKING:
 
 # 番号と種類の数を順に渡す関数
 KINDS = "one_hot"
-
-# 種類の名前を番号に直す前処理. 学習に無い種類と空は -1 になる
-ENCODED = "label_encode"
 
 
 def number_checks(bundle: "Bundle", tensors: list) -> list[dict]:
