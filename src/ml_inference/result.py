@@ -272,7 +272,9 @@ def infer(
         outside_sentences は, sentences のうち範囲を外れたことを伝える文 (外
         れた行が無ければ空の並び). グラフの頂点の表と辺の表を渡す式では,
         skipped_sentences (sentences のうち, 計算しなかったグラフの中で答えの表
-        に行の無いものの, 名前と理由の文. 無ければ空の並び) も
+        に行の無いものの, 名前と理由の文. 無ければ空の並び) も.
+        heard_sentences は, sentences のうち渡した音の使い方を伝える文 (音の一
+        部だけから答えたこと. 伝えることが無ければ空の並び)
     """
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
@@ -499,10 +501,13 @@ def tell_partial(conclusion: dict, prediction: pd.DataFrame) -> None:
     """
     渡した音の一部だけから答えたことを, 結論の文に入れる関数
 
+    音の長さを見なかった推論 (検索や群分けなど) では, 何も入れない
+
     Parameters
     ----------
     conclusion: dict
-        結論 (sentences の先頭は件数の文. sentences を変える)
+        結論 (sentences の先頭は件数の文. sentences と heard_sentences を変え
+        る)
     prediction: pd.DataFrame
         予測の表
 
@@ -510,8 +515,14 @@ def tell_partial(conclusion: dict, prediction: pd.DataFrame) -> None:
     ----------
     None
     """
-    # 答えの無い部分があると先に分かるように, 件数のすぐ後で伝える
-    conclusion["sentences"][1:1] = prediction.attrs.get(HEARD_TOLD) or []
+    heard = prediction.attrs.get(HEARD_TOLD)
+    if heard is None:
+        return
+
+    # 答えの無い部分があると先に分かるように, 件数のすぐ後で伝える. 文を作り直す
+    # アプリでも残せるように, 分けても渡す
+    conclusion["sentences"][1:1] = heard
+    conclusion[HEARD_TOLD] = [*heard]
 
 
 def outside_count(prediction: pd.DataFrame, split: bool = False) -> int:
