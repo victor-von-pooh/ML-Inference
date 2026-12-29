@@ -140,6 +140,11 @@ def test_audio(tmp_path: Path) -> None:
     assert list(result["status"]) == ["ok", "ok", "skipped"]
     assert result["reason"][2]
 
+    # 種類を当てる課題でも, 長い音のどこから答えたかを伝える
+    assert list(result["reason"][:2]) == [
+        "この音は 0.3 秒ありますが、先頭の 0.1 秒だけから答えを出しています。", ""
+    ]
+
     # 新しい音声の確率は, 変換した配列をモデルに通した値
     fresh_x = torch.from_numpy(np.stack([
         dataset.transform_item(fresh / name) for name in ("a.wav", "b.wav")

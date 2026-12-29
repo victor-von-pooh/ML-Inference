@@ -32,6 +32,7 @@ from ml_inference.formulas import formula_of_bundle
 from ml_inference.future import (
     blank_future, future_rows, newest_lag, time_keys, time_lag
 )
+from ml_inference.heard import HEARD_TOLD
 from ml_inference.predict import (
     ARRAY_FORMS, OK, default_batch, is_preprocessed, lead_step,
     noise_request, predict, read_source, split_record, target_of
@@ -330,6 +331,7 @@ def infer(
                if bundle.form == "array"
                else conclude_outputs(prediction)),
         }
+        tell_partial(result, prediction)
         if bundle.form == "audio":
             result[RATE_KEY] = bundle.audio_rate
             tracks = track_count(bundle)
@@ -419,6 +421,7 @@ def infer(
     copied = prediction.attrs.get(COPIED)
     conclusion = conclude(prediction, bundle.task, bundle.classes, merged)
     tell_outside(conclusion, prediction)
+    tell_partial(conclusion, prediction)
     sentence = origin_sentence(target_of(bundle))
     if sentence:
         conclusion["sentences"].append(sentence)
@@ -483,6 +486,25 @@ def tell_outside(
     conclusion["sentences"][1:1] = beyond
     conclusion["summary"][OUTSIDE] = outside_count(prediction, split)
     conclusion[OUTSIDE_TOLD] = [*beyond]
+
+
+def tell_partial(conclusion: dict, prediction: pd.DataFrame) -> None:
+    """
+    渡した音の一部だけから答えたことを, 結論の文に入れる関数
+
+    Parameters
+    ----------
+    conclusion: dict
+        結論 (sentences の先頭は件数の文. sentences を変える)
+    prediction: pd.DataFrame
+        予測の表
+
+    Returns
+    ----------
+    None
+    """
+    # 答えの無い部分があると先に分かるように, 件数のすぐ後で伝える
+    conclusion["sentences"][1:1] = prediction.attrs.get(HEARD_TOLD) or []
 
 
 def outside_count(prediction: pd.DataFrame, split: bool = False) -> int:

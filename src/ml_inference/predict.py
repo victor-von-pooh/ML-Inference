@@ -55,6 +55,7 @@ from ml_inference.formula_takes import (
 from ml_inference.formulas import (
     formula_of_bundle, number_columns, run_formula
 )
+from ml_inference.heard import HEARD_TOLD, tell_heard
 from ml_inference.item_ranges import compare_items, read_ranges
 from ml_inference.items import (
     captured, match_channels, prepare_item, restore_size, work_directory
@@ -3199,7 +3200,9 @@ def predict(
     Returns
     ----------
     result: pd.DataFrame
-        元の列 (雑音だけの推論パッケージは sample と seed) と, status, reason,
+        元の列 (雑音だけの推論パッケージは sample と seed) と, status, reason
+        (予測しなかった理由. 学習でそろえた長さより長い音では, 予測した行でも,
+        どの部分だけから答えたか),
         prediction (分類は confidence と p:<クラス> も) か output の列
         (領域の output はデータセットと同じ領域の値で, 元の画像を渡すと
         元の画像の大きさに戻す. 点群の output は元の撮影の座標.
@@ -3329,6 +3332,9 @@ def predict(
     keep = np.array([not r for r in reasons], dtype=bool)
     columns = infer_kept(bundle, sources, keep, reasons, batch_size, device)
     result = attach_columns(bundle, data.frame, columns, keep, reasons)
+    partial, heard = tell_heard(bundle, data, keep)
+    if heard:
+        result["reason"] = [a or b for a, b in zip(reasons, partial)]
     told: dict = {}
     marks = []
     if files:
@@ -3369,7 +3375,7 @@ def predict(
     )
     if split_runs(data.source):
         result.attrs[RUNS_KEY] = True
-    result.attrs.update(told)
+    result.attrs.update({**told, HEARD_TOLD: heard})
     if data.source.get(SHAPED):
         result.attrs[SHAPED] = dict(data.source[SHAPED])
     if bundle.from_columns and not is_preprocessed(data):
