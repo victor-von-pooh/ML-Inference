@@ -506,6 +506,71 @@ def reads_other_pairs(bundle: "Bundle", data: Data) -> bool:
     return other
 
 
+def named_pairs(bundle: "Bundle") -> list[dict]:
+    """
+    学習のときに, 名前で組にしたファイルの記録を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+
+    Returns
+    ----------
+    records: list[dict]
+        組の相手ごとの記録 (column, layout, main (1 つ目の側の名前), place (相手の名
+        前) など. 名前で組にしていなければ空)
+    """
+    source = bundle.dataset.info.get("source") or {}
+    records = [item for item in source.get("paired_files") or []
+               if item["layout"] in NAMED_LAYOUTS]
+
+    return records
+
+
+def pair_advice(bundle: "Bundle", column: Optional[str] = None) -> str:
+    """
+    2 つ以上のファイルを組にして使う推論パッケージの, 要るものと置き方の文を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    column: Optional[str] = None
+        渡したデータに無かった, 組の相手の列 (省略すると, 組を 1 つも作れなかった)
+
+    Returns
+    ----------
+    advice: str
+        画面に出す文 (名前で組にしたデータでないか, 使うのが片方だけなら空)
+    """
+    records = named_pairs(bundle)
+    used = {item["column"] for item in bundle.added_materials.values()}
+    columns = {item["column"] for item in records}
+    if not records or column is not None and column not in columns:
+        return ""
+    names = [item["place"] for item in records if item["column"] in used]
+    if any(item["source"] == "items" and item.get("material") is None
+           for item in bundle.input_plan().values()):
+        names.insert(0, records[0]["main"])
+    if len(names) < 2:
+        return ""
+    word = KIND_WORDS.get(records[0]["kind"], "ファイル")
+    sides = "と".join(f"「{name}」" for name in names)
+    way = {
+        "folder": f"フォルダ{sides}を作り、組にする{word}を同じ名前で入れて、"
+                  f"{len(names)} つのフォルダを入れたフォルダを渡してください。",
+        "name": f"{sides}の付いた名前にし、組にする{word}の番号をそろえて ("
+                f"{'、'.join(f'001_{name}' for name in names)} など)、1 つのフ"
+                "ォルダに入れて渡してください。",
+        "inside": f"件ごとのフォルダに、{sides}という名前の{word}を入れて、それらの"
+                  "フォルダを入れたフォルダを渡してください。",
+    }[records[0]["layout"]]
+    advice = f"この推論パッケージは、{sides}の{word}を組にして使います。{way}"
+
+    return advice
+
+
 def side_names(place: str, root: str, layout: str) -> list[str]:
     """
     ファイルが組のどちらの側かを見分ける名前を返す関数
@@ -566,11 +631,7 @@ def partner_data(bundle: "Bundle", data: Data) -> Data:
         return data
 
     # 学習のときの組の名前のうち, 渡したファイルごとに当てはまるもの
-    records = [
-        item for item in (bundle.dataset.info.get("source") or {}).get(
-            "paired_files"
-        ) or [] if item["layout"] in NAMED_LAYOUTS
-    ]
+    records = named_pairs(bundle)
     wanted = {item["column"]: item["place"] for item in records}
     known = {item[key] for item in records for key in ("main", "place")}
     root = Path(str(data.source.get("root") or data.source.get("path"))).name
