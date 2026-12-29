@@ -994,11 +994,48 @@ def mixes_items(bundle: "Bundle", tensors: list) -> bool:
         if tensor.is_floating_point() or tensor.is_complex() else tensor
         for tensor in tensors
     ]
+    seed = bundle.info["model"].get("seed")
+    try:
+        formula_value(bundle.model(), resized, count,
+                      None if seed is None else make_generator(seed))
+    except Exception:
+        # 表の行や種類を選ぶ番号は, 小数にすると計算できない. いつも整数に直す
+        # と, 同じ整数が並ぶ列で件どうしの計算を見落とすので, このときだけにする
+        resized = [whole_items(new, old)
+                   for new, old in zip(resized, tensors)]
     mixed = changes_together(bundle, tensors, count) or (
         changes_together(bundle, resized, count)
     )
 
     return mixed
+
+
+def whole_items(resized: torch.Tensor, tensor: torch.Tensor) -> torch.Tensor:
+    """
+    大きさを変えた値のうち, もとが整数だけの列を, もとの範囲の中の整数にする関数
+
+    表の列は, 番号も小数の型で渡る. もとの範囲に収めるのは, 3 から始まる番号から
+    3 を引いて使うような式で, 負の番号にしないため
+
+    Parameters
+    ----------
+    resized: torch.Tensor
+        件ごとに大きさを変えた値
+    tensor: torch.Tensor
+        もとの値 (先頭が件の軸)
+
+    Returns
+    ----------
+    numbers: torch.Tensor
+        整数だけの列を直した値 (ほかの列は resized のまま)
+    """
+    if not tensor.is_floating_point():
+        return resized
+    low, high = tensor.amin(dim=0), tensor.amax(dim=0)
+    whole = (tensor == tensor.round()).all(dim=0)
+    numbers = torch.where(whole, resized.round().clamp(low, high), resized)
+
+    return numbers
 
 
 def mixes_made(bundle: "Bundle", tensors: list) -> bool:
