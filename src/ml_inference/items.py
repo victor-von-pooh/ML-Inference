@@ -624,7 +624,11 @@ def match_channels(image: Any, channels: Any) -> Any:
     ML-EDA の書き出しの手順 grayscale と rgb と同じ求め方にする. 透明度
     は背景に合成せず, 落とす. 学習のチャンネル数が 1 と 3 以外のとき,
     または画像の形が (高さ, 幅) か (高さ, 幅, チャンネル) でないときは,
-    何もしない (チャンネル数が違う件として後で飛ばす)
+    何もしない (チャンネル数が違う件として後で飛ばす). 元の数を持つ深度などの
+    画像は, もう 1 色なので, 1 チャンネルにそろえるときはそのまま返す
+
+    ML-EDA の materials.match_channels は使わない. 5 チャンネルなどの画像も
+    先頭の 3 つに切り詰めて通すので, 色の数が違う件を飛ばせないため
 
     Parameters
     ----------
@@ -638,6 +642,10 @@ def match_channels(image: Any, channels: Any) -> Any:
     matched: Any
         チャンネル数をそろえた画像 (そろえられなければ元のまま)
     """
+    # 配列にすると元の数が落ち, 元の数のまま使う手順 (raw_values) が止まる
+    if channels == 1 and getattr(image, "numbers", None) is not None:
+        return image
+
     # 透明度 (2 と 4 チャンネル目) を落としてから, チャンネル数を 1 か 3 に
     # そろえる
     array = np.asarray(image)
