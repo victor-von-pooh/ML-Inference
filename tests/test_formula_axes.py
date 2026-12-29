@@ -1,6 +1,6 @@
 """
-1 件の答えが範囲全体の図になる式で, 計算に使う長い式の代わりに使う人が書いた式と, 図
-の軸の座標の名前と範囲を, 結果の文と推論パッケージの説明に出すことのテスト
+計算の都合で書き換えた式で, 使う人が書いた式, 図の軸の座標の名前と範囲, 書いた式と計
+算する値の違いを, 結果の文と推論パッケージの説明に出すことのテスト
 """
 from pathlib import Path
 from typing import Any
@@ -8,7 +8,9 @@ from typing import Any
 import pytest
 
 from ml_inference import describe_bundle, infer, make_bundle
-from ml_inference.formulas import axes_sentence, value_axes, written_formula
+from ml_inference.formulas import (
+    axes_sentence, value_axes, value_notes, written_formula
+)
 from test_formulas import (
     PICTURE, RESTORE, formula_spec, picture_dataset, save_formula,
     write_pictures
@@ -130,8 +132,37 @@ def test_every_number_of_axes_has_a_sentence(
     assert axes_sentence(spec_of(shape, {"axes": axes})) == sentence
 
 
+def test_notes_of_a_value_are_told(tmp_path: Path) -> None:
+    """
+    書いた式と計算する値の違いが, 式の次の文に出ることを確かめる関数
+
+    推論パッケージの画面は, 先頭の文を除いた文をカードに並べる
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    notes = ["式の値は 2 番目の軸に件が並ぶので、件を先頭に移しています。",
+             "動き は、値を使いません。"]
+    dataset = picture_dataset(tmp_path)
+    spec = {**formula_spec(*RESTORE), "ui": {"formula": "q", "notes": notes}}
+    save_formula(tmp_path, spec)
+    make_bundle(tmp_path / "bundle", spec, dataset, tmp_path / "w.pt")
+    formula = describe_bundle(tmp_path / "bundle")["formula"]
+    assert formula["formula"] == "q" and formula["sentences"][1:3] == notes
+    fresh = write_pictures(tmp_path / "fresh", 2, 7)
+    sentences = infer(tmp_path / "bundle", fresh)["sentences"]
+    assert [text for text in sentences if text in notes] == notes
+
+
 @pytest.mark.parametrize("ui", [
-    None, "x", {}, {"formula": 3, "axes": "x"}, {"axes": [{"name": "x"}]},
+    None, "x", {}, {"formula": 3, "axes": "x", "notes": "x"},
+    {"axes": [{"name": "x"}], "notes": [3, ""]},
     {"axes": [axis("x", 100)]}, {"formula": "", "axes": []},
     {"axes": [{**axis("x", 200), "low": "0"}]}
 ])
@@ -152,3 +183,4 @@ def test_other_hints_are_ignored(ui: Any) -> None:
     spec = spec_of([200], ui)
     assert written_formula(spec) == spec["formula"]
     assert value_axes(spec) == [] and axes_sentence(spec) == ""
+    assert value_notes(spec) == []
