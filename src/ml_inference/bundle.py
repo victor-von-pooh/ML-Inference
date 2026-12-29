@@ -281,8 +281,10 @@ INPUT_SOURCES = ("features", "items", "state", "time", COLUMN, TAKES)
 SOURCE_VERSIONS = {COLUMN: (FORMULA_BUNDLE_VERSION, NEAR_BUNDLE_VERSION),
                    TAKES: (TAKES_BUNDLE_VERSION,)}
 
-# 推論パッケージを作るときに確かめる見本の件数 (雑音だけの推論パッケージは作る件数)
-SAMPLE_ROWS = 8
+# 推論パッケージを作るときに確かめる見本の件数 (雑音だけの推論パッケージは作る件数).
+# 式の推論パッケージは見本を一度に計算するので, 1 件の計算が大きくてもメモリが足
+# りるように, 件どうしで計算する式かを確かめる件数と同じにする
+SAMPLE_ROWS = CHECKED_ITEMS
 NOISE_SAMPLE_ROWS = 2
 
 # 雑音だけの推論パッケージの入力の出どころ
@@ -3604,7 +3606,7 @@ def make_bundle(
         elif takes:
             made, known = sample_takes(bundle)
             if known:
-                sample_inference(bundle, made)
+                sample_inference(bundle, [part[:SAMPLE_ROWS] for part in made])
             info["check"] = None
             info["uncertainty"] = None
         elif bundle.column_output:
