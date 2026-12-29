@@ -64,7 +64,8 @@ def drive_bundle(
         "format_version": 1, "steps": [
             {"op": "neighbor_rows", "columns": ["位置", "速さ"],
              "offsets": offsets, **keys},
-            {"op": "drop_missing", "columns": made},
+            {"op": "drop_missing",
+             "columns": [*made, "位置", "速さ", "力"]},
             {"op": "drop_columns", "columns": ["回", "時刻"]},
         ],
         "split": {"method": "random", "valid": 0.25, "seed": 0},
@@ -153,6 +154,36 @@ def test_rows_before(tmp_path: Path, split: str) -> None:
     # どの行が続いているかが分からない表は断る
     with pytest.raises(ValueError, match=f"見分ける列 {split} も、渡す表に"):
         predict(bundle, fresh[["位置"]])
+
+
+@pytest.mark.parametrize("force", [[np.nan] * 3, [1.0, np.nan, 1.0]])
+def test_blank_action(tmp_path: Path, force: list) -> None:
+    """
+    学習では欠損のある行を除くのに使った力の列が空でも, 力を使わない式は, その列
+    が無い表と同じに計算することを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    force: list
+        新しい表の力
+
+    Returns
+    ----------
+    None
+    """
+    bundle, _ = drive_bundle(tmp_path, [-1, 1], {"t": "位置_prev1"})
+    fresh = pd.DataFrame({"回": ["a"] * 3, "位置": [0.1, 0.2, 0.3]})
+    wanted = predict(bundle, fresh)
+    assert [*wanted["status"]] == ["skipped", "ok", "ok"]
+    rows = predict(bundle, fresh.assign(力=force))
+    pd.testing.assert_frame_equal(rows[wanted.columns], wanted)
+
+    # 使う列が空の行は, 今までどおり計算しない
+    fresh.loc[1, "位置"] = np.nan
+    rows = predict(bundle, fresh.assign(力=force))
+    assert set(rows["status"]) == {"skipped"}
 
 
 def test_rows_on_both_sides(tmp_path: Path) -> None:

@@ -3,8 +3,8 @@
 パッケージ
 
 式が使う列だけを新しい表に求める. 学習の表にはあって新しい表には無い列 (これから
-知りたい家賃など) は, 式が使わなければ無くてよい. 学習のときだけ使った次の行の値
-も作らないので, 今の 1 行だけからでも計算できる
+知りたい家賃など) は, 式が使わなければ無くても空でもよい. 学習のときだけ使った次
+の行の値も作らないので, 今の 1 行だけからでも計算できる
 """
 from dataclasses import replace
 from math import prod
@@ -372,6 +372,44 @@ def used_neighbors(
                          "state": {"columns": short}})
 
     return kept, gone
+
+
+def without_blanks(bundle: "Bundle", frame: pd.DataFrame) -> pd.DataFrame:
+    """
+    式が使わない列のうち, 値の無い行があるものを新しい表から除く関数
+
+    これから決める操作の列を空にした表のように, 答えに関わらない列が空の行も,
+    その列が無い表と同じに計算する. 残すと, 学習で欠損のある行を除いた手順が,
+    計算できる行まで除く
+
+    Parameters
+    ----------
+    bundle: Bundle
+        表の列の式の推論パッケージ
+    frame: pd.DataFrame
+        新しい表
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        除いた表 (ほかの列や行の値を読む手順があれば, 渡した表のまま)
+    """
+    steps = bundle.dataset.recipe.get("steps") or []
+    if any(step["op"] not in (*ALONE_STEPS, NEIGHBOR_STEP) for step in steps):
+        return frame
+
+    # 行を絞る列と, 前後の行を見分ける列は, 空ならその行を計算しない
+    needed = source_columns(steps, [
+        *used_columns(bundle), *(step["column"] for step in steps
+                                 if step["op"] == "filter_rows"),
+        *(name for step in steps if step["op"] == NEIGHBOR_STEP
+          for name in (*listed(step.get("by")), *listed(step.get("time"))))
+    ])
+    blank = [name for name in frame.columns[frame.isna().any()]
+             if str(name) not in needed]
+    result = frame.drop(columns=blank)
+
+    return result
 
 
 def used_only(
