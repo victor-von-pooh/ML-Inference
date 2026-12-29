@@ -26,9 +26,9 @@ from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
 from ml_inference.file_order import ORDER_TOLD, check_file_order, order_note
 from ml_inference.formula_beside import (
-    alone_options, column_key, given_columns, near_failed, near_sources,
-    needed_materials, partner_data, read_columns, reads_other_pairs,
-    require_columns, table_place, used_learned
+    FOLDERS_OPTION, alone_options, column_key, given_columns, near_failed,
+    near_sources, needed_materials, pair_advice, partner_data, read_columns,
+    reads_other_pairs, require_columns, table_place, used_learned
 )
 from ml_inference.formula_columns import (
     UNCHECKED, column_values, is_filed, near_numbers, neighbor_reasons,
@@ -548,13 +548,46 @@ def read_place(bundle: Bundle, path: Path, options: dict) -> Data:
                 **{**options, **folder_options(path, again)}
             )
         except Exception:
+            advice = pair_advice(bundle) if (
+                options.get(FOLDERS_OPTION) and reads_apart(path, options)
+            ) else ""
             raise ValueError(
-                f"{path.name} を読めません ({inner(first)})。"
+                advice or f"{path.name} を読めません ({inner(first)})。"
             ) from first
     if bundle.kind in TABLE_KINDS:
         data = reread_table(path, data, recorded.get("columns"), options)
 
     return data
+
+
+def reads_apart(path: Path, options: dict) -> bool:
+    """
+    組にしなければ読めるかを返す関数
+
+    組の相手が無いことと, 読めるファイルが 1 つも無いことを見分ける
+
+    Parameters
+    ----------
+    path: Path
+        ファイルかディレクトリ
+    options: dict
+        組にする読み込みの設定
+
+    Returns
+    ----------
+    readable: bool
+        組にしない設定で読めれば True
+    """
+    options = {name: value for name, value in options.items()
+               if name not in (FOLDERS_OPTION, "as_written")}
+    loader = chosen_loader(path, None, options)
+    try:
+        load_data(path, loader=loader,
+                  **{**options, **folder_options(path, loader)})
+    except Exception:
+        return False
+
+    return True
 
 
 def written_names(value: Any, names: list[str]) -> list[str]:
@@ -1608,6 +1641,7 @@ def material_of(
     name, column = material["name"], material["column"]
     if column not in data.frame.columns:
         raise ValueError(
+            pair_advice(bundle, column) or
             f"このモデルは「{column}」の列も使います。データに「{column}」の列を"
             "足してください。"
         )

@@ -9,10 +9,12 @@ import numpy as np
 import pandas as pd
 import pytest
 import torch
+from conftest import save_weights
 from ml_eda import Data, export_dataset, load_data, load_dataset
 from PIL import Image
 from test_audio import write_wave
 from test_formulas import RESIZE, close, formula_spec, layer, save_formula
+from test_materials import joined_spec
 
 from ml_inference import describe_bundle, make_bundle, predict
 
@@ -295,8 +297,7 @@ def test_only_used_side_is_read(tmp_path: Path, way: str) -> None:
 
 def test_wrong_side_is_told(tmp_path: Path) -> None:
     """
-    使わない側だけを渡すと, 止まって, どちらを渡すかを伝える. 両方を使う式に片方だけ
-    を渡しても, 計算しない
+    使わない側だけを渡すと, 止まって, どちらを渡すかを伝える
 
     Parameters
     ----------
@@ -320,11 +321,110 @@ def test_wrong_side_is_told(tmp_path: Path) -> None:
         )):
             predict(bundle, place)
 
-    both, _ = partner_bundle(tmp_path / "both", data, "E(main) + D(one)",
-                             names=("main", "one"))
-    for place in (fresh, fresh / "before", pairs / "after"):
-        with pytest.raises(ValueError):
-            predict(both, place)
+
+@pytest.mark.parametrize("way, kind, told", [
+    ("folder", "photo",
+     "この推論パッケージは、「before」と「after」の画像を組にして使います。フォルダ"
+     "「before」と「after」を作り、組にする画像を同じ名前で入れて、2 つのフォルダを入"
+     "れたフォルダを渡してください。"),
+    ("name", "photo",
+     "この推論パッケージは、「before」と「after」の画像を組にして使います。「before」と"
+     "「after」の付いた名前にし、組にする画像の番号をそろえて (001_before、"
+     "001_after など)、1 つのフォルダに入れて渡してください。"),
+    ("inside", "sound",
+     "この推論パッケージは、「before」と「after」の音声を組にして使います。件ごとのフォ"
+     "ルダに、「before」と「after」という名前の音声を入れて、それらのフォルダを入れた"
+     "フォルダを渡してください。"),
+])
+def test_half_of_pairs_is_told(
+    tmp_path: Path, way: str, kind: str, told: str
+) -> None:
+    """
+    両方を使う式に片方だけを渡すと, 止まって, 要る 2 つの名前と置き方を伝える
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    way: str
+        組の置き方
+    kind: str
+        ファイルの種類
+    told: str
+        伝える文
+
+    Returns
+    ----------
+    None
+    """
+    pairs = tmp_path / "pairs"
+    for seed, side in enumerate(("before", "after")):
+        write_side(pairs, side, way, kind, seed=seed)
+    bundle, _ = partner_bundle(tmp_path, load_data(
+        pairs, loader="audio_folder" if kind == "sound" else "image_folder",
+        folders="pair"
+    ), "E(main) + D(one)", names=("main", "one"))
+    # 片方の側だけのフォルダ, 側の名前の無いフォルダ, 1 つのファイル
+    for side, fresh_way in (("before", way), ("after", way), ("", "plain")):
+        fresh = tmp_path / f"fresh{side}"
+        places = write_side(fresh, side, fresh_way, kind, FRESH, 5, 40)
+        for place in (fresh, fresh / places[0]):
+            with pytest.raises(ValueError) as caught:
+                predict(bundle, place)
+            assert str(caught.value) == told, (side, place.name)
+
+    # 組がそろえば計算する
+    whole = tmp_path / "whole"
+    for seed, side in enumerate(("before", "after"), 7):
+        write_side(whole, side, way, kind, FRESH, seed)
+    assert set(predict(bundle, whole)["status"]) == {"ok"}
+
+
+def test_half_of_pairs_for_a_model(tmp_path: Path) -> None:
+    """
+    2 つの画像を受け取るモデル (式でない推論パッケージ) に片方だけを渡しても, 要る 2 つ
+    の名前と置き方を伝える. 読めるファイルが 1 つも無いときの文は変えない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    pairs = tmp_path / "pairs"
+    for seed, place in enumerate((
+        "before/cup", "before/box", "after/cup", "after/box"
+    )):
+        write_side(pairs, place, seed=seed)
+    data = load_data(pairs, loader="image_folder", folders="pair",
+                     target="label")
+    [record] = data.source["paired_files"]
+    export_dataset(data, {
+        "format_version": 1, "task": "classification", "target": "label",
+        "item_steps": [RESIZE], "steps": [],
+        "split": {"method": "random", "valid": 0.25, "seed": 0},
+        "materials": [{"name": record["name"], "kind": "image",
+                       "column": record["column"], "item_steps": [RESIZE]}]
+    }, tmp_path / "dataset")
+    spec = joined_spec(tmp_path / "dataset", 2)
+    bundle = tmp_path / "bundle"
+    make_bundle(bundle, spec, tmp_path / "dataset",
+                save_weights(spec, tmp_path / "w.pt"))
+
+    fresh = tmp_path / "fresh"
+    write_side(fresh, "after", count=FRESH, seed=5)
+    with pytest.raises(ValueError, match=(
+        "^この推論パッケージは、「before」と「after」の画像を組にして使います。フォルダ"
+        "「before」と「after」を作り"
+    )):
+        predict(bundle, fresh)
+
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(ValueError, match="^empty を読めません"):
+        predict(bundle, tmp_path / "empty")
 
 
 def test_partners_of_three(tmp_path: Path) -> None:
@@ -359,10 +459,10 @@ def test_partners_of_three(tmp_path: Path) -> None:
     assert set(rows["status"]) == {"ok"}
     assert close(np.stack([*rows["output"]]), model, *values)
 
-    # 名前の違う 2 つでは, どちらがどの相手かが分からない
+    # 名前の違う 2 つでは, どちらがどの相手かが分からないので, 要る名前を伝える
     for name in ("depth", "heat"):
         write_side(sides["other"], name, count=FRESH)
-    with pytest.raises(ValueError, match="「normal」の列も使います"):
+    with pytest.raises(ValueError, match="「depth」と「normal」の画像を組"):
         predict(bundle, sides["other"])
 
 
