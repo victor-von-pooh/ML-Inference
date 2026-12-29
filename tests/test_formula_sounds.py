@@ -6,17 +6,21 @@ from pathlib import Path
 from typing import Optional
 
 import numpy as np
+import pandas as pd
 import pytest
 from ml_eda import export_dataset, load_data
 from test_audio_output import LENGTH, RATE, read_wave, tone
 from test_formula_bundles import write_index, write_run
+from test_formula_files import (
+    make_sounds, seen_file, sound_bundle, sound_folder
+)
 from test_formulas import (
     PICTURE, SMALL, formula_spec, layer, picture_dataset, save_formula,
     write_pictures
 )
 
 from ml_inference import (
-    infer, load_bundle, make_bundle, make_formula_bundles,
+    describe_bundle, infer, load_bundle, make_bundle, make_formula_bundles,
     predict, read_result, write_result
 )
 from ml_inference.audio import write_wav
@@ -28,6 +32,12 @@ SOUND = {"audio": {"shape": [2, 1, LENGTH], "dtype": "float32",
 
 # 1 つの音として書く決まり
 ONE = {"rate": RATE, "axis": 1, "apart": False}
+
+# 学習と違う周波数の音を飛ばした理由
+OTHER_RATE = (
+    "サンプリング周波数が 16,000 Hz で、学習の 8,000 Hz と違います。8,000 Hz に"
+    "変えた音を渡してください。"
+)
 
 
 def write_sounds(folder: Path, count: int, rate: int = RATE) -> Path:
@@ -51,6 +61,33 @@ def write_sounds(folder: Path, count: int, rate: int = RATE) -> Path:
     folder.mkdir()
     for index in range(count):
         write_wav(folder / f"{index}.wav", tone(index)[None], rate)
+
+    return folder
+
+
+def write_backed(folder: Path, count: int) -> Path:
+    """
+    音と, 表の列で足す伴奏の音を書く関数
+
+    Parameters
+    ----------
+    folder: Path
+        書くフォルダ
+    count: int
+        件数
+
+    Returns
+    ----------
+    folder: Path
+        書いたフォルダ
+    """
+    write_sounds(folder, count)
+    names = [f"{index}.wav" for index in range(count)]
+    for index, name in enumerate(names):
+        write_wav(folder / f"backing_{name}", tone(index)[None], RATE)
+    pd.DataFrame({
+        "file_name": names, "伴奏": [f"backing_{name}" for name in names]
+    }).to_csv(folder / "metadata.csv", index=False)
 
     return folder
 
@@ -219,10 +256,87 @@ def test_other_rate_skipped(
     folder = write_sounds(tmp_path / "new", 2)
     write_wav(folder / "1.wav", tone(1)[None], 16000)
     rows = predict(tmp_path / "bundle", folder)
-    assert list(rows["reason"]) == ["", (
-        "サンプリング周波数が 16,000 Hz で、学習の 8,000 Hz と違います。"
-        "8,000 Hz に変えた音を渡してください。"
-    ) if told else ""]
+    assert list(rows["reason"]) == ["", OTHER_RATE if told else ""]
+
+
+def test_other_rate_of_taken_sound(tmp_path: Path) -> None:
+    """
+    途中の名前に渡す音のファイルも, 学習と違う周波数なら理由を付けて飛ばし, 渡す
+    音の周波数が画面の説明に入ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 前処理で周波数をそろえないデータセットで作り直す
+    spec = load_bundle(sound_bundle(tmp_path)[0]).spec
+    export_dataset(load_data(tmp_path / "sounds"), {
+        "format_version": 1, "target": "label", "task": "classification",
+        "item_steps": [],
+        "split": {"method": "stratified", "valid": 0.34, "seed": 0},
+    }, tmp_path / "plain")
+    count = spec["inputs"]["混ざった音"]["shape"][-1]
+    made = make_bundle(
+        tmp_path / "taken", spec, tmp_path / "plain", tmp_path / "w.pt",
+        sound={**ONE, "apart": True}, rates={"混ざった音": RATE}
+    )
+    assert made["output"]["shape"] == [2, count]
+    takes = describe_bundle(tmp_path / "taken")["formula"]["takes"]
+    assert [take["rate"] for take in takes] == [RATE]
+
+    folder = sound_folder(tmp_path / "new", make_sounds(2, 1, seed=6))
+    write_wav(folder / "1.wav", make_sounds(1, 1)[0], 16000)
+    result = infer(tmp_path / "taken", folder)
+    assert list(result["frame"]["reason"]) == ["", OTHER_RATE]
+    root = write_result(result, tmp_path / "result")
+    wave, rate = read_wave(root / read_result(root)["frame"]["artifact"][0])
+    assert wave.shape == (2, count) and rate == RATE
+
+
+@pytest.mark.parametrize("taken", [False, True])
+def test_other_rate_of_added_sound(tmp_path: Path, taken: bool) -> None:
+    """
+    表の列で足した音も, 学習と違う周波数なら理由を付けて飛ばすことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    taken: bool
+        途中の名前に渡す音か
+
+    Returns
+    ----------
+    None
+    """
+    export_dataset(load_data(write_backed(tmp_path / "sounds", 10)), {
+        "format_version": 1, "task": "none", "target": None, "steps": [],
+        "item_steps": [], "materials": [
+            {"name": "backing", "kind": "audio", "column": "伴奏",
+             "item_steps": []}
+        ],
+        "split": {"method": "random", "valid": 0.2, "test": 0.2, "seed": 0},
+    }, tmp_path / "dataset")
+    waves = np.stack([tone(index)[None] for index in range(10)])
+    added = seen_file(waves.astype(np.float32), "backing") if taken else {
+        **SOUND["audio"], "source": "backing"
+    }
+    spec = formula_spec("(audio + other) / 2", [2, 1, LENGTH],
+                        {**SOUND, "other": added})
+    save_formula(tmp_path, spec)
+    make_bundle(tmp_path / "bundle", spec, tmp_path / "dataset",
+                tmp_path / "w.pt", sound=ONE,
+                rates={"audio": RATE, "other": RATE})
+
+    fresh = write_backed(tmp_path / "new", 3)
+    write_wav(fresh / "backing_1.wav", tone(1)[None], 16000)
+    rows = predict(tmp_path / "bundle", fresh)
+    assert list(rows["reason"]) == ["", OTHER_RATE, ""]
 
 
 def test_sounds_of_run(tmp_path: Path) -> None:

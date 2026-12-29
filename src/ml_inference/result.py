@@ -24,6 +24,7 @@ from ml_inference.forecast import forecast as forecast_rows
 from ml_inference.formula_columns import UNCHECKED, unchecked_sentence
 from ml_inference.formula_points import OUTSIDE, outside_sentence
 from ml_inference.formula_sounds import sound_sentences, track_count
+from ml_inference.formula_takes import OUTSIDE_TOLD, TAKES
 from ml_inference.formulas import formula_of_bundle
 from ml_inference.future import (
     blank_future, future_rows, newest_lag, time_keys, time_lag
@@ -246,7 +247,10 @@ def infer(
         rmse:<チャンネル> など. 比べなかった件は空). 式でつないだモデルの
         推論パッケージでは, 正解と比べずに, formula (describe_bundle と同じ,
         値の名前と式と計算の仕方) を入れる. 座標の式では, summary に
-        outside (学習した範囲の外の座標がある, 計算した行の数) も入る
+        outside (学習した範囲の外の座標がある, 計算した行の数) も入る. 測った
+        データを渡す式の outside は, 学習で見た値の範囲の外の件の数.
+        outside_sentences は, sentences のうち範囲を外れたことを伝える文 (外
+        れた行が無ければ空の並び)
     """
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
@@ -330,12 +334,18 @@ def infer(
             unchecked = unchecked_sentence(prediction.attrs.get(UNCHECKED))
             if unchecked:
                 result["sentences"].append(unchecked)
-            if bundle.from_points:
+            if bundle.from_points or TAKES in prediction.attrs:
                 count = int((prediction[OUTSIDE] != "").sum())
                 result["summary"][OUTSIDE] = count
-                result["sentences"].append(
-                    outside_sentence(bundle, count)
-                )
+            told = list(prediction.attrs.get(OUTSIDE_TOLD) or [])
+            if bundle.from_points:
+                sentence = outside_sentence(bundle, count)
+                result["sentences"].append(sentence)
+                told += [sentence] if count else []
+            if TAKES in prediction.attrs:
+                # 測ったデータは単位や並びの違いが起きやすいので, 先頭で伝える
+                result["sentences"][:0] = told + prediction.attrs[TAKES]
+            result[OUTSIDE_TOLD] = told
         elif bundle.form in TRUTH_METRICS and bundle.dataset is not None:
             metric = truth_metric(bundle, prediction, source, options)
             items = metric.pop(ITEMS_KEY, None)

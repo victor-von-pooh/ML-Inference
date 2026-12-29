@@ -280,7 +280,9 @@ def sound_sentences(
     return sentences
 
 
-def heard_rate(bundle: "Bundle") -> Optional[int]:
+def heard_rate(
+    bundle: "Bundle", material: Optional[str] = None
+) -> Optional[int]:
     """
     渡された音が, 学習と同じサンプリング周波数かを比べる相手を返す関数
 
@@ -288,6 +290,8 @@ def heard_rate(bundle: "Bundle") -> Optional[int]:
     ----------
     bundle: Bundle
         推論パッケージ
+    material: Optional[str] = None
+        足した材料の名前 (先頭の材料なら None)
 
     Returns
     ----------
@@ -295,14 +299,19 @@ def heard_rate(bundle: "Bundle") -> Optional[int]:
         学習に使った音の周波数 (分からないときと, 学習と同じ前処理が周波数を
         そろえるときは None)
     """
-    steps = (bundle.dataset.recipe or {}).get("item_steps") or []
-    if not bundle.from_formula or any(
-        step.get("op") == "resample" for step in steps
-    ):
+    if not bundle.from_formula:
         return None
-    # 足した材料でない入力が, 渡されたファイルの中身
-    rate = next((given["rate"] for given in bundle.info["inputs"].values()
-                 if "rate" in given and "material" not in given), None)
+    recipe = bundle.dataset.recipe or {}
+    part = recipe if material is None else next(
+        part for part in recipe["materials"] if part["name"] == material
+    )
+    if any(step.get("op") == "resample"
+           for step in part.get("item_steps") or []):
+        return None
+    rate = next((
+        given["rate"] for given in bundle.info["inputs"].values()
+        if "rate" in given and given.get("material") == material
+    ), None)
 
     return rate
 
