@@ -77,11 +77,14 @@ def test_range_comes_from_the_rows_used_to_train(tmp_path: Path) -> None:
     None
     """
     rng = np.random.default_rng(0)
+
+    # 学習に使った行を「量」で見分ける. 小数は CSV から読み直すと最後の桁が変わる
+    # ことがあるので, 重ならない整数にする
     frame = pd.DataFrame({
         "熱": 300 + 10 * rng.normal(size=80), "印": rng.integers(0, 2, 80),
         "種類": rng.integers(0, 5, 80), "店": rng.choice(["東", "西"], 80),
         "日": pd.date_range("2026-01-01", periods=80).astype(str),
-        "量": rng.uniform(100, 200, 80)
+        "量": rng.permutation(80) + 100
     })
     frame.to_csv(tmp_path / "rows.csv", index=False)
     recipe = {
