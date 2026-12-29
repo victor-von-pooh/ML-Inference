@@ -649,6 +649,16 @@ def check_formula_info(info: dict) -> list[str]:
             "式の推論パッケージの model.whole (渡した件を一度に計算するか) は "
             "true か false にしてください。"
         )
+    numbers = model.get("numbers")
+    if numbers is not None and not (isinstance(numbers, list) and all(
+        isinstance(item, dict) and isinstance(item.get("formula"), str)
+        and type(item.get("size")) is int and item["size"] > 0
+        for item in numbers
+    )):
+        errors.append(
+            "model.numbers (番号として使う値) は、formula (式) と size (選べ"
+            "る数。1 以上の整数) の並びにしてください。"
+        )
     seed = model.get("seed")
     if seed is not None and (
         isinstance(seed, bool) or not isinstance(seed, int)
