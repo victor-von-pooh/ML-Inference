@@ -12,13 +12,16 @@ import torch
 import yaml
 from ml_modelcontrol import measure_seen
 from test_formula_bundles import write_run
-from test_formulas import formula_spec, layer, save_formula
+from test_formulas import (
+    counted_items, formula_spec, layer, save_formula
+)
 
 from ml_inference import (
     describe_bundle, infer, load_bundle, make_bundle, make_formula_bundles,
     predict, read_result, write_result
 )
 from ml_inference.formula_takes import SAMPLE_FILE
+from ml_inference.formulas import CHECKED_ITEMS
 
 # アンテナの数
 WIDTH = 8
@@ -577,6 +580,29 @@ def test_whole_checked(
     """
     bundle, _ = takes_bundle(tmp_path, formula, sample=sample)
     assert load_bundle(bundle).info["model"]["whole"] is whole
+
+
+def test_few_takes_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    学習が残した見本が多くても, 推論パッケージを作るときに一度に計算しないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        差し替え
+
+    Returns
+    ----------
+    None
+    """
+    counts = counted_items(monkeypatch)
+    takes_bundle(tmp_path)
+    assert max(counts) == CHECKED_ITEMS > 1
 
 
 def test_answer_forms(tmp_path: Path) -> None:

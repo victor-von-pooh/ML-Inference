@@ -19,10 +19,10 @@ from test_complex_arrays import WAVE_SCALE, make_waves
 from test_materials import TEXT, export_goods, write_goods
 
 from ml_inference import (
-    describe_bundle, infer, make_bundle, predict, read_result, truth_metric,
-    write_result
+    describe_bundle, formulas, infer, make_bundle, predict, read_result,
+    truth_metric, write_result
 )
-from ml_inference.formulas import WHOLE_NOTE
+from ml_inference.formulas import CHECKED_ITEMS, WHOLE_NOTE
 from ml_inference.result import TRUTH_KEY
 from ml_inference.units import spec_units
 
@@ -387,6 +387,69 @@ def test_formula_result(tmp_path: Path) -> None:
     assert formula["name"] == "求めた値" and formula["whole"] is False
     assert formula["formula"] == spec["formula"] and formula["seed"] is None
     assert formula["sentences"][0] in text
+
+
+def counted_items(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """
+    式が一度に計算した件数を, 計算するたびに書き足す並びを返す関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        差し替え
+
+    Returns
+    ----------
+    counts: list[int]
+        件数の並び
+    """
+    counts, value_of = [], formulas.formula_value
+
+    def counted(
+        model: torch.nn.Module, tensors: list, count: int, generator: Any
+    ) -> torch.Tensor:
+        counts.append(count)
+        return value_of(model, tensors, count, generator)
+
+    monkeypatch.setattr(formulas, "formula_value", counted)
+
+    return counts
+
+
+@pytest.mark.parametrize("formula, shape", [
+    RESTORE, ("G(E(image)) - mean(G(E(image)), dim=0)", [2, *PICTURE])
+])
+def test_few_items_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, formula: str, shape: list
+) -> None:
+    """
+    推論パッケージを作るときに, 1 件の計算が大きくてもメモリが足りるように, 見本
+    を何件も一度に計算しないことを確かめる関数
+
+    1 件だけにすると, 件の軸と大きさ 1 の軸の取り違えと, 件どうしで計算する式が
+    見えない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        差し替え
+    formula: str
+        式 (1 件ずつ計算できるものと, 件どうしで計算するもの)
+    shape: list
+        式の値の形
+
+    Returns
+    ----------
+    None
+    """
+    dataset = picture_dataset(tmp_path)
+    spec = formula_spec(formula, shape)
+    save_formula(tmp_path, spec)
+    counts = counted_items(monkeypatch)
+    make_bundle(tmp_path / "bundle", spec, dataset, tmp_path / "w.pt")
+    assert max(counts) == CHECKED_ITEMS > 1
 
 
 @pytest.mark.parametrize("formula, shape", [
