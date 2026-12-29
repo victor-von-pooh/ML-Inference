@@ -3,7 +3,7 @@
 す推論パッケージのテスト
 """
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -11,6 +11,7 @@ import pytest
 import torch
 from ml_eda import export_dataset, load_data, load_dataset
 from PIL import Image
+from test_actions import write_records
 from test_formula_bundles import write_run
 from test_formulas import RESIZE, close, formula_spec, layer, save_formula
 
@@ -257,6 +258,95 @@ def test_photo_and_columns(tmp_path: Path) -> None:
     assert reasons[4] == "表の metadata.csv にこの画像の行がありません。"
 
 
+def test_columns_under_one_name(tmp_path: Path) -> None:
+    """
+    何本かの列をまとめて 1 つの名前で受け取る式には, 書いた順に並べた値が渡る
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    bundle, model = shots_bundle(
+        tmp_path, "E(image) * both", [2], {**IMAGE, "both": {
+            "shape": [2, 2], "dtype": "float32",
+            "source": ["columns.明るさ", "columns.角度"]
+        }}
+    )
+    assert describe_bundle(bundle)["features"] == ["明るさ", "角度"]
+    fresh = write_shots(tmp_path / "fresh", 5, 7)
+    rows = predict(bundle, fresh)
+    assert set(rows["status"]) == {"ok"}
+    both = torch.cat([column_of(fresh, "明るさ"), column_of(fresh, "角度")], 1)
+    assert close(np.stack([*rows["output"]]), model,
+                 pixels_of(fresh, tmp_path / "dataset"), both)
+
+
+def test_robot_records_or_photos(tmp_path: Path) -> None:
+    """
+    カメラのある実演の記録で学んだ式は, 新しい記録のフォルダでも, 写真のフォルダに
+    状態の表を置いたものでも, 同じ答えを出す
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    record = write_records(tmp_path / "robot", "top")
+    data = load_data(record, chunk=2)
+    state = [f"state_{name}" for name in ("x", "y")]
+    export_dataset(data, {
+        "format_version": 1, "task": "none", "steps": [], "materials": [{
+            "name": "columns", "kind": "table",
+            "columns": [*state, "action_0_dx"]
+        }], "item_steps": [RESIZE],
+        "split": {"method": "group", "column": "episode", "valid": 0.2,
+                  "seed": 0}
+    }, tmp_path / "dataset")
+    spec = formula_spec("E(image) * now", [2, 2], {**IMAGE, "now": {
+        "shape": [2, 2], "dtype": "float32",
+        "source": [f"columns.{name}" for name in state]
+    }}, MODELS)
+    save_formula(tmp_path, spec)
+    bundle = tmp_path / "bundle"
+    make_bundle(bundle, spec, tmp_path / "dataset", tmp_path / "w.pt")
+    told = describe_bundle(bundle)["materials"]
+    assert told[1] == {"name": "columns", "kind": "table", "columns": state}
+
+    # 記録の画像と状態を, 写真のフォルダと表に書き直しても同じ
+    whole = predict(bundle, record)
+    assert set(whole["status"]) == {"ok"} and len(whole) == len(data.frame)
+    table = pd.read_parquet(next(record.rglob("file-*.parquet")))[:6]
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    for number, shot in enumerate(table["observation.images.top"]):
+        (shots / f"{number}.png").write_bytes(shot["bytes"])
+    pd.DataFrame(
+        [*table["observation.state"]], columns=state
+    ).assign(file_name=[f"{number}.png" for number in range(6)]).to_csv(
+        shots / "metadata.csv", index=False
+    )
+    rows = predict(bundle, shots)
+    assert set(rows["status"]) == {"ok"}
+    np.testing.assert_allclose(
+        np.stack([*rows["output"]]), np.stack([*whole["output"][:6]]),
+        rtol=1e-5, atol=1e-6
+    )
+
+    # 状態の無い写真だけでは, 足りない列を伝える
+    (shots / "metadata.csv").unlink()
+    with pytest.raises(ValueError, match="state_x、state_y も使います"):
+        predict(bundle, shots)
+
+
 def test_kind_of_a_photo(tmp_path: Path) -> None:
     """
     写真ごとの種類の名前を番号にして使う式で, 学習に無い種類の写真だけを, 理由を伝え
@@ -484,9 +574,11 @@ def test_names_stay_apart(tmp_path: Path) -> None:
 @pytest.mark.parametrize("source, told", [
     ("columns.高さ", r"angle \(高さ\) の列が、データセットにありません。"),
     ("columns", "受け取る数と表の列の数が合いません。"),
+    (["columns.角度", "columns.高さ"], r"angle \(高さ\) の列が"),
+    (["columns.角度", "x"], "angle が、データセットのどの値かが分かりません。"),
 ])
 def test_wrong_columns_refused(
-    tmp_path: Path, source: str, told: str
+    tmp_path: Path, source: Union[str, list], told: str
 ) -> None:
     """
     データセットに無い列と, 数の合わない列を使う式は, 理由を伝えて断る
@@ -495,8 +587,8 @@ def test_wrong_columns_refused(
     ----------
     tmp_path: Path
         一時ディレクトリ
-    source: str
-        入力の出どころ
+    source: Union[str, list]
+        入力の出どころ (何本かの列をまとめるなら, その並び)
     told: str
         エラーの文の一部
 

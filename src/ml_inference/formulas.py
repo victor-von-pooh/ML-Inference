@@ -378,8 +378,11 @@ def refuse_formula(
     if columns:
         return
 
-    # 正解の無い新しいデータで, 正解の代わりに別の値を渡さない
-    sources = {name: item.get("source") for name, item in items.items()}
+    # 正解の無い新しいデータで, 正解の代わりに別の値を渡さない. 表の列とほかの値を
+    # 混ぜた並びは, どの値かが決まらない
+    sources = {name: source if isinstance(source, str) else None
+               for name, item in items.items()
+               for source in [item.get("source")]}
     truths = [name for name, source in sources.items()
               if source == TRUTH and source not in kinds]
     if truths:
