@@ -66,6 +66,11 @@ CHECKED_ITEMS, CLOSE = 4, 1e-4
 # 答えに効かない座標かを確かめるときに計算する点の数
 CHECKED_POINTS = 32
 
+# 1 回に計算する件数を決める, 途中の値の数の上限 (1 件の一番大きい途中の値の数 ×
+# 件数). 60 x 80 画素の写真を, 光線ごとに 64 点を見て描く式で 8 枚になり, メモリは
+# 1 GB ほど
+MADE_VALUES = 2 ** 26
+
 # 乱数を引く PyTorch の関数
 DRAWING = (torch.randn, torch.rand, torch.randint)
 
@@ -673,6 +678,11 @@ def check_formula_info(info: dict) -> list[str]:
             "式の推論パッケージの model.whole (渡した件を一度に計算するか) は "
             "true か false にしてください。"
         )
+    if not isinstance(model.get("shared_draws", False), bool):
+        errors.append(
+            "model.shared_draws (引いた乱数を全ての件で使い回すか) は true か "
+            "false にしてください。"
+        )
     numbers = model.get("numbers")
     if numbers is not None and not (isinstance(numbers, list) and all(
         isinstance(item, dict) and isinstance(item.get("formula"), str)
@@ -907,6 +917,47 @@ class Draws(TorchFunctionMode):
         return value
 
 
+class Largest(TorchFunctionMode):
+    # PyTorch の関数が返した中で, 一番大きい値の数を残す部分
+    def __init__(self):
+        # 親クラスのコンストラクタを呼び出す
+        super(Largest, self).__init__()
+
+        # 値の数を用意
+        self.size = 1
+
+    def __torch_function__(
+        self, func: Any, types: Any, args: tuple = (),
+        kwargs: Optional[dict] = None
+    ) -> Any:
+        """
+        PyTorch の関数を呼び, 返した値の数を残す関数
+
+        Parameters
+        ----------
+        func: Any
+            呼ぶ関数
+        types: Any
+            渡した値の型 (使わない)
+        args: tuple = ()
+            引数
+        kwargs: Optional[dict] = None
+            名前を付けた引数
+
+        Returns
+        ----------
+        value: Any
+            関数の値
+        """
+        value = func(*args, **(kwargs or {}))
+        made = value if isinstance(value, (tuple, list)) else [value]
+        self.size = max(self.size, *(
+            part.numel() for part in made if isinstance(part, torch.Tensor)
+        ), 1)
+
+        return value
+
+
 def formula_value(
     model: Any, tensors: list, count: int,
     generator: Optional[torch.Generator]
@@ -944,6 +995,9 @@ def run_formula(
     """
     式の値を, 答えが変わらない分け方で計算する関数
 
+    1 件の計算が大きい式で, 何十件も渡してもメモリが足りるように, 最初の 1 件で
+    途中の値の大きさを見てから, 1 回に渡す件数を決める
+
     Parameters
     ----------
     bundle: Bundle
@@ -953,7 +1007,7 @@ def run_formula(
     count: int
         件数 (1 以上)
     batch_size: int
-        1 回に渡す件数
+        1 回に渡す件数の上限
     device: str
         使うデバイス
     seed: Optional[int] = None
@@ -970,8 +1024,9 @@ def run_formula(
         乱数の種の有る無しが式と合わない場合, 値の先頭に件が並ばない場合, 式の
         値の形が, 定義に書いた形と違う場合
     """
-    # 件どうしで計算する式は, 全ての件を一度に渡す. 乱数を引く式は, 件数を
-    # 増やしても前の件の答えが変わらないように 1 件ずつ
+    # 件どうしで計算する式は, 全ての件を一度に渡す. 件ごとに乱数を引く式は, 件数
+    # を増やしても前の件の答えが変わらないように 1 件ずつ. 全ての件で同じ乱数を使
+    # う式は, 最初に引いた値を使い回す
     model = bundle.model()
     settled = bundle.info["model"].get("seed")
     if ("generator" in model.needs) != (settled is not None):
@@ -980,19 +1035,25 @@ def run_formula(
             "せん。推論パッケージを作り直してください。"
         )
     seed = settled if seed is None else seed
-    size = count if bundle.info["model"]["whole"] else (
-        batch_size if seed is None else 1
+    together, shared = is_whole(bundle.info["model"]), bool(
+        bundle.info["model"].get("shared_draws")
     )
+    size = count if together else 1
     generator = None if seed is None else make_generator(seed)
     model.to(device)
     output = bundle.output_info
     expected = value_item(bundle.spec)[0]
     shape = output["target_shape" if output["form"] == "array" else "shape"]
-    parts = []
-    for start in range(0, count, size):
+    parts, kept, start = [], [], 0
+    while start < count:
         batch = [part[start:start + size].to(device) for part in tensors]
         rows = min(size, count - start)
-        value = formula_value(model, batch, rows, generator)
+        with Draws(kept) as drawn, Largest() as largest:
+            value = formula_value(model, batch, rows, generator)
+        if start == 0 and not together and (shared or seed is None):
+            size = min(batch_size, max(1, MADE_VALUES // largest.size))
+            kept = drawn.values if shared else []
+        start += rows
         if value.shape[:1] != (rows,):
             raise ValueError(joined_text(bundle.spec))
         if value.shape != (rows, *expected):
@@ -1010,7 +1071,31 @@ def run_formula(
     return parts
 
 
-def mixes_items(bundle: "Bundle", tensors: list) -> bool:
+def is_whole(model: Mapping[str, Any]) -> bool:
+    """
+    渡した件を必ず一度に計算する式かを返す関数
+
+    引く乱数が件数に依らない式は, 引いた値を使い回せば分けて計算できる. 古い読む
+    側は値を使い回さないので, whole は true のまま書き, shared_draws を足す
+
+    Parameters
+    ----------
+    model: Mapping[str, Any]
+        inference.yaml の model
+
+    Returns
+    ----------
+    whole: bool
+        一度に計算するなら True
+    """
+    whole = model["whole"] and not model.get("shared_draws")
+
+    return whole
+
+
+def mixes_items(
+    bundle: "Bundle", tensors: list, shared: bool = False
+) -> bool:
     """
     一緒に渡した件で答えが変わる式かを, 見本で確かめる関数
 
@@ -1024,6 +1109,9 @@ def mixes_items(bundle: "Bundle", tensors: list) -> bool:
         式の推論パッケージ
     tensors: list
         定義の順の, 何件かの見本の入力 (入力の無い式なら空)
+    shared: bool = False
+        引いた乱数を全ての件で使い回すか (件数で変わる乱数を引く式なら, 答えも変
+        わるとみなす)
 
     Returns
     ----------
@@ -1062,9 +1150,8 @@ def mixes_items(bundle: "Bundle", tensors: list) -> bool:
         # と, 同じ整数が並ぶ列で件どうしの計算を見落とすので, このときだけにする
         resized = [whole_items(new, old)
                    for new, old in zip(resized, tensors)]
-    mixed = changes_together(bundle, tensors, count) or (
-        changes_together(bundle, resized, count)
-    )
+    mixed = any(changes_together(bundle, given, count, shared=shared)
+                for given in (tensors, resized))
 
     return mixed
 
@@ -1097,7 +1184,9 @@ def whole_items(resized: torch.Tensor, tensor: torch.Tensor) -> torch.Tensor:
     return numbers
 
 
-def mixes_made(bundle: "Bundle", tensors: list) -> bool:
+def mixes_made(
+    bundle: "Bundle", tensors: list, shared: bool = False
+) -> bool:
     """
     一緒に渡した件で答えが変わる式かを, 作った値だけで確かめる関数
 
@@ -1111,6 +1200,8 @@ def mixes_made(bundle: "Bundle", tensors: list) -> bool:
         測ったデータを渡す式の推論パッケージ
     tensors: list
         定義の順の, 範囲の中の乱数
+    shared: bool = False
+        引いた乱数を全ての件で使い回すか
 
     Returns
     ----------
@@ -1124,7 +1215,7 @@ def mixes_made(bundle: "Bundle", tensors: list) -> bool:
             None if seed is None else make_generator(seed)
         )
         mixed = not bool(value.isfinite().all()) or (
-            mixes_items(bundle, tensors)
+            mixes_items(bundle, tensors, shared)
         )
     except Exception:
         mixed = True
@@ -1134,7 +1225,7 @@ def mixes_made(bundle: "Bundle", tensors: list) -> bool:
 
 def changes_together(
     bundle: "Bundle", tensors: list, count: int,
-    given: Sequence[torch.Tensor] = ()
+    given: Sequence[torch.Tensor] = (), shared: bool = False
 ) -> bool:
     """
     1 件ずつ計算した答えが, 一度に計算した答えと違うかを返す関数
@@ -1149,6 +1240,8 @@ def changes_together(
         件数
     given: Sequence[torch.Tensor] = ()
         引く順に, 乱数の代わりに使う値
+    shared: bool = False
+        1 件ずつの計算でも, 一度に計算したときに引いた乱数をそのまま使うか
 
     Returns
     ----------
@@ -1170,13 +1263,14 @@ def changes_together(
     with Draws(given) as drawn:
         together = value_of(tensors, count)
 
-    # 1 件ずつの計算でも, 一度に計算したときと同じ乱数を使う (1 つの乱数を
-    # 全ての件で使う式では, 件ごとの乱数を取り出せずに違いになる)
+    # 1 件ずつの計算でも, 一度に計算したときと同じ乱数を使う. shared でなければ件
+    # ごとの乱数を取り出すので, 1 つの乱数を全ての件で使う式では違いになる
     size = together.abs().nan_to_num(0.0, 0.0, 0.0).max()
     for index in range(count):
         picked = slice(index, index + 1)
         try:
-            with Draws([value[picked] for value in drawn.values]) as single:
+            with Draws([value if shared else value[picked]
+                        for value in drawn.values]) as single:
                 alone = value_of([tensor[picked] for tensor in tensors], 1)
         except Exception:
             # 1 件だけでは計算できない
@@ -1184,9 +1278,13 @@ def changes_together(
         if alone.shape != together[picked].shape:
             # 値の先頭の長さが, 渡した件数で変わらない
             raise ValueError(joined_text(bundle.spec))
-        if single.limits != drawn.limits:
+        if single.limits != drawn.limits or shared and (
+            [value.shape for value in single.values]
+            != [value.shape for value in drawn.values]
+        ):
             # randint(件数, 件数) のように, 件数で範囲が変わる整数の乱数. 値を
-            # 替えて比べると違いが見えない
+            # 替えて比べると違いが見えない. 使い回せるのは, 件数で大きさが変わら
+            # ない乱数だけ
             return True
         if not torch.isclose(
             alone, together[picked], rtol=0.0, atol=CLOSE * float(size),
@@ -1354,13 +1452,14 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
         f"求めた値の式は「{spec['formula']}」です。"
     ]
     drawn = is_draws(spec)
-    if model["whole"]:
+    whole = is_whole(model)
+    if whole:
         sentences.append(whole_note(spec))
     if drawn:
         sentences.append(
             "データは使わず、乱数を引いて新しく作ります。乱数の種が同じなら、"
             "同じ答えになります。" + (
-                "" if model["whole"] else
+                "" if whole else
                 "作る件数を増やしても、前の件の答えは変わりません。"
             )
         )
@@ -1438,7 +1537,7 @@ def formula_of_bundle(bundle: "Bundle") -> dict:
     model = bundle.info["model"]
     formula = {
         "name": formula_name(bundle.spec), "formula": bundle.spec["formula"],
-        "whole": model["whole"], "seed": model.get("seed"),
+        "whole": is_whole(model), "seed": model.get("seed"),
         "sentences": formula_sentences(bundle),
         **({"points": points_of(bundle)} if bundle.from_points else {}),
         **(takes_of(bundle) if bundle.from_takes else {}),

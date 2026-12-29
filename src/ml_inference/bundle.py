@@ -3622,10 +3622,14 @@ def make_bundle(
                 sample_points(spec_dict, CHECKED_ITEMS) if points
                 else sample_tensors(bundle, full)
             )
-            whole = mixes_made(bundle, samples) if takes and not known else (
-                mixes_items(bundle, samples)
-            )
+            mixes = mixes_made if takes and not known else mixes_items
+            whole = mixes(bundle, samples)
             info["model"]["whole"] = whole
+            # 件数に依らない乱数を引く式は, 引いた値を使い回せば小分けにできる
+            if whole and settled is not None and not bundle.from_draws and (
+                not mixes(bundle, samples, shared=True)
+            ):
+                info["model"]["shared_draws"], whole = True, False
             if bundle.from_columns and not whole:
                 # 番号が選べる範囲に無い行は, 計算する前に外す
                 values = column_split(
