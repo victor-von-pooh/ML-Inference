@@ -26,7 +26,7 @@ from ml_inference.formula_beside import side_sentence
 from ml_inference.formula_columns import UNCHECKED, unchecked_sentence
 from ml_inference.formula_points import OUTSIDE, outside_sentence
 from ml_inference.formula_sounds import sound_sentences, track_count
-from ml_inference.formula_tables import TABLES
+from ml_inference.formula_tables import SKIPPED_TOLD
 from ml_inference.formula_takes import OUTSIDE_TOLD, TAKES
 from ml_inference.formulas import formula_of_bundle
 from ml_inference.future import (
@@ -263,7 +263,9 @@ def infer(
         の配列を渡す推論パッケージの outside は, 学習で見た値の範囲の外の件の数
         (1 件を何行にも分ける時間の区間の表でも, 件を数える).
         outside_sentences は, sentences のうち範囲を外れたことを伝える文 (外
-        れた行が無ければ空の並び)
+        れた行が無ければ空の並び). グラフの頂点の表と辺の表を渡す式では,
+        skipped_sentences (sentences のうち, 計算しなかったグラフの中で答えの表
+        に行の無いものの, 名前と理由の文. 無ければ空の並び) も
     """
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
@@ -372,9 +374,10 @@ def infer(
                 result["sentences"].append(ordered)
                 told.append(ordered)
             result[OUTSIDE_TOLD] = told
-            if prediction.attrs.get(TABLES):
+            if SKIPPED_TOLD in prediction.attrs:
                 # 結果の表に出てこない件は, 文でしか伝わらない
-                result["sentences"][:0] = prediction.attrs[TABLES]
+                result[SKIPPED_TOLD] = [*prediction.attrs[SKIPPED_TOLD]]
+                result["sentences"][:0] = result[SKIPPED_TOLD]
         elif bundle.from_language:
             # 良い返事は 1 つとは限らないので, 正解の文とは比べない
             result["sentences"].extend(language_sentences(bundle, prediction))

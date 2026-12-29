@@ -47,7 +47,7 @@ from ml_inference.formula_sounds import (
     heard_rate, kept_sound, rate_gap, sound_columns
 )
 from ml_inference.formula_tables import (
-    TABLES, read_tables, skipped_sentences, table_order, table_rows
+    SKIPPED_TOLD, read_tables, skipped_sentences, table_order, table_rows
 )
 from ml_inference.formula_takes import (
     OUTSIDE_TOLD, TAKES, compare_takes, read_takes
@@ -3743,7 +3743,8 @@ def predict_tables(
     ----------
     result: pd.DataFrame
         答えの表の, 渡した行の順と列と, status, reason, 求めた値の列. attrs の
-        tables に, 計算しなかった件のうち答えの表に行の無いものを伝える文
+        skipped_sentences に, 計算しなかった件のうち答えの表に行の無いものを伝
+        える文
 
     Raises
     ----------
@@ -3770,7 +3771,7 @@ def predict_tables(
                               reasons)
     result = attach_columns(bundle, given.tables[table], columns, keep,
                             reasons)
-    result.attrs[TABLES] = skipped_sentences(given, table)
+    result.attrs[SKIPPED_TOLD] = skipped_sentences(given, table)
 
     return result
 

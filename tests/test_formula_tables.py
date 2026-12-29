@@ -3,6 +3,7 @@
 もの) の推論パッケージのテスト
 """
 from pathlib import Path
+import re
 from typing import Any, Optional
 
 import numpy as np
@@ -10,7 +11,7 @@ import pandas as pd
 import pytest
 import torch
 import yaml
-from ml_eda import export_dataset, graph_recipe, load_data
+from ml_eda import NewGraphs, export_dataset, graph_recipe, load_data
 from test_formula_bundles import write_run
 from test_formulas import formula_spec, layer, save_formula
 
@@ -22,6 +23,7 @@ from ml_inference import formulas
 from ml_inference.bundle import (
     FORMULA_BUNDLE_VERSION, TABLES_BUNDLE_VERSION
 )
+from ml_inference.formula_tables import skipped_sentences
 
 # 橋ごとの骨組みの, 頂点 (節点) の表と辺 (部材) の表の列の名前
 OPTIONS = {"graph_column": "橋", "node_column": "節点"}
@@ -544,11 +546,52 @@ def test_unseen_graphs_are_told(tmp_path: Path) -> None:
         "橋": ["離れ"], "節点": [1], "荷重": [np.nan]
     })])
     result = infer(bundle, tables)
-    assert result["sentences"][0].startswith(
-        "グラフ 離れ は計算しませんでした。"
+    told, = result["skipped_sentences"]
+    assert result["sentences"][0] == told and re.fullmatch(
+        "グラフ 離れ は計算しませんでした。.*荷重.+", told
     )
-    assert len(result["sentences"][0]) > len("グラフ 離れ は計算しませんで"
-                                             "した。")
+    folder = write_result(result, tmp_path / "result")
+    assert read_result(folder)["skipped_sentences"] == [told]
+
+    # 計算しなかったグラフが無ければ空
+    given = {**tables, "nodes": tables["nodes"].dropna()}
+    assert infer(bundle, given)["skipped_sentences"] == []
+
+
+def test_same_reasons_are_told_together(tmp_path: Path) -> None:
+    """
+    同じ理由で計算しなかったグラフは 1 つの文にまとめ, 名前は始めの何枚かと枚数だ
+    けを伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    names = [f"離れ{number}" for number in range(40)]
+    owners = {"nodes": np.array([0]), "graphs": np.arange(41)}
+    frames = {name: pd.DataFrame() for name in owners}
+    given = NewGraphs({}, ["橋0", *names], [
+        "", *["荷重が空です。"] * 7, *["辺の両端がありません。"] * 2,
+        "高さが空です。", *[f"節点 {number} が 2 つあります。"
+                      for number in range(30)]
+    ], frames, owners, {})
+    told = skipped_sentences(given, "nodes")
+    assert told == [
+        "グラフ 離れ0、離れ1、離れ2、離れ3、離れ4 など 7 枚は計算しませんでし"
+        "た。荷重が空です。",
+        "グラフ 離れ7、離れ8 は計算しませんでした。辺の両端がありません。",
+        "グラフ 離れ9 は計算しませんでした。高さが空です。",
+        "ほかの 30 枚も、同じように渡した表に直す所があるので、計算しませんでし"
+        "た。"
+    ]
+
+    # 答えの表がグラフの表なら, 理由は表の行にある
+    assert skipped_sentences(given, "graphs") == []
 
 
 def test_described_and_written(tmp_path: Path) -> None:

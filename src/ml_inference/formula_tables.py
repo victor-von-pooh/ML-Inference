@@ -31,6 +31,11 @@ ITEMS = "graphs"
 # 式を確かめるときに, 件ごとに値へ掛ける数の一番小さいもの
 SMALLEST = 0.25
 
+# 計算しなかった件のうち, 答えの表に行の無いものの理由を入れる, 結果の項目. 文に
+# 書く理由の数と, 理由ごとの名前の数の上限
+SKIPPED_TOLD = "skipped_sentences"
+SHOWN_REASONS, SHOWN_NAMES = 3, 5
+
 
 class Value(NamedTuple):
     # 何の表の 1 行ごとの値か
@@ -722,15 +727,26 @@ def skipped_sentences(given: NewGraphs, table: str) -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        件ごとの, 名前と理由の文
+        理由ごとの, 始めの SHOWN_NAMES 枚の名前と枚数, 理由の文. 理由が
+        SHOWN_REASONS より多ければ, 残りは枚数だけを 1 つの文にする
     """
     shown = {*given.owners[table].tolist()}
-    sentences = [
-        f"グラフ {name} は計算しませんでした。{reason}"
-        for number, (name, reason) in enumerate(
-            zip(given.names, given.reasons)
-        ) if reason and number not in shown
-    ]
+    told: dict[str, list[str]] = {}
+    for number, (name, reason) in enumerate(zip(given.names, given.reasons)):
+        if reason and number not in shown:
+            told.setdefault(reason, []).append(str(name))
+    sentences = []
+    for reason, names in [*told.items()][:SHOWN_REASONS]:
+        listed = "、".join(names[:SHOWN_NAMES]) + (
+            f" など {len(names):,} 枚は" if len(names) > SHOWN_NAMES else " は"
+        )
+        sentences.append(f"グラフ {listed}計算しませんでした。" + reason)
+    rest = sum(map(len, [*told.values()][SHOWN_REASONS:]))
+    if rest:
+        sentences.append(
+            f"ほかの {rest:,} 枚も、同じように渡した表に直す所があるので、計算し"
+            "ませんでした。"
+        )
 
     return sentences
 
