@@ -25,6 +25,7 @@ from ml_inference.forecast import forecast as forecast_rows
 from ml_inference.formula_columns import UNCHECKED, unchecked_sentence
 from ml_inference.formula_points import OUTSIDE, outside_sentence
 from ml_inference.formula_sounds import sound_sentences, track_count
+from ml_inference.formula_tables import TABLES
 from ml_inference.formula_takes import OUTSIDE_TOLD, TAKES
 from ml_inference.formulas import formula_of_bundle
 from ml_inference.future import (
@@ -367,6 +368,9 @@ def infer(
                 result["sentences"].append(ordered)
                 told.append(ordered)
             result[OUTSIDE_TOLD] = told
+            if prediction.attrs.get(TABLES):
+                # 結果の表に出てこない件は, 文でしか伝わらない
+                result["sentences"][:0] = prediction.attrs[TABLES]
         elif bundle.from_language:
             # 良い返事は 1 つとは限らないので, 正解の文とは比べない
             result["sentences"].extend(language_sentences(bundle, prediction))

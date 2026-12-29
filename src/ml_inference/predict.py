@@ -46,6 +46,9 @@ from ml_inference.formula_points import (
 from ml_inference.formula_sounds import (
     heard_rate, kept_sound, rate_gap, sound_columns
 )
+from ml_inference.formula_tables import (
+    TABLES, read_tables, skipped_sentences, table_order, table_rows
+)
 from ml_inference.formula_takes import (
     OUTSIDE_TOLD, TAKES, compare_takes, read_takes
 )
@@ -913,7 +916,7 @@ def require_split_bundle(bundle: Bundle) -> None:
         or bundle.from_anomaly or bundle.from_uplift or bundle.from_price
         or bundle.from_demand or bundle.from_items or bundle.from_ready
         or bundle.from_noise or bundle.from_points or bundle.from_takes
-        or bool(bundle.dataset.info.get("materials"))
+        or bundle.from_tables or bool(bundle.dataset.info.get("materials"))
     )
     if special or bundle.kind not in TABLE_KINDS:
         raise ValueError(
@@ -3135,11 +3138,14 @@ def predict(
         で, 前処理をかけずに推論する. 分割を渡せるのは表と時系列の推論
         パッケージだけで, 作ったときと同じ前処理のデータセットに限る.
         測ったデータから計算する式は, 1 行が 1 件の表か, 1 件目の軸が
-        件数の .npy か, 名前ごとの配列の .npz. 言語モデルは, 文か発言の並
-        びの列を持つファイルか表)
+        件数の .npy か, 名前ごとの配列の .npz. グラフを 1 枚ずつ使う式は,
+        頂点の表と辺の表のフォルダか, 名前から表の辞書. 言語モデルは, 文
+        か発言の並びの列を持つファイルか表)
     options: Optional[dict] = None
         読み込みの設定 (学習のときの設定に上書きする. 測ったデータの表の
-        列の名前が違うときは {"takes": {"波": ["a", "b"]}} で選ぶ)
+        列の名前が違うときは {"takes": {"波": ["a", "b"]}} で選ぶ. グラフ
+        の表の列の名前が違うときは, from_column, to_column, node_column,
+        graph_column で選ぶ)
     batch_size: Optional[int] = None
         1 回に渡す件数 (省くと 256. 数値の配列は, 1 件の値の数が多いほど
         減らす)
@@ -3178,8 +3184,9 @@ def predict(
         label, score (区間の無い件と予測しなかった件も, 区間の列が空の
         1 行で残る). 音声の推論パッケージは元の列と status, reason, output
         (1 件ごとの波形), seconds. 数値の配列の output は元の単位と元の軸の
-        並び. 言語モデルの prediction は書いた文で, 長さの上限で書き終えた
-        かの cut も並べる)
+        並び. グラフを 1 枚ずつ使う式は, 答えの並ぶ表 (頂点, 辺, グラフのど
+        れか) の行の順のまま. 言語モデルの prediction は書いた文で, 長さの
+        上限で書き終えたかの cut も並べる)
 
     Raises
     ----------
@@ -3259,6 +3266,9 @@ def predict(
         return result
     if bundle.from_takes:
         result = predict_takes(bundle, source, options, batch_size, device)
+        return result
+    if bundle.from_tables:
+        result = predict_tables(bundle, source, options, batch_size, device)
         return result
     if bundle.from_language:
         result = predict_language(bundle, source, options, device, progress)
@@ -3377,6 +3387,33 @@ def infer_kept(
     )
     raw = run_model(bundle, tensors, batch_size, device, seed,
                     int(keep.sum()))
+    columns = decode_kept(bundle, raw, keep, reasons)
+
+    return columns
+
+
+def decode_kept(
+    bundle: Bundle, raw: np.ndarray, keep: np.ndarray, reasons: list
+) -> dict:
+    """
+    計算した行の出力を読み, 数でない予測の行を予測しなかった行にする関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    raw: np.ndarray
+        予測する行だけの, 読む前のモデルの出力
+    keep: np.ndarray
+        行ごとの予測するか (数でない予測の行を False に書き換える)
+    reasons: list
+        行ごとの予測しなかった理由 (数でない予測の行に理由を書き足す)
+
+    Returns
+    ----------
+    columns: dict
+        予測した行だけの decode の列
+    """
     columns = decode(bundle, raw)
 
     # 数でない予測 (入力の無限大など) の行は予測しなかった行に (整数に
@@ -3639,6 +3676,62 @@ def predict_takes(
     result = attach_columns(bundle, frame, columns, keep, reasons)
     result = with_outside(result, outside)
     result.attrs.update({OUTSIDE_TOLD: told, TAKES: within + notes})
+
+    return result
+
+
+def predict_tables(
+    bundle: Bundle, source: Any, options: Optional[dict], batch_size: int,
+    device: str
+) -> pd.DataFrame:
+    """
+    1 件が表の何行かになる値を渡す式の推論パッケージで, 表の行ごとの値を求める関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        頂点の表と辺の表などを渡す式の推論パッケージ
+    source: Any
+        表のフォルダか, 辺の表のファイルか, 名前から表の辞書か, 辺の表
+    options: Optional[dict]
+        学習のときと違う列の名前
+    batch_size: int
+        1 回に渡す件数の上限
+    device: str
+        使うデバイス
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        答えの表の, 渡した行の順と列と, status, reason, 求めた値の列. attrs の
+        tables に, 計算しなかった件のうち答えの表に行の無いものを伝える文
+
+    Raises
+    ----------
+    ValueError
+        表を読めない場合と, 答えの行の数が表の行の数と違う場合
+    """
+    given = read_tables(bundle, source, options)
+    table = bundle.output_info["table"]
+    reasons = [given.reasons[owner] for owner in given.owners[table]]
+    keep = np.array([not reason for reason in reasons], dtype=bool)
+    if not keep.any():
+        columns = decode(bundle, empty_output(bundle))
+    else:
+        raw = run_model(bundle, table_rows(
+            bundle.spec, bundle.info["inputs"], given.values
+        ), batch_size, device)
+        if len(raw) != keep.sum():
+            raise ValueError(
+                f"式「{bundle.spec['formula']}」の答えは {len(raw):,} 行で、渡し"
+                f"た表の {int(keep.sum()):,} 行と違います。1 行ごとの答えを求め"
+                "る式ではないので、計算できません。"
+            )
+        columns = decode_kept(bundle, raw[table_order(given, table)], keep,
+                              reasons)
+    result = attach_columns(bundle, given.tables[table], columns, keep,
+                            reasons)
+    result.attrs[TABLES] = skipped_sentences(given, table)
 
     return result
 

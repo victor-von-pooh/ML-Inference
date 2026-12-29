@@ -35,6 +35,10 @@ from ml_inference.formula_points import (
 )
 from ml_inference.formula_rows import ROWS, is_near, single_inputs
 from ml_inference.formula_sounds import add_sounds, kept_rates, kept_sound
+from ml_inference.formula_tables import (
+    TABLES, answer_lines, answered_table, fitting_items, is_tabled,
+    table_inputs, table_sentence, tables_of, told_tables
+)
 from ml_inference.formula_takes import (
     TAKES, is_measured, is_takes, takes_of
 )
@@ -272,9 +276,11 @@ def formula_fields(spec: dict, dataset: Dataset) -> tuple[dict, dict]:
     ValueError
         まだ推論パッケージにできない式の場合と, データセットと合わない場合
     """
-    drawn, takes = is_draws(spec), is_takes(spec)
+    drawn, takes, tabled = is_draws(spec), is_takes(spec), is_tabled(spec)
     if drawn:
         inputs = {}
+    elif tabled:
+        inputs = table_inputs(spec, dataset.info)
     elif is_points(spec):
         inputs = point_inputs(spec)
     elif takes:
@@ -284,9 +290,13 @@ def formula_fields(spec: dict, dataset: Dataset) -> tuple[dict, dict]:
 
     # 表の行ごとの答えと, 新しく作る 1 件ごとの答えは, 表の列にする
     output = None
-    if drawn or takes or is_points(spec) or takes_rows(inputs, dataset.info):
+    if drawn or takes or tabled or is_points(spec) or (
+        takes_rows(inputs, dataset.info)
+    ):
         output = point_output(formula_name(spec), *value_item(spec))
     output = output or formula_output(spec, dataset)
+    if tabled:
+        output["table"] = answered_table(spec)
     kinds = {"role": "generate" if drawn else "predict", "output": output,
              "target": None}
 
@@ -709,7 +719,9 @@ def check_formula_info(info: dict) -> list[str]:
     return errors
 
 
-def formula_version(spec: dict, versions: tuple[int, int, int]) -> int:
+def formula_version(
+    spec: dict, versions: tuple[int, int, int, int]
+) -> int:
     """
     式の推論パッケージのバージョンを, 渡す値から決める関数
 
@@ -717,21 +729,23 @@ def formula_version(spec: dict, versions: tuple[int, int, int]) -> int:
     ----------
     spec: dict
         式の定義
-    versions: tuple[int, int, int]
-        ほかの式, 測った値を渡す式, 前後の行の値を渡す式のバージョン
+    versions: tuple[int, int, int, int]
+        ほかの式, 測った値を渡す式, 前後の行の値を渡す式, 1 件が表の何行かになる
+        値を渡す式のバージョン
 
     Returns
     ----------
     version: int
         バージョン (測った値と前後の行の値の両方を渡す式は, 前後の行の方)
     """
-    version = versions[2 if is_near(spec) else int(is_measured(spec))]
+    version = versions[3 if is_tabled(spec) else 2 if is_near(spec)
+                       else int(is_measured(spec))]
 
     return version
 
 
 def check_formula_bundle(
-    bundle: "Bundle", versions: tuple[int, int, int]
+    bundle: "Bundle", versions: tuple[int, int, int, int]
 ) -> None:
     """
     読んだ推論パッケージの, 式の定義とほかの項目が合うかを確かめる関数
@@ -740,7 +754,7 @@ def check_formula_bundle(
     ----------
     bundle: Bundle
         読んだ推論パッケージ
-    versions: tuple[int, int, int]
+    versions: tuple[int, int, int, int]
         式の推論パッケージのバージョン (formula_version に渡すもの)
 
     Returns
@@ -789,6 +803,9 @@ def check_formula_bundle(
         ("output", bundle.info["output"] == kinds["output"]),
         ("inputs", same_points(bundle.spec, given) if is_points(bundle.spec)
          else given == inputs),
+        (TABLES, bundle.info.get(TABLES) == (
+            tables_of(bundle.dataset.info) if bundle.from_tables else None
+        )),
     ) if not same]
     if wrong:
         raise ValueError(
@@ -999,14 +1016,16 @@ def run_formula(
     式の値を, 答えが変わらない分け方で計算する関数
 
     1 件の計算が大きい式で, 何十件も渡してもメモリが足りるように, 最初の 1 件で
-    途中の値の大きさを見てから, 1 回に渡す件数を決める
+    途中の値の大きさを見てから, 1 回に渡す件数を決める. 1 件が表の何行かになる値
+    を渡す式では, 件ごとに大きさが違うので, 計算するたびに決め直す
 
     Parameters
     ----------
     bundle: Bundle
         式の推論パッケージ
     tensors: list
-        定義の順の入力 (入力の無い式なら空)
+        定義の順の入力 (入力の無い式なら空. 1 件が表の何行かになる値は
+        TableRows)
     count: int
         件数 (1 以上)
     batch_size: int
@@ -1053,16 +1072,23 @@ def run_formula(
         rows = min(size, count - start)
         with Draws(kept) as drawn, Largest() as largest:
             value = formula_value(model, batch, rows, generator)
-        if start == 0 and not together and (shared or seed is None):
+        lines = answer_lines(bundle.spec, tensors, start, start + rows)
+        lines = value.shape[:1].numel() if lines is None else lines
+        if start == 0 and shared and not together:
+            kept = drawn.values
+        split = not together and (shared or seed is None)
+        if split and is_tabled(bundle.spec):
+            size = fitting_items(tensors, start, start + rows, largest.size,
+                                 MADE_VALUES, batch_size)
+        elif split and start == 0:
             size = min(batch_size, max(1, MADE_VALUES // largest.size))
-            kept = drawn.values if shared else []
         start += rows
-        if value.shape[:1] != (rows,):
+        if value.shape[:1] != (lines,):
             raise ValueError(joined_text(bundle.spec))
-        if value.shape != (rows, *expected):
+        if value.shape != (lines, *expected):
             raise ValueError(
                 f"式「{bundle.spec['formula']}」の値の形が {tuple(value.shape)}"
-                f" で、定義に書いた {(rows, *expected)} と違います。"
+                f" で、定義に書いた {(lines, *expected)} と違います。"
                 "式の定義を書き出し直してください。"
             )
         if output["form"] == "table" and value.is_complex():
@@ -1497,6 +1523,8 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
             "後の値になります。"
         )
 
+    if bundle.from_tables:
+        sentences.append(table_sentence(bundle))
     if bundle.from_columns:
         sentences += [text for text in [
             rows_sentence(bundle), scaling_sentence(bundle.dataset)
@@ -1541,7 +1569,8 @@ def formula_of_bundle(bundle: "Bundle") -> dict:
     formula: dict
         name (求める値の名前), formula (式), whole (渡した件を一度に計算する
         か), seed (乱数の種. 引かない式なら None), sentences (結果に添える
-        文). 座標の式だけ, points (points_of の座標の説明) も. 測ったデータを
+        文). 座標の式だけ, points (points_of の座標の説明) も. 表の行ごとの値を
+        渡す式だけ, tables (told_tables の表の説明) も. 測ったデータを
         渡す式だけ, takes_of の takes と sample も. 測った値を音や画像のファイル
         で渡す式だけ, takes (files_of の説明) も
     """
@@ -1552,6 +1581,7 @@ def formula_of_bundle(bundle: "Bundle") -> dict:
         "sentences": formula_sentences(bundle),
         **({"points": points_of(bundle)} if bundle.from_points else {}),
         **(takes_of(bundle) if bundle.from_takes else {}),
+        **({TABLES: told_tables(bundle)} if bundle.from_tables else {}),
         **({TAKES: files_of(bundle)} if filed_inputs(bundle.spec) else {}),
     }
 
