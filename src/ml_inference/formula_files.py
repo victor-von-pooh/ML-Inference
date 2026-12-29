@@ -354,8 +354,8 @@ def files_of(bundle: "Bundle") -> list[dict]:
     ----------
     takes: list[dict]
         渡す名前ごとの name, kind (image か audio), material (足した材料の名前か
-        None), shape (1 件の形), rate (音の周波数. 手順がそろえないなら, 学習に使
-        った音の周波数. 分からなければ None), low, high, size_low, size_high
+        None), shape (1 件の形), rate (音の周波数. 手順がそろえないなら, 学習に
+        使った音の周波数. 分からなければ None), low, high, size_low, size_high
     """
     takes = [{
         "name": file.name, "kind": file.kind, "material": material,
