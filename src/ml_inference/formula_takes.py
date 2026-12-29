@@ -14,6 +14,7 @@ import pandas as pd
 import torch
 from ml_modelcontrol import compare_seen
 
+from ml_inference.formula_kinds import KINDS, kind_numbers, kinds_of
 from ml_inference.formula_points import (
     COLUMN_LIMIT, OUTSIDE, column_names, column_numbers, read_table
 )
@@ -492,7 +493,7 @@ def taken_columns(
 
 def table_array(
     name: str, item: Mapping, frame: pd.DataFrame, columns: list[str],
-    reasons: list[str]
+    reasons: list[str], kinds: Optional[list[str]] = None
 ) -> np.ndarray:
     """
     表の列から, (件数, 1 件の形) の値を作る関数
@@ -509,6 +510,8 @@ def table_array(
         1 件の中の順の列の名前
     reasons: list[str]
         件ごとの, 計算しない理由 (書き足す)
+    kinds: Optional[list[str]] = None
+        名前でも渡せる値の, 番号の順の種類の名前
 
     Returns
     ----------
@@ -516,6 +519,7 @@ def table_array(
         値 (数にできない所は nan)
     """
     numbers = np.column_stack([
+        kind_numbers(frame, column, name, kinds, reasons) if kinds else
         column_numbers(frame, column, name, reasons) for column in columns
     ])
     if is_complex(item):
@@ -569,8 +573,9 @@ def read_takes(
         ))
         frame.columns = [str(column) for column in frame.columns]
         columns = taken_columns(items, frame, chosen)
-        reasons = [""] * len(frame)
-        rows = {name: table_array(name, item, frame, columns[name], reasons)
+        reasons, kinds = [""] * len(frame), kinds_of(bundle.spec)
+        rows = {name: table_array(name, item, frame, columns[name], reasons,
+                                  kinds.get(name))
                 for name, item in items.items()}
     else:
         if options:
@@ -874,10 +879,11 @@ def takes_of(bundle: "Bundle") -> dict:
     ----------
     fields: dict
         takes (渡す名前ごとの name, shape (1 件の形), complex, columns (表で渡す
-        ときの列の名前. 多ければ空), low, high, size_low, size_high) と,
-        sample (推論パッケージの中の見本のファイルの名前. 無ければ None)
+        ときの列の名前. 多ければ空), low, high, size_low, size_high. 種類の名前で
+        も渡せる値だけ, kinds (番号の順の名前) も) と, sample (推論パッケージの
+        中の見本のファイルの名前. 無ければ None)
     """
-    takes = []
+    takes, kinds = [], kinds_of(bundle.spec)
     for name, item in bundle.spec["inputs"].items():
         columns = item_columns(name, item)
         takes.append({
@@ -885,7 +891,8 @@ def takes_of(bundle: "Bundle") -> dict:
             "complex": is_complex(item),
             "columns": columns if len(columns) <= COLUMN_LIMIT else [],
             **{key: item["seen"][key]
-               for key in ("low", "high", "size_low", "size_high")}
+               for key in ("low", "high", "size_low", "size_high")},
+            **({KINDS: kinds[name]} if name in kinds else {})
         })
     fields = {
         TAKES: takes,
