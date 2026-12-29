@@ -27,6 +27,9 @@ from ml_inference.formula_columns import (
     UNCHECKED, column_values, neighbor_reasons, used_only
 )
 from ml_inference.formula_points import COLUMN, read_points, with_outside
+from ml_inference.formula_sounds import (
+    heard_rate, kept_sound, rate_gap, sound_columns
+)
 from ml_inference.formulas import (
     formula_of_bundle, number_columns, run_formula
 )
@@ -1378,9 +1381,15 @@ def items_of(
     trained = trained_shape(bundle)
     shape = trained
     channels = trained_channels(bundle, trained)
+    rate = heard_rate(bundle)
     for index in range(len(data.frame)):
         try:
             item = data.load_item(index)
+            gap = rate_gap(item, rate)
+            if gap:
+                arrays.append(None)
+                reasons.append(gap)
+                continue
             if isinstance(item, str) and not item.strip():
                 arrays.append(None)
                 reasons.append("文が空です。")
@@ -1997,13 +2006,15 @@ def default_batch(bundle: Bundle) -> int:
     Returns
     ----------
     count: int
-        256. 数値の配列の出力では, 入力と出力の 1 件の値の数の大きい方が
-        多いほど減らした件数 (1 以上)
+        256. 数値の配列と音声の出力では, 入力と出力の 1 件の値の数の大きい
+        方が多いほど減らした件数 (1 以上)
     """
-    if bundle.form != "array":
+    if bundle.form not in ("array", "audio"):
         return BATCH_ITEMS
-    shapes = (trained_shape(bundle), bundle.output_info["target_shape"])
-    largest = max(math.prod(shape) for shape in shapes if shape)
+    output = bundle.output_info
+    shapes = (trained_shape(bundle),
+              output.get("target_shape") or output.get("shape"))
+    largest = max((math.prod(shape) for shape in shapes if shape), default=1)
     count = min(BATCH_ITEMS, max(1, BATCH_VALUES // largest))
 
     return count
@@ -2612,7 +2623,8 @@ def decode_audio(bundle: Bundle, outputs: np.ndarray) -> dict:
     ----------
     columns: dict
         output (1 件ごとの (チャンネル数, サンプル数) の波形) と seconds
-        (1 件の秒. サンプル数 ÷ レシピの resample の周波数) の列
+        (1 件の秒. サンプル数 ÷ レシピの resample の周波数) の列. 式で求め
+        た音は gain (掛けた倍率) の列も
 
     Raises
     ----------
@@ -2620,6 +2632,10 @@ def decode_audio(bundle: Bundle, outputs: np.ndarray) -> dict:
         出力が (件数, チャンネル数, サンプル数) でない場合と, 1 件の形が
         学習の入力の 1 件の形と違う場合
     """
+    if kept_sound(bundle) is not None:
+        columns = sound_columns(outputs, bundle.output_info)
+        return columns
+
     # 出力の 1 件は, 学習の正解と同じく入力の 1 件と同じ形
     if outputs.ndim != 3:
         raise ValueError(
