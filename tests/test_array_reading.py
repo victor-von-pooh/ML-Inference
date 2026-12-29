@@ -14,7 +14,7 @@ import yaml
 from ml_eda import OPTION_NAMES, export_dataset, load_data
 
 from ml_inference import infer, make_bundle, predict
-from ml_inference.arrayinput import read_arrays
+from ml_inference.arrayinput import READS_PACKS, read_arrays
 
 eda_arrays = pytest.importorskip("ml_eda.arrays")
 
@@ -33,6 +33,12 @@ SHAPE = (6, 5)
 complex_eda = pytest.mark.skipif(
     not hasattr(eda_arrays, "COMPLEX_DTYPE"),
     reason="複素数の配列のデータセットを書き出せない ML-EDA"
+)
+
+
+# 1 件を 1 つの .npz に入れたデータを読めない ML-EDA では飛ばすテストの目印
+packs_eda = pytest.mark.skipif(
+    not READS_PACKS, reason="1 件の .npz を読めない ML-EDA"
 )
 
 
@@ -413,9 +419,6 @@ def test_reading_problems(tmp_path: Path, bundle: Path) -> None:
     broken[1, 0, 0] = np.nan
     (tmp_path / "table.csv").write_text("a,b\n1,2\n3,4\n", "utf-8")
     np.save(tmp_path / "turned.npy", inputs[0].T)
-    (tmp_path / "packs").mkdir()
-    for index in range(2):
-        save_npz(tmp_path / "packs" / f"{index}.npz", x=inputs)
     cases = [
         (save_folder(tmp_path / "odd", [inputs[0], inputs[1][:4], inputs[2]]),
          r"odd を読めません。件ごとに大きさが違います。.*001\.npy"),
@@ -427,9 +430,8 @@ def test_reading_problems(tmp_path: Path, bundle: Path) -> None:
         (save_npz(tmp_path / "short.npz", x=inputs, y=targets[:2]),
          "3 件、正解の配列 y は 2 件で、件数が違います"),
         (tmp_path / "table.csv", "数値の配列のファイルではありません。.*npy"),
-        (tmp_path / "packs", "1 つの .npz にまとめるか"),
-        (save_npz(tmp_path / "one.npz", x=inputs[0]),
-         r"空間の軸の数が 1 \(学習は 2\)です。.*\(件数, 6, 5\) の配列で.*"
+        (save_npz(tmp_path / "small.npz", x=inputs[:, :4]),
+         r"長さが 4 \(学習は 6\)です。.*\(件数, 6, 5\) の配列で.*"
          r"1 件だけなら \(1, 6, 5\) です。"),
         (tmp_path / "turned.npy",
          r"1 番目の軸の長さが 5 \(学習は 6\).*1 件の .npy を、学習と同じ "
@@ -441,6 +443,39 @@ def test_reading_problems(tmp_path: Path, bundle: Path) -> None:
         with pytest.raises(ValueError, match=message) as error:
             predict(bundle, source)
         assert "読み方を" not in str(error.value)
+
+
+@packs_eda
+def test_npz_of_one_item(tmp_path: Path, bundle: Path) -> None:
+    """
+    1 件だけを入れた .npz と, それを並べたフォルダと, 何件かずつに分けて入れた .npz
+    のフォルダでも, 学習の置き方によらず同じ予測になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    bundle: Path
+        推論パッケージ
+
+    Returns
+    ----------
+    None
+    """
+    inputs = make_items(4, 2)
+    known = predict(bundle, save_npz(tmp_path / "all.npz", x=inputs))["output"]
+    for name, items in (("runs", inputs), ("shards", inputs.reshape(
+        2, 2, *SHAPE
+    ))):
+        (tmp_path / name).mkdir()
+        for index, item in enumerate(items):
+            save_npz(tmp_path / name / f"{index}.npz", x=item)
+        found = predict(bundle, tmp_path / name)["output"]
+        assert len(found) == 4, name
+        for first, other in zip(known, found):
+            assert other == pytest.approx(first, rel=1e-4, abs=1e-4)
+    [alone] = predict(bundle, tmp_path / "runs/2.npz")["output"]
+    assert alone == pytest.approx(known[2], rel=1e-4, abs=1e-4)
 
 
 def test_missing_target_reason(tmp_path: Path, bundle: Path) -> None:

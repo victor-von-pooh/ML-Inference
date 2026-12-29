@@ -5,7 +5,7 @@
 
 置き方は, 全ての種類を 1 つの .npz に入れたもの, 全ての件をまとめた種類ごとの
 ファイル (force.npy), 種類ごとのフォルダ (force/000.npy), 計算ごとのフォルダ
-(run_000/force.npy)
+(run_000/force.npy), 計算ごとの .npz (run_000.npz)
 """
 import re
 import zipfile
@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 import numpy as np
+from ml_eda.arrays import file_headers
 
 # 種類ごとの配列を組にして読む ML-EDA の設定. フォルダと, 1 つのファイルで名前が
 # 違う. フォルダは, 名前の違う所を決めずに探す値にする
@@ -246,6 +247,53 @@ def name_parts(file: Path, root: Path) -> set[str]:
     return names
 
 
+def pack_shapes(path: Path) -> dict[str, tuple]:
+    """
+    .npz の中の配列の名前と形を, 中身を読まずに返す関数
+
+    Parameters
+    ----------
+    path: Path
+        .npz のファイル
+
+    Returns
+    ----------
+    shapes: dict[str, tuple]
+        配列の名前から形 (読めなければ空)
+    """
+    try:
+        shapes = {name: tuple(head[0])
+                  for name, head in file_headers(path).items()}
+    except (OSError, ValueError, EOFError, zipfile.BadZipFile):
+        shapes = {}
+
+    return shapes
+
+
+def item_shape(path: Path, name: Optional[str]) -> Optional[tuple]:
+    """
+    .npz の中の, 入力の配列の形を返す関数
+
+    Parameters
+    ----------
+    path: Path
+        .npz のファイル
+    name: Optional[str]
+        入力の配列の名前
+
+    Returns
+    ----------
+    shape: Optional[tuple]
+        形 (その名前が無くても, 配列が 1 つだけならその形. 決まらなければ None)
+    """
+    shapes = pack_shapes(path)
+    if name not in shapes and len(shapes) == 1:
+        name = next(iter(shapes))
+    shape = shapes.get(str(name))
+
+    return shape
+
+
 def held_names(path: Path) -> set[str]:
     """
     渡された場所にある配列の名前になりうるものを返す関数
@@ -253,25 +301,22 @@ def held_names(path: Path) -> set[str]:
     Parameters
     ----------
     path: Path
-        .npz か .npy のファイルか, .npy を入れたフォルダ
+        .npz か .npy のファイルか, それらを入れたフォルダ
 
     Returns
     ----------
     names: set[str]
         .npz では中の配列の名前. 他は, 渡されたフォルダと中のフォルダの名前と, ファ
-        イルの名前とその一部 (読めないファイルでは空)
+        イルの名前とその一部 (読めないファイルでは空. .npz を並べたフォルダでは,
+        その中の配列の名前も)
     """
     if path.suffix.lower() == ".npz" and path.is_file():
-        try:
-            with zipfile.ZipFile(path) as archive:
-                names = {name.removesuffix(".npy")
-                         for name in archive.namelist()}
-        except (OSError, zipfile.BadZipFile):
-            names = set()
+        names = {*pack_shapes(path)}
         return names
     names = {path.stem if path.is_file() else path.name}
-    for file in path.rglob("*.npy") if path.is_dir() else []:
+    for file in path.rglob("*.np[yz]") if path.is_dir() else []:
         names |= name_parts(file, path)
+        names |= {*pack_shapes(file)} if file.suffix == ".npz" else set()
 
     return names
 
@@ -285,19 +330,25 @@ def held_form(
     Parameters
     ----------
     path: Path
-        .npz のファイルか, .npy を入れたフォルダ
+        .npz のファイルか, .npy か .npz を入れたフォルダ
     name: str
         配列の名前
 
     Returns
     ----------
     form: Optional[tuple[str, Optional[tuple], str]]
-        名前 (まとめた配列なら heat.npy の形), 形 (1 件ずつのファイルなら, 始めのファ
-        イルの形), 型. 無ければ None. 数値の型でなければ形は None で, 読めなければ型
-        も空
+        名前 (まとめた配列なら heat.npy, .npz を並べたフォルダなら run_000.npz/heat
+        の形), 形 (1 件ずつのファイルなら, 始めのファイルの形), 型. 無ければ None.
+        数値の型でなければ形は None で, 読めなければ型も空
     """
     file, label = path, name
-    if path.is_dir():
+    pack = next((
+        place for place in sorted(path.rglob("*.npz"))
+        if name in pack_shapes(place)
+    ), None) if path.is_dir() else None
+    if pack is not None:
+        file, label = pack, f"{pack.relative_to(path).as_posix()}/{name}"
+    elif path.is_dir():
         files = sorted(path.rglob("*.npy"))
         file = next((
             place for place in files
@@ -313,7 +364,7 @@ def held_form(
         return None
     try:
         held = np.load(file, mmap_mode="r", allow_pickle=False)
-        array = held[name] if file == path else held
+        array = held[name] if file.suffix.lower() == ".npz" else held
         numeric = array.dtype.kind in "biufc"
         form = (label, array.shape if numeric else None, str(array.dtype))
     except (ValueError, OSError, EOFError, KeyError, zipfile.BadZipFile):
@@ -359,17 +410,18 @@ def unfit_advice(
         if name not in forms or name == main:
             continue
         label, shape, dtype = forms[name]
-        if shape is None or packed and not shape:
+        if shape is None:
             kind = f" (型 {dtype})" if dtype else ""
             advice[name] = (f"{label} は数値の配列として読めません{kind}。数値の型"
                             "にして、保存し直してください。")
-        elif count is not None and shape[0] != count:
+        elif count is not None and shape and shape[0] != count:
             uneven.append(name)
         else:
             item = shape[1:] if packed else shape
             held = "1 件に 1 つの値" if item in ((), (1,)) else (
                 f"1 件の形が {item}"
             )
+            held = held if shape or not packed else "1 つだけの値"
             advice[name] = (
                 f"{label} は {held}で、学習のときの {shapes.get(name, ())} の配列"
                 "と違います。同じ形の配列にして、保存し直してください。"
@@ -416,8 +468,14 @@ def lacking_advice(
         file.parent for file in path.rglob("*.npy")
         if file.stem in learned_names(info)
     } if path.is_dir() else set()
+    packs = path.is_dir() and any(
+        {*pack_shapes(file)} & learned_names(info)
+        for file in path.rglob("*.npz")
+    )
     if path.suffix.lower() == ".npz":
         way = f"{listed} の配列を、件の順をそろえて 1 つの .npz に入れてください。"
+    elif packs:
+        way = f"どの .npz にも、{listed} の配列を入れてください。"
     elif path in named:
         way = f"{listed} という名前の .npy を、全てこのフォルダに入れてください。"
     elif named:
