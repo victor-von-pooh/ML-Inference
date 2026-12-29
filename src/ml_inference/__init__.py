@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from ml_inference.future import (
         blank_future, future_rows, lag_columns, newest_lag, time_keys
     )
+    from ml_inference.graph_pictures import read_graph_pictures
     from ml_inference.grouping import (
         group_far, group_representatives, group_summary, make_group_bundle
     )
@@ -140,6 +141,7 @@ SOURCES = {
     "lag_columns": "ml_inference.future",
     "newest_lag": "ml_inference.future",
     "time_keys": "ml_inference.future",
+    "read_graph_pictures": "ml_inference.graph_pictures",
     "group_far": "ml_inference.grouping",
     "group_representatives": "ml_inference.grouping",
     "group_summary": "ml_inference.grouping",
@@ -314,6 +316,7 @@ __all__ = [
     "procedure_options",
     "rank_metrics",
     "read_formula_bundles",
+    "read_graph_pictures",
     "read_policy_spec",
     "read_result",
     "read_reviews",

@@ -55,6 +55,7 @@ from ml_inference.formula_takes import (
 from ml_inference.formulas import (
     formula_of_bundle, number_columns, run_formula
 )
+from ml_inference.graph_pictures import PICTURES, graph_pictures
 from ml_inference.heard import HEARD_TOLD, tell_heard
 from ml_inference.item_ranges import compare_items, read_ranges
 from ml_inference.items import (
@@ -3771,7 +3772,7 @@ def predict_tables(
     result: pd.DataFrame
         答えの表の, 渡した行の順と列と, status, reason, 求めた値の列. attrs の
         skipped_sentences に, 計算しなかった件のうち答えの表に行の無いものを伝
-        える文
+        える文, graph_pictures に, 始めの何枚かのグラフの図
 
     Raises
     ----------
@@ -3798,7 +3799,11 @@ def predict_tables(
                               reasons)
     result = attach_columns(bundle, given.tables[table], columns, keep,
                             reasons)
-    result.attrs[SKIPPED_TOLD] = skipped_sentences(given, table)
+    result.attrs.update({
+        SKIPPED_TOLD: skipped_sentences(given, table),
+        PICTURES: graph_pictures(given, table, bundle.dataset.info,
+                                 options or {})
+    })
 
     return result
 
