@@ -29,6 +29,7 @@ from ml_inference.formula_points import (
     COLUMN, COLUMN_LIMIT, free_places, is_points, point_inputs, point_output,
     points_of, same_points, sample_points
 )
+from ml_inference.formula_sounds import add_sounds, kept_rates, kept_sound
 from ml_inference.formula_takes import (
     TAKES, is_measured, is_takes, takes_of
 )
@@ -713,6 +714,10 @@ def check_formula_bundle(
     # 作ったときと同じ決め方で, もう一度決めて比べる
     kinds, inputs = formula_fields(bundle.spec, bundle.dataset)
     given = bundle.info.get("inputs")
+    kinds["output"], inputs = add_sounds(
+        kinds["output"], inputs, value_item(bundle.spec),
+        kept_sound(bundle), kept_rates(given)
+    )
     wrong = [name for name, same in (
         ("output", bundle.info["output"] == kinds["output"]),
         ("inputs", same_points(bundle.spec, given) if is_points(bundle.spec)

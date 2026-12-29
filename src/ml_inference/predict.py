@@ -12,7 +12,7 @@ import pandas as pd
 import torch
 from ml_eda import (
     Data, Dataset, ItemSplit, detect, load_data, load_dataset, load_items,
-    transform_entry
+    read_audio, transform_entry
 )
 
 from ml_inference.actions import action_plan
@@ -31,6 +31,9 @@ from ml_inference.formula_files import (
     MIXED_NOTES, TakenFile, taken_files
 )
 from ml_inference.formula_points import COLUMN, read_points, with_outside
+from ml_inference.formula_sounds import (
+    heard_rate, kept_sound, rate_gap, sound_columns
+)
 from ml_inference.formula_takes import (
     OUTSIDE_TOLD, TAKES, compare_takes, read_takes
 )
@@ -1391,9 +1394,15 @@ def items_of(
     trained = trained_shape(bundle)
     shape = trained if file is None else file.shape
     channels = trained_channels(bundle, trained)
+    rate = heard_rate(bundle)
     for index in range(len(data.frame)):
         try:
             item = data.load_item(index)
+            gap = rate_gap(item, rate)
+            if gap:
+                arrays.append(None)
+                reasons.append(gap)
+                continue
             if isinstance(item, str) and not item.strip():
                 arrays.append(None)
                 reasons.append("文が空です。")
@@ -1559,6 +1568,7 @@ def material_of(
     arrays: list = []
     reasons = []
     shape = trained_shape(bundle, name)
+    rate = heard_rate(bundle, name)
     # 写真の場所の起点 (読み込んだフォルダか, 表のファイルのあるフォルダ)
     place = data.source.get("root") or data.source.get("path")
     root = None if place is None else Path(place)
@@ -1581,10 +1591,16 @@ def material_of(
                     Dataset.transform_material, name=name, value=value,
                     source=source
                 ))
-                arrays.append(array)
-                reasons.append(reason)
+            else:
+                array = bundle.dataset.transform_material(name, value, source)
+                reason = ""
+            gap = "" if rate is None else rate_gap(
+                read_audio(root / value), rate
+            )
+            if gap or file is not None:
+                arrays.append(None if gap else array)
+                reasons.append(gap or reason)
                 continue
-            array = bundle.dataset.transform_material(name, value, source)
             if shape is not None and array.shape != shape:
                 raise ValueError(
                     f"形が {array.shape} で、学習の {shape} と違います。"
@@ -2065,13 +2081,15 @@ def default_batch(bundle: Bundle) -> int:
     Returns
     ----------
     count: int
-        256. 数値の配列の出力では, 入力と出力の 1 件の値の数の大きい方が
-        多いほど減らした件数 (1 以上)
+        256. 数値の配列と音声の出力では, 入力と出力の 1 件の値の数の大きい
+        方が多いほど減らした件数 (1 以上)
     """
-    if bundle.form != "array":
+    if bundle.form not in ("array", "audio"):
         return BATCH_ITEMS
-    shapes = (trained_shape(bundle), bundle.output_info["target_shape"])
-    largest = max(math.prod(shape) for shape in shapes if shape)
+    output = bundle.output_info
+    shapes = (trained_shape(bundle),
+              output.get("target_shape") or output.get("shape"))
+    largest = max((math.prod(shape) for shape in shapes if shape), default=1)
     count = min(BATCH_ITEMS, max(1, BATCH_VALUES // largest))
 
     return count
@@ -2680,7 +2698,8 @@ def decode_audio(bundle: Bundle, outputs: np.ndarray) -> dict:
     ----------
     columns: dict
         output (1 件ごとの (チャンネル数, サンプル数) の波形) と seconds
-        (1 件の秒. サンプル数 ÷ レシピの resample の周波数) の列
+        (1 件の秒. サンプル数 ÷ レシピの resample の周波数) の列. 式で求め
+        た音は gain (掛けた倍率) の列も
 
     Raises
     ----------
@@ -2688,6 +2707,10 @@ def decode_audio(bundle: Bundle, outputs: np.ndarray) -> dict:
         出力が (件数, チャンネル数, サンプル数) でない場合と, 1 件の形が
         学習の入力の 1 件の形と違う場合
     """
+    if kept_sound(bundle) is not None:
+        columns = sound_columns(outputs, bundle.output_info)
+        return columns
+
     # 出力の 1 件は, 学習の正解と同じく入力の 1 件と同じ形
     if outputs.ndim != 3:
         raise ValueError(

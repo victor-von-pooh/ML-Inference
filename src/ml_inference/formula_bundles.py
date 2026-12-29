@@ -103,7 +103,8 @@ def formula_row(
     run: Path
         実験のディレクトリ
     item: dict
-        実験の一覧の 1 行 (name, formula, spec, reason)
+        実験の一覧の 1 行 (name, formula, spec, reason と, 音の値と音のデータ
+        の決まりの sound と rates)
     dataset: Union[str, Path, None]
         データセットのディレクトリ
     copy_weights: bool
@@ -125,7 +126,8 @@ def formula_row(
     try:
         make_bundle(
             place / name, run / FORMULA_DIR / item["spec"], dataset, run,
-            name=item["name"], copy_weights=copy_weights
+            name=item["name"], copy_weights=copy_weights,
+            sound=item.get("sound"), rates=item.get("rates")
         )
         row["bundle"] = name
     except Exception as error:

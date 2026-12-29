@@ -23,6 +23,7 @@ from ml_inference.decision import decide
 from ml_inference.forecast import forecast as forecast_rows
 from ml_inference.formula_columns import UNCHECKED, unchecked_sentence
 from ml_inference.formula_points import OUTSIDE, outside_sentence
+from ml_inference.formula_sounds import sound_sentences, track_count
 from ml_inference.formula_takes import OUTSIDE_TOLD, TAKES
 from ml_inference.formulas import formula_of_bundle
 from ml_inference.future import (
@@ -101,6 +102,9 @@ FILE_FORMS = (*ARRAY_FORMS, "audio")
 # 音声の結果に入れる, 出力のサンプリング周波数の項目 (予測の表の
 # sample_rate の列は, 読み込みが作る入力のファイルの周波数)
 RATE_KEY = "output_rate"
+
+# 1 件の音のファイルに別々の音が入るときだけ結果に入れる, 音の数の項目
+TRACKS_KEY = "output_tracks"
 
 # 文の出力の番号の並びの列 (この列のある表は文の出力)
 TOKENS_COLUMN = "tokens"
@@ -233,8 +237,9 @@ def infer(
         のある推論パッケージで表を整えたときは, shaped (steps, input,
         rows) も. 前処理が重複とみなし, 残した行の値で予測した行があれば,
         copied_rows (自分の値が残した行と違う行の数) も. 音声の推論パッケージでは, output_rate (出力の音声の
-        サンプリング周波数) も. 数値の配列の推論パッケージでは,
-        output_array (書き出す配列の channel_axis, channels, target_shape.
+        サンプリング周波数) も. 式で求めた音のうち, 1 件のファイルに別々の
+        音が入るものは, output_tracks (音の数) も. 数値の配列の推論パッケージで
+        は, output_array (書き出す配列の channel_axis, channels, target_shape.
         複素数の配列なら dtype も) も. データセットから作った文, 時間の区間, 音声, 数値の配列の推論
         パッケージでは, truth_metric (truth_metric() が返す, 渡したデータの
         正解と比べた数) も. 数値の配列の 1 件ごとの誤差は truth_metric では
@@ -310,6 +315,9 @@ def infer(
         }
         if bundle.form == "audio":
             result[RATE_KEY] = bundle.audio_rate
+            tracks = track_count(bundle)
+            if tracks is not None:
+                result[TRACKS_KEY] = tracks
         if bundle.form == "array":
             result[ARRAY_KEY] = {
                 name: bundle.output_info[name]
@@ -320,6 +328,9 @@ def infer(
             # 答えは正解と同じものとは限らないので, 正解と比べない
             result[FORMULA_KEY] = formula_of_bundle(bundle)
             result["sentences"].extend(result[FORMULA_KEY]["sentences"])
+            result["sentences"].extend(
+                sound_sentences(bundle, prediction)
+            )
             unchecked = unchecked_sentence(prediction.attrs.get(UNCHECKED))
             if unchecked:
                 result["sentences"].append(unchecked)
@@ -647,6 +658,8 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
     if form in FILE_FORMS:
         frame, artifacts = place_artifacts(result, frame, root, form)
         artifacts["form"] = form
+        if result.get(TRACKS_KEY):
+            artifacts["tracks"] = result[TRACKS_KEY]
     else:
         root.mkdir(parents=True, exist_ok=True)
 

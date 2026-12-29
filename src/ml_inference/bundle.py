@@ -25,13 +25,14 @@ from ml_inference.formula_columns import column_values, is_columns
 from ml_inference.formula_draws import is_draws
 from ml_inference.formula_files import taken_files
 from ml_inference.formula_points import COLUMN, is_points, sample_points
+from ml_inference.formula_sounds import add_sounds, kept_sound
 from ml_inference.formula_takes import (
     SAMPLE_FILE, TAKES, is_measured, is_takes, run_sample, sample_takes
 )
 from ml_inference.formulas import (
     CHECKED_ITEMS, check_formula_bundle, check_formula_info, formula_fields,
     formula_seed, mixes_items, mixes_made, refuse_options, run_weights,
-    settle_places, used_state, whole_note
+    settle_places, used_state, value_item, whole_note
 )
 from ml_inference.hub_files import copy_hub_settings, has_hub_settings
 from ml_inference.items import (
@@ -901,9 +902,13 @@ class Bundle:
         Returns
         ----------
         rate: Optional[int]
-            レシピの 1 件ごとの前処理の最後の resample の rate (無ければ
-            None)
+            式で求めた音は, 出力の欄に書いた rate. ほかは, レシピの 1 件ごとの
+            前処理の最後の resample の rate (無ければ None)
         """
+        sound = kept_sound(self)
+        if sound is not None:
+            return sound["rate"]
+
         # 入力の音声をそろえた周波数 (出力の波形も同じ周波数)
         steps = (self.dataset.recipe or {}).get("item_steps") or []
         rates = [
@@ -2557,10 +2562,11 @@ def check_audio_bundle(bundle: Bundle) -> None:
     ----------
     ValueError
         出力の形 audio の推論パッケージのデータセットが音声でない場合と,
-        レシピに resample が無い場合
+        レシピに resample が無い場合 (出力の欄に周波数を書いた式を除く)
     """
-    # 出力の波形を書くサンプリング周波数はレシピの resample から
-    if bundle.form != "audio":
+    # 出力の波形を書くサンプリング周波数はレシピの resample から. 周波数を書いた
+    # 式の音は, 画像や雑音から作ることもある
+    if bundle.form != "audio" or kept_sound(bundle) is not None:
         return
     kind = bundle.dataset.info.get("kind")
     if kind != "audio":
@@ -3085,7 +3091,8 @@ def make_bundle(
     form: Optional[str] = None, output_options: Optional[dict] = None,
     target: Optional[dict] = None, procedure: Optional[dict] = None,
     pretrained: Optional[dict] = None, items: Optional[dict] = None,
-    calibrate: Optional[str] = None, seed: Optional[int] = None
+    calibrate: Optional[str] = None, seed: Optional[int] = None,
+    sound: Optional[dict] = None, rates: Optional[dict] = None
 ) -> dict:
     """
     推論の推論パッケージを作り, 見本を推論できることを確かめる関数
@@ -3097,7 +3104,8 @@ def make_bundle(
     spec: Union[str, Path, dict]
         モデルの定義 (ML-ModelControl の形) かそのファイル. 式でつないだ
         モデルの定義 (バージョン 4) では, 入力と出力の形を定義から決めるので,
-        name, copy_weights, overwrite, role, pretrained, seed だけを渡せる
+        name, copy_weights, overwrite, role, pretrained, seed, sound, rates
+        だけを渡せる
     dataset: Union[str, Path, None]
         ML-EDA で書き出したデータセットのディレクトリ (バージョン 1 か, 材料を
         2 つ以上持つバージョン 4 か, バージョン 2 の
@@ -3180,6 +3188,14 @@ def make_bundle(
         補正しない
     seed: Optional[int] = None
         式の中の乱数の種 (乱数を引く式だけ. 省くと 0)
+    sound: Optional[dict] = None
+        式の値を音として書く決まり (式だけ. rate (サンプリング周波数), axis
+        (1 件の値の形のうち, サンプルの並ぶ軸), apart (チャンネルを左右の音で
+        なく別々の音とみなすか)). 渡すと, 答えを WAV に書く. ML-Found の実験の
+        値の一覧にある
+    rates: Optional[dict] = None
+        式の入力の名前から, 学習に使った音のサンプリング周波数 (式だけ). 違う
+        周波数の音は, 理由を付けて飛ばす
 
     Returns
     ----------
@@ -3229,9 +3245,10 @@ def make_bundle(
             "output_options": output_options, "target": target,
             "procedure": procedure, "items": items, "calibrate": calibrate
         })
-    elif seed is not None:
+    elif seed is not None or sound or rates:
         raise ValueError(
-            "乱数の種 (seed) は、式でつないだモデルだけに渡せます。"
+            "乱数の種 (seed) と、音の書き方と周波数 (sound、rates) は、式で"
+            "つないだモデルだけに渡せます。"
         )
 
     # 重みの場所と, 実験のディレクトリなら記録する状態
@@ -3283,6 +3300,9 @@ def make_bundle(
             )
         kinds, inputs = formula_fields(spec_dict, full)
         kinds["role"] = role or kinds["role"]
+        kinds["output"], inputs = add_sounds(
+            kinds["output"], inputs, value_item(spec_dict), sound, rates
+        )
     elif isinstance(full, ItemDataset):
         if target_scale is not None:
             raise ValueError("バージョン 2 のデータセットの推論パッケージに target_scale は"
