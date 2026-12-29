@@ -13,7 +13,7 @@ import pytest
 import torch
 import yaml
 from conftest import linear_spec, save_weights
-from ml_eda import load_dataset
+from ml_eda import load_data, load_dataset
 from ml_modelcontrol import build_model
 from torch import nn
 
@@ -24,7 +24,8 @@ from ml_inference import (
 )
 from ml_inference.bundle import make_bundle
 from ml_inference.language import (
-    CUT, LoraLayer, check_notes, compared_texts, free_memory, number_text
+    CUT, NO_JOINED_TALKS, LoraLayer, check_notes, compared_texts, free_memory,
+    joined_text, number_text
 )
 
 transformers = pytest.importorskip("transformers")
@@ -47,6 +48,9 @@ TALK = (
 
 # 文の列の名前と, 渡す文の例, 書かせる長さ
 COLUMN, TEXTS, LENGTH = "question", ["can i return the bag", "is it good"], 6
+
+# つないで 1 つの文にする 2 つの列の名前
+PARTS = ["notes", "question"]
 
 
 class AddedLayer(nn.Module):
@@ -959,6 +963,8 @@ def test_refused(tmp_path: Path, words: dict) -> None:
     path, network = tmp_path / "bundle", learned(words)
     with pytest.raises(ValueError, match="対話の書き方"):
         bundled(path, words, network, tokenizer=word_tokenizer(False))
+    with pytest.raises(ValueError, match="重ならないように 2 つ以上"):
+        bundled(path, words, network, column=["a", "a"])
     with pytest.raises(ValueError, match="new_tokens は 1 以上"):
         bundled(path, words, network, new_tokens=0)
     with pytest.raises(ValueError, match="書き終える所"):
@@ -983,6 +989,266 @@ def test_refused(tmp_path: Path, words: dict) -> None:
     bundled(path, words, network)
     bundled(path, words, network, overwrite=True, name="返事")
     assert describe_bundle(path)["name"] == "返事"
+
+
+def test_columns_become_one_text() -> None:
+    """
+    いくつかの列の文を空の行を挟んでつなぎ, 空の列を飛ばすことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert joined_text(["a lamp\n", " is it good "]) == "a lamp\n\nis it good"
+    assert joined_text(["a", "b\n\nc", 3]) == "a\n\nb\n\nc\n\n3"
+    for blank in (None, float("nan"), pd.NA, "", " \n"):
+        assert joined_text([blank, "is it good"]) == "is it good"
+        assert joined_text(["a lamp", blank]) == "a lamp"
+        assert joined_text([blank, blank]) == ""
+
+    # 対話の書き方では, つないだ文の全体が, ユーザーの発言 1 つになる
+    tokenizer = word_tokenizer()
+    settings = {"chat": True, "system": None, "max_tokens": 20,
+                "columns": PARTS}
+    text = joined_text(["a lamp", "is it good"])
+    ids, reason = number_text(tokenizer, settings, text)
+    assert not reason and tokenizer.convert_ids_to_tokens(ids) == [
+        "<user>", "a", "lamp", "is", "it", "good", "<assistant>"
+    ]
+
+
+@pytest.mark.parametrize("chat", [True, False])
+def test_joined_columns(chat: bool, tmp_path: Path, words: dict) -> None:
+    """
+    2 つの列をつないで学習したモデルに, 同じ 2 列の表をそのまま渡せることを確か
+    める関数
+
+    Parameters
+    ----------
+    chat: bool
+        対話の書き方で渡すか
+    tmp_path: Path
+        一時ディレクトリ
+    words: dict
+        モデルの定義
+
+    Returns
+    ----------
+    None
+    """
+    network, path = learned(words), tmp_path / "bundle"
+    asks = ["a lamp is good\n\nis it good", "can i return the bag",
+            "the chair\n\ncan you return it"]
+    replies = [reference(network, text, chat) for text in asks]
+    assert len(set(replies)) == 3
+    info = bundled(path, words, network, column=PARTS, chat=chat, written=[
+        {"text": text, "reply": reply} for text, reply in zip(asks, replies)
+    ])
+    assert info["format_version"] == 30
+    assert info["language"]["columns"] == PARTS
+    assert info["language"]["check"]["same"] == 2 and not info["notes"]
+
+    # 列は名前で合わせるので, 並びが違っても, ほかの列があってもよい. 空の列は飛
+    # ばし, 全て空の行と長すぎる行は, 切らずに理由を付けて飛ばす
+    frame = pd.DataFrame({
+        "question": ["is it good", "can i return the bag",
+                     "can you return it", None, "is it good"],
+        "length": [1, 2, 3, 4, 5],
+        "notes": ["a lamp is good", None, "the chair", " ", "a " * 30]
+    })
+    place = tmp_path / "asks.csv"
+    frame.to_csv(place, index=False)
+    read = load_data(place, text_column="notes")
+    for source, options in ((frame, None), (place, None), (read, None),
+                            (place, {"text_column": "notes"})):
+        result = predict(path, source, options)
+        assert list(result["prediction"][:3]) == replies
+        assert list(result["status"]) == ["ok"] * 3 + ["skipped"] * 2
+        assert result["reason"][3] == "文が空です。"
+        assert "上限の 20 を超えています" in result["reason"][4]
+        assert list(result["length"]) == [1, 2, 3, 4, 5]
+        assert not {"length_2", "words"} & set(result.columns)
+
+    # つないだ文を持つ 1 列だけの表 (画面に書いた文など) も渡せる
+    name = load_bundle(path).dataset.info["text_column"]
+    assert name == info["language"]["column"] == "notes, question"
+    typed = predict(path, pd.DataFrame({name: asks}))
+    assert list(typed["prediction"]) == replies
+
+
+def test_written_as_it_is(tmp_path: Path, words: dict) -> None:
+    """
+    つなぐ列の, 数や欠損に見える文字を, 書いてあるまま渡すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    words: dict
+        モデルの定義
+
+    Returns
+    ----------
+    None
+    """
+    path, place = tmp_path / "bundle", tmp_path / "asks.csv"
+    bundled(path, words, learned(words), column=PARTS)
+    place.write_text("notes,question\n007,1\nNone,2\n,3\n", encoding="utf-8")
+    result = predict(path, place)
+    assert list(result["question"]) == ["1", "2", "3"]
+    assert list(result["notes"][:2]) == ["007", "None"]
+
+
+@pytest.mark.parametrize("frame, lost", [
+    ({"notes": ["a"], "文": ["b"]}, "列「question」がありません。"),
+    ({"text": ["a"]}, "列「notes」「question」がありません。")
+])
+def test_lost_column(
+    frame: dict, lost: str, tmp_path: Path, words: dict
+) -> None:
+    """
+    つなぐ列が足りない表は, 片方の列だけで書かずに, 足りない列の名前を伝えて断る
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    frame: dict
+        渡す表
+    lost: str
+        エラーの文の一部
+    tmp_path: Path
+        一時ディレクトリ
+    words: dict
+        モデルの定義
+
+    Returns
+    ----------
+    None
+    """
+    path, place = tmp_path / "bundle", tmp_path / "asks.csv"
+    bundled(path, words, learned(words), column=PARTS)
+    given = pd.DataFrame(frame)
+    given.to_csv(place, index=False)
+    lines = tmp_path / "asks.txt"
+    lines.write_text("is it good\ncan you return it", encoding="utf-8")
+    for source in (given, place, *([lines] if "text" in frame else [])):
+        with pytest.raises(ValueError, match=lost) as error:
+            predict(path, source, {"text_column": next(iter(frame))})
+        assert "(notes、question)" in str(error.value)
+        assert str(error.value).endswith(
+            f"渡された表の列は、{'、'.join(frame)} です。"
+        ) or source == lines
+    with pytest.raises(ValueError, match="がありません"):
+        predict(path, tmp_path / "none.csv")
+
+
+def test_joined_talks(tmp_path: Path, words: dict) -> None:
+    """
+    列をつなぐモデルに発言の並びを渡すと, 理由を付けて飛ばすことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    words: dict
+        モデルの定義
+
+    Returns
+    ----------
+    None
+    """
+    path = tmp_path / "bundle"
+    bundled(path, words, learned(words), column=PARTS)
+    talk = [{"role": "user", "content": "is it good"}]
+    for notes in ([json.dumps(talk)] * 2, [talk, talk]):
+        result = predict(path, pd.DataFrame({
+            "notes": notes, "question": ["is it good", None]
+        }))
+        assert list(result["reason"]) == [NO_JOINED_TALKS] * 2
+
+
+def test_joined_version(tmp_path: Path, words: dict,
+                        monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    列をつなぐ推論パッケージだけを新しいバージョンで書き, 画面の文でつなぎ方を伝
+    えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    words: dict
+        モデルの定義
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    network, single, joined = learned(words), tmp_path / "a", tmp_path / "b"
+    info = bundled(single, words, network, column=[COLUMN])
+    assert info["format_version"] == 28
+    assert info["language"]["column"] == COLUMN
+    assert "columns" not in info["language"]
+    bundled(joined, words, network, column=PARTS)
+    told = describe_bundle(single)["language"]
+    assert told["columns"] == [COLUMN]
+    assert not any("つなぎ" in line for line in told["sentences"])
+    told = describe_bundle(joined)["language"]
+    assert told["columns"] == PARTS
+    assert "「notes」「question」を、この順に" in told["sentences"][0]
+    assert not any("発言の並び" in line for line in told["sentences"])
+
+    # 古い読む側は, 列が 1 つのものだけを読む
+    monkeypatch.setattr("ml_inference.bundle.BUNDLE_FORMAT_VERSION", 28)
+    load_bundle(single)
+    with pytest.raises(ValueError, match="読めません"):
+        load_bundle(joined)
+
+
+@pytest.mark.parametrize("version, columns, message", [
+    (30, None, "2 つ以上並べて"), (30, ["a"], "2 つ以上並べて"),
+    (30, ["a", "a"], "2 つ以上並べて"), (30, ["a", 1], "2 つ以上並べて"),
+    (28, ["a", "b"], "だけに書いてください")
+])
+def test_broken_columns(
+    version: int, columns: Any, message: str, tmp_path: Path, words: dict
+) -> None:
+    """
+    つなぐ列の並びの間違いと, バージョンに合わない並びを断ることを確かめる関数
+
+    Parameters
+    ----------
+    version: int
+        推論パッケージのバージョン
+    columns: Any
+        つなぐ列の並び (None なら, 書かない)
+    message: str
+        エラーの文の一部
+    tmp_path: Path
+        一時ディレクトリ
+    words: dict
+        モデルの定義
+
+    Returns
+    ----------
+    None
+    """
+    path = tmp_path / "bundle"
+    info = bundled(path, words, learned(words))
+    language = {**info["language"],
+                **({} if columns is None else {"columns": columns})}
+    (path / "inference.yaml").write_text(yaml.safe_dump(
+        {**info, "format_version": version, "language": language},
+        allow_unicode=True
+    ), encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        load_bundle(path)
 
 
 @pytest.mark.parametrize("key, value, message", [

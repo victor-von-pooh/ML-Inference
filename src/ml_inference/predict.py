@@ -68,7 +68,7 @@ from ml_inference.dropped import (
 )
 from ml_inference.grouping import group_of_bundle, predict_group
 from ml_inference.language import (
-    CUT, NOT_COUNTED, language_of_bundle, write_rows
+    CUT, NOT_COUNTED, joined_texts, language_of_bundle, write_rows
 )
 from ml_inference.price import predict_price, price_of_bundle
 from ml_inference.ranking import predict_rank, rank_of_bundle
@@ -3693,7 +3693,8 @@ def predict_language(
     source: Any
         文か発言の並びの列を持つファイルの場所か表
     options: Optional[dict]
-        読み込みの設定 (text_column で, 使う列を選ぶ)
+        読み込みの設定 (text_column で, 使う列を選ぶ. 2 つ以上の列をつなぐ推
+        論パッケージでは, いつも学習のときと同じ名前の列を使う)
     device: str
         使うデバイス
     progress: Optional[Callable[[int, int], Any]] = None
@@ -3715,6 +3716,12 @@ def predict_language(
             "言語モデルの推論パッケージには、文の列を持つファイルか表を渡してくだ"
             "さい。"
         )
+    if bundle.info["language"].get("columns"):
+        frame = read_joined(bundle, source, options)
+        texts = joined_texts(bundle.info["language"], frame)
+        columns, keep, reasons = write_rows(bundle, texts, device, progress)
+        result = attach_columns(bundle, frame, columns, keep, reasons)
+        return result
     try:
         data = read_source(bundle, source, options)
     except ValueError as error:
@@ -3736,6 +3743,55 @@ def predict_language(
     result = attach_columns(bundle, frame, columns, keep, reasons)
 
     return result
+
+
+def read_joined(
+    bundle: Bundle, source: Any, options: Optional[dict]
+) -> pd.DataFrame:
+    """
+    つなぐ列を持つ表を, 書いてある文字のまま読む関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        2 つ以上の列をつなぐ, 言語モデルの推論パッケージ
+    source: Any
+        ファイルの場所か, 表か, ML-EDA で読んだデータ
+    options: Optional[dict]
+        読み込みの設定
+
+    Returns
+    ----------
+    frame: pd.DataFrame
+        表 (列が足りるかは, まだ確かめていない)
+
+    Raises
+    ----------
+    ValueError
+        ファイルが無い場合と, 読めない場合
+    """
+    if isinstance(source, pd.DataFrame):
+        frame: pd.DataFrame = source.reset_index(drop=True)
+        return frame
+    if not isinstance(source, Data):
+        path = Path(source).expanduser()
+        if not path.exists():
+            raise ValueError(f"{path} がありません。")
+
+        # 学習のデータと同じく, 数や欠損に見える文字も, 書いてあるまま読む. 無い
+        # 列は選べないので, 列の名前だけを先に見る
+        given = {**(options or {}), "text_column": None, "kind": "table"}
+        source = read_place(bundle, path, given)
+        written = [name for name in bundle.info["language"]["columns"]
+                   if name in source.frame.columns]
+        if written:
+            source = read_place(bundle, path, {**given, "as_written": written})
+
+    # 文の列を選んで読んだデータには, 文字と単語の数の列が足してある
+    made = [source.roles.get(key) for key in ("length", "words")]
+    frame = source.frame.drop(columns=[name for name in made if name])
+
+    return frame
 
 
 def predict_ready(

@@ -97,8 +97,10 @@ from ml_inference.weights import (
 # 式でつないだモデルの推論パッケージは, データセットによらずバージョン 26 で書く.
 # 途中の名前に測った値を渡す式の推論パッケージだけは, バージョン 27 で書く.
 # 渡した文の続きを書く言語モデルの推論パッケージは, バージョン 28 で書く.
-# 前後の行の写真などの値を渡す式の推論パッケージだけは, バージョン 29 で書く)
-BUNDLE_FORMAT_VERSION = 29
+# 前後の行の写真などの値を渡す式の推論パッケージだけは, バージョン 29 で書く.
+# 2 つ以上の列をつないだ文の続きを書く言語モデルの推論パッケージだけは, バー
+# ジョン 30 で書く)
+BUNDLE_FORMAT_VERSION = 30
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -152,6 +154,13 @@ LANGUAGE_BUNDLE_VERSION = 28
 # して止まるように番号を分ける. 残りの決まりはバージョン 26 と同じ
 NEAR_BUNDLE_VERSION = 29
 
+# 2 つ以上の列をつないだ文の続きを書く, 言語モデルの推論パッケージのバージョ
+# ン. 列が 1 つなら, 古い読む側でも読めるように, バージョン 28 のまま書く
+JOINED_LANGUAGE_VERSION = 30
+
+# 言語モデルの推論パッケージのバージョン
+LANGUAGE_VERSIONS = (LANGUAGE_BUNDLE_VERSION, JOINED_LANGUAGE_VERSION)
+
 # 式でつないだモデルの推論パッケージのバージョン (formula_version で選ぶ順)
 FORMULA_VERSIONS = (FORMULA_BUNDLE_VERSION, TAKES_BUNDLE_VERSION,
                     NEAR_BUNDLE_VERSION)
@@ -199,7 +208,7 @@ DATASETLESS_VERSIONS = (
     ANOMALY_BUNDLE_VERSION, UPLIFT_BUNDLE_VERSION, PRICE_BUNDLE_VERSION,
     DEMAND_BUNDLE_VERSION, SEARCH_BUNDLE_VERSION, FAR_GROUP_BUNDLE_VERSION,
     READY_FAR_GROUP_BUNDLE_VERSION, SINGLE_UPLIFT_BUNDLE_VERSION,
-    *FORMULA_VERSIONS, LANGUAGE_BUNDLE_VERSION
+    *FORMULA_VERSIONS, *LANGUAGE_VERSIONS
 )
 
 # 出力の形 ranking の推論パッケージのバージョン (ランキングの推論パッケージと検索の推論パッケージ)
@@ -690,7 +699,7 @@ class Bundle:
         ----------
         language: bool
             language (文の渡し方と書かせ方) を持つ推論パッケージ (バージョン
-            28) なら True
+            28 と 30) なら True
         """
         language = self.info.get("language") is not None
 
@@ -1774,16 +1783,19 @@ def check_info(info: Any) -> list[str]:
         from ml_inference.search import check_search_info
 
         errors.extend(check_search_info(info))
-    if (info.get("language") is None) == (version == LANGUAGE_BUNDLE_VERSION):
+    if (info.get("language") is None) == (version in LANGUAGE_VERSIONS):
         errors.append(
-            f"language とバージョン {LANGUAGE_BUNDLE_VERSION} は、必ず一緒に書いて"
+            "language とバージョン "
+            f"{' か '.join(map(str, LANGUAGE_VERSIONS))} は、必ず一緒に書いて"
             "ください。"
         )
     if info.get("language") is not None:
         # 言語モデルの推論パッケージの決まりは言語モデルのモジュールの役割
         from ml_inference.language import check_language
 
-        errors.extend(check_language(info["language"]))
+        errors.extend(check_language(
+            info["language"], version == JOINED_LANGUAGE_VERSION
+        ))
 
     return errors
 
