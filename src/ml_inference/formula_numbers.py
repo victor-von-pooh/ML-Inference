@@ -12,8 +12,6 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 import torch
-from ml_modelcontrol.formula.check import reached_names
-from ml_modelcontrol.formula.syntax import parse_formula
 
 from ml_inference.formulas import CHECKED_ITEMS, formula_value
 from ml_inference.procedures import make_generator
@@ -23,6 +21,9 @@ if TYPE_CHECKING:
 
 # 番号と種類の数を順に渡す関数
 KINDS = "one_hot"
+
+# 種類の名前を番号に直す前処理. 学習に無い種類と空は -1 になる
+ENCODED = "label_encode"
 
 
 def number_checks(bundle: "Bundle", tensors: list) -> list[dict]:
@@ -90,13 +91,17 @@ def number_reasons(
     reasons: list[str]
         理由を足したもの
     """
+    checks = bundle.info["model"].get("numbers")
+    if not checks:
+        return reasons
     reasons, model = [*reasons], bundle.model()
-    for item in bundle.info["model"].get("numbers") or []:
+    trees = {ast.unparse(tree): tree for tree, *_ in number_places(model)}
+    for item in checks:
         # 番号で選んだ値をまた番号に使う式があるので, 残った行だけを順に調べる
         kept = [row for row, reason in enumerate(reasons) if not reason]
-        if not kept:
-            break
-        tree = parse_formula(item["formula"], model.book.models, mixed=True)
+        tree = trees.get(item["formula"])
+        if not kept or tree is None:
+            continue
         numbers = part_value(bundle, tree, [
             torch.from_numpy(np.asarray(values[name])[kept])
             for name in model.input_names
@@ -181,14 +186,15 @@ def is_direct(model: Any, tree: ast.expr) -> bool:
     direct: bool
         入力を使い, モデルと繰り返しを使わなければ True
     """
-    book, names = model.book, reached_names(model.book, tree)
-    trees = [tree, *(book.rows[name] for name in names if name in book.rows)]
-    called = {
-        node.func.id for item in trees for node in ast.walk(item)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-    }
-    direct = bool(names & {*model.input_names}) and not (
-        (names | called) & {*book.models, *book.outputs, *book.owners}
+    book, names, rest = model.book, set(), [tree]
+    while rest:
+        # 途中の量は, その行の式もたどる
+        found = {node.id for node in ast.walk(rest.pop())
+                 if isinstance(node, ast.Name)} - names
+        names |= found
+        rest += [book.rows[name] for name in found if name in book.rows]
+    direct = bool(names & {*model.input_names}) and names.isdisjoint(
+        {*book.models, *book.outputs, *book.owners}
     )
 
     return direct
@@ -296,11 +302,16 @@ def number_message(bundle: "Bundle", tree: ast.expr, size: int) -> str:
     """
     allowed = f"0 から {size - 1} までの整数" if size > 1 else "0"
     column = number_column(bundle, tree)
-    message = (
-        f"式の中の番号「{ast.unparse(tree)}」が、{allowed}になりません。"
-        if column is None else
-        f"列「{column}」の番号は、{allowed}にしてください。"
-    )
+    if column is None:
+        message = (
+            f"式の中の番号「{ast.unparse(tree)}」が、{allowed}になりません。"
+        )
+    elif any(step.get("op") == ENCODED and column in step.get("columns", [])
+             for step in bundle.dataset.recipe.get("steps") or []):
+        # 種類の名前の列は, 渡した表に番号が無い
+        message = f"列「{column}」の値が、学習のデータに無い種類か、空です。"
+    else:
+        message = f"列「{column}」の番号は、{allowed}にしてください。"
 
     return message
 

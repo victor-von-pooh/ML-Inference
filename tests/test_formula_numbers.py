@@ -2,7 +2,7 @@
 番号の列で, 表の行や種類を選ぶ式の推論パッケージのテスト
 """
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -24,7 +24,8 @@ ROOM = {
 
 
 def floor_bundle(
-    root: Path, formula: str, floors: Optional[np.ndarray] = None
+    root: Path, formula: str, floors: Optional[np.ndarray] = None,
+    steps: Sequence[dict] = ()
 ) -> tuple[Path, torch.nn.Module]:
     """
     部屋の広さと階から値を求める式の推論パッケージを作る関数
@@ -37,6 +38,8 @@ def floor_bundle(
         式
     floors: Optional[np.ndarray] = None
         40 部屋の階 (省くと 3 から 7)
+    steps: Sequence[dict] = ()
+        前処理の手順
 
     Returns
     ----------
@@ -52,7 +55,7 @@ def floor_bundle(
         "rent": rng.uniform(1, 3, 40),
     }).to_csv(root / "rooms.csv", index=False)
     export_dataset(load_data(root / "rooms.csv"), {
-        "format_version": 1, "steps": [],
+        "format_version": 1, "steps": [*steps],
         "split": {"method": "random", "valid": 0.25, "seed": 0},
     }, root / "dataset")
     spec = formula_spec(formula, [2, 1], ROOM, HEAT)
@@ -196,6 +199,37 @@ def test_skipped_numbers(
     assert result[answer].to_numpy(dtype=float)[[0, 4]] == pytest.approx(
         alone[answer].to_numpy(dtype=float)
     )
+
+
+def test_unknown_kinds(tmp_path: Path) -> None:
+    """
+    種類の名前を番号に直した列では, 学習に無い種類と空の行を飛ばし, 表に無い番号で
+    なく, 値のどこが悪いかを理由に書くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        作業のディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    place, _ = floor_bundle(
+        tmp_path, "x * (1 + arange(3)[k])",
+        np.array(["red", "blue", "green", "blue"] * 10),
+        [{"op": "label_encode", "columns": ["floor"]}]
+    )
+    result = predict(place, pd.DataFrame({
+        "area": [2.0] * 5, "floor": ["blue", "purple", None, "green", "red"]
+    }))
+    assert result["status"].tolist() == [
+        "ok", "skipped", "skipped", "ok", "ok"
+    ]
+    assert result["reason"].tolist()[1:3] == [
+        "列「floor」の値が、学習のデータに無い種類か、空です。"
+    ] * 2
+    assert result.iloc[[0, 3, 4], -1].tolist() == pytest.approx([2, 4, 6])
 
 
 @pytest.mark.parametrize("formula", [
