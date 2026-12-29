@@ -26,10 +26,10 @@ from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
 from ml_inference.file_order import ORDER_TOLD, check_file_order, order_note
 from ml_inference.formula_beside import (
-    FOLDERS_OPTION, alone_options, column_key, given_columns, near_failed,
-    near_sources, needed_materials, pair_advice, partner_data, read_columns,
-    reads_other_pairs, reads_partner_first, require_columns, table_place,
-    used_learned, with_pair_cells
+    FOLDERS_OPTION, alone_options, column_key, given_columns, goal_words,
+    near_failed, near_sources, needed_materials, pair_advice, partner_data,
+    read_columns, reads_other_pairs, reads_partner_first, require_columns,
+    table_place, used_learned, with_pair_cells
 )
 from ml_inference.formula_columns import (
     UNCHECKED, column_values, is_filed, near_numbers, neighbor_reasons,
@@ -1684,7 +1684,7 @@ def material_of(
         raise ValueError(
             pair_advice(bundle, column) or
             f"このモデルは「{column}」の列も使います。データに「{column}」の列を"
-            "足してください。"
+            f"足してください。{goal_words(bundle, column)}"
         )
     arrays: list = []
     reasons = []
