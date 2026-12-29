@@ -23,9 +23,10 @@ from ml_inference.calibrate import CALIBRATE_METHODS, check_calibrate
 from ml_inference.conclude import check_rules, plain
 from ml_inference.formula_columns import column_values, is_columns
 from ml_inference.formula_draws import is_draws
+from ml_inference.formula_files import taken_files
 from ml_inference.formula_points import COLUMN, is_points, sample_points
 from ml_inference.formula_takes import (
-    SAMPLE_FILE, TAKES, is_takes, run_sample, sample_takes
+    SAMPLE_FILE, TAKES, is_measured, is_takes, run_sample, sample_takes
 )
 from ml_inference.formulas import (
     CHECKED_ITEMS, check_formula_bundle, check_formula_info, formula_fields,
@@ -81,7 +82,7 @@ from ml_inference.weights import (
 # 形や入力の行の選び方によらずバージョン 24 で書く. 入力か正解の配列が複素数の
 # データセットの推論パッケージは, 材料の数にもよらずバージョン 25 で書く.
 # 式でつないだモデルの推論パッケージは, データセットによらずバージョン 26 で書く.
-# 新しく測ったデータを受け取る式の推論パッケージだけは, バージョン 27 で書く)
+# 途中の名前に測った値を渡す式の推論パッケージだけは, バージョン 27 で書く)
 BUNDLE_FORMAT_VERSION = 27
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
@@ -120,9 +121,10 @@ COMPLEX_BUNDLE_VERSION = 25
 # 止まるように番号を分ける. 残りの決まりはバージョン 24 と 25 と同じ
 FORMULA_BUNDLE_VERSION = 26
 
-# 途中の名前に測ったデータを渡す式の推論パッケージのバージョン. データセットが無
-# いので, 古い読む側が件数と種を受け取る推論パッケージと読み違えずに, 読めない
-# バージョンとして止まるように番号を分ける. 残りの決まりはバージョン 26 と同じ
+# 途中の名前に測った値を渡す式の推論パッケージのバージョン. 古い読む側が, 件数と
+# 種を受け取る推論パッケージや, 学習と同じデータを渡す推論パッケージと読み違えず
+# に, 読めないバージョンとして止まるように番号を分ける. 残りの決まりはバージョン
+# 26 と同じ
 TAKES_BUNDLE_VERSION = 27
 
 # 式でつないだモデルの推論パッケージのバージョン
@@ -3358,8 +3360,9 @@ def make_bundle(
             shutil.copy(source, writing / "final_model.pt")
         hub_notes = copy_hub_settings(spec_dict, source, writing)
         info = {
-            "format_version": TAKES_BUNDLE_VERSION if takes
-            else FORMULA_BUNDLE_VERSION if formula
+            "format_version": TAKES_BUNDLE_VERSION if (
+                formula and is_measured(spec_dict)
+            ) else FORMULA_BUNDLE_VERSION if formula
             else COMPLEX_BUNDLE_VERSION
             if any(complex_sides(full.info)) else MATERIAL_BUNDLE_VERSION
             if full.info.get("materials") else bundle_version(
@@ -4547,6 +4550,10 @@ def split_sources(
     for name in added:
         if name in bundle.added_materials:
             sources[name] = np.asarray(found[name][start:stop])
+    for material, file in taken_files(bundle).items():
+        # ファイルで測った値を渡す入力は, 途中の値の形に合わせる
+        place = material or "items"
+        sources[place] = file.fit_split(sources[place])
 
     return sources
 
