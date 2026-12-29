@@ -98,6 +98,10 @@ NOT_DECODED = (
     "の外)。"
 )
 
+# 音の波形の軸の呼び方と, かけた後も波形のままの前処理
+WAVE_AXES = ("チャンネル", "サンプル")
+WAVE_STEPS = {"resample", "mix_channels", "fix_length"}
+
 # 表として前処理をかける種類
 TABLE_KINDS = ("table", "timeseries")
 
@@ -1428,11 +1432,10 @@ def items_of(
             continue
         if shape is not None and array.shape != shape:
             arrays.append(None)
-            reasons.append(
-                f"形が {array.shape} で、学習の {shape} と違います。"
-                if trained is not None else
-                f"形が {array.shape} で、他の件の {shape} と違います。"
-            )
+            reasons.append(misfit_reason(
+                bundle, array.shape, shape,
+                "他の件" if trained is None else "学習"
+            ))
             continue
         shape = array.shape
         arrays.append(array)
@@ -1448,6 +1451,45 @@ def items_of(
     items = np.stack([blank if a is None else a for a in arrays])
 
     return items, reasons
+
+
+def misfit_reason(
+    bundle: Bundle, found: tuple, expected: tuple, label: str
+) -> str:
+    """
+    1 件の形が合わないときの, 予測しない理由の文を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論の推論パッケージ
+    found: tuple
+        前処理をかけた 1 件の形
+    expected: tuple
+        合うはずの形
+    label: str
+        合うはずの形の呼び方 (学習, 他の件)
+
+    Returns
+    ----------
+    reason: str
+        音の波形なら, チャンネルとサンプルのどちらの数が違うかの文. ほかは,
+        2 つの形を並べた文
+    """
+    steps = (bundle.dataset.recipe or {}).get("item_steps") or []
+    waves = bundle.kind == "audio" and len(found) == len(expected) == 2 and (
+        {step.get("op") for step in steps} <= WAVE_STEPS
+    )
+    gap = "、".join(
+        f"{name}の数が {ours:,} ({label}は {theirs:,})"
+        for name, ours, theirs in zip(WAVE_AXES, found, expected)
+        if ours != theirs
+    )
+    reason = f"音の形が、{label}と違います。{gap}です。" if waves else (
+        f"形が {found} で、{label}の {expected} と違います。"
+    )
+
+    return reason
 
 
 def type_reason(complex_input: bool) -> str:

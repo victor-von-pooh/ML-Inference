@@ -190,8 +190,11 @@ def test_audio_shape(tmp_path: Path) -> None:
     write_wave(fresh / "d.wav", tone(200, SECONDS, RATE, 2), RATE)
     result = predict(tmp_path / "bundle", fresh)
     assert list(result["status"]) == ["skipped", "ok", "skipped", "skipped"]
-    for row in (0, 2, 3):
-        assert "学習の (1, 800) と違います" in result["reason"][row]
+    longer = "音の形が、学習と違います。サンプルの数が 1,600 (学習は 800)です。"
+    assert list(result["reason"]) == [
+        longer, "", longer,
+        "音の形が、学習と違います。チャンネルの数が 2 (学習は 1)です。"
+    ]
 
     # 1 つのファイルだけでも同じ
     single = predict(tmp_path / "bundle", fresh / "a.wav")
