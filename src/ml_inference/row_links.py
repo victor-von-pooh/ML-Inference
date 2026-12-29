@@ -19,6 +19,46 @@ from ml_inference.written import group_key, is_number
 # 重複した行を落とす手順
 DEDUPLICATE = "drop_duplicates"
 
+# 同じ文字のつもりでも, 文字コードや入力の方法によって別の文字になる記号と, 比べる
+# ときにそろえる文字 (波線, 横線, 引用符, 平行の記号. 全角と半角は NFKC がそろ
+# える)
+SAME_MARKS = {
+    "~": "\u301c\u223c", "-": "\u2010\u2011\u2012\u2013\u2014\u2015\u2212",
+    "'": "\u2018\u2019\u201a\u201b", '"': "\u201c\u201d\u201e\u201f",
+    "\u2016": "\u2225"
+}
+
+# 画面に見えない文字 (幅の無い空白, 書く向きの印, 字の形を選ぶ印など)
+UNSEEN = (0xad, *range(0x200b, 0x2010), *range(0x202a, 0x202f),
+          *range(0x2060, 0x2070), *range(0xfe00, 0xfe10), 0xfeff,
+          *range(0xe0100, 0xe01f0))
+
+# 文字の番号から, そろえた文字 (見えない文字は消す)
+PLAIN_MARKS = {**dict.fromkeys(UNSEEN), **{
+    ord(mark): plain for plain, marks in SAME_MARKS.items() for mark in marks
+}}
+
+
+def plain_text(text: str) -> str:
+    """
+    文字コードや入力の方法だけで変わる書き方をそろえる関数
+
+    Parameters
+    ----------
+    text: str
+        文字
+
+    Returns
+    ----------
+    plain: str
+        全角と半角, 同じ形の記号, 空白の数をそろえ, 見えない文字を消した文字
+    """
+    if not text.isascii():
+        text = unicodedata.normalize("NFKC", text).translate(PLAIN_MARKS)
+    plain = " ".join(text.split())
+
+    return plain
+
 
 def loose_key(value: Any) -> Optional[str]:
     """
@@ -32,14 +72,13 @@ def loose_key(value: Any) -> Optional[str]:
     Returns
     ----------
     key: Optional[str]
-        全角と半角, 大文字と小文字, 空白の数, 数の書き方 (001 と 1.0) を
-        そろえた文字 (空の値は None)
+        plain_text の文字の, 大文字と小文字, 数の書き方 (001 と 1.0) を
+        そろえたもの (空の値は None)
     """
     if is_blank(value):
         return None
-    text = unicodedata.normalize("NFKC", group_key(value)).casefold()
-    text = " ".join(text.split())
-    key = number_name(text) or text
+    text = plain_text(group_key(value)).casefold()
+    key = number_name(text) or text or None
 
     return key
 

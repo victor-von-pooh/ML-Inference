@@ -1,6 +1,8 @@
 """
 取り分けた評価に後から行を足す add_evaluation_items のテスト
 """
+import pickle
+import re
 import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -15,8 +17,8 @@ from test_set_aside import (
 )
 
 from ml_inference import (
-    add_evaluation_items, add_items, load_bundle, measure_bundle,
-    set_aside_rows, widen_evaluation
+    ModelDataError, add_evaluation_items, add_items, load_bundle,
+    measure_bundle, set_aside_rows, widen_evaluation
 )
 
 HEADER = "id,person,day,shop,x,y"
@@ -576,7 +578,7 @@ def test_adding_again(tmp_path: Path) -> None:
     again = added(case, "again", source)
     assert again["evaluation"] is None and again["added"] == 0
     assert again["left_out"] == {**NONE, "repeated": 12}
-    assert "足せる行がありません。どの行も" in again["reason"]
+    assert "足せる行がありません。足すデータのどの行も" in again["reason"]
 
     # 今の評価そのものも 0 件
     itself = added(case, "itself", Path(case.evaluation["path"]))
@@ -1352,11 +1354,11 @@ def test_most_rows_left_out(tmp_path: Path) -> None:
     assert result["added"] == 4 and result["left_out"]["unlabeled"] == 4
     write_lines(source, HEADER, [*blank, *fresh[:3], *table_lines()])
     refused = added(case, "more", source)
-    assert "偏っているおそれ" in refused["reason"]
+    assert "見つからない行の、半分より多くを外す" in refused["reason"]
     assert refused["left_out"]["unlabeled"] == 4
     write_lines(source, HEADER, [*blank, *table_lines()])
     refused = added(case, "none", source)
-    assert "無い行は 4 行ありますが" in refused["reason"]
+    assert "見つからない行は 4 行ありますが" in refused["reason"]
 
 
 def test_reasons_not_to_add(
@@ -1382,17 +1384,27 @@ def test_reasons_not_to_add(
                          [new_line(place) for place in range(5)])
     first, second = case.models()
 
-    def reason_of(name: str, model: dict, path: Path = source) -> str:
+    def reason_of(
+        name: str, model: dict, path: Path = source, position: int = 1
+    ) -> str:
         result = added(case, name, path, models=[first, model])
         assert result["evaluation"] is None
-        assert "取り分けられ" not in result["reason"]
-        return result["reason"]
+        reason = result["reason"]
+        assert not [word for word in ("取り分けられ", "抜き出", "この", "目の")
+                    if word in reason]
+
+        # モデルのことなら, 学習に渡したデータの名前と何番目かが分かる
+        whose = path == source
+        assert (f"学習に渡したデータ ({Path(model['path']).name})" in reason
+                ) == whose
+        assert result["reason_model"] == (position if whose else None)
+        return reason
 
     # 学習の記録が無いモデル
     bare = tmp_path / "bare"
     shutil.copytree(case.following, bare)
     (bare / "dataset" / "learned.npz").unlink()
-    assert "記録が無い推論パッケージ" in reason_of(
+    assert "学習に使った行の記録がありません" in reason_of(
         "a", {**second, "bundle": bare})
 
     # 学習に渡したデータの行が消えたか, 列が無いか, 違うデータの場合
@@ -1408,7 +1420,7 @@ def test_reasons_not_to_add(
     # 今の評価の行も学習に使ったモデル
     whole = bundle_from(tmp_path, "whole", tmp_path / "data.csv",
                         {**RECIPE, "split": {**SPLIT, "seed": 5}}, SIGN)
-    assert "今の評価に、比べるモデルが学習に使った行" in reason_of(
+    assert "学習したモデルが学習に使った行があります" in reason_of(
         "d", {"bundle": whole, "path": tmp_path / "data.csv"})
 
     # 日付の書き方だけを変えたデータで学習していても, 同じ行と分かる
@@ -1424,7 +1436,7 @@ def test_reasons_not_to_add(
     }, SIGN, {"kind": "table"})
     seen = measured(dated, case.evaluation)
     assert seen["left_out"]["learned"] == 0
-    assert "今の評価に、比べるモデルが学習に使った行" in reason_of(
+    assert "学習したモデルが学習に使った行があります" in reason_of(
         "dates", {"bundle": dated, "path": other})
 
     # 時間の順で分けたモデルと, 前後の行を使うモデル
@@ -1447,7 +1459,8 @@ def test_reasons_not_to_add(
     with monkeypatch.context() as patch:
         patch.setattr(add_items, "read_table",
                       lambda *given: replace(read(*given), sure=False))
-        assert "先頭の 0 が学習のときと違う可能性" in reason_of("f", second)
+        assert "先頭の 0 が学習のときと違う可能性" in reason_of(
+            "f", second, position=0)
     empty = write_lines(tmp_path / "empty.csv", HEADER, [])
     assert "行が 1 つも無い" in reason_of("e", second, empty)
 
@@ -1520,7 +1533,8 @@ def test_models_that_disagree_on_the_answer(tmp_path: Path) -> None:
         case.models()[0], {**case.models()[1], "bundle": bundle}
     ])
     assert result["left_out"] == {**NONE, "undecided": 2}
-    assert "無い行は 2 行ありますが" in result["reason"]
+    assert "見つからない行は 2 行ありますが" in result["reason"]
+    assert "正解の名前がモデルによって違う" in result["reason"]
 
 
 def test_answers_changed_by_two_steps(tmp_path: Path) -> None:
@@ -1584,7 +1598,9 @@ def test_model_with_more_columns(tmp_path: Path) -> None:
     bundle = bundle_from(tmp_path, "calls", trained, {
         **RECIPE, "split": {**SPLIT, "test": 0.0}
     }, [[0.0, 0.0], [5.0, 0.0]])
-    with pytest.raises(ValueError, match="データにある列 \\(calls\\) が、今の"):
+    with pytest.raises(
+        ValueError, match="\\(trained.csv\\) にある列 \\(calls\\) が、今の"
+    ):
         added(case, "early", source, models=[
             case.models()[0], {"bundle": bundle, "path": trained}
         ])
@@ -1611,6 +1627,16 @@ def test_model_with_more_columns(tmp_path: Path) -> None:
     assert again["left_out"] == {**NONE, "learned": 89, "repeated": 51}
     assert again["added"] == 2
     check_measures(case, again["evaluation"])
+
+    # 前のモデルの学習に渡したデータに無い列では, 同じ人や物かを比べられない
+    with pytest.raises(ModelDataError) as caught:
+        added(case, "keys", more, key_columns=["calls"], models=[
+            {"bundle": bundle, "path": trained}, case.models()[0]
+        ])
+    assert caught.value.position == 1 and str(caught.value) == (
+        "同じ人や物を表す列 (calls) が、学習に渡したデータ (data_rest.csv) に"
+        "ありません。"
+    )
 
     # 前のモデルの学習に渡したデータとは, 両方にある列だけで比べる
     for name in ("date", "wide"):
@@ -1830,3 +1856,324 @@ def test_loaded_bundles_and_long_names(tmp_path: Path) -> None:
     name = Path(result["evaluation"]["path"]).name
     assert name.startswith("評" * 79) and name.endswith("_added.csv")
     assert len(name.encode("utf-8")) <= 255
+
+
+def test_names_of_the_data_in_reasons() -> None:
+    """
+    取り分けの理由の文を使い回すときに, どのデータのことかを書き, 取り分けの話を
+    残さないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for text in add_items.REASONS:
+        reason = add_items.added_reason(text, "学習に渡したデータ (a.csv) ")
+        assert not re.search("この(表|デ|種)|取り分け|抜き出|\\{", reason)
+        assert reason.endswith("評価に行を足せません。")
+
+    assert add_items.added_reason(
+        "この表には、書けない列があるので、評価に使う行を取り分けられません。",
+        add_items.ADDED
+    ) == "足すデータには、書けない列があるので、評価に行を足せません。"
+
+    # もう行を足せない理由の文なら, そのまま
+    for text in (add_items.NOTHING, add_items.BIASED, add_items.NO_FOLDERS):
+        assert add_items.added_reason(text, "今の評価") == text
+
+
+def test_model_whose_data_fails(tmp_path: Path) -> None:
+    """
+    学習に渡したデータのファイルの名前が同じモデルが並んでいても, 何番目のデータ
+    を読めないかが分かり, 文はそのモデルだけを渡したときと同じことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    case = prepared(tmp_path)
+    source = write_lines(tmp_path / "new.csv", HEADER,
+                         [new_line(place) for place in range(5)])
+    first, second = case.models()
+    text = Path(case.rest["path"]).read_text(encoding="utf-8")
+    contents = {
+        "empty": "", "torn": 'id,x\n"1,2\n3,4\n',
+        "lost": text.replace(",x,", ",z,"), "missing": None, "folder": None
+    }
+    for name in ("good", *contents):
+        (tmp_path / name).mkdir()
+    shutil.copy(case.rest["path"], tmp_path / "good" / "train.csv")
+    first["path"] = tmp_path / "good" / "train.csv"
+    words = {"empty": "train.csv は空です", "torn": "列の数が違います",
+             "lost": "学習に使う列が足りません: x", "missing": "がありません。",
+             "folder": "学習に渡したデータ (train.csv) の種類が"}
+    for name, content in contents.items():
+        path = tmp_path / name / "train.csv"
+        if content is not None:
+            path.write_text(content, encoding="utf-8")
+        elif name == "folder":
+            path.mkdir()
+        broken = {**second, "path": path}
+        said = []
+        for models in ([first, broken], [broken, first], [broken]):
+            with pytest.raises(ModelDataError, match=re.escape(
+                words[name]
+            )) as caught:
+                added(case, "more", source, models=models)
+            assert models[caught.value.position] is broken
+            assert type(caught.value.__cause__) is ValueError
+            said.append(str(caught.value))
+        assert len(set(said)) == 1 and "目の" not in said[0]
+
+    # 元の例外から, その元の例外へもたどれる
+    broken = {**second, "path": tmp_path / "empty" / "train.csv"}
+    with pytest.raises(ModelDataError) as caught:
+        added(case, "more", source, models=[first, broken])
+    assert caught.value.__cause__.__cause__ is not None
+    again = pickle.loads(pickle.dumps(caught.value))
+    assert (str(again), again.position) == (str(caught.value), 1)
+
+    # 渡し忘れたもの
+    for name, word in (("path", "学習に渡したデータの場所 (path)"),
+                       ("bundle", "推論パッケージ (bundle)")):
+        lacking = {key: value for key, value in second.items() if key != name}
+        with pytest.raises(ModelDataError, match=re.escape(
+            f"{word} の無いモデルがあります。"
+        )) as caught:
+            added(case, "more", source, models=[first, lacking])
+        assert caught.value.position == 1
+
+
+def test_data_that_fails_apart_from_models(tmp_path: Path) -> None:
+    """
+    今の評価か足すデータが原因の失敗は, どのモデルのことともせず, どちらのデータ
+    のことかを書くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    case = prepared(tmp_path)
+    fresh = [new_line(place) for place in range(5)]
+    source = write_lines(tmp_path / "new.csv", HEADER, fresh)
+    empty = tmp_path / "empty.csv"
+    empty.write_text("", encoding="utf-8")
+
+    def error_of(path: Path, **given: Any) -> ValueError:
+        with pytest.raises(ValueError) as caught:
+            added(case, "more", path, **given)
+        assert not isinstance(caught.value, ModelDataError)
+        return caught.value
+
+    error = error_of(empty)
+    assert str(error) == (
+        "足すデータ empty.csv を表として読めません (empty.csv は空です)。"
+    )
+    assert "空です" in str(error.__cause__)
+    assert "今の評価にある列 (x) が" in str(error_of(write_lines(
+        tmp_path / "lost.csv", HEADER.replace("x", "z"), fresh)))
+    assert "列「x」に、数として読めない値 (例: 多い)" in str(error_of(
+        write_lines(tmp_path / "word.csv", HEADER, [new_line(0, x="多い")])))
+    assert str(error_of(source, key_columns=["member"])) == (
+        "同じ人や物を表す列 (member) が、今の評価にありません。"
+    )
+    held, case.evaluation = case.evaluation, {
+        **case.evaluation, "path": str(empty)
+    }
+    assert str(error_of(source)) == (
+        "今の評価 empty.csv を表として読めません (empty.csv は空です)。"
+    )
+    case.evaluation = held
+
+    # 1 つのモデルのことではない理由と, 足せた場合
+    known = write_lines(tmp_path / "known.csv", HEADER, lines_of(case.rest))
+    result = added(case, "known", known)
+    assert result["reason"] == add_items.NOTHING
+    assert result["reason_model"] is None
+    result = added(case, "more", source)
+    assert result["reason"] is None and result["reason_model"] is None
+
+
+def test_swapped_data_of_two_models(tmp_path: Path) -> None:
+    """
+    2 つのモデルの学習に渡したデータを取り違えると, 行の足りないデータを渡した
+    モデルが何番目かを返すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    case = prepared(tmp_path)
+    fresh = [new_line(place) for place in range(30)]
+    source = write_lines(tmp_path / "new.csv", HEADER, fresh)
+    (tmp_path / "later").mkdir()
+    later = write_lines(tmp_path / "later" / "data_rest.csv", HEADER,
+                        [*lines_of(case.rest), *fresh[:20]])
+    other = bundle_from(tmp_path, "later_model", later, RECIPE, SIGN)
+    first = case.models()[0]
+    second = {"bundle": other, "path": later}
+    right = added(case, "right", source, models=[first, second])
+    assert right["added"] == 10 and right["reason_model"] is None
+
+    first["path"], second["path"] = second["path"], first["path"]
+    for name, models in (("a", [first, second]), ("b", [second, first])):
+        result = added(case, name, source, models=models)
+        assert "(data_rest.csv) が、学習のときから変わっています" in (
+            result["reason"]
+        )
+        assert models[result["reason_model"]] is second
+
+
+def test_people_linked_by_the_same_text(tmp_path: Path) -> None:
+    """
+    学習に渡したデータの文と同じ文に別の人の番号が付いていれば, その文を学習に
+    使っていなくても, その人の別の行を外すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    header = "id,person,text,label"
+    source = write_lines(tmp_path / "data.csv", header, [
+        f"{place:03d},P{place:02d},{place:03d} 番の文,{'ab'[place % 2]}"
+        for place in range(60)
+    ])
+    previous = text_bundle(tmp_path, "previous", source)
+    sides = set_aside_rows(previous, source, tmp_path / "aside")
+    following = text_bundle(tmp_path, "following", Path(sides["rest"]["path"]),
+                            {**SPLIT, "seed": 3})
+    case = Case(tmp_path, previous, following, sides["evaluation"],
+                sides["rest"])
+    given = ids_in(case.rest)
+    new = write_lines(tmp_path / "new.csv", header, [
+        *(f"7{number},N{number},{number} 番の文,a" for number in given),
+        *(f"8{number},N{number},8{number} 番の文,b" for number in given),
+        *(f"90{place},M{place},90{place} 番の文,a" for place in range(3))
+    ])
+    result = added(case, "more", new, key_columns=["person"],
+                   models=case.models()[1:])
+    left_out = result["left_out"]
+    assert left_out["learned"] + left_out["rest"] == len(given)
+    assert left_out["rest"] > 0 and left_out["grouped"] == len(given)
+    assert ids_in(result["evaluation"])[-3:] == ["900", "901", "902"]
+
+
+def test_people_linked_by_the_steps(tmp_path: Path) -> None:
+    """
+    前処理が学習の側の行と重複とみなす行と, 同じ物の番号を持つ行も外すことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    case = prepared(tmp_path, recipe={**RECIPE, "steps": [
+        {"op": "drop_duplicates", "columns": ["person"]}, *RECIPE["steps"]
+    ]})
+    taught = lines_of(case.rest)[0].split(",")[1]
+    source = write_lines(tmp_path / "new.csv", HEADER, [
+        new_line(0, person=taught, shop="新"), new_line(1, shop="新"),
+        new_line(2, shop="他"), new_line(3, shop="別")
+    ])
+    result = added(case, "more", source, key_columns=["shop"])
+    assert result["left_out"] == {**NONE, "grouped": 2}
+    assert ids_in(result["evaluation"])[-2:] == ["902", "903"]
+
+
+def test_source_of_the_target_is_not_compared(tmp_path: Path) -> None:
+    """
+    目的変数を条件で作った元の列の値だけが違う行も, 学習に使った行として外す
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    header = "id,score,x"
+    load = {"derive": [{"name": "high", "column": "score", "compare": ">=",
+                        "value": 50, "positive": "高い", "negative": "低い"}]}
+    case = prepared(tmp_path, [
+        f"{number},{60 if x > 0 else 10},{x}" for number, x in signed_rows()
+    ], header, {"target": "high", "task": "classification",
+                "steps": dropping("id", "score")}, load)
+    rows = [line.split(",") for line in lines_of(case.rest)]
+    source = write_lines(tmp_path / "new.csv", header, [
+        *(f"{row[0]},{int(row[1]) + 1},{row[2]}" for row in rows),
+        *(f"90{place},70,{place + 0.5}" for place in range(3))
+    ])
+    result = added(case, "more", source)
+    assert result["left_out"] == {**NONE, "learned": len(rows)}
+    assert result["added"] == 3
+
+
+def test_target_of_another_model_is_not_compared(tmp_path: Path) -> None:
+    """
+    2 つ目のモデルだけが予測する列の値が違う行も, 学習に使った行として外すこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    header = "id,x,y,z"
+    case = prepared(tmp_path, [
+        f"{number},{x},{int(x > 0)},{int(x > 0.5)}"
+        for number, x in signed_rows()
+    ], header, {**RECIPE, "steps": dropping("id", "z")})
+    fresh = [f"9{place:02d},{place / 8 + 3},1,1" for place in range(50)]
+    later = write_lines(tmp_path / "later.csv", header,
+                        [*lines_of(case.rest), *fresh[:20]])
+    other = bundle_from(tmp_path, "other", later, {
+        "target": "z", "task": "classification", "steps": dropping("id", "y")
+    }, SIGN)
+    source = write_lines(tmp_path / "new.csv", header,
+                         [f"{line[:-1]}0" for line in fresh])
+    for name, models in (("a", 1), ("b", -1)):
+        result = added(case, name, source, models=[
+            case.models()[0], {"bundle": other, "path": later}
+        ][::models])
+        assert result["left_out"]["learned"] > 0
+        assert sum(result["left_out"].values()) == 20
+        assert ids_in(result["evaluation"])[-30:] == [
+            line[:3] for line in fresh[20:]
+        ]
