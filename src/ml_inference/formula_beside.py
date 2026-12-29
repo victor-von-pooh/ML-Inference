@@ -4,7 +4,8 @@
 
 学習に使ったデータには, 式に渡さないものもある (loss だけで使う深度の写真, ほかの式だ
 けが使う列など). 新しいデータには, 式が使うものだけがあればよい. 表の列だけを使う式 (撮
-った角度から写真を作るモデルなど) は, ファイルが無くても, 数の表だけで計算できる
+った角度や, 写真を説明する文から写真を作るモデルなど) は, ファイルが無くても, 表だけで計
+算できる
 """
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
@@ -15,8 +16,8 @@ from ml_eda import Data, Dataset, load_data
 
 from ml_inference.dropped import listed
 from ml_inference.formula_columns import (
-    TABLE_KINDS, column_inputs, is_beside, known_columns, source_columns,
-    used_columns
+    TABLE_KINDS, column_inputs, is_beside, is_filed, known_columns,
+    source_columns, used_columns
 )
 from ml_inference.formula_points import COLUMN
 from ml_inference.learned import (
@@ -50,7 +51,8 @@ def beside_inputs(spec: dict, dataset: Dataset) -> dict[str, dict]:
     ----------
     spec: dict
         式の定義. 列を受け取る入力の source は, 表の材料の名前か, その後に「.」と
-        列の名前を続けたもの (columns.角度) か, その並び
+        列の名前を続けたもの (columns.角度) か, その並び. 表に文の列を足したデー
+        タセットでは, 列の名前だけ
     dataset: Dataset
         データセット
 
@@ -70,9 +72,14 @@ def beside_inputs(spec: dict, dataset: Dataset) -> dict[str, dict]:
         return {}
     tables = [item["name"] for item in dataset.info["materials"]
               if item["kind"] in TABLE_KINDS]
+    texts = [item["name"] for item in dataset.info["materials"]
+             if item["kind"] == "text"]
     sources: dict[str, Any] = {}
     for name, item in spec["inputs"].items():
         written = [*map(str, listed(item.get("source")))]
+        if not is_filed(dataset.info) and not set(written) & {*texts}:
+            sources[name] = written
+            continue
         for table in tables:
             head = f"{table}."
             if written == [table]:
@@ -106,6 +113,33 @@ def is_all_columns(inputs: dict) -> bool:
     )
 
     return columns
+
+
+def takes_rows(inputs: dict, info: dict) -> bool:
+    """
+    式が, 表の数の列と文の列だけを受け取るかを返す関数
+
+    Parameters
+    ----------
+    inputs: dict
+        推論パッケージの inputs
+    info: dict
+        dataset.yaml の中身
+
+    Returns
+    ----------
+    rows: bool
+        入力が 1 つ以上あり, どれも表の列か, 表の列の文なら True (1 件が 1 つの
+        文のファイルの中身は, 列ではない)
+    """
+    texts = {item["name"] for item in (info.get("materials") or [])[1:]
+             if item["kind"] == "text"}
+    rows = bool(inputs) and all(
+        item.get("source") == COLUMN or item.get("material") in texts
+        for item in inputs.values()
+    )
+
+    return rows
 
 
 def column_key(name: str) -> str:
@@ -213,6 +247,28 @@ def needed_materials(bundle: "Bundle") -> list[dict]:
     ]
 
     return materials
+
+
+def given_columns(bundle: "Bundle") -> list[str]:
+    """
+    新しいデータに要る, 数の列と文の列の名前を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        is_beside のデータセットの, 式の推論パッケージ
+
+    Returns
+    ----------
+    names: list[str]
+        元の表の列の名前 (文の列は, 表だけを渡す式のときだけ入れる. ファイルも渡す
+        式では, needed_materials が材料として返す)
+    """
+    texts = [item["column"] for item in bundle.added_materials.values()
+             if bundle.kind in TABLE_KINDS and item["kind"] == "text"]
+    names = [*dict.fromkeys([*needed_columns(bundle), *texts])]
+
+    return names
 
 
 def table_place(path: Path) -> Path:
