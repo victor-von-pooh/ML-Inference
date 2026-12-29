@@ -24,6 +24,7 @@ from ml_inference.arrays import (
 )
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
+from ml_inference.file_order import ORDER_TOLD, check_file_order, order_note
 from ml_inference.formula_beside import (
     alone_options, column_key, given_columns, near_failed, near_sources,
     needed_materials, read_columns, reads_other_pairs, require_columns,
@@ -1219,6 +1220,8 @@ def formula_values(
         check_preprocessed(bundle, data)
         values, reasons = column_values(bundle, data.frame)
         return values, {}, number_reasons(bundle, values, reasons)
+    # (ファイルの場所の列は, この後で行の番号に替わる)
+    check_file_order(bundle, data)
     data = replace(data, frame=without_blanks(
         bundle, numbered_rows(bundle, data.frame)
     ))
@@ -3259,6 +3262,7 @@ def predict(
         result.attrs[SHAPED] = dict(data.source[SHAPED])
     if bundle.from_columns and not is_preprocessed(data):
         result.attrs[UNCHECKED] = used_only(bundle, data.frame)[1]
+        result.attrs[ORDER_TOLD] = order_note(bundle, data)
 
     # 前処理をかけた行のうち, 重複とみなされて残した行の値で予測した行の数
     if "features" in sources or bundle.from_columns:
