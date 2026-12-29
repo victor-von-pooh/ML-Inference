@@ -703,17 +703,19 @@ def test_wrong_kinds_are_told(tmp_path: Path) -> None:
             PublicModel(str(name), kind).build()
         assert "部品を作れません" not in str(raised.value)
 
-    # 重みが無いか, 壊れているか, 設定が壊れているフォルダ
+    # 重みが無いか, 壊れているか, 設定が壊れているか, 知らない種類のフォルダ
     for name, file, words in (("lost", "model.safetensors", None),
                               ("junk", "model.safetensors", b"junk"),
-                              ("torn", "config.json", b"{torn")):
+                              ("torn", "config.json", b"{torn"),
+                              ("odd", "config.json",
+                               b'{"model_type": "not-yet-known"}')):
         folder = tmp_path / name
         shutil.copytree(sound, folder)
         if words is None:
             (folder / file).unlink()
         else:
             (folder / file).write_bytes(words)
-        with pytest.raises(ValueError, match="重みのファイルを読めません"):
+        with pytest.raises(ValueError, match="対応していない種類のモデル"):
             PublicModel(str(folder), "audio").build()
 
 
@@ -788,6 +790,9 @@ def test_reasons_are_joined(tmp_path: Path) -> None:
     # かなの入った名前の件でも同じ
     for name in ("'/data/しゃしん/いぬ03.png'", "/data/しゃしん/いぬ03.png"):
         assert unread_reason(OSError(f"cannot open {name}")) == told_in
+    assert unread_reason(OSError("Can't open 'いぬ.wav'")) == told_in
+    told_in = unread_reason(ValueError("画像/音声の形式が違います。"))
+    assert "画像/音声の形式が違います" in told_in
 
     # 名前に空白が入っていても, 名前と数だけが違う理由はまとめる
     assert list(counted_reasons([
@@ -796,6 +801,13 @@ def test_reasons_are_joined(tmp_path: Path) -> None:
         "計算できません (標本が 5 個)。", "計算できません (標本が 1,205 個)。",
         "計算できません (音が 0.5 秒)。"
     ]).values()) == [2, 2, 1]
+
+    # 名前が後ろに付いた理由は, 理由が違えばまとめない
+    assert len(counted_reasons([
+        "計算できません (長さが 0 です: a.wav)。",
+        "計算できません (形式が違います: b.wav)。",
+        "計算できません (長さが 0 です: いぬ 2.wav)。"
+    ])) == 2
     assert str(tmp_path / "sounds") not in "".join(result["reasons"])
     assert (40, 80) in told
 

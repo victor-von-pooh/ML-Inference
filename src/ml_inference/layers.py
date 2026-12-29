@@ -4,7 +4,6 @@
 層の番号と特徴のまとめ方は, 公開のモデルの部品 (hf.AudioFeatures など) に layer
 を書いたときと同じ. ここで比べて選んだ番号は, そのままモデルの定義に書ける
 """
-import re
 from dataclasses import dataclass, field
 from importlib import import_module
 from pathlib import Path
@@ -143,9 +142,10 @@ class PublicModel:
             if isinstance(origin, LayerError):
                 raise origin
             reason = inner(origin) if is_japanese(origin) else (
-                "設定か重みのファイルを読めません。保存した場所なら、ファイルが"
-                "そろっていて壊れていないかを、Hugging Face の名前なら、インター"
-                "ネットにつながっているかを確かめてください"
+                "設定か重みを読めないか、対応していない種類のモデルです。保存し"
+                "た場所なら、ファイルがそろっていて壊れていないかを、Hugging "
+                "Face の名前なら、インターネットにつながっているかを確かめてくだ"
+                "さい。それでも使えなければ、別のモデルを選んでください"
             )
             raise ValueError(
                 f"公開のモデル {self.name} を使えません ({reason})。"
@@ -249,10 +249,10 @@ def is_japanese(told: Any) -> bool:
     Returns
     ----------
     fits: bool
-        かなのある文なら True. 引用符の中と場所の名前のかなは数えない
+        句点のある文なら True. 英語の文にもファイルの名前のかなが入るので, かな
+        では決めない
     """
-    words = re.sub(r"'[^']*'|\"[^\"]*\"|\S*[/\\]\S*", "", str(told))
-    fits = any("ぁ" <= letter <= "ヶ" for letter in words)
+    fits = "。" in str(told)
 
     return fits
 
