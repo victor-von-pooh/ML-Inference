@@ -1550,6 +1550,32 @@ def axes_sentence(spec: dict) -> str:
     return sentence
 
 
+def value_notes(spec: dict) -> list[str]:
+    """
+    書いた式と, 計算する値の違いを伝える文を返す関数
+
+    件を先頭に移した, 条件の代わりに左右の差を返す, 値を使わないデータを外したなど.
+    ML-Found が, 定義の ui に画面に出せる文で残す
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+
+    Returns
+    ----------
+    notes: list[str]
+        文 (無ければ空)
+    """
+    hints = spec.get("ui")
+    rows = hints.get("notes") if isinstance(hints, dict) else None
+    notes = [row for row in rows if isinstance(row, str) and row] if (
+        isinstance(rows, list)
+    ) else []
+
+    return notes
+
+
 def formula_sentences(bundle: "Bundle") -> list[str]:
     """
     結果に添える, 答えの意味と読み方の文を返す関数
@@ -1562,9 +1588,9 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        何を計算したか, 答えが範囲全体の図になるなら図の軸, 渡す件か作る件数で
-        答えが変わるか, 乱数の種, 渡したデータか学習に使ったデータと正解の前処理
-        の後の値であること, 目標の写真に何を渡すか
+        何を計算したか, 答えが範囲全体の図になるなら図の軸, 書いた式と計算する値
+        の違い, 渡す件か作る件数で答えが変わるか, 乱数の種, 渡したデータか学習に
+        使ったデータと正解の前処理の後の値であること, 目標の写真に何を渡すか
     """
     spec, model = bundle.spec, bundle.info["model"]
     name, formula = formula_name(spec), written_formula(spec)
@@ -1576,6 +1602,7 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
     told = axes_sentence(spec)
     if told:
         sentences.append(told)
+    sentences += value_notes(spec)
     drawn = is_draws(spec)
     whole = is_whole(model)
     if whole:
