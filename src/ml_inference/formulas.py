@@ -604,9 +604,10 @@ def array_fields(
         (両方と同じ形なら, 渡す配列の並び).
         ほかの値は, 式の値の並びのまま書き出す
     """
+    # 正解の配列を入れていないデータでは, target は空
     arrays = info.get("arrays") or {}
-    sides = [arrays[name] for name in ("input", "target")
-             if name in arrays and tuple(arrays[name]["shape"]) == shape]
+    given = [arrays[name] for name in ("input", "target") if arrays.get(name)]
+    sides = [side for side in given if tuple(side["shape"]) == shape]
     count = shape[0] if sides else 1
     output = {
         "form": "array",
