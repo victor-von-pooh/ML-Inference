@@ -1,3 +1,4 @@
+import io
 import json
 from pathlib import Path
 from typing import Optional
@@ -10,6 +11,7 @@ import yaml
 from conftest import linear_spec
 from ml_eda import describe_loaders, export_dataset, load_data, load_dataset
 from ml_modelcontrol import build_model
+from PIL import Image
 
 from ml_inference import (
     actions_of, describe_bundle, load_bundle, make_bundle, predict
@@ -176,14 +178,16 @@ def test_actions_need_prediction(tmp_path: Path) -> None:
         actions_of(path, pd.DataFrame({"x": [0.5], "y": [1.0]}))
 
 
-def write_records(root: Path) -> Path:
+def write_records(root: Path, camera: Optional[str] = None) -> Path:
     """
-    カメラの無い, 小さな LeRobot の形のフォルダを作る関数
+    小さな LeRobot の形のフォルダを作る関数
 
     Parameters
     ----------
     root: Path
         作る場所
+    camera: Optional[str] = None
+        カメラの名前 (無ければ, 数の列だけの記録)
 
     Returns
     ----------
@@ -196,6 +200,19 @@ def write_records(root: Path) -> Path:
         "timestamp": step / 10, "frame_index": step,
         "episode_index": episode, "task_index": 0,
     } for episode in range(5) for step in range(8)]
+    view = {}
+    if camera is not None:
+        # 1 枚ずつ明るさの違う画像を, 表の中に入れる
+        view = {f"observation.images.{camera}": {
+            "dtype": "image", "shape": [8, 12, 3],
+            "names": ["height", "width", "channels"]
+        }}
+        for number, row in enumerate(rows):
+            stream = io.BytesIO()
+            Image.new("RGB", (12, 8), (number * 6, 90, 200)).save(
+                stream, "PNG"
+            )
+            row[next(iter(view))] = {"bytes": stream.getvalue(), "path": None}
     file = root / "data" / "chunk-000" / "file-000.parquet"
     file.parent.mkdir(parents=True)
     (root / "meta").mkdir()
@@ -214,7 +231,7 @@ def write_records(root: Path) -> Path:
             "action": {"dtype": "float32", "shape": [3], "names": NAMES},
             "timestamp": {**single, "dtype": "float32"},
             **{name: single for name in ("frame_index", "episode_index",
-                                         "task_index")},
+                                         "task_index")}, **view,
         },
     }), encoding="utf-8")
 

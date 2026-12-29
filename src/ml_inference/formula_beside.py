@@ -13,6 +13,7 @@ import numpy as np
 import torch
 from ml_eda import Data, Dataset, load_data
 
+from ml_inference.dropped import listed
 from ml_inference.formula_columns import (
     TABLE_KINDS, column_inputs, is_beside, known_columns, source_columns,
     used_columns
@@ -49,7 +50,7 @@ def beside_inputs(spec: dict, dataset: Dataset) -> dict[str, dict]:
     ----------
     spec: dict
         式の定義. 列を受け取る入力の source は, 表の材料の名前か, その後に「.」と
-        列の名前を続けたもの (columns.角度)
+        列の名前を続けたもの (columns.角度) か, その並び
     dataset: Dataset
         データセット
 
@@ -71,12 +72,13 @@ def beside_inputs(spec: dict, dataset: Dataset) -> dict[str, dict]:
               if item["kind"] in TABLE_KINDS]
     sources: dict[str, Any] = {}
     for name, item in spec["inputs"].items():
-        source = str(item.get("source"))
+        written = [*map(str, listed(item.get("source")))]
         for table in tables:
-            if source == table:
+            head = f"{table}."
+            if written == [table]:
                 sources[name] = dataset.features
-            elif source.startswith(f"{table}."):
-                sources[name] = source.removeprefix(f"{table}.")
+            elif written and all(one.startswith(head) for one in written):
+                sources[name] = [one.removeprefix(head) for one in written]
     inputs = column_inputs({**spec, "inputs": {
         name: {**spec["inputs"][name], "source": source}
         for name, source in sources.items()
