@@ -7,10 +7,14 @@ import numpy as np
 import pandas as pd
 import pytest
 from ml_eda import export_dataset, load_data
+from test_audio import RATE as LABEL_RATE, SECONDS as LABEL_SECONDS
+from test_audio import tone as label_tone, write_wave
 from test_audio_output import LENGTH, RATE, SECONDS, tone
+from test_formula_columns import FRESH, room_bundle
 from test_formula_files import make_sounds, sound_bundle, sound_folder
 from test_formula_sounds import ONE, SOUND, write_backed, write_sounds
 from test_formulas import formula_spec, save_formula
+from test_item_ranges import sound_bundle as label_bundle
 
 from ml_inference import infer, make_bundle, predict, read_result, write_result
 from ml_inference.audio import write_wav
@@ -90,9 +94,11 @@ def test_answered_part_is_told(
         "さい。"
     ]
 
-    # 結果のファイルにも残る
+    # 文を作り直すアプリのために, 分けても渡す. 結果のファイルにも残る
+    assert result["heard_sentences"] == told
     saved = read_result(write_result(result, tmp_path / "result"))
     assert told[0] in saved["sentences"]
+    assert saved["heard_sentences"] == told
     assert saved["frame"]["reason"][0] == frame["reason"][0]
 
 
@@ -109,6 +115,31 @@ def test_free_length_is_not_told(tmp_path: Path) -> None:
     assert list(result["frame"]["status"]) == ["ok", "skipped"]
     assert "サンプルの数が 8,000" in result["frame"]["reason"][1]
     assert not any("だけから" in text for text in result["sentences"])
+    assert result["heard_sentences"] == []
+
+
+def test_labels_of_long_sounds_are_told(tmp_path: Path) -> None:
+    """
+    音を分類するモデルでも, 長い音の一部だけから答えたことを, 結論の文とは分けても
+    渡し, 音の全体から答えたときは空にすることを確かめる関数
+    """
+    bundle = label_bundle(tmp_path)
+    wave = label_tone(300, LABEL_SECONDS, LABEL_RATE)
+    write_wave(tmp_path / "same" / "a.wav", wave, LABEL_RATE)
+    assert infer(bundle, tmp_path / "same")["heard_sentences"] == []
+
+    write_wave(tmp_path / "long" / "a.wav", np.tile(wave, (9, 1)), LABEL_RATE)
+    result = infer(bundle, tmp_path / "long")
+    told, = result["heard_sentences"]
+    assert result["sentences"][1] == told and result["outside_sentences"] == []
+    assert told.startswith("1 件の音は、学習でそろえた長さの 0.1 秒より長いので")
+
+
+def test_tables_have_nothing_to_hear(tmp_path: Path) -> None:
+    """
+    音を渡さないモデルでは, 空の並びになることを確かめる関数
+    """
+    assert infer(room_bundle(tmp_path)[0], FRESH)["heard_sentences"] == []
 
 
 def test_added_sound_is_told_once(tmp_path: Path) -> None:
