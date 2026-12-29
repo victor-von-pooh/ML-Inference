@@ -71,7 +71,8 @@ def is_columns(info: dict) -> bool:
 
 def is_beside(info: dict) -> bool:
     """
-    ファイルの中身に, 組にしたものや表の列を足したデータセットかを返す関数
+    ファイルの中身に組にしたものや表の列を足したデータセットか, 表に文の列を足した
+    データセットかを返す関数
 
     Parameters
     ----------
@@ -81,12 +82,33 @@ def is_beside(info: dict) -> bool:
     Returns
     ----------
     beside: bool
-        材料が 2 つ以上で, 先頭が表か時系列でなければ True
+        材料が 2 つ以上で, 先頭が表か時系列でないか, 足したのが文だけなら True
     """
     materials = info.get("materials") or []
-    beside = bool(materials) and materials[0]["kind"] not in TABLE_KINDS
+    added = {item["kind"] for item in materials[1:]}
+    beside = is_filed(info) or added == {"text"}
 
     return beside
+
+
+def is_filed(info: dict) -> bool:
+    """
+    1 件ごとの中身がファイルの, 材料が 2 つ以上のデータセットかを返す関数
+
+    Parameters
+    ----------
+    info: dict
+        dataset.yaml の中身
+
+    Returns
+    ----------
+    filed: bool
+        先頭の材料が表か時系列でなければ True (材料の記録が無ければ False)
+    """
+    materials = info.get("materials") or []
+    filed = bool(materials) and materials[0]["kind"] not in TABLE_KINDS
+
+    return filed
 
 
 def known_columns(dataset: Dataset) -> set[str]:
@@ -106,7 +128,7 @@ def known_columns(dataset: Dataset) -> set[str]:
         ファイルの大きさや指紋の列など)
     """
     source = dataset.info.get("source") or {}
-    if not is_beside(dataset.info):
+    if not is_filed(dataset.info):
         names = {str(name) for name in source.get("columns") or []}
         return names
     names = {str(name) for name in (

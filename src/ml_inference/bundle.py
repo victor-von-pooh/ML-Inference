@@ -22,7 +22,7 @@ from ml_inference.arrays import (
 from ml_inference.calibrate import CALIBRATE_METHODS, check_calibrate
 from ml_inference.conclude import check_rules, plain
 from ml_inference.formula_beside import (
-    column_key, column_tensors, is_all_columns, needed_materials,
+    column_key, column_tensors, is_all_columns, needed_materials, takes_rows,
     write_used_learned
 )
 from ml_inference.formula_columns import (
@@ -463,10 +463,10 @@ class Bundle:
             kind = "noise"
             return kind
         kind = str(self.dataset.info.get("kind", "table"))
-        if kind not in TABLE_KINDS and self.from_columns and is_all_columns(
-            self.info["inputs"]
+        if kind not in TABLE_KINDS and self.from_beside and takes_rows(
+            self.info["inputs"], self.dataset.info
         ):
-            # 写真などと一緒に置いた表の列だけを使う式には, 表だけを渡す
+            # 写真などと一緒に置いた表の数と文だけを使う式には, 表だけを渡す
             kind = "table"
 
         return kind
@@ -552,8 +552,8 @@ class Bundle:
     @property
     def from_beside(self) -> bool:
         """
-        写真などに, 組にしたものや表の列を足したデータの, 式の推論パッケージか
-        を返す関数
+        写真などに組にしたものや表の列を足したデータか, 表に文の列を足したデー
+        タの, 式の推論パッケージかを返す関数
 
         Parameters
         ----------
@@ -563,7 +563,7 @@ class Bundle:
         ----------
         beside: bool
             モデルの定義が, データを受け取る式で, 学習に使ったデータセットがファイ
-            ルの中身に材料を足したものなら True
+            ルの中身に材料を足したものか, 表に文の列を足したものなら True
         """
         beside = self.from_formula and not self.from_draws and (
             is_beside(self.dataset.info)
@@ -4666,7 +4666,7 @@ def split_sources(
     # 材料は材料の名前で)
     found = dataset.materials(split)
     main, *added = found
-    if bundle.kind in ("table", "timeseries"):
+    if bundle.kind in ("table", "timeseries") and not bundle.from_beside:
         sources["features"] = np.asarray(found[main][start:stop])
     else:
         items = {item["source"] for item in bundle.input_plan().values()

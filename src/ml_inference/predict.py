@@ -25,12 +25,12 @@ from ml_inference.arrays import (
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
 from ml_inference.formula_beside import (
-    alone_options, column_key, needed_columns, needed_materials,
-    read_columns, reads_other_pairs, require_columns, table_place,
-    used_learned
+    alone_options, column_key, given_columns, needed_materials, read_columns,
+    reads_other_pairs, require_columns, table_place, used_learned
 )
 from ml_inference.formula_columns import (
-    UNCHECKED, column_values, neighbor_reasons, used_only, without_blanks
+    UNCHECKED, column_values, is_filed, neighbor_reasons, used_only,
+    without_blanks
 )
 from ml_inference.formula_files import (
     MIXED_NOTES, TakenFile, taken_files
@@ -373,7 +373,9 @@ def read_source(
     if placed and lost_words(bundle, data):
         merged = {**(recorded.get("options") or {}), **(options or {})}
         path = Path(source).expanduser()
-        if bundle.from_beside and bundle.kind in TABLE_KINDS:
+        if bundle.from_beside and is_filed(bundle.dataset.info) and (
+            bundle.kind in TABLE_KINDS
+        ):
             # 写真などの読み込みの設定は, 表には使えない
             merged, path = options or {}, table_place(path)
         data = as_words(bundle, data, file_texts(path, data, merged))
@@ -449,7 +451,9 @@ def load_source(
     if not path.exists():
         raise ValueError(f"{path} がありません。")
     recorded = bundle.dataset.info.get("source") or {}
-    if bundle.from_beside and kind in TABLE_KINDS:
+    if bundle.from_beside and kind in TABLE_KINDS and is_filed(
+        bundle.dataset.info
+    ):
         data = read_columns(path, options)
         return data
     if path.is_dir() and kind in TABLE_KINDS and (
@@ -3944,7 +3948,7 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
             not bundle.from_formula
         ) else None,
         "classes": bundle.classes,
-        "features": needed_columns(bundle) if bundle.from_beside else [
+        "features": given_columns(bundle) if bundle.from_beside else [
             item["name"] for item in dataset.get("features", [])
         ],
         "text_column": dataset.get("text_column"),

@@ -29,18 +29,34 @@ COUNT = 24
 COLUMNS = {"name": "columns", "kind": "table", "columns": ["角度", "明るさ"]}
 STEPS = [{"op": "cast", "columns": ["角度", "明るさ"], "to": "float"}]
 
+# 天気の文を, 4 つの番号の並びにする材料
+WORDS = {"name": "text", "kind": "text", "column": "天気",
+         "item_steps": [{"op": "vocabulary", "length": 4}]}
+
 # 式の入力 (件数は仮の 2)
 IMAGE = {"image": {"shape": [2, *PICTURE], "dtype": "float32", "source": "x"}}
 ANGLE = {"angle": {"shape": [2, 1], "dtype": "float32",
                    "source": "columns.角度"}}
 LIGHT = {"light": {"shape": [2, 1], "dtype": "float32",
                    "source": "columns.明るさ"}}
+MEMO = {"memo": {"shape": [2, 4], "dtype": "int64", "source": "text"}}
 
 # 写真と角度から数を求めるモデルと, 数から写真を作るモデル
 MODELS = {
     "E": {"spec": layer(PICTURE, (2,)), "inputs": ["image"]},
     "F": {"spec": layer((1,), (2,)), "inputs": ["angle"]},
     "G": {"spec": layer((1,), PICTURE), "inputs": ["light"]},
+    "W": {"spec": {
+        "format_version": 1,
+        "inputs": {"x": {"shape": [2, 4], "dtype": "int64"}},
+        "nodes": {
+            "words": {"unit": "nn.Embedding", "inputs": "x",
+                      "params": {"num_embeddings": 32, "embedding_dim": 1}},
+            "mean": {"unit": "op.Mean", "inputs": "words",
+                     "params": {"dim": 1}},
+        },
+        "outputs": {"out": "mean"},
+    }, "inputs": ["memo"]},
 }
 
 
@@ -102,7 +118,8 @@ def write_shots(folder: Path, count: int = COUNT, seed: int = 0) -> Path:
 
 
 def shots_dataset(
-    root: Path, steps: Optional[list] = None, columns: dict = COLUMNS
+    root: Path, steps: Optional[list] = None, columns: dict = COLUMNS,
+    texts: Optional[list] = None
 ) -> Path:
     """
     写真と表のデータセットを書き出す関数
@@ -115,6 +132,8 @@ def shots_dataset(
         表の列の手順 (省くと数にするだけ)
     columns: dict = COLUMNS
         表の列の材料
+    texts: Optional[list] = None
+        文の列の材料 (省くと無し)
 
     Returns
     ----------
@@ -123,7 +142,8 @@ def shots_dataset(
     """
     data = load_data(write_shots(root / "shots"), loader="image_folder")
     export_dataset(data, {
-        "format_version": 1, "task": "none", "materials": [columns],
+        "format_version": 1, "task": "none",
+        "materials": [columns, *(texts or [])],
         "steps": STEPS if steps is None else steps, "item_steps": [RESIZE],
         "split": {"method": "random", "valid": 0.25, "seed": 0},
     }, root / "dataset")
@@ -133,7 +153,7 @@ def shots_dataset(
 
 def shots_bundle(
     root: Path, formula: str, shape: list, inputs: dict,
-    steps: Optional[list] = None
+    steps: Optional[list] = None, texts: Optional[list] = None
 ) -> tuple[Path, torch.nn.Module]:
     """
     写真と表のデータセットから, 式の推論パッケージを作る関数
@@ -150,6 +170,8 @@ def shots_bundle(
         式の入力
     steps: Optional[list] = None
         表の列の手順
+    texts: Optional[list] = None
+        文の列の材料 (省くと無し)
 
     Returns
     ----------
@@ -158,7 +180,7 @@ def shots_bundle(
     model: torch.nn.Module
         同じ重みのモデル
     """
-    dataset = shots_dataset(root, steps)
+    dataset = shots_dataset(root, steps, texts=texts)
     spec = formula_spec(formula, [2, *shape], inputs, MODELS)
     model = save_formula(root, spec)
     make_bundle(root / "bundle", spec, dataset, root / "w.pt")
@@ -485,6 +507,117 @@ def test_columns_without_photo(tmp_path: Path, steps: list) -> None:
     ):
         with pytest.raises(ValueError, match=message):
             predict(bundle, source)
+
+
+def test_texts_without_photo(tmp_path: Path) -> None:
+    """
+    写真に付けた文だけを使う式は, 写真が無くても, 文の列だけの表から計算できる. 写真
+    も使う式では, 文の列は写真と一緒に要る
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    bundle, model = shots_bundle(tmp_path, "W(memo)", [1], MEMO, texts=[WORDS])
+    told = describe_bundle(bundle)
+    assert told["kind"] == "table" and told["features"] == ["天気"]
+    assert "materials" not in told and told["output"]["form"] == "table"
+    dataset = load_dataset(tmp_path / "dataset")
+
+    fresh = pd.DataFrame({"天気": ["雨", None, "晴れ"]})
+    fresh.to_csv(tmp_path / "fresh.csv", index=False)
+    tokens = torch.from_numpy(np.stack([
+        dataset.transform_material("text", word, {}) for word in ("雨", "晴れ")
+    ]))
+    for source in (fresh, tmp_path / "fresh.csv"):
+        rows = predict(bundle, source)
+        assert [*rows["status"]] == ["ok", "skipped", "ok"]
+        assert "文が空です" in rows["reason"][1]
+        assert close(rows["求めた値"].dropna().to_numpy()[:, None], model,
+                     tokens)
+    assert set(predict(bundle, tmp_path / "shots")["status"]) == {"ok"}
+    with pytest.raises(ValueError, match="「天気」の列も使います"):
+        predict(bundle, pd.DataFrame({"明るさ": [0.5]}))
+
+    # 写真も使う式
+    spec = formula_spec("E(image) * W(memo)", [2, 2], {**IMAGE, **MEMO},
+                        MODELS)
+    save_formula(tmp_path, spec)
+    make_bundle(tmp_path / "both", spec, tmp_path / "dataset",
+                tmp_path / "w.pt")
+    told = describe_bundle(tmp_path / "both")
+    assert told["kind"] == "image" and told["features"] == []
+    assert [item["name"] for item in told["materials"]] == ["x", "text"]
+    assert set(predict(tmp_path / "both", tmp_path / "shots")["status"]) == {
+        "ok"
+    }
+
+
+@pytest.mark.parametrize("formula, inputs, needed", [
+    ("W(memo) * light", {**MEMO, **LIGHT}, ["明るさ", "天気"]),
+    ("W(memo)", MEMO, ["天気"]),
+])
+def test_texts_in_a_table(
+    tmp_path: Path, formula: str, inputs: dict, needed: list
+) -> None:
+    """
+    写真の無い表でも, 文の列と数の列を使う式を計算できる. 使わない列は要らない. 学習
+    に使った行には印が付く
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    formula: str
+        式
+    inputs: dict
+        式の入力
+    needed: list
+        新しい表に要る列
+
+    Returns
+    ----------
+    None
+    """
+    table = pd.read_csv(write_shots(tmp_path / "shots") / "metadata.csv")
+    table.to_csv(tmp_path / "table.csv", index=False)
+    export_dataset(load_data(tmp_path / "table.csv"), {
+        "format_version": 1, "task": "none", "materials": [WORDS],
+        "steps": [{"op": "drop_columns", "columns": ["file_name", "天気"]},
+                  {"op": "standardize", "columns": ["明るさ"]}],
+        "split": {"method": "random", "valid": 0.25, "seed": 0},
+    }, tmp_path / "dataset")
+
+    # 表の列は, 材料の名前を付けずに書く
+    spec = formula_spec(formula, [2, 1], {
+        name: {**item, "source": item["source"].split(".")[-1]}
+        for name, item in inputs.items()
+    }, MODELS)
+    model = save_formula(tmp_path, spec)
+    make_bundle(tmp_path / "bundle", spec, tmp_path / "dataset",
+                tmp_path / "w.pt")
+    told = describe_bundle(tmp_path / "bundle")
+    assert told["kind"] == "table" and told["features"] == needed
+
+    rows = predict(tmp_path / "bundle", table[needed])
+    dataset = load_dataset(tmp_path / "dataset")
+    lights = torch.tensor(dataset.transform(table)[
+        ["明るさ"]
+    ].to_numpy(dtype=np.float32))
+    tokens = torch.from_numpy(np.stack([
+        dataset.transform_material("text", word, {}) for word in table["天気"]
+    ]))
+    given = [lights if name == "light" else tokens for name in inputs]
+    assert close(rows["求めた値"].to_numpy()[:, None], model, *given)
+    assert set(rows["learned"]) <= {"train", "valid"}
+    pd.testing.assert_series_equal(rows["求めた値"], predict(
+        tmp_path / "bundle", tmp_path / "table.csv"
+    )["求めた値"])
 
 
 def test_unused_material_not_needed(tmp_path: Path) -> None:

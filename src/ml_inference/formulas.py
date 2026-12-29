@@ -16,7 +16,7 @@ from ml_eda import STEP_NAMES, Dataset
 from torch.overrides import TorchFunctionMode
 
 from ml_inference.arrays import COMPLEX_DTYPE, item_shape
-from ml_inference.formula_beside import beside_inputs, is_all_columns
+from ml_inference.formula_beside import beside_inputs, takes_rows
 from ml_inference.formula_columns import (
     SCALING_STEPS, TABLE_KINDS, column_inputs, is_columns, scaling_sentence
 )
@@ -275,7 +275,7 @@ def formula_fields(spec: dict, dataset: Dataset) -> tuple[dict, dict]:
 
     # 表の行ごとの答えと, 新しく作る 1 件ごとの答えは, 表の列にする
     output = None
-    if drawn or takes or is_points(spec) or is_all_columns(inputs):
+    if drawn or takes or is_points(spec) or takes_rows(inputs, dataset.info):
         output = point_output(formula_name(spec), *value_item(spec))
     output = output or formula_output(spec, dataset)
     kinds = {"role": "generate" if drawn else "predict", "output": output,
@@ -390,7 +390,8 @@ def refuse_formula(
             f"{text}は、正解 ({'、'.join(truths)}) も使って計算します。新しい"
             "データには正解が無いので、推論パッケージを作れません。"
         )
-    if next(iter(kinds.values())) in TABLE_KINDS:
+    main, *added = kinds.values()
+    if main in TABLE_KINDS and {*added} != {"text"}:
         raise ValueError(
             f"{text}のデータは、表に画像などを足したものです。この形のデータの式"
             "の推論パッケージは、まだ作れません。画像のフォルダを先に選び、表は"
@@ -1338,8 +1339,8 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
         )
     steps = [step for step in item_steps(bundle.dataset)
              if step.get("op") in CHANGING_STEPS]
-    made = drawn or bundle.from_beside and is_all_columns(
-        bundle.info["inputs"]
+    made = drawn or bundle.from_beside and takes_rows(
+        bundle.info["inputs"], bundle.dataset.info
     )
     if drawn:
         steps += [step for step in (bundle.dataset.recipe or {}).get(
