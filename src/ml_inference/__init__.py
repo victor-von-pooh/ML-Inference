@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from ml_inference.explain import explain, explain_rows
     from ml_inference.forecast import forecast
     from ml_inference.formula_bundles import (
-        make_formula_bundles, read_formula_bundles
+        add_language_bundle, make_formula_bundles, read_formula_bundles
     )
     from ml_inference.future import (
         blank_future, future_rows, lag_columns, newest_lag, time_keys
@@ -42,6 +42,7 @@ if TYPE_CHECKING:
         group_far, group_representatives, group_summary, make_group_bundle
     )
     from ml_inference.items import POINT_KINDS, backproject, describe_items
+    from ml_inference.language import make_language_bundle
     from ml_inference.measure import (
         measure_answers, measure_bundle, recent_period
     )
@@ -109,6 +110,7 @@ SOURCES = {
     "load_bundle": "ml_inference.bundle",
     "make_bundle": "ml_inference.bundle",
     "make_ready_bundle": "ml_inference.bundle",
+    "add_language_bundle": "ml_inference.formula_bundles",
     "make_formula_bundles": "ml_inference.formula_bundles",
     "read_formula_bundles": "ml_inference.formula_bundles",
     "NO_PREDICTION": "ml_inference.conclude",
@@ -144,6 +146,7 @@ SOURCES = {
     "POINT_KINDS": "ml_inference.items",
     "backproject": "ml_inference.items",
     "describe_items": "ml_inference.items",
+    "make_language_bundle": "ml_inference.language",
     "measure_answers": "ml_inference.measure",
     "measure_bundle": "ml_inference.measure",
     "recent_period": "ml_inference.measure",
@@ -250,6 +253,7 @@ __all__ = [
     "UNDECIDED",
     "UnregisteredUnitError",
     "actions_of",
+    "add_language_bundle",
     "apply_guards",
     "array_errors",
     "artifact_path",
@@ -291,6 +295,7 @@ __all__ = [
     "make_formula_bundles",
     "make_generator",
     "make_group_bundle",
+    "make_language_bundle",
     "make_price_bundle",
     "make_rank_bundle",
     "make_ready_bundle",
