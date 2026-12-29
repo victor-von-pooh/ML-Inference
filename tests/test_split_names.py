@@ -215,6 +215,6 @@ def test_bundle_kind_names() -> None:
     assert kinds <= named, kinds - named
 
     assert set(BUNDLE_KIND_NAMES) == {"items", "noise", "points", "ready",
-                                      "search"}
+                                      "search", "takes"}
     assert not set(BUNDLE_KIND_NAMES) & set(KIND_NAMES)
     assert all(BUNDLE_KIND_NAMES.values())

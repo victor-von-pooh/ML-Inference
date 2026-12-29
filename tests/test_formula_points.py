@@ -169,8 +169,10 @@ def test_outside_told(tmp_path: Path) -> None:
     assert "計算した座標のうち 2 行は、学習した範囲 (x は 0〜1、t は 0〜2) の外" in (
         result["sentences"][-1]
     )
+    assert result["outside_sentences"] == result["sentences"][-1:]
     inner = infer(bundle, TABLE.head(3))
     assert inner["summary"]["outside"] == 0
+    assert inner["outside_sentences"] == []
     assert inner["sentences"][-1] == (
         "計算した座標は、全て学習した範囲 (x は 0〜1、t は 0〜2) の中です。"
     )
@@ -180,6 +182,7 @@ def test_outside_told(tmp_path: Path) -> None:
     read = read_result(tmp_path / "result")
     assert [*read["frame"]["outside"].fillna("")] == ["", "", "", "x", "x、t"]
     assert read["summary"]["outside"] == 2
+    assert read["outside_sentences"] == result["outside_sentences"]
 
     # 0.1 を足していった端は, 外にしない
     edge = pd.DataFrame({"x": [sum([0.1] * 10)], "t": [2.0000001]})
