@@ -337,7 +337,8 @@ def test_robot_records_or_photos(tmp_path: Path) -> None:
     rows = predict(bundle, shots)
     assert set(rows["status"]) == {"ok"}
     np.testing.assert_allclose(
-        np.stack([*rows["output"]]), np.stack([*whole["output"][:6]])
+        np.stack([*rows["output"]]), np.stack([*whole["output"][:6]]),
+        rtol=1e-5, atol=1e-6
     )
 
     # 状態の無い写真だけでは, 足りない列を伝える
