@@ -14,6 +14,7 @@ import pandas as pd
 from ml_eda import Data, load_data
 
 from ml_inference.bundle import Bundle
+from ml_inference.joined_sounds import SPLIT_RECORD
 
 # 推論の表の attrs に置く, 結果に添える文の並び
 HEARD_TOLD = "heard_sentences"
@@ -71,7 +72,8 @@ def sound_seconds(data: Data, column: Optional[str]) -> np.ndarray:
     seconds: np.ndarray
         行ごとの秒 (分からなければ NaN)
     """
-    if column is None:
+    # 録音を区間に分けたデータでは, 足した音も同じ秒数の区間になっている
+    if column is None or data.source.get(SPLIT_RECORD):
         lengths = data.frame.get("duration")
         seconds = np.full(len(data.frame), np.nan) if lengths is None else (
             pd.to_numeric(lengths, errors="coerce").to_numpy(np.float64)

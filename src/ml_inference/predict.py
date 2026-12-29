@@ -60,6 +60,9 @@ from ml_inference.item_ranges import compare_items, read_ranges
 from ml_inference.items import (
     captured, match_channels, prepare_item, restore_size, work_directory
 )
+from ml_inference.joined_sounds import (
+    SPLIT_RECORD, lap_options, learned_recordings
+)
 from ml_inference.learned import (
     compared_by_rows, learned_files, learned_rows, learned_splits,
     material_rows, original_inputs, photo_table, read_learned,
@@ -383,6 +386,9 @@ def read_source(
     recorded = bundle.dataset.info.get("source") or {}
     if placed and whole and recorded.get("demonstrations"):
         options = {**WHOLE_RECORDS, **(options or {})}
+    if placed and whole:
+        # 区間ごとの答えを 1 本の音につなぐときに, 端の答えを使わずに済むように
+        options = {**lap_options(bundle), **(options or {})}
 
     # 学習のときに文字だった列を, 書いてある文字に戻してから, レシピの表を整え
     # る手順をかける
@@ -3330,6 +3336,9 @@ def predict(
     data = read_source(bundle, source, options)
     files = taken_files(bundle)
     sources, reasons, learned = read_inputs(bundle, data, files)
+    apart = data.source.get(SPLIT_RECORD) or {}
+    if apart and learned is not None:
+        learned = learned_recordings(data.frame, apart, learned)
 
     # 予測できる行だけ推論し, 元の列に予測の列を並べる
     keep = np.array([not r for r in reasons], dtype=bool)
@@ -3378,6 +3387,8 @@ def predict(
     )
     if split_runs(data.source):
         result.attrs[RUNS_KEY] = True
+    if apart:
+        result.attrs[SPLIT_RECORD] = dict(apart)
     result.attrs.update({**told, HEARD_TOLD: heard})
     if data.source.get(SHAPED):
         result.attrs[SHAPED] = dict(data.source[SHAPED])

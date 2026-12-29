@@ -33,6 +33,9 @@ from ml_inference.future import (
     blank_future, future_rows, newest_lag, time_keys, time_lag
 )
 from ml_inference.heard import HEARD_TOLD
+from ml_inference.joined_sounds import (
+    SPLIT_RECORD, fits_parts, joined_sentences
+)
 from ml_inference.predict import (
     ARRAY_FORMS, OK, default_batch, is_preprocessed, lead_step,
     noise_request, predict, read_source, split_record, target_of
@@ -256,7 +259,8 @@ def infer(
         は, output_array (書き出す配列の channel_axis, channels, target_shape.
         複素数の配列なら dtype も) も. 1 つの .npy に並べた時刻ごとに分けて読ん
         だデータでは, output_runs (計算ごとの name, steps (時刻の数), empty (答
-        えの無い時刻の数)) も. データセットから作った文, 時間の区間, 音声, 数値
+        えの無い時刻の数)) も. 録音を区間に分けて求めた音では, output_runs は録音ごと
+        で, seconds (録音の秒) も入る. データセットから作った文, 時間の区間, 音声, 数値
         の配列の推論パッケージでは, truth_metric (truth_metric() が返す, 渡した
         データの正解と比べた数) も. 数値の配列の 1 件ごとの誤差は truth_metric では
         なく表の列に入れる (rmse, mae, relative_l2 と, チャンネルごとの
@@ -274,7 +278,8 @@ def infer(
         skipped_sentences (sentences のうち, 計算しなかったグラフの中で答えの表
         に行の無いものの, 名前と理由の文. 無ければ空の並び) も.
         heard_sentences は, sentences のうち渡した音の使い方を伝える文 (音の一
-        部だけから答えたこと. 伝えることが無ければ空の並び)
+        部だけから答えたことと, 録音を分けて計算したこと. 伝えることが無ければ空の
+        並び)
     """
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
@@ -345,6 +350,16 @@ def infer(
             tracks = track_count(bundle)
             if tracks is not None:
                 result[TRACKS_KEY] = tracks
+            if prediction.attrs.get(SPLIT_RECORD):
+                joined = fits_parts(prediction)
+                if joined:
+                    result[RUNS_KEY] = runs_of(prediction, sounds=True)
+
+                # 渡した音の使い方なので, 一部だけから答えた文と同じ所で伝える
+                told = result.setdefault(HEARD_TOLD, [])
+                place = 1 + len(told)
+                told.extend(joined_sentences(prediction, joined))
+                result["sentences"][place:place] = told[place - 1:]
         if bundle.form == "array":
             coarse = coarse_sentence(bundle.dataset.info, bundle.output_info)
             result["sentences"] += [coarse] if coarse else []
