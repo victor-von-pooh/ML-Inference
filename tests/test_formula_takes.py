@@ -582,6 +582,48 @@ def test_whole_checked(
     assert load_bundle(bundle).info["model"]["whole"] is whole
 
 
+@pytest.mark.parametrize("formula, whole", [
+    ("B(cat(温度, one_hot(材質[:, 0], 3), dim=1))", False),
+    ("B(cat(温度, one_hot(材質[:, 0], 3), dim=1)) - mean(温度)", True)
+])
+def test_kinds_are_made_as_whole_numbers(
+    tmp_path: Path, formula: str, whole: bool
+) -> None:
+    """
+    種類の番号を渡す式でも, 件どうしで計算するかを見分けることを確かめる関数
+
+    見本の無い式では, 範囲の中の乱数を渡して確かめる. 小数の番号では計算できない
+    ので, 番号は整数にして渡す
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    formula: str
+        式
+    whole: bool
+        件どうしで計算するか
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(0)
+    values = {"温度": rng.uniform(0.1, 0.9, (60, 1)).astype(np.float32),
+              "材質": np.arange(60).reshape(-1, 1).astype(np.float32) % 3}
+    bundle, model = takes_bundle(
+        tmp_path, formula, [2, 4], values,
+        {"B": {"spec": layer((4,), (4,)), "inputs": ["温度"]}}, sample=False
+    )
+    assert load_bundle(bundle).info["model"]["whole"] is whole
+    rows = predict(bundle, pd.DataFrame(
+        {name: value[:9, 0] for name, value in values.items()}
+    ))
+    expected = value_of(model, *(value[:9] for value in values.values()))
+    assert np.allclose(rows[[f"求めた値 {place}" for place in (1, 2, 3, 4)]],
+                       expected, atol=1e-5)
+
+
 def test_few_takes_at_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
