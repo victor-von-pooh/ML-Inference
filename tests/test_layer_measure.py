@@ -1,8 +1,11 @@
 # 公開のモデルの層ごとに, 知りたい情報をどれだけ読み取れるかを測る関数. ネット
 # ワークは使わず, 重みが乱数の小さなモデルを保存して読む
+import json
+import pickle
 import shutil
 import wave
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -13,7 +16,9 @@ from ml_eda import load_data
 from ml_modelcontrol import LayerError, get_unit
 
 from ml_inference import layer_items, layer_measure, layers, measure_layers
-from ml_inference.evaluation import evaluation_rows
+from ml_inference.evaluation import (
+    GROUP_ROLE, MissingColumnError, evaluation_rows
+)
 from ml_inference.layer_measure import counted_reasons
 from ml_inference.layers import (
     NOT_FINITE, PublicModel, public_layers, unread_reason
@@ -456,7 +461,7 @@ def test_limit_does_not_depend_on_order(tmp_path: Path) -> None:
     ({"target": "tone", "metrics": "mae"}, "数がありません"),
     ({"target": "same"}, "どの件でも同じ"),
     ({"target": "path"}, "全ての件で違います"),
-    ({"group_column": "same"}, "まとまりで数えて 1 個しか無い"),
+    ({"group_column": "same"}, "まとまりの列 same で数えて 1 個しか無い"),
     ({"model": {}}, "公開のモデルの名前"),
     ({"limit": 0}, "1 以上"),
     ({"device": "abacus"}, "デバイス abacus は、この環境では使えません"),
@@ -820,6 +825,34 @@ def test_reasons_are_joined(tmp_path: Path) -> None:
             measure_layers({"name": str(model)}, sounds, "tone", "accuracy")
 
 
+def test_missing_column_is_told(tmp_path: Path) -> None:
+    """
+    評価のデータに無い列の名前と役割を, 呼ぶ側が見分けられる例外で伝えることを確か
+    める関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    sounds = write_sounds(tmp_path / "sounds")
+    for change, role in (({"group_column": "nobody"}, GROUP_ROLE),
+                         ({"id_column": "nobody"}, "識別子")):
+        with pytest.raises(MissingColumnError) as raised:
+            measure_layers({"name": "unused"}, sounds, "tone", "accuracy",
+                           **change)
+        assert (raised.value.name, raised.value.what) == ("nobody", role)
+        told = f"評価のデータに{role}の列 nobody がありません。"
+        assert str(raised.value) == told
+
+        # 別のプロセスへ渡しても同じ
+        assert str(pickle.loads(pickle.dumps(raised.value))) == told
+
+
 def test_rare_answers_are_in_every_fold(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -906,12 +939,12 @@ def test_untrained_model_is_random(
     assert sorted(found.reasons) == ["", NOT_FINITE]
 
 
-def test_progress_starts_after_reading(
+def test_progress_starts_after_fetching(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    公開のモデルを読み終えてから, 件の計算を始める前に, 初めの進みを知らせることを
-    確かめる関数 (読む間は計算していないので, ほかの推論を先に通せる)
+    公開のモデルのファイルがそろった後, 組み立てる前と後に, 初めの進みを知らせるこ
+    とを確かめる関数 (ファイルを待つ間は, ほかの推論を先に通せる)
 
     Parameters
     ----------
@@ -927,6 +960,9 @@ def test_progress_starts_after_reading(
     model = str(save_sound_model(tmp_path / "model"))
     events: list = []
     build, prepare = PublicModel.build, PublicModel.prepare
+    monkeypatch.setattr(layers, "fetch_files", lambda *given: (
+        events.append("fetch")
+    ))
     monkeypatch.setattr(PublicModel, "build", lambda *given: (
         events.append("build") or build(*given)
     ))
@@ -937,7 +973,172 @@ def test_progress_starts_after_reading(
         {"name": model}, write_sounds(tmp_path / "sounds", 12), "tone",
         "accuracy", progress=lambda *given: events.append(given)
     )
-    assert events[:4] == ["build", "build", (0, 24), "prepare"]
+    assert events[:6] == [
+        "fetch", (0, 24), "build", "build", (0, 24), "prepare"
+    ]
+
+
+class FakeHub:
+    # 配布元の代わり. 頼まれたファイルの名前を覚える
+    def __init__(self, files: list[str], folder: Path):
+        # 配布元にあるファイルの名前と, 読んだファイルの置き場所を保存
+        self.files, self.folder = files, folder
+        self.asked: list = []
+
+    def model_info(self, name: str, **options: Any) -> SimpleNamespace:
+        """
+        ファイルの一覧を返す関数
+
+        Parameters
+        ----------
+        name: str
+            モデルの名前
+        **options: Any
+            残りの引数
+
+        Returns
+        ----------
+        info: SimpleNamespace
+            siblings を持つ値
+        """
+        self.asked.append((name, options["revision"]))
+        info = SimpleNamespace(siblings=[
+            SimpleNamespace(rfilename=file) for file in self.files
+        ])
+
+        return info
+
+    def hf_hub_download(self, name: str, file: str, **options: Any) -> str:
+        """
+        1 つのファイルの場所を返す関数
+
+        Parameters
+        ----------
+        name: str
+            モデルの名前
+        file: str
+            ファイルの名前
+        **options: Any
+            残りの引数
+
+        Returns
+        ----------
+        path: str
+            ファイルの場所
+        """
+        self.asked.append((name, options["revision"], file))
+        path = str(self.folder / file)
+
+        return path
+
+    def snapshot_download(self, name: str, **options: Any) -> None:
+        """
+        頼まれたファイルを覚える関数
+
+        Parameters
+        ----------
+        name: str
+            モデルの名前
+        **options: Any
+            残りの引数
+
+        Returns
+        ----------
+        None
+        """
+        self.asked.append((name, options["revision"],
+                           options["allow_patterns"]))
+
+
+@pytest.mark.parametrize(("files", "wanted"), [
+    # 同じ重みが 2 つの形であれば, 読むほうだけ. 使わない形の重みは読まない
+    (["config.json", "vocab.txt", "spiece.model", "README.md", "tf_model.h5",
+      "onnx/config.json", "pytorch_model.bin", "model.safetensors"],
+     ["config.json", "model.safetensors", "spiece.model", "vocab.txt"]),
+    (["config.json", "pytorch_model.bin"],
+     ["config.json", "pytorch_model.bin"]),
+
+    # 分けて保存した重み
+    (["config.json", "model.safetensors.index.json", "a.safetensors",
+      "b.safetensors", "other.safetensors", "pytorch_model.bin"],
+     ["a.safetensors", "b.safetensors", "config.json",
+      "model.safetensors.index.json"]),
+    (["config.json"], ["config.json"]),
+])
+def test_files_are_fetched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: list[str],
+    wanted: list[str]
+) -> None:
+    """
+    組み立てに使う設定と重みのファイルだけを, 頼まれた版からそろえることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+    files: list[str]
+        配布元にあるファイル
+    wanted: list[str]
+        そろえるファイル
+
+    Returns
+    ----------
+    None
+    """
+    (tmp_path / "model.safetensors.index.json").write_text(json.dumps({
+        "weight_map": {"x": "a.safetensors", "y": "b.safetensors",
+                       "z": "a.safetensors"}
+    }))
+    hub = FakeHub(files, tmp_path)
+    monkeypatch.setattr(layers, "import_module", lambda name: hub)
+    layers.fetch_files("someone/tiny", "v2")
+    assert hub.asked[0] == ("someone/tiny", "v2")
+    assert hub.asked[-1] == ("someone/tiny", "v2", wanted)
+
+    # 保存した場所なら, 配布元に聞かない
+    hub.asked.clear()
+    layers.fetch_files(str(tmp_path), "main")
+    assert not hub.asked
+
+
+def test_failed_fetch_is_left_to_the_build(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    ファイルをそろえられなくても止まらず, 組み立てる所で理由を伝え, 種類の違うデー
+    タでは何も読まないことを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    hub = pytest.importorskip("huggingface_hub")
+    monkeypatch.setattr(hub.constants, "HF_HUB_OFFLINE", True)
+    asked: list = []
+
+    def refused(name: str, **options: Any) -> None:
+        asked.append(name)
+        raise OSError("no network")
+
+    monkeypatch.setattr(hub, "model_info", refused)
+    told: list = []
+    with pytest.raises(ValueError, match="someone/missing"):
+        PublicModel("someone/missing", "audio",
+                    ready=lambda: told.append(True))
+    assert asked == ["someone/missing"] and told == [True]
+    with pytest.raises(ValueError, match="画像、音声、文のデータだけ"):
+        PublicModel("someone/missing", "table",
+                    ready=lambda: told.append(True))
+    assert len(asked) == len(told) == 1
+    layers.fetch_files("x" * 300, "main")
 
 
 def test_failed_batch_is_split(

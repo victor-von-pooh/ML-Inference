@@ -146,15 +146,18 @@ class HubModel:
         places: Sequence[int]
             通す件の, 評価のデータの中の位置
         *settings: Any
-            public_layers の残りの引数
+            public_layers の残りの引数 (最後は, 進み具合を受け取る関数)
 
         Returns
         ----------
         found: LayerValues
             places の順の, 層ごとの特徴と読めなかった理由
         """
-        # モデルの設定を読むのは, 測るデータと列を確かめた後
-        public = PublicModel(self.name, self.data.kind, self.revision)
+        # モデルのファイルを読むのは, 測るデータと列を確かめた後
+        public = PublicModel(
+            self.name, self.data.kind, self.revision,
+            lambda: settings[-1](0, len(places))
+        )
         found = public_layers(public, self.data, places, *settings)
         self.commit = public.commit
 
@@ -266,7 +269,7 @@ def scored(
 
 def check_enough(
     truth: np.ndarray, groups: np.ndarray, classes: Optional[list[str]],
-    target: str
+    target: str, group_column: Optional[str] = None
 ) -> None:
     """
     読み取り器を当てはめられるだけの件があるかを確かめる関数
@@ -281,6 +284,9 @@ def check_enough(
         クラスの名前 (値なら None)
     target: str
         読み取る答えの列
+    group_column: Optional[str] = None
+        まとまりの列. 使う人が選ばずに決まることがあるので, 数が足りないときの文に
+        名前を出す (同じ中身の件もまとめた後では, 省く)
 
     Returns
     ----------
@@ -294,8 +300,11 @@ def check_enough(
     """
     count = len(np.unique(groups))
     if count < 2 * FOLDS:
+        what = "まとまり" if group_column is None else (
+            f"まとまりの列 {group_column} "
+        )
         raise ValueError(
-            f"答えのある件が、まとまりで数えて {count} 個しか無いので、測れま"
+            f"答えのある件が、{what}で数えて {count} 個しか無いので、測れま"
             f"せん。{2 * FOLDS} 個以上にしてください。"
         )
     kinds, sizes = np.unique(truth, return_counts=True)
@@ -370,7 +379,10 @@ def measure_layers(
         使うデバイス
     progress: Optional[Callable[[int, int], None]] = None
         終わった手間の数と全ての手間の数を受け取る関数. 前の半分は特徴の計算 (推論
-        パッケージでは, 測る件を選ぶ分も), 後の半分は読み取り器の当てはめ
+        パッケージでは, 測る件を選ぶ分も), 後の半分は読み取り器の当てはめ. 初めの
+        0 は, 公開のモデルを組み立てる前と後に知らせる. 組み立てる間は, 計算に使
+        う数の型と乱数の種がプログラム全体で変わるので, ほかのモデルの計算と重ね
+        ないようにする
 
     Returns
     ----------
@@ -402,8 +414,8 @@ def measure_layers(
     Raises
     ----------
     ValueError
-        列か指標が違う場合, 件が少なすぎる場合, 読めない場合, 層ごとに測れない種
-        類の推論パッケージの場合
+        列か指標が違う場合 (無い列では MissingColumnError), 件が少なすぎる場合,
+        読めない場合, 層ごとに測れない種類の推論パッケージの場合
     LayerError
         途中の層を選べないモデルの場合
     """
@@ -447,7 +459,7 @@ def measure_layers(
     owners = [None if group_column is None else key["groups"][group_column]
               for key in keys]
     groups = joined_groups(ids, owners)
-    check_enough(truth[known], groups[known], classes, target)
+    check_enough(truth[known], groups[known], classes, target, group_column)
 
     # 終わった手間の割合を, 件数の 2 倍の中の数にして知らせる
     count = min(int(known.sum()), limit)
@@ -456,12 +468,13 @@ def measure_layers(
         if progress is not None:
             progress(int(2 * count * share), 2 * count)
 
-    # 測る件と, 層ごとの特徴. どちらのモデルも, 読み終えてから初めの 0 を知らせる
-    # (公開のモデルを読むのには何分もかかり, その間は計算していない)
+    # 測る件と, 層ごとの特徴. 公開のモデルでは, 配布元のファイルがそろってから初め
+    # の 0 を知らせる (そろえるのには何分もかかり, その間は計算していない)
     first = side.choosing
     places = side.choose(known, ids, limit, batch_size, device,
                          lambda share: tell(first * share / 2))
-    check_enough(truth[places], groups[places], classes, target)
+    check_enough(truth[places], groups[places], classes, target,
+                 group_column)
     found = side.gather(
         places, untrained, seed, batch_size, device,
         lambda done, _: tell((first + (1 - first) * (done / count)) / 2)

@@ -4,6 +4,7 @@
 層の番号と特徴のまとめ方は, 公開のモデルの部品 (hf.AudioFeatures など) に layer
 を書いたときと同じ. ここで比べて選んだ番号は, そのままモデルの定義に書ける
 """
+import json
 from dataclasses import dataclass, field
 from importlib import import_module
 from pathlib import Path
@@ -36,6 +37,16 @@ NOT_FINITE = "層の値に、数でないもの (無限大など) がありま�
 
 # モデルの音の設定を読めないときに, 部品の組み立てを試す標本化の周波数
 DEFAULT_RATE = 16000
+
+# 組み立てる前にそろえるファイル. 重みは, transformers が選ぶ順で始めにあるもの
+WEIGHT_FILES = (
+    "model.safetensors", "model.safetensors.index.json",
+    "pytorch_model.bin", "pytorch_model.bin.index.json"
+)
+SETTING_ENDS = (".json", ".txt", ".model")
+
+# 配布元のファイルの一覧を待つ秒数
+LIST_WAIT = 10
 
 
 @dataclass
@@ -221,8 +232,12 @@ def gathered_layers(side: LayerSide) -> LayerValues:
 
 
 class PublicModel:
-    def __init__(self, name: str, kind: str, revision: str = "main"):
-        # モデルの名前, データの種類, リビジョンを保存
+    def __init__(
+        self, name: str, kind: str, revision: str = "main",
+        ready: Optional[Callable[[], None]] = None
+    ):
+        # モデルの名前, データの種類, リビジョンを保存. ready は, 配布元のファイル
+        # がそろって, 組み立て始める前に呼ぶ関数
         if kind not in FEATURE_UNITS:
             raise ValueError(
                 "公開のモデルの層を測れるのは、画像、音声、文のデータだけです。"
@@ -230,6 +245,9 @@ class PublicModel:
                 "い。"
             )
         self.name, self.kind, self.revision = name, kind, revision
+        fetch_files(name, revision)
+        if ready is not None:
+            ready()
 
         # 読んだ重みの, 配布元での変更の番号 (保存した場所から読むと None). 版の名
         # 前 main が指すものは, 後で変わることがある
@@ -381,6 +399,48 @@ class PublicModel:
         return array
 
 
+def fetch_files(name: str, revision: str) -> None:
+    """
+    公開のモデルの設定と重みのファイルを, 組み立てる前に手元にそろえる関数
+
+    重みが大きいと何分もかかる. 組み立てる間は, 計算に使う数の型と乱数の種がプロ
+    グラム全体で変わるので, 呼ぶ側がほかの計算を止められるように分けておく. そろ
+    えられなければ何もしない. 足りないファイルは組み立てるときに読まれ, 読めない
+    理由もそこで分かる
+
+    Parameters
+    ----------
+    name: str
+        Hugging Face の名前か, 保存した場所
+    revision: str
+        版の名前
+
+    Returns
+    ----------
+    None
+    """
+    try:
+        if Path(name).expanduser().is_dir():
+            return
+        hub = import_module("huggingface_hub")
+        listed = hub.model_info(name, revision=revision, timeout=LIST_WAIT)
+        files = [item.rfilename for item in listed.siblings]
+        wanted = {file for file in files
+                  if "/" not in file and file.endswith(SETTING_ENDS)}
+        weights = next((file for file in WEIGHT_FILES if file in files), "")
+        if weights.endswith(".index.json"):
+            # 分けて保存した重みは, 一覧に書かれたファイルを全て
+            index = Path(hub.hf_hub_download(name, weights, revision=revision))
+            wanted.update(json.loads(index.read_text())["weight_map"].values())
+        elif weights:
+            wanted.add(weights)
+        hub.snapshot_download(
+            name, revision=revision, allow_patterns=sorted(wanted)
+        )
+    except Exception:
+        return
+
+
 def read_commit(name: str, revision: str) -> Optional[str]:
     """
     読んだ公開のモデルの, 配布元での変更の番号を返す関数
@@ -500,8 +560,8 @@ def public_layers(
     device: str = "cpu"
         使うデバイス
     progress: Optional[Callable[[int, int], None]] = None
-        終わった件数と全ての件数を受け取る関数. モデルを読み終えたときにも 0 件と
-        知らせる
+        終わった件数と全ての件数を受け取る関数. モデルを組み立て終えたときにも 0
+        件と知らせる
 
     Returns
     ----------
