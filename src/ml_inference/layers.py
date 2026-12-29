@@ -439,9 +439,9 @@ def fetch_files(name: str, revision: str) -> None:
     公開のモデルの設定と重みのファイルを, 組み立てる前に手元にそろえる関数
 
     重みが大きいと何分もかかる. 組み立てる間は, 計算に使う数の型と乱数の種がプロ
-    グラム全体で変わるので, 呼ぶ側がほかの計算を止められるように分けておく. そろ
-    えられなければ何もしない. 足りないファイルは組み立てるときに読まれ, 読めない
-    理由もそこで分かる
+    グラム全体で変わるので, 呼ぶ側がほかの計算を止められるように分けておく. 重み
+    が手元に無いまま組み立てると, ほかの計算を止めたまま取り直すことになるので, こ
+    こで断る. 前に取った重みがあれば, 配布元につながらなくても使える
 
     Parameters
     ----------
@@ -453,11 +453,16 @@ def fetch_files(name: str, revision: str) -> None:
     Returns
     ----------
     None
+
+    Raises
+    ----------
+    ValueError
+        重みを取れず, 手元にも無い場合
     """
+    if Path(name).expanduser().is_dir():
+        return
+    hub = import_module("huggingface_hub")
     try:
-        if Path(name).expanduser().is_dir():
-            return
-        hub = import_module("huggingface_hub")
         listed = hub.model_info(name, revision=revision, timeout=LIST_WAIT)
         files = [item.rfilename for item in listed.siblings]
         wanted = {file for file in files
@@ -472,8 +477,45 @@ def fetch_files(name: str, revision: str) -> None:
         hub.snapshot_download(
             name, revision=revision, allow_patterns=sorted(wanted)
         )
-    except Exception:
-        return
+    except Exception as error:
+        config = hub.try_to_load_from_cache(
+            name, "config.json", revision=revision
+        )
+        if not isinstance(config, str) or not has_weights(Path(config).parent):
+            raise ValueError(
+                f"公開のモデル {name} の重みを、配布元から取れませんでした。イン"
+                "ターネットにつながっているかと、ディスクの空きを確かめて、もう一"
+                "度試してください。"
+            ) from error
+
+
+def has_weights(folder: Path) -> bool:
+    """
+    取ったファイルの置き場所に, モデルの重みがそろっているかを返す関数
+
+    Parameters
+    ----------
+    folder: Path
+        1 つの版のファイルの置き場所 (取り終えたファイルだけがある)
+
+    Returns
+    ----------
+    ready: bool
+        重みのファイルがそろっているか
+    """
+    file = next((folder / name for name in WEIGHT_FILES
+                 if (folder / name).exists()), None)
+    if file is None:
+        # (決まった名前でない重みを, 設定で指すモデルもある)
+        ready = any(folder.glob("*.safetensors")) or any(folder.glob("*.bin"))
+    elif file.suffix == ".json":
+        # 分けて保存した重みは, 一覧に書かれたファイルが全てあるか
+        parts = set(json.loads(file.read_text())["weight_map"].values())
+        ready = all((folder / part).exists() for part in parts)
+    else:
+        ready = True
+
+    return ready
 
 
 def read_commit(name: str, revision: str) -> Optional[str]:

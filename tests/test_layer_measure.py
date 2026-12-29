@@ -1105,12 +1105,27 @@ def test_files_are_fetched(
     assert not hub.asked
 
 
-def test_failed_fetch_is_left_to_the_build(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(("files", "ready"), [
+    (["model.safetensors"], True),
+    (["pytorch_model.bin"], True),
+    (["model.safetensors.index.json", "a.safetensors", "b.safetensors"], True),
+
+    # 途中で切れて, 一部だけがある
+    ([], False),
+    (["model.safetensors.index.json", "a.safetensors"], False),
+
+    # 決まった名前でない重み
+    (["other.safetensors"], True),
+    (["other.bin"], True)
+])
+def test_failed_fetch_needs_kept_weights(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: list[str],
+    ready: bool
 ) -> None:
     """
-    重みのファイルをそろえられなくても止まらず, 組み立てる所で理由を伝えることを確
-    かめる関数
+    重みのファイルを取れないときは, 前に取った重みがあれば組み立てに進み, 無ければ
+    組み立てずに理由を伝えることを確かめる関数 (組み立ての中で取り直すと, その間は
+    ほかの推論が止まる)
 
     Parameters
     ----------
@@ -1118,6 +1133,10 @@ def test_failed_fetch_is_left_to_the_build(
         pytest が用意する一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
         属性の差し替え
+    files: list[str]
+        手元にある重みのファイル
+    ready: bool
+        組み立てに進むか
 
     Returns
     ----------
@@ -1127,8 +1146,15 @@ def test_failed_fetch_is_left_to_the_build(
     monkeypatch.setattr(hub.constants, "HF_HUB_CACHE", str(tmp_path))
     monkeypatch.setattr(hub.constants, "HF_HUB_OFFLINE", True)
     place = tmp_path / "models--someone--tiny"
-    save_sound_model(place / "snapshots" / "abc")
-    (place / "snapshots" / "abc" / "model.safetensors").unlink()
+    folder = save_sound_model(place / "snapshots" / "abc")
+    weights = (folder / "model.safetensors").read_bytes()
+    (folder / "model.safetensors").unlink()
+    for file in files:
+        (folder / file).write_bytes(
+            json.dumps({"weight_map": {
+                "x": "a.safetensors", "y": "b.safetensors"
+            }}).encode() if file.endswith(".json") else weights
+        )
     (place / "refs").mkdir()
     (place / "refs" / "main").write_text("abc")
     asked: list = []
@@ -1139,12 +1165,20 @@ def test_failed_fetch_is_left_to_the_build(
 
     monkeypatch.setattr(hub, "model_info", refused)
     told: list = []
-    model = PublicModel("someone/tiny", "audio",
-                        ready=lambda: told.append(True))
-    assert asked == ["someone/tiny"] and told == [True]
-    with pytest.raises(ValueError, match="someone/tiny を使えません"):
-        model.build()
-    layers.fetch_files("x" * 300, "main")
+
+    def make() -> PublicModel:
+        return PublicModel("someone/tiny", "audio",
+                           ready=lambda: told.append(True))
+
+    if ready:
+        model = make()
+        if files == ["model.safetensors"]:
+            model.build()
+            assert model.commit == "abc"
+    else:
+        with pytest.raises(ValueError, match="someone/tiny の重みを、配布元"):
+            make()
+    assert asked == ["someone/tiny"] and told == [True] * ready
 
 
 @pytest.mark.parametrize("made, kind, words", [
