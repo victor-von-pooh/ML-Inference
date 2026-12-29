@@ -6,6 +6,7 @@ import json
 import shutil
 from pathlib import Path
 from typing import Any, Optional
+from unittest.mock import Mock
 
 import pandas as pd
 import pytest
@@ -19,7 +20,9 @@ from ml_inference import (
     make_language_bundle, measure_bundle, predict, read_formula_bundles,
     read_result, write_result
 )
-from ml_inference.language import CUT, LoraLayer, number_text
+from ml_inference.language import (
+    CUT, LoraLayer, check_notes, compared_texts, number_text
+)
 
 transformers = pytest.importorskip("transformers")
 tokenizers = pytest.importorskip("tokenizers")
@@ -306,7 +309,8 @@ def test_same_reply(
     info = bundled(tmp_path / "bundle", words, network, chat=chat, written=[
         {"text": text, "reply": reply} for text, reply in zip(TEXTS, replies)
     ])
-    assert info["language"]["check"] == {"count": 2, "same": 2,
+    assert info["language"]["check"] == {"device": "cpu", "count": 2,
+                                         "same": 2, "cpu": None,
                                          "reason": None}
     assert not info["notes"]
     shutil.rmtree(tmp_path / "cache")
@@ -653,6 +657,55 @@ def test_difference_noted(tmp_path: Path, words: dict) -> None:
         (tmp_path / "bundle/inference.yaml").read_text(encoding="utf-8")
     )
     assert written == info
+
+
+@pytest.mark.parametrize(("learned_at", "at_cpu", "check", "notes"), [
+    ((8, 8, None), (2, 2, None), (8, 8, 2, 2), []),
+    ((8, 8, None), (2, 1, None), (8, 8, 2, 1),
+     ["(mps) では、比べた 8 件とも、学習の後に書かせた文と同じでした。CPU では"
+      "、2 件のうち 1 件が違う文になりました。"]),
+    ((8, 5, None), (2, 1, None), (8, 5, 2, 1),
+     ["8 件のうち 3 件で、違う文", "CPU では、2 件のうち 1 件が違う文"]),
+    (RuntimeError("メモリが足りない"), (2, 2, None), (0, 0, 2, 2),
+     ["(mps) で書かせられませんでした (RuntimeError)"])
+])
+def test_devices_compared(
+    learned_at: Any, at_cpu: tuple, check: tuple, notes: list[str],
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    GPU で学習したモデルは, 学習と同じ機器と CPU の両方で比べ, 数えた結果を注意に
+    書くことを確かめる関数
+
+    Parameters
+    ----------
+    learned_at: Any
+        学習と同じ機器で比べた結果 (same_texts の値か, 出すエラー)
+    at_cpu: tuple
+        CPU で比べた結果
+    check: tuple
+        残す件数 (学習と同じ機器の count と same, CPU の count と same)
+    notes: list[str]
+        注意の文の一部
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    same = Mock(side_effect=[learned_at, at_cpu])
+    monkeypatch.setattr("ml_inference.language.same_texts", same)
+    found = compared_texts(Mock(), [{"text": "a", "reply": "b"}] * 9,
+                           torch.device("mps"))
+    assert [(len(call.args[1]), call.args[2])
+            for call in same.call_args_list] == [(8, "mps"), (2, "cpu")]
+    assert found is not None and found["device"] == "mps"
+    assert (found["count"], found["same"],
+            *found["cpu"].values()) == check
+    told = check_notes(found)
+    assert len(told) == len(notes)
+    assert all(words in text for words, text in zip(notes, told))
 
 
 def test_fewer_words(tmp_path: Path, words: dict) -> None:

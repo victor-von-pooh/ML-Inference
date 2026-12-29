@@ -38,9 +38,9 @@ SETTINGS_FILE = "generation_config.json"
 LANGUAGE_KEYS = ("column", "chat", "system", "max_tokens", "new_tokens",
                  "ends", "lora", "tokenizer", "check")
 
-# 作るときに, 学習のコードが書いた文と比べる件数の上限. 1 件に何秒かかかるので,
-# 少しだけ確かめる
-CHECKED_TEXTS = 2
+# 作るときに, 学習のコードが書いた文と比べる件数の上限. CPU では大きなモデルが 1
+# 件に何分もかかるので, 少しだけ比べる
+CHECKED_TEXTS, CPU_TEXTS = 8, 2
 
 # 長さの上限で書き終えた行の目印を入れる, 結果の表の列
 CUT = "cut"
@@ -179,7 +179,8 @@ def make_language_bundle(
     written: Iterable[Mapping[str, Any]] = ()
         学習のコードが, 学習の後に書かせた文 (text に渡した文か発言の並び, reply
         に書いた文). 先頭の何件かを推論パッケージでも書かせ, 同じ文になるかを残
-        す. 違う文になっても, 注意に残して作る
+        す. 学習したモデルのある機器と CPU の両方で比べる. 違う文になっても, 注意
+        に残して作る
     run: Union[str, Path, None] = None
         ML-Found の実験のディレクトリ (状態を記録する)
     name: Optional[str] = None
@@ -287,7 +288,9 @@ def make_language_bundle(
             ) + notes
         }
         write_info(writing, info)
-        language["check"] = compared_texts(load_bundle(writing), written)
+        language["check"] = compared_texts(
+            load_bundle(writing), written, next(network.parameters()).device
+        )
         info["notes"] += check_notes(language["check"])
         write_info(writing, info)
     except Exception:
@@ -796,10 +799,15 @@ def room(model: Any, ids: list[int]) -> int:
 
 
 def compared_texts(
-    bundle: Bundle, written: Iterable[Mapping[str, Any]]
+    bundle: Bundle, written: Iterable[Mapping[str, Any]],
+    device: torch.device
 ) -> Optional[dict]:
     """
     学習のコードが書いた文と, 推論パッケージが書く文を比べる関数
+
+    GPU で学習したモデルは, 同じ推論パッケージでも, CPU では丸めの差で違う文を書
+    くことがある. 推論パッケージの中身が正しいかは学習と同じ機器で, 使うときに同
+    じ文になるかは CPU で確かめる
 
     Parameters
     ----------
@@ -807,30 +815,70 @@ def compared_texts(
         作った推論パッケージ
     written: Iterable[Mapping[str, Any]]
         make_language_bundle の written
+    device: torch.device
+        学習したモデルのある機器
 
     Returns
     ----------
     check: Optional[dict]
-        count (比べた件数), same (同じ文だった件数), reason (比べられなかった件の
-        理由. 無ければ None). 比べる件を渡さなければ None
+        device (学習と同じ機器の名前), count (その機器で比べた件数), same (同じ
+        文だった件数), cpu (CPU で比べた count と same. 学習も CPU なら None),
+        reason (比べられなかった件の理由. 無ければ None). 比べる件を渡さなければ
+        None
     """
     rows = list(islice(written, CHECKED_TEXTS))
     if not rows:
         return None
-    frame = pd.DataFrame({"text": pd.Series(
-        [row["text"] for row in rows], dtype=object
-    )})
-    columns, keep, reasons = write_rows(bundle, frame["text"], "cpu")
-    expected = [row["reply"] for row, kept in zip(rows, keep) if kept]
-    check = {
-        "count": len(expected),
-        "same": sum(text == reply for text, reply in zip(
-            columns["prediction"], expected
-        )),
-        "reason": next(filter(None, reasons), None)
-    }
+    if device.type == "cpu":
+        count, same, reason = same_texts(bundle, rows[:CPU_TEXTS], "cpu")
+        return {"device": "cpu", "count": count, "same": same, "cpu": None,
+                "reason": reason}
+    try:
+        count, same, reason = same_texts(bundle, rows, str(device))
+    except RuntimeError as error:
+        # 学習したモデルがまだ GPU にあるので, もう 1 つは載らないことがある
+        count, same, reason = 0, 0, (
+            f"学習と同じ機器 ({device.type}) で書かせられませんでした "
+            f"({type(error).__name__})"
+        )
+    given, equal, fault = same_texts(bundle, rows[:CPU_TEXTS], "cpu")
+    check = {"device": device.type, "count": count, "same": same,
+             "cpu": {"count": given, "same": equal}, "reason": reason or fault}
 
     return check
+
+
+def same_texts(
+    bundle: Bundle, rows: list[Mapping[str, Any]], device: str
+) -> tuple[int, int, Optional[str]]:
+    """
+    推論パッケージが, 学習のコードと同じ文を書いた件数を数える関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        作った推論パッケージ
+    rows: list[Mapping[str, Any]]
+        比べる件 (make_language_bundle の written)
+    device: str
+        使うデバイス
+
+    Returns
+    ----------
+    count: int
+        比べた件数
+    same: int
+        同じ文だった件数
+    reason: Optional[str]
+        比べられなかった件の理由 (無ければ None)
+    """
+    texts = pd.Series([row["text"] for row in rows], dtype=object)
+    columns, keep, reasons = write_rows(bundle, texts, device)
+    expected = [row["reply"] for row, kept in zip(rows, keep) if kept]
+    same = sum(text == reply for text, reply in zip(columns["prediction"],
+                                                    expected))
+
+    return len(expected), same, next(filter(None, reasons), None)
 
 
 def check_notes(check: Optional[Mapping[str, Any]]) -> list[str]:
@@ -849,14 +897,22 @@ def check_notes(check: Optional[Mapping[str, Any]]) -> list[str]:
     """
     if check is None:
         return []
-    notes, count = [], check["count"] - check["same"]
-    if count:
+    notes, count, cpu = [], check["count"], check["cpu"]
+    lost, moved = count - check["same"], cpu and cpu["count"] - cpu["same"]
+    if lost:
         notes.append(
-            f"学習の後に書かせた文と比べた {check['count']} 件のうち {count} 件"
-            "で、違う文になりました。学習と推論で計算する機器が違うと、丸めの差で"
-            "途中から文が変わることがあります。使う前に、書いた文を読んで確かめて"
-            "ください。"
+            f"学習と同じ機器 ({check['device']}) で書かせても、学習の後に書かせ"
+            f"た文と比べた {count} 件のうち {lost} 件で、違う文になりました。使"
+            "う前に、書いた文を読んで確かめてください。"
         )
+    if moved:
+        notes.append((
+            f"学習と同じ機器 ({check['device']}) では、比べた {count} 件とも、学"
+            "習の後に書かせた文と同じでした。" if count and not lost else ""
+        ) + (
+            f"CPU では、{cpu['count']} 件のうち {moved} 件が違う文になりました"
+            "。学習の後と同じ文にするには、学習と同じ機器で推論してください。"
+        ))
     if check["reason"]:
         notes.append(
             "学習の後に書かせた文と比べられない件がありました (理由: "
