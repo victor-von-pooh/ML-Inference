@@ -44,8 +44,8 @@ from ml_inference.row_links import (
 )
 from ml_inference.side_rules import (  # noqa: F401 (ROW_ORDER_OPS は外で使う)
     NOT_TABLE, ROW_ORDER_OPS, TIME_SPLITS, NotSetAside, check_free,
-    group_name, labeled_rows, picked_places, repeated_marks, side_names,
-    uses_other_rows, written_labels
+    check_outside, group_name, labeled_rows, picked_places, repeated_marks,
+    side_names, uses_other_rows, written_labels
 )
 from ml_inference.truth import INPUT_MARK
 from ml_inference.written import (
@@ -1103,11 +1103,7 @@ def set_aside_rows(
         roots = [path] if folder else []
         if bundle.from_items:
             roots = pair_roots(path, merged)[1]
-        if any(final.is_relative_to(root.resolve()) for root in roots):
-            raise ValueError(
-                "元のデータのフォルダの中には書き出せません。別の場所を選んで"
-                "ください。"
-            )
+        check_outside(final, roots)
         writing.mkdir(parents=True)
         write = write_pairs if bundle.from_items else (
             write_folders if folder else write_sides

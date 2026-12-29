@@ -15,13 +15,20 @@ import os
 import re
 import tempfile
 from collections.abc import Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Optional, Sequence, Union
 
 import numpy as np
 import pandas as pd
 
+from ml_inference.add_folder_items import add_folders
+from ml_inference.add_pair_items import add_pairs, reading_pairs
+from ml_inference.add_rules import (
+    ADDED, EDITED, END, EVALUATION, KNOWN, LEFT_OUT, REASONS, Findings, Model,
+    added_name, check_keys, check_lacking, chosen_rows, merged_options,
+    named_list, reading, refused_reason, trained_place
+)
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.class_labels import (
     class_names, label_names, matched_names, number_name, rewriting_steps
@@ -31,6 +38,7 @@ from ml_inference.evaluation import (
     EvaluationRows, exact_rows, is_dated, table_data, table_rows
 )
 from ml_inference.learned import read_learned_columns
+from ml_inference.pair_sides import pair_roots
 from ml_inference.predict import unused_columns
 from ml_inference.rewritten import (
     crowded_value, doubtful_rows, key_column, new_keys, renewed_rows,
@@ -40,13 +48,12 @@ from ml_inference.row_links import (
     key_codes, linked_rows, loose_codes, near_rows
 )
 from ml_inference.set_aside import (
-    KEPT_OPTIONS, NO_ROWS, NOT_PLAIN, NOT_TABLE, OTHER_ROWS, TABLE_FILES,
-    TIME_ORDER, UNSTEPPED, UNSURE, WITH_PHOTOS, NotSetAside, ReadTable,
-    as_csv, check_bundle, csv_options, dropped_rows, group_name, item_codes,
-    labeled_rows, plain_options, read_table, repeated_codes, target_columns,
-    written_labels, written_rows
+    KEPT_OPTIONS, NO_ROWS, NOT_PLAIN, NOT_TABLE, TABLE_FILES, UNSURE,
+    NotSetAside, ReadTable, as_csv, check_bundle, csv_options, dropped_rows,
+    group_name, item_codes, labeled_rows, plain_options, read_table,
+    repeated_codes, target_columns, written_labels, written_rows
 )
-from ml_inference.side_rules import MAX_NAME_BYTES, not_numbers
+from ml_inference.side_rules import check_outside, not_numbers
 from ml_inference.truth import is_blank
 from ml_inference.widen import (
     file_columns, own_options, read_evaluation, unmarked_table
@@ -54,17 +61,6 @@ from ml_inference.widen import (
 from ml_inference.written import (
     derived_names, derived_specs, is_number, read_times
 )
-
-# 足さなかった理由 (結果の辞書の鍵. 1 つの行に 2 つ以上当てはまれば, 先のもの
-# に数える)
-LEFT_OUT = ("learned", "rest", "grouped", "repeated", "undecided",
-            "unlabeled", "failed")
-
-# もう評価にあるか, 学習の側にあるので, 足す候補にならない理由
-KNOWN = ("learned", "rest", "grouped", "repeated")
-
-# 書いた CSV の名前の終わり
-ENDING = "_added"
 
 # 1 つの列を書き直しただけの行を見分けられる割合の, 使う人に知らせる線
 CLEAR = 0.9
@@ -78,64 +74,14 @@ FIGURE = re.compile(r"[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?")
 # 理由の文に例として出す値の長さの上限 (秒より細かい時刻と時差まで入る長さ)
 SHOWN = 32
 
-# 理由の文での, 渡されたデータの呼び方. 学習に渡したデータはモデルごとにあるので,
-# ファイルの名前を添える (何番目のモデルかは書かない. 1 つのモデルだけを渡し
-# ても, 同じ文になるようにするため)
-EVALUATION = "今の評価"
-ADDED = "足すデータ"
-TRAINED = "学習に渡したデータ ({}) "
+# 理由の文での, 途中の表と書いた評価の呼び方
 JOINED = "{}、今の評価、足すデータをつないだ表"
 LONGER = "行を足した評価"
 
-# 取り分けの理由の文のうち, どのデータのことかを書いていない所と, 文の終わり
-UNNAMED = re.compile(r"こ(?:の表|のデータ)")
-SET_ASIDE_END = re.compile(r"(評価に使う行[をは])?取り分けられません。$")
-END = "評価に行を足せません。"
-
-# 取り分けの理由の文から, 行を足せない理由の文 ({} はデータの呼び方)
-REASONS = {
-    NOT_TABLE: "{}が 1 つの表のファイルではないので、" + END,
-    NO_ROWS: "{}に行が 1 つも無いので、" + END,
-    NOT_PLAIN: (
-        "{}のファイルからは、書いてある文字のまま行を取り出せないので、" + END
-    ),
-    UNSURE: (
-        "{}では、日付の書き方や番号の先頭の 0 が学習のときと違う可能性があり、"
-        "どの行を学習に使ったかを見分けられません。学習に使った行が評価に混ざり"
-        "うるので、" + END
-    ),
-    TIME_ORDER: (
-        "{}で学習した推論パッケージは、データを時間の順で分けて学習しています。"
-        "後から集めた行を足すと時間のつながりが切れるので、" + END
-    ),
-    OTHER_ROWS: (
-        "{}で学習した推論パッケージは、前後の行の値も使って予測します。行を足すと"
-        "前後の行が変わり、予測が変わるので、" + END
-    ),
-    WITH_PHOTOS: (
-        "{}で学習した推論パッケージは、表の列に書いた場所の写真も使います。行を"
-        "足した評価は別のフォルダに書くので、書いてある場所では写真を読めなく"
-        "なります。そのため、" + END
-    ),
-    UNSTEPPED: (
-        "{}で学習した推論パッケージには、重複した行を落とす前の前処理をかけられ"
-        "ない行があります。学習に使った行と重複する行を見分けられないので、" + END
-    )
-}
-UNMEASURED = "この種類の推論パッケージは"
-
 # 行を足せない理由の文
-NO_FOLDERS = (
-    "評価に後から足せるのは、まだ表の行だけです。画像や音声のフォルダと、画像と"
-    "領域の組には足せません。"
-)
 NO_RECORD = (
     "{}で学習した推論パッケージに、学習に使った行の記録がありません。足す行が"
     "学習に使われていないと確かめられないので、" + END
-)
-EDITED = (
-    "{}が、学習のときから変わっています。学習のときのままのデータを選んで"
-    "ください。"
 )
 HELD = (
     "今の評価に、{}で学習したモデルが学習に使った行があります。評価に使う行を"
@@ -156,10 +102,6 @@ BIASED = (
     "足すデータのうち、学習に渡したデータにも今の評価にも見つからない行の、半分"
     "より多くを外すことになります。残りの行だけを足すと評価が偏るおそれがあるの"
     f"で、{END}正解の列、予測に使う列、番号の列の値を確かめてください。"
-)
-UNPREPARED = (
-    "{}に、学習のときの前処理をかけられません ({})。学習のときと同じ列と値がある"
-    "かを確かめてください。"
 )
 UNLOADED = "{}で学習した推論パッケージを読めません ({})。"
 NO_BUNDLE = "推論パッケージ {} がありません。"
@@ -232,75 +174,6 @@ UNPROVED = (
 )
 
 
-class ModelDataError(ValueError):
-    def __init__(self, reason: str, position: int) -> None:
-        # 親クラスのコンストラクタを呼び出す (別のプロセスへ渡せるように
-        # 引数をそのまま保存)
-        super(ModelDataError, self).__init__(reason, position)
-
-        # 理由の文と, models の何番目 (0 から) のモデルのデータかを保存
-        self.reason = reason
-        self.position = position
-
-    def __str__(self) -> str:
-        """
-        エラーメッセージを返す関数
-
-        Parameters
-        ----------
-        None
-
-        Returns
-        ----------
-        message: str
-            理由の文 (何番目のモデルかは書かない)
-        """
-        message = self.reason
-
-        return message
-
-
-class NotAdded(NotSetAside):
-    """行を足せない理由 (position は, どのモデルのことか. 無ければ None)"""
-
-    def __init__(self, reason: str, position: Optional[int]) -> None:
-        # 親クラスのコンストラクタを呼び出す
-        super(NotAdded, self).__init__(reason)
-
-        # models の何番目 (0 から) のモデルのことかを保存
-        self.position = position
-
-
-@dataclass
-class Model:
-    # 比べるモデルの推論パッケージ
-    bundle: Bundle
-    # その学習に渡したデータ
-    path: Path
-    # その読み込みの設定
-    options: dict
-    # models の何番目か (0 から)
-    position: int
-
-    @property
-    def place(self) -> str:
-        """
-        学習に渡したデータの, 理由の文での呼び方を返す関数
-
-        Parameters
-        ----------
-        None
-
-        Returns
-        ----------
-        place: str
-            ファイルの名前を添えた呼び方
-        """
-        place = TRAINED.format(self.path.name)
-
-        return place
-
-
 @dataclass
 class AddedRows:
     # 今の評価のファイルにある列の順の, 足すデータに書いてある文字
@@ -338,19 +211,13 @@ class KeyMarks:
     fresh: np.ndarray
 
 
-@dataclass
-class Findings:
-    # 足さない理由から, 足すデータの行ごとの真偽値
-    marks: dict[str, np.ndarray]
-    # 足すデータの中で中身が同じ行の番号 (決まりごと)
-    codes: list[np.ndarray]
+@dataclass(kw_only=True)
+class RowFindings(Findings):
     # 足す前の評価を, モデルで読んだ表
     before: ReadTable
     # 足すデータの行の, モデルに渡す値 (読めない行は 0)
     inputs: dict[str, np.ndarray]
-    # 足すデータの行ごとの, 前からある行を書き直したものかもしれないか
-    alike: np.ndarray
-    # そのうち, 使う人の選んだ番号だけが前からある行と違うか
+    # alike のうち, 使う人の選んだ番号だけが前からある行と違うか
     renewed: np.ndarray
     # 前からある行と似ていても, 使う人の選んだ番号が新しいので外さない行か
     doubtful: np.ndarray
@@ -361,112 +228,6 @@ class Findings:
     clear: float
     # 列の名前から, 知らせる文
     notes: dict[str, str]
-    # クラスを予測するモデルの, 目的変数の名前から行ごとの正解の名前
-    labels: dict[str, np.ndarray] = field(default_factory=dict)
-    # 目的変数の名前から, 今の評価とモデルの答えにあるクラス
-    classes: dict[str, set] = field(default_factory=dict)
-
-
-def named_list(names: Sequence[str]) -> str:
-    """
-    文に出す名前の並びを, 初めの 3 つまでつなぐ関数
-
-    Parameters
-    ----------
-    names: Sequence[str]
-        名前の並び
-
-    Returns
-    ----------
-    text: str
-        「、」でつないだ名前
-    """
-    text = "、".join(map(str, names[:3]))
-
-    return text
-
-
-def added_reason(text: str, data: str) -> str:
-    """
-    取り分けられない理由の文を, 行を足せない理由の文に直す関数
-
-    Parameters
-    ----------
-    text: str
-        NotSetAside の文
-    data: str
-        読んでいたデータの呼び方
-
-    Returns
-    ----------
-    reason: str
-        どのデータのことかが分かる文 (もう行を足せない理由の文なら, そのまま)
-    """
-    if text in REASONS:
-        return REASONS[text].format(data)
-    text = text.replace(UNMEASURED, f"{data}で学習した推論パッケージは")
-    reason = SET_ASIDE_END.sub(END, UNNAMED.sub(data, text))
-
-    return reason
-
-
-@contextlib.contextmanager
-def reading(
-    data: str, name: Optional[str] = None, position: Optional[int] = None,
-    steps: bool = False, failed: str = UNPREPARED
-) -> Iterator[None]:
-    """
-    中で止まった理由を, どのデータのことかが分かるように直す関数
-
-    Parameters
-    ----------
-    data: str
-        中で読むデータの呼び方
-    name: Optional[str] = None
-        呼び方に入れたファイルの名前 (元の文にもあれば除く)
-    position: Optional[int] = None
-        1 つのモデルの学習に渡したデータなら, models の何番目か (0 から)
-    steps: bool = False
-        position が無くても, 中でモデルの前処理をかけるか. 自作の手順はどの
-        例外も起こしうるので, ValueError でなくても, 読めない場合とみなす
-    failed: str = UNPREPARED
-        ValueError でない例外を知らせる文 ({} は, データの呼び方と例外)
-
-    Yields
-    ----------
-    None
-
-    Raises
-    ----------
-    NotAdded
-        中で止まった場合 (理由は added_reason の文)
-    ModelDataError
-        position があり, 中でどれかの例外が起きた場合. 元の例外を __cause__ に
-        持つ
-    ValueError
-        position が無く, 中でデータを読めない場合. どちらの文も, 評価のデータ
-        と書いてあれば呼び方を直し, ほかの文は変えない (画面のアプリが, 文から
-        足りない列の名前を読むため)
-    """
-    place = "" if name is None else f"(?: {re.escape(name)} )?"
-    try:
-        yield
-    except NotSetAside as error:
-        raise NotAdded(added_reason(str(error), data), position) from error
-    except ValueError as error:
-        text = re.sub(f"評価のデータ{place}", lambda _: data, str(error))
-        if position is not None:
-            raise ModelDataError(text, position) from error
-        if text == str(error):
-            raise
-        raise ValueError(text) from error.__cause__
-    except Exception as error:
-        text = failed.format(data, f"{type(error).__name__}: {error}")
-        if position is not None:
-            raise ModelDataError(text, position) from error
-        if not steps or isinstance(error, (OSError, MemoryError)):
-            raise
-        raise ValueError(text) from error
 
 
 def as_texts(
@@ -500,34 +261,6 @@ def as_texts(
         raise NotSetAside(NOT_PLAIN)
 
     return table, options
-
-
-def check_lacking(names: Sequence[str], rows: EvaluationRows) -> None:
-    """
-    今の評価にある列が, 足すデータに全てあるかを確かめる関数
-
-    Parameters
-    ----------
-    names: Sequence[str]
-        今の評価のファイルにある列の名前
-    rows: EvaluationRows
-        足すデータ
-
-    Returns
-    ----------
-    None
-
-    Raises
-    ----------
-    ValueError
-        無い列がある場合
-    """
-    lacking = [name for name in names if name not in rows.frame.columns]
-    if lacking:
-        raise ValueError(
-            f"足すデータに、今の評価にある列 ({named_list(lacking)}) がありま"
-            "せん。列の名前をそろえてください。"
-        )
 
 
 def read_added(
@@ -640,38 +373,6 @@ def read_trained(model: Model, work: Path) -> ReadTable:
     return trained
 
 
-def check_keys(
-    keys: Sequence[str], rows: EvaluationRows, place: str
-) -> None:
-    """
-    同じ人や物を表す列が, データに全てあるかを確かめる関数
-
-    Parameters
-    ----------
-    keys: Sequence[str]
-        同じ人や物を表す列の名前
-    rows: EvaluationRows
-        データ
-    place: str
-        データの, 理由の文での呼び方
-
-    Returns
-    ----------
-    None
-
-    Raises
-    ----------
-    ValueError
-        無い列がある場合
-    """
-    lacking = [name for name in keys if name not in rows.frame.columns]
-    if lacking:
-        raise ValueError(
-            f"同じ人や物を表す列 ({named_list(lacking)}) が、{place}にありま"
-            "せん。"
-        )
-
-
 def check_needed(
     model: Model, evaluation: EvaluationRows, trained: EvaluationRows,
     keys: Sequence[str]
@@ -713,7 +414,7 @@ def check_needed(
             "ありません。列を足す前の評価に行を足してから、列の値を入れて"
             "ください。"
         )
-    check_keys(keys, trained, model.place)
+    check_keys(keys, trained.frame.columns, model.place)
 
 
 def used_columns(bundle: Bundle, names: Sequence[str]) -> list[str]:
@@ -1288,7 +989,7 @@ def crowd_note(
 def compare_rows(
     model: Model, evaluation: ReadTable, joined: JoinedTable,
     before: ReadTable, apart: set[str], keys: Sequence[str]
-) -> Findings:
+) -> RowFindings:
     """
     足すデータの行を, 1 つのモデルの学習に渡したデータと今の評価に照らす関数
 
@@ -1310,7 +1011,7 @@ def compare_rows(
 
     Returns
     ----------
-    findings: Findings
+    findings: RowFindings
         足すデータの行ごとの結果
 
     Raises
@@ -1396,11 +1097,12 @@ def compare_rows(
         inputs[name] = np.zeros((len(texts), *array.shape[1:]), array.dtype)
         inputs[name][joined.places] = array
         inputs[name] = inputs[name][start:]
-    findings = Findings(
+    findings = RowFindings(
         {name: marked[start:] for name, marked in marks.items()},
-        [codes[start:] for codes in (*whole, *others)], before, inputs,
-        alike[start:], renewed[start:], doubtful[start:], crowd, clear,
-        {**notes, **joined.notes}
+        [codes[start:] for codes in (*whole, *others)], alike[start:],
+        before=before, inputs=inputs, renewed=renewed[start:],
+        doubtful=doubtful[start:], crowd=crowd, clear=clear,
+        notes={**notes, **joined.notes}
     )
 
     return findings
@@ -1409,7 +1111,7 @@ def compare_rows(
 def compare_model(
     model: Model, evaluation: ReadTable, path: Path, options: dict,
     added: AddedRows, apart: set[str], keys: Sequence[str]
-) -> Findings:
+) -> RowFindings:
     """
     1 つのモデルについて表をつなぎ, 足すデータの行を照らす関数
 
@@ -1432,7 +1134,7 @@ def compare_model(
 
     Returns
     ----------
-    findings: Findings
+    findings: RowFindings
         compare_rows の結果
 
     Raises
@@ -1472,182 +1174,8 @@ def compare_model(
     return findings
 
 
-def merged_options(bundle: Bundle, options: dict) -> dict:
-    """
-    渡された読み込みの設定を, 学習のときの設定に上書きする関数
-
-    Parameters
-    ----------
-    bundle: Bundle
-        推論パッケージ
-    options: dict
-        渡された読み込みの設定
-
-    Returns
-    ----------
-    merged: dict
-        モデルで読むときの設定 (measure_bundle と同じ)
-    """
-    recorded = bundle.dataset.info.get("source") or {}
-    merged = plain_options({**(recorded.get("options") or {}), **options})
-
-    return merged
-
-
-def differing_labels(found: Sequence[Findings], count: int) -> np.ndarray:
-    """
-    正解のクラスの名前が, モデルによって違う行を返す関数
-
-    Parameters
-    ----------
-    found: Sequence[Findings]
-        モデルごとの結果
-    count: int
-        足すデータの行の数
-
-    Returns
-    ----------
-    differing: np.ndarray
-        行ごとの真偽値 (どれかのモデルで決められない行は含まない)
-    """
-    seen: dict[str, np.ndarray] = {}
-    differing = np.zeros(count, dtype=bool)
-    for findings in found:
-        for name, values in findings.labels.items():
-            keys = np.empty(count, dtype=object)
-            keys[:] = [None if value is None else number_name(value) or value
-                       for value in values]
-            first = seen.setdefault(name, keys)
-            differing |= np.array([
-                None not in pair and pair[0] != pair[1]
-                for pair in zip(first, keys)
-            ], dtype=bool)
-
-    return differing
-
-
-def check_classes(found: Sequence[Findings], rows: np.ndarray) -> None:
-    """
-    足す行の正解に, 今の評価にもモデルにも無いクラスが無いかを確かめる関数
-
-    書き方の違うクラスを黙って外すと, 1 つのクラスがまるごと抜けて評価が偏る.
-    足すと, 全て外れとして数えられる
-
-    Parameters
-    ----------
-    found: Sequence[Findings]
-        モデルごとの結果
-    rows: np.ndarray
-        行ごとの, 足す候補か
-
-    Returns
-    ----------
-    None
-
-    Raises
-    ----------
-    ValueError
-        知らないクラスがある場合
-    """
-    known: dict[str, set] = {}
-    for findings in found:
-        for name, classes in findings.classes.items():
-            known.setdefault(name, set()).update(classes)
-    for findings in found:
-        for name, values in findings.labels.items():
-            strange = [value for value in dict.fromkeys(values[rows])
-                       if value is not None and value not in known[name]]
-            if strange:
-                raise ValueError(
-                    f"今の評価にもモデルにも無いクラス ({named_list(strange)})"
-                    " が、足すデータの正解にあります。書き方をそろえてください。"
-                )
-
-
-def chosen_rows(
-    found: Sequence[Findings], count: int
-) -> tuple[np.ndarray, dict[str, np.ndarray]]:
-    """
-    足す行を選び, 足さない行を理由ごとに返す関数
-
-    Parameters
-    ----------
-    found: Sequence[Findings]
-        モデルごとの結果
-    count: int
-        足すデータの行の数
-
-    Returns
-    ----------
-    chosen: tuple[np.ndarray, dict[str, np.ndarray]]
-        行ごとの足すかと, LEFT_OUT の理由から行ごとの真偽値 (1 つの行は 1 つ
-        の理由だけに数える)
-
-    Raises
-    ----------
-    ValueError
-        正解に知らないクラスがある場合
-    """
-    # どれか 1 つのモデルに当てはまれば外す
-    marks = {name: np.any([findings.marks[name] for findings in found],
-                          axis=0) for name in LEFT_OUT}
-    marks["undecided"] |= differing_labels(found, count)
-    known = np.any([marks[name] for name in KNOWN], axis=0)
-    check_classes(found, ~known)
-
-    # 足すデータの中で中身が同じ行は, 足せる行のうち初めの 1 つだけを足す
-    kept = ~np.any(list(marks.values()), axis=0)
-    codes = [numbers for findings in found for numbers in findings.codes]
-    for numbers in codes:
-        places = np.flatnonzero(kept)
-        kept[places[pd.Series(numbers[places]).duplicated()]] = False
-    marks["repeated"] |= near_rows(kept, codes) & ~kept
-
-    counted = kept.copy()
-    left_out = {}
-    for name in LEFT_OUT:
-        left_out[name] = marks[name] & ~counted
-        counted |= left_out[name]
-
-    return kept, left_out
-
-
-def refused_reason(
-    kept: np.ndarray, left_out: dict[str, np.ndarray], alike: np.ndarray
-) -> Optional[str]:
-    """
-    選んだ行を足さない理由の文を返す関数
-
-    Parameters
-    ----------
-    kept: np.ndarray
-        行ごとの, 足すか
-    left_out: dict[str, np.ndarray]
-        chosen_rows の結果
-    alike: np.ndarray
-        行ごとの, 前からある行を書き直したものかもしれないか
-
-    Returns
-    ----------
-    reason: Optional[str]
-        文 (足してよければ None)
-    """
-    # もう評価にある行と学習の側の行を除いた候補のうち, 外した行の割合を見る
-    lost = np.any([rows for name, rows in left_out.items()
-                   if name not in KNOWN], axis=0)
-    count = int(kept.sum())
-    reason = None
-    if not count:
-        reason = UNUSABLE.format(int(lost.sum())) if lost.any() else NOTHING
-    elif (lost & ~alike).sum() > count:
-        # 前の行も入った表を足せば, 書き直された行は多くなるので数えない
-        reason = BIASED
-
-    return reason
-
-
 def found_notes(
-    found: Sequence[Findings], kept: np.ndarray, undecided: np.ndarray,
+    found: Sequence[RowFindings], kept: np.ndarray, undecided: np.ndarray,
     keys: Sequence[str]
 ) -> list[str]:
     """
@@ -1655,7 +1183,7 @@ def found_notes(
 
     Parameters
     ----------
-    found: Sequence[Findings]
+    found: Sequence[RowFindings]
         モデルごとの結果
     kept: np.ndarray
         足す行の真偽値
@@ -1838,7 +1366,7 @@ def check_longer(
 
 
 def check_model(
-    model: Model, path: Path, options: dict, findings: Findings,
+    model: Model, path: Path, options: dict, findings: RowFindings,
     kept: np.ndarray
 ) -> None:
     """
@@ -1853,7 +1381,7 @@ def check_model(
         書いた CSV
     options: dict
         その読み込みの設定
-    findings: Findings
+    findings: RowFindings
         compare_rows の結果
     kept: np.ndarray
         足すデータの行ごとの, 足したか
@@ -1886,29 +1414,6 @@ def check_model(
     )
     if not same:
         raise NotSetAside(CHANGED.format(""))
-
-
-def added_name(path: Path) -> str:
-    """
-    書く CSV の名前を, 今の評価の名前から決める関数
-
-    Parameters
-    ----------
-    path: Path
-        今の評価の CSV
-
-    Returns
-    ----------
-    name: str
-        今の評価の名前の後ろに _added を付けた名前. 2 回目からも _added は
-        重ねない. 長すぎて書けなければ, 元の名前の終わりを縮める
-    """
-    end = f"{ENDING}.csv"
-    stem = path.stem.removesuffix(ENDING) or path.stem
-    start = os.fsencode(stem)[:MAX_NAME_BYTES - len(end)]
-    name = start.decode("utf-8", errors="ignore") + end
-
-    return name
 
 
 def add_rows(
@@ -1957,7 +1462,7 @@ def add_rows(
         if table.rows.texts.empty:
             raise NotSetAside(NOT_PLAIN)
     names = file_columns(table.rows, evaluation_options)
-    check_keys(keys, table.rows, EVALUATION)
+    check_keys(keys, table.rows.frame.columns, EVALUATION)
     with reading(ADDED), tempfile.TemporaryDirectory() as work:
         added = read_added(path, options, names, Path(work))
     count = len(added.cells)
@@ -1975,7 +1480,8 @@ def add_rows(
                           for name, rows in left_out.items()}
     alike = np.any([findings.alike for findings in found], axis=0)
     result["notes"] = found_notes(found, kept, left_out["undecided"], keys)
-    reason = refused_reason(kept, left_out, alike)
+    reason = refused_reason(kept, left_out, (NOTHING, UNUSABLE, BIASED),
+                            alike)
     if reason is not None:
         raise NotSetAside(reason)
 
@@ -2073,7 +1579,7 @@ def read_models(models: Sequence[dict]) -> list[Model]:
     found = []
     for position, model in enumerate(models):
         path = Path(model.get("path") or "").expanduser()
-        with reading(TRAINED.format(path.name), path.name, position,
+        with reading(trained_place(path), path.name, position,
                      failed=UNLOADED):
             check_given(model, path)
             bundle = model["bundle"]
@@ -2085,12 +1591,12 @@ def read_models(models: Sequence[dict]) -> list[Model]:
     return found
 
 
-def check_kinds(
+def chosen_kind(
     evaluation: Path, path: Path, models: Sequence[Model]
-) -> None:
+) -> str:
     """
-    今の評価, 足すデータ, 学習に渡したデータが, どれも 1 つの表かを確かめる
-    関数
+    今の評価, 足すデータ, 学習に渡したデータが同じ種類かを確かめ, 種類の名前を
+    返す関数
 
     Parameters
     ----------
@@ -2103,14 +1609,14 @@ def check_kinds(
 
     Returns
     ----------
-    None
+    kind: str
+        rows (表), folders (画像か音声のフォルダ), pairs (画像と領域の組)
 
     Raises
     ----------
-    NotSetAside
-        フォルダか, 画像と領域の組の場合
     ValueError
-        片方だけがフォルダの場合 (学習に渡したデータなら ModelDataError)
+        片方だけがフォルダの場合 (学習に渡したデータなら ModelDataError) と,
+        組を使うモデルと使わないモデルがある場合
     """
     folder = evaluation.is_dir()
     for data, place, position in ((ADDED, path, None), *(
@@ -2122,8 +1628,51 @@ def check_kinds(
                     f"{data}の種類が、今の評価と違います。同じ置き方のデータを"
                     "選んでください。"
                 )
-    if folder or any(model.bundle.from_items for model in models):
-        raise NotSetAside(NO_FOLDERS)
+    paired = {model.bundle.from_items for model in models}
+    if len(paired) > 1:
+        raise ValueError(
+            "画像と領域の組で測るモデルと、ほかのモデルがあります。同じ評価で"
+            "測れるモデルだけを選んでください。"
+        )
+    kind = "pairs" if paired == {True} else ("folders" if folder else "rows")
+
+    return kind
+
+
+def input_folders(
+    kind: str, places: Sequence[tuple[str, Path, dict, Optional[int]]]
+) -> list[Path]:
+    """
+    中に書き出してはいけない, 渡されたデータのフォルダを返す関数
+
+    Parameters
+    ----------
+    kind: str
+        folders か pairs
+    places: Sequence[tuple[str, Path, dict, Optional[int]]]
+        今の評価, 足すデータ, 学習に渡したデータの, 理由の文での呼び方, 場所,
+        読み込みの設定と, models の何番目か (学習に渡したデータだけ)
+
+    Returns
+    ----------
+    roots: list[Path]
+        フォルダ
+
+    Raises
+    ----------
+    ValueError
+        画像と領域のフォルダが決まらない場合 (学習に渡したデータなら
+        ModelDataError)
+    """
+    roots: list[Path] = []
+    for data, path, options, position in places:
+        if kind != "pairs":
+            roots.append(path)
+            continue
+        with reading_pairs(data, path, position):
+            roots += pair_roots(path, options)[1]
+
+    return roots
 
 
 @contextlib.contextmanager
@@ -2177,20 +1726,23 @@ def add_evaluation_items(
 
     今の評価の件は, 識別子 (評価のデータの中の位置) も値も変えずに全て残す.
     今の評価のファイルは変えない. 足した後は, 比べる全てのモデルを新しい評価で
-    測り直す. 足せるのは表の行だけで, フォルダは理由を返す
+    測り直す. 足せるのは set_aside_rows が取り分けられるデータで, 表の行, 画像か
+    音声のフォルダのファイル, 画像と領域の組
 
     Parameters
     ----------
     evaluation: Union[str, Path]
-        今の評価 (set_aside_rows, widen_evaluation か, この関数が書いた CSV)
+        今の評価 (set_aside_rows, widen_evaluation か, この関数が書いた CSV
+        かフォルダ)
     path: Union[str, Path]
-        足すデータ (表のファイル). 新しい行だけでも, 前の行も入った全体を
-        書き出し直したものでもよい. 列は名前で合わせるので, 並びが違っても,
-        今の評価に無い列があってもよい. 目的変数を条件で分けるなどして学習
-        したなら, 正解は元のデータと同じ, 分ける前の値で書く
+        足すデータ (今の評価と同じ種類で, 同じ置き方のもの). 新しい行だけで
+        も, 前の行も入った全体を書き出し直したものでもよい. 列は名前で合わせ
+        るので, 並びが違っても, 今の評価に無い列があってもよい. 目的変数を
+        条件で分けるなどして学習したなら, 正解は元のデータと同じ, 分ける前の
+        値で書く
     directory: Union[str, Path]
-        書くディレクトリ (新しく作る). CSV の名前は, 今の評価の名前の後ろに
-        _added を付けたもの
+        書くディレクトリ (新しく作る). CSV かフォルダの名前は, 今の評価の名前の
+        後ろに _added を付けたもの
     models: Sequence[dict]
         比べる全てのモデル. bundle (推論パッケージかそのディレクトリ), path
         (学習に渡したデータ. 評価を取り分けたモデルでは, 残りの側), options
@@ -2200,7 +1752,9 @@ def add_evaluation_items(
         今の評価の読み込みの設定 (set_aside_rows の返した options)
     options: Optional[dict] = None
         足すデータの読み込みの設定. 列の役割と作り方は, 省くと初めのモデルの
-        学習のときと同じ
+        学習のときと同じ. 画像と領域の組では masks, mask_suffix, groups
+        (set_aside_rows と同じ). まとまりごとに分けて学習したモデルがあるか,
+        今の評価にまとまりがあれば, groups が要る
     key_columns: Sequence[str] = ()
         会員番号のように, 同じ人や物を表す列の名前. どれか 1 つの列でも, 学習
         に渡したデータと同じ値の行は足さない. まとまりで分けて学習したモデル
@@ -2208,7 +1762,9 @@ def add_evaluation_items(
         だけが違う行は, ほかの列が似ていても新しい人や物の行とみなす. ただし,
         番号のほかが全て前からある行と同じ行が偶然より多ければ, 番号を振り直し
         ただけかもしれないので足さない. 今の評価にある人や物の行は, どのモデル
-        も学習していないので, 今の評価の行とほとんど同じでなければ足す
+        も学習していないので, 今の評価の行とほとんど同じでなければ足す.
+        フォルダでは, ラベルの表か metadata.csv の列. 組では group (options の
+        groups) だけ
 
     Returns
     ----------
@@ -2229,9 +1785,12 @@ def add_evaluation_items(
           いほど多くの列の値が同じ行, key_columns の番号だけが違う行が偶然より
           多いときのその行, 人や物の番号が空の行, 番号の数字だけが同じか, 桁が
           落ちていて同じ番号かを決められない行と, 正解の名前がモデルによって
-          違う行), unlabeled (正解の無い行), failed (どれかの
-          モデルが予測できない行. モデルが使う数, 日付, 真偽値の列に, 前から
-          ある値と同じようには読めない値のある行も)
+          違う行. フォルダと組では, ほとんど同じ行と番号だけが違う行の代わり
+          に, 学習に渡したデータか今の評価に, 同じ場所と名前で中身の違うファイ
+          ルがある件と, 重複を落とす前の前処理をかけられない件), unlabeled
+          (正解の無い行), failed (どれかのモデルが予測できない行. モデルが使う
+          数, 日付, 真偽値の列に, 前からある値と同じようには読めない値のある
+          行も)
         - unused_columns: 今の評価に無いので使わなかった列の名前
         - unit: 数えた単位の名前 (表は行, フォルダは件)
         - notes: 知らせる文の並び (無ければ空). 読めない値のために足さなかった
@@ -2241,12 +1800,15 @@ def add_evaluation_items(
           足さなかった行 (急に増えた店などの行に偏っていれば, その値も),
           key_columns の番号が新しいので足した, 前からある行とほとんど同じ行,
           書き直された行を見分けにくいデータであること, 足した行のために値の
-          種類の変わる使わない列. 列の名前と値の例を付ける
+          種類の変わる使わない列. 列の名前と値の例を付ける. フォルダと組では,
+          同じ名前で中身が違うので足さなかった件と, 件にならないので使わなかっ
+          たファイル
         - reason: 書けない理由の文 (書けたら None). 学習に使った行を 1 つでも
           見分けられないとき, 今の評価に学習に使った行があるとき, 足せる行が
           無いとき, 学習に渡したデータにも今の評価にも無い行のうち undecided,
           unlabeled, failed が半分を超えて残りが偏りうるときは書かない (前から
-          ある行の書き直しかもしれない行は, 半分に数えない)
+          ある行の書き直しかもしれない行は, 半分に数えない. フォルダと組の,
+          同じ名前で中身の違う件は数える)
         - reason_model: reason が 1 つのモデルと, その学習に渡したデータのこと
           なら, models の何番目か (0 から). ほかの理由か, 書けたら None
 
@@ -2271,6 +1833,16 @@ def add_evaluation_items(
         注文番号のように 1 行ごとに違う番号の列を key_columns に渡せば, 新しい
         番号の行は足せる
 
+        フォルダと組では, 今の評価の件の場所と名前を変えずに, 足す件をその
+        並びに置く (識別子を省いて測ると, 名前の順の位置なので, 前の件の位置は
+        ずれる. id_column に path か, 組では id を選ぶと変わらない). 同じ件か
+        は, ファイルか, 前処理をかけた後の中身で見分け, 表の列の値では見分け
+        ない. 画質を落として別の名前で保存し直したファイルは見分けられない.
+        ファイルはハードリンクで置き, できない場所ではコピーする. ラベルの表と
+        metadata.csv は, 足す件の行を後ろに書き, 全体を UTF-8 にする. ラベルの
+        表に行が無いかラベルが空の画像と, 画像の無い領域は, 件ではないので
+        given に数えない
+
     Raises
     ----------
     FileExistsError
@@ -2286,7 +1858,9 @@ def add_evaluation_items(
         足すデータの種類が今の評価と違う場合, 今の評価にある列が足すデータに
         無い場合, key_columns の列が今の評価に無い場合, 足すデータの値と合わせ
         ると, 前からある値を学習のときと同じようには読めなくなる場合, 正解に
-        知らないクラスがある場合
+        知らないクラスがある場合. フォルダと組では, 置き方が今の評価と違う場合,
+        知らない領域の値がある場合, 画像と領域を組にできないか画素が合わない
+        場合, 渡したデータのフォルダの中に書こうとした場合も
     OSError
         書けない場合
     """
@@ -2310,15 +1884,28 @@ def add_evaluation_items(
     }
 
     try:
-        # フォルダと, 画像と領域の組の書き方は, ここで種類ごとに分ける
-        check_kinds(evaluation, path, compared)
-
+        kind = chosen_kind(evaluation, path, compared)
+        held = plain_options(evaluation_options or {})
+        own = own_options if kind == "rows" else merged_options
+        given = own(compared[0].bundle, options or {})
+        if kind != "rows":
+            # 「.」で終わる場所でも, フォルダの名前が分かるように
+            evaluation, path = (Path(os.path.abspath(place))
+                                for place in (evaluation, path))
+            for model in compared:
+                with reading(model.place, model.path.name, model.position):
+                    check_bundle(model.bundle, model.path)
+            check_outside(final, input_folders(kind, [
+                (EVALUATION, evaluation, held, None),
+                (ADDED, path, given, None),
+                *((model.place, model.path, model.options, model.position)
+                  for model in compared)
+            ]))
+        add = {"rows": add_rows, "folders": add_folders,
+               "pairs": add_pairs}[kind]
         with written_folder(final) as writing:
-            side = add_rows(
-                evaluation, path, writing, compared,
-                plain_options(evaluation_options or {}),
-                own_options(compared[0].bundle, options or {}), keys, result
-            )
+            side = add(evaluation, path, writing, compared, held, given, keys,
+                       result)
     except NotSetAside as error:
         result["reason"] = str(error)
         result["reason_model"] = getattr(error, "position", None)

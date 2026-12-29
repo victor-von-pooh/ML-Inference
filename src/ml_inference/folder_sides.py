@@ -24,7 +24,9 @@ from ml_inference.evaluation import (
 from ml_inference.learned import file_digest, item_digest, read_learned
 from ml_inference.predict import TABLE_KINDS, load_source, read_inputs
 from ml_inference.ready import IMAGE_LOADER
-from ml_inference.row_links import deduplicated_codes, key_codes, loose_codes
+from ml_inference.row_links import (
+    deduplicated_codes, distinct_codes, loose_codes
+)
 from ml_inference.sentences import inner
 from ml_inference.side_rules import (
     NOT_TABLE, TIME_SPLITS, NotSetAside, check_free, group_name,
@@ -97,8 +99,8 @@ SAME_NAMES = (
     "あるので、評価に使う件を取り分けられません。"
 )
 NOT_LISTED = (
-    "ラベルの表 {table} の行と、フォルダのファイルとの対応を決められないので、"
-    "評価に使う件を取り分けられません。"
+    "このフォルダのラベルの表 {table} の行と、ファイルとの対応を決められない"
+    "ので、評価に使う件を取り分けられません。"
 )
 CHANGED = (
     "件を抜き出すと、元のフォルダと違う値として読まれるので、評価に使う件を取り"
@@ -257,7 +259,7 @@ def load_folder(loader: str, path: Path, options: dict) -> Data:
         data = load_data(path, loader=loader, **options)
     except Exception as error:
         raise ValueError(
-            f"{path.name} を読めません ({inner(error)})。"
+            f"このフォルダ ({path.name}) を読めません ({inner(error)})。"
         ) from error
     if points_to_files(data):
         raise NotSetAside(WITH_FILES)
@@ -365,7 +367,7 @@ def is_unread_link(folder: ReadFolder, index: int) -> bool:
     return unread
 
 
-def file_keys(folder: ReadFolder) -> list[str]:
+def file_keys(folder: ReadFolder) -> list[Optional[str]]:
     """
     件ごとの, ファイルの中身が同じなら同じになる文字を返す関数
 
@@ -376,8 +378,8 @@ def file_keys(folder: ReadFolder) -> list[str]:
 
     Returns
     ----------
-    keys: list[str]
-        中身の指紋 (読まないファイルと読めないファイルは, 件ごとに違う文字)
+    keys: list[Optional[str]]
+        中身の指紋 (読まないファイルと読めないファイルは None)
     """
     # 画像の読み込みは, 中身の指紋の列を付ける (設定で外せる)
     frame = folder.rows.frame
@@ -391,7 +393,7 @@ def file_keys(folder: ReadFolder) -> list[str]:
                 digest = file_digest(folder.root / path).hex()
             except OSError:
                 digest = None
-        keys.append(f"件 {index}" if is_blank(digest) else str(digest))
+        keys.append(None if is_blank(digest) else str(digest))
 
     return keys
 
@@ -414,11 +416,8 @@ def same_items(bundle: Bundle, folder: ReadFolder) -> list[np.ndarray]:
     """
     # 名前だけが違う同じファイルと, 形式や大きさが違っても, 前処理をかけると
     # 同じになる件 (予測できない件どうしは同じとみなさない)
-    codes = [
-        key_codes(file_keys(folder)),
-        key_codes([f"件 {index}" if digest is None else digest
-                   for index, digest in enumerate(folder.digests)])
-    ]
+    codes = [distinct_codes(file_keys(folder)),
+             distinct_codes(folder.digests)]
 
     # 同じ人や同じ場所で撮った件. 空の値は 1 つのまとまり (学習のときの分割と
     # 同じ)
@@ -819,6 +818,29 @@ def check_values(
         raise NotSetAside(CHANGED)
 
 
+def same_file(source: Path, place: Path) -> bool:
+    """
+    置いたファイルの中身が, 元のファイルと同じかを返す関数
+
+    Parameters
+    ----------
+    source: Path
+        元のファイル
+    place: Path
+        置いたファイル
+
+    Returns
+    ----------
+    same: bool
+        同じか (ハードリンクなら同じファイルなので, コピーしたものだけを読む)
+    """
+    same = os.path.samefile(source, place) or (
+        file_digest(source) == file_digest(place)
+    )
+
+    return same
+
+
 def check_files(
     folder: ReadFolder, target: Path, picked: np.ndarray
 ) -> None:
@@ -845,12 +867,7 @@ def check_files(
     """
     for index in picked:
         path = folder.paths[index]
-        source, place = folder.root / path, target / path
-
-        # ハードリンクなら同じファイルなので, コピーしたものだけを読む
-        if not os.path.samefile(source, place) and (
-            file_digest(source) != file_digest(place)
-        ):
+        if not same_file(folder.root / path, target / path):
             raise NotSetAside(CHANGED)
 
 

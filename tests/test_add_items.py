@@ -17,7 +17,7 @@ from test_set_aside import (
 )
 
 from ml_inference import (
-    ModelDataError, add_evaluation_items, add_items, load_bundle,
+    ModelDataError, add_evaluation_items, add_items, add_rules, load_bundle,
     measure_bundle, set_aside_rows, widen_evaluation
 )
 
@@ -1791,7 +1791,7 @@ def test_written_file_is_checked(
 def test_places_and_kinds(tmp_path: Path) -> None:
     """
     既にある場所, 無いデータ, モデルの無い呼び出し, フォルダと表の組み合わせを
-    断り, フォルダには足せない理由を返すことを確かめる関数
+    断り, 表のモデルとフォルダには足せない理由を返すことを確かめる関数
 
     Parameters
     ----------
@@ -1833,7 +1833,7 @@ def test_places_and_kinds(tmp_path: Path) -> None:
         {"bundle": case.previous, "path": folder}
     ])
     assert result["evaluation"] is None and result["unit"] == "件"
-    assert "まだ表の行だけです" in result["reason"]
+    assert "1 つの表のファイルではない" in result["reason"]
     assert not (tmp_path / "more").exists()
 
 
@@ -1878,18 +1878,18 @@ def test_names_of_the_data_in_reasons() -> None:
     None
     """
     for text in add_items.REASONS:
-        reason = add_items.added_reason(text, "学習に渡したデータ (a.csv) ")
+        reason = add_rules.added_reason(text, "学習に渡したデータ (a.csv) ")
         assert not re.search("この(表|デ|種)|取り分け|抜き出|\\{", reason)
         assert reason.endswith("評価に行を足せません。")
 
-    assert add_items.added_reason(
+    assert add_rules.added_reason(
         "この表には、書けない列があるので、評価に使う行を取り分けられません。",
         add_items.ADDED
     ) == "足すデータには、書けない列があるので、評価に行を足せません。"
 
     # もう行を足せない理由の文なら, そのまま
-    for text in (add_items.NOTHING, add_items.BIASED, add_items.NO_FOLDERS):
-        assert add_items.added_reason(text, "今の評価") == text
+    for text in (add_items.NOTHING, add_items.BIASED, add_items.UNWRITTEN):
+        assert add_rules.added_reason(text, "今の評価") == text
 
 
 def test_model_whose_data_fails(tmp_path: Path) -> None:
@@ -2183,3 +2183,63 @@ def test_target_of_another_model_is_not_compared(tmp_path: Path) -> None:
         assert ids_in(result["evaluation"])[-30:] == [
             line[:3] for line in fresh[20:]
         ]
+
+
+def test_notes_of_two_models() -> None:
+    """
+    モデルごとの結果が違っても, 理由の決まった行だけを数え, どれかのモデルの
+    知らせを 1 度ずつ返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    def marked(*places: int) -> np.ndarray:
+        """
+        6 行のうち, 選んだ行だけが True の真偽値を返す関数
+
+        Parameters
+        ----------
+        *places: int
+            行の位置
+
+        Returns
+        ----------
+        rows: np.ndarray
+            行ごとの真偽値
+        """
+        rows = np.isin(np.arange(6), places)
+
+        return rows
+
+    # 3 と 4 の行は, もう片方のモデルが学習に使った行
+    first = add_items.RowFindings(
+        {}, [], marked(0, 3), before=None, inputs={}, renewed=marked(0, 3),
+        doubtful=marked(), crowd=None, clear=1.0, notes={"x": "1 つ目。"}
+    )
+    second = replace(
+        first, alike=marked(1, 4), renewed=marked(), doubtful=marked(3, 5),
+        crowd="偏り。", clear=0.0, notes={"x": "2 つ目。"}
+    )
+    kept, undecided = marked(5), marked(0, 1, 2)
+    assert add_items.found_notes([first, second], kept, undecided,
+                                 ["番号"]) == [
+        "1 つ目。", add_items.RENEWED.format(1, "番号"),
+        add_items.ALIKE.format(1) + "偏り。",
+        add_items.TRUSTED.format(1, "番号"), add_items.UNPROVED.format("番号")
+    ]
+
+    # 番号の列の勧めは 1 度だけ
+    found = [replace(one, renewed=marked(), doubtful=marked())
+             for one in (first, second)]
+    assert add_items.found_notes(found, kept, undecided, []) == [
+        "1 つ目。", add_items.ALIKE.format(2) + "偏り。" + add_items.WITH_KEYS,
+        add_items.BLURRED
+    ]
+    assert add_items.found_notes(found, kept, marked(2), []) == [
+        "1 つ目。", add_items.BLURRED + add_items.WITH_KEYS
+    ]

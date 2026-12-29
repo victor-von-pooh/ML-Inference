@@ -83,7 +83,9 @@ def write_sound(path: Path, light: bool, number: int) -> None:
     write_wave(path, (0.3 if light else -0.3) + noise, RATE)
 
 
-def write_folder(root: Path, layout: str, count: int = 20) -> None:
+def write_folder(
+    root: Path, layout: str, count: int = 20, start: int = 0
+) -> None:
     """
     置き方の違う, 画像か音声の分類のフォルダを書く関数
 
@@ -98,6 +100,8 @@ def write_folder(root: Path, layout: str, count: int = 20) -> None:
         told (音声と, 正解の label を書いた metadata.csv)
     count: int = 20
         クラスごとの件の数
+    start: int = 0
+        件の番号の始まり (名前と中身が変わる)
 
     Returns
     ----------
@@ -107,7 +111,7 @@ def write_folder(root: Path, layout: str, count: int = 20) -> None:
     write, end = (write_sound, "wav") if sound else (write_image, "png")
     rows = []
     for light, name in ((True, "明るい"), (False, "暗い")):
-        for number in range(count):
+        for number in range(start, start + count):
             file = f"{name}{number:02}.{end}"
             place = {
                 "classes": f"{name}/{file}", "sounds": f"{name}/{file}",
