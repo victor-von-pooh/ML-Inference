@@ -20,6 +20,7 @@ from ml_inference.conclude import (
     conclude_segments, origin_sentence
 )
 from ml_inference.decision import decide
+from ml_inference.file_order import ORDER_TOLD
 from ml_inference.forecast import forecast as forecast_rows
 from ml_inference.formula_columns import UNCHECKED, unchecked_sentence
 from ml_inference.formula_points import OUTSIDE, outside_sentence
@@ -352,6 +353,11 @@ def infer(
             if TAKES in prediction.attrs:
                 # 測ったデータは単位や並びの違いが起きやすいので, 先頭で伝える
                 result["sentences"][:0] = told + prediction.attrs[TAKES]
+            ordered = prediction.attrs.get(ORDER_TOLD)
+            if ordered:
+                # 答えが正しいかに関わるので, 範囲を外れた件と同じ所で伝える
+                result["sentences"].append(ordered)
+                told.append(ordered)
             result[OUTSIDE_TOLD] = told
         elif bundle.from_language:
             # 良い返事は 1 つとは限らないので, 正解の文とは比べない
