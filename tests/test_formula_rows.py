@@ -14,7 +14,9 @@ from test_formula_columns import direct
 from test_formula_points import HEAT
 from test_formulas import formula_spec, save_formula
 
-from ml_inference import infer, load_bundle, make_bundle, predict
+from ml_inference import (
+    describe_bundle, infer, load_bundle, make_bundle, predict
+)
 
 # 今の位置と速さから力を決める式の, 入力ごとの列
 NOW = {"x": "位置", "t": "速さ"}
@@ -22,7 +24,8 @@ NOW = {"x": "位置", "t": "速さ"}
 
 def drive_bundle(
     root: Path, offsets: list, sources: Optional[dict] = None,
-    split: str = "回", formula: str = "u(x, t)", width: int = 1
+    split: str = "回", formula: str = "u(x, t)", width: int = 1,
+    held: Optional[list] = None
 ) -> tuple[Path, torch.nn.Module]:
     """
     台車の動きの記録から学習した式の推論パッケージを作る関数
@@ -41,6 +44,8 @@ def drive_bundle(
         式
     width: int = 1
         1 行の答えの数
+    held: Optional[list] = None
+        足りない行に, 同じ回の端の行の値を使う行のずれ (省くと無し)
 
     Returns
     ----------
@@ -57,13 +62,16 @@ def drive_bundle(
         root / "drives.csv", index=False
     )
     made = [f"{name}_{'next' if offset > 0 else 'prev'}{abs(offset)}"
-            for name in ("位置", "速さ") for offset in offsets]
+            for name in ("位置", "速さ")
+            for offset in (*offsets, *(held or []))]
     keys = {"by": ["回"]} if split == "回" else {"time": "時刻",
                                                  "run": "番号"}
     recipe = {
         "format_version": 1, "steps": [
-            {"op": "neighbor_rows", "columns": ["位置", "速さ"],
-             "offsets": offsets, **keys},
+            *({"op": "neighbor_rows", "columns": ["位置", "速さ"],
+               "offsets": listed, **keys, **edge}
+              for listed, edge in ((offsets, {}), (held, {"edge": "repeat"}))
+              if listed),
             {"op": "drop_missing",
              "columns": [*made, "位置", "速さ", "力"]},
             {"op": "drop_columns", "columns": ["回", "時刻"]},
@@ -245,6 +253,78 @@ def test_past_rows_to_actions(tmp_path: Path) -> None:
                                               dtype=torch.float32))
         got = rows.loc[row, [f"求めた値 {n}" for n in (1, 2, 3)]]
         assert np.allclose(got.to_numpy(float), wanted[0], atol=1e-6)
+
+
+@pytest.mark.parametrize("ahead", [[], [1]])
+def test_ends_are_repeated(ahead: list, tmp_path: Path) -> None:
+    """
+    端の行の値を繰り返して学習した式は, 回の始めの 1 行だけでも, 学習と同じ値で計
+    算することを確かめる関数. 使い方の文では, 足りない行にどの値を使うかを伝える
+
+    Parameters
+    ----------
+    ahead: list
+        動きのモデルの正解に使う, 繰り返さない先の行
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    bundle, model = drive_bundle(
+        tmp_path, ahead, {"x": ["位置_prev2", "位置_prev1", "位置"]},
+        formula="u(x[:, :1] - 2 * x[:, 2:], t) * (x + 1)", width=3,
+        held=[-2, -1, 2]
+    )
+    fresh = pd.DataFrame({"回": ["a", "a", "a", "b"],
+                          "位置": [0.1, 0.2, 0.4, 0.8],
+                          "速さ": [0.5, 0.6, 0.7, 0.9]})
+    seen = torch.tensor([[0.1, 0.1, 0.1], [0.1, 0.1, 0.2],
+                         [0.1, 0.2, 0.4], [0.8, 0.8, 0.8]])
+    speed = torch.tensor(fresh[["速さ"]].to_numpy(), dtype=torch.float32)
+    with torch.no_grad():
+        wanted = model(seen, speed).numpy()
+    names = [f"求めた値 {n}" for n in (1, 2, 3)]
+    for rows, at in ((fresh, slice(None)), (fresh[:1], slice(1)),
+                     (fresh[3:], slice(3, None))):
+        rows = predict(bundle, rows)
+        assert set(rows["status"]) == {"ok"}
+        assert np.allclose(rows[names].to_numpy(float), wanted[at],
+                           atol=1e-6)
+    assert describe_bundle(bundle)["formula"]["sentences"][-1] == (
+        "1 件の計算に、続けて記録した 3 行を使います (その行と、前の 2 行)。同じ"
+        "回の行を一緒に渡してください。前後の行が足りない所には、渡した行のうち"
+        "、同じ回の端の行の値を使います。回の途中の行だけを渡すと、学習したとき"
+        "と違う値になります。"
+    )
+
+
+def test_only_needed_rows_are_asked(tmp_path: Path) -> None:
+    """
+    繰り返す行と繰り返さない行のどちらも使う式では, 繰り返さない行が足りないときだ
+    け計算しないことと, それを使い方の文で伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    bundle, _ = drive_bundle(
+        tmp_path, [1], {"x": ["位置_prev1", "位置", "位置_next1"]},
+        formula="u(x[:, :1] - 2 * x[:, 2:], t) * (x + 1)", width=3, held=[-1]
+    )
+    fresh = pd.DataFrame({"回": ["a"] * 3, "位置": [0.1, 0.2, 0.4],
+                          "速さ": [0.5, 0.6, 0.7]})
+    rows = predict(bundle, fresh)
+    assert [*rows["status"]] == ["ok", "ok", "skipped"]
+    assert "この行の後の 1 行も一緒に" in rows["reason"][2]
+    told = "".join(describe_bundle(bundle)["formula"]["sentences"])
+    assert "後の 1 行が足りない行は計算しません。ほかの行が足りない所には" in told
 
 
 def test_columns_fit_input(tmp_path: Path) -> None:

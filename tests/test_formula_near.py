@@ -75,7 +75,7 @@ def write_runs(folder: Path, runs: int = RUNS, seed: int = 0) -> Path:
 
 def runs_dataset(
     root: Path, split: Optional[dict] = None, beside: bool = True,
-    clock: bool = False
+    clock: bool = False, edge: str = "missing"
 ) -> Path:
     """
     続けて撮った写真のデータセットを書き出す関数
@@ -90,6 +90,8 @@ def runs_dataset(
         角度の列も使うか
     clock: bool = False
         時刻が続いていない所でも回を区切るか (表の時刻は文字のまま読む)
+    edge: str = "missing"
+        同じ回に無い行の扱い (repeat なら端の行を使う)
 
     Returns
     ----------
@@ -104,7 +106,8 @@ def runs_dataset(
         **({"materials": [columns]} if beside else {}),
         "steps": [*([cast] if clock else []), {
             "op": "neighbor_rows", "columns": ["path"], "by": ["回"],
-            "offsets": [-2, -1, 1], **({"time": "時刻"} if clock else {})
+            "offsets": [-2, -1, 1], **({"time": "時刻"} if clock else {}),
+            "edge": edge
         }],
         "item_steps": [RESIZE],
         "split": split or {"method": "group", "column": "回", "valid": 0.2,
@@ -115,7 +118,8 @@ def runs_dataset(
 
 
 def runs_bundle(
-    root: Path, formula: str, inputs: dict, beside: bool = True
+    root: Path, formula: str, inputs: dict, beside: bool = True,
+    edge: str = "missing"
 ) -> tuple[Path, torch.nn.Module]:
     """
     続けて撮った写真から, 式の推論パッケージを作る関数
@@ -130,6 +134,8 @@ def runs_bundle(
         式の入力
     beside: bool = True
         角度の列も使うデータセットにするか
+    edge: str = "missing"
+        同じ回に無い行の扱い (runs_dataset に渡すもの)
 
     Returns
     ----------
@@ -138,7 +144,7 @@ def runs_bundle(
     model: torch.nn.Module
         同じ重みのモデル
     """
-    dataset = runs_dataset(root, beside=beside)
+    dataset = runs_dataset(root, beside=beside, edge=edge)
     spec = formula_spec(formula, [2, 2], inputs, MODELS)
     model = save_formula(root, spec)
     make_bundle(root / "bundle", spec, dataset, root / "w.pt")
@@ -264,6 +270,47 @@ def test_time_gaps_are_split(tmp_path: Path) -> None:
         "続けて記録した行が足りません。この行の後の 1 行も一緒に渡してください。"
     }
     assert close(answers(rows), model, pixels_of(fresh, dataset)[[2, 4]])
+
+
+def test_first_photo_is_repeated(tmp_path: Path) -> None:
+    """
+    端の写真を繰り返して学習した式は, 回の始めの 1 枚だけを渡しても計算できること
+    を確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    bundle, model = runs_bundle(tmp_path, "R(recent)", RECENT, edge="repeat")
+    told = describe_bundle(bundle)["formula"]["sentences"][-1]
+    assert "写真は、続けて撮った 3 枚を使います。" in told
+    assert "同じ回の端の行の値を使います" in told
+    assert "計算しません" not in told
+
+    fresh = write_runs(tmp_path / "fresh", 2, 7)
+    rows = predict(bundle, fresh)
+    assert set(rows["status"]) == {"ok"}
+    pixels = pixels_of(fresh, tmp_path / "dataset")
+    now = np.arange(len(rows))
+    first = now - now % LENGTH
+    before, last = (np.maximum(now - shift, first) for shift in (2, 1))
+    stacked = torch.cat([pixels[before], pixels[last], pixels[now]], 1)
+    assert close(answers(rows), model, stacked)
+
+    # 2 回目の始めの 1 枚だけ
+    alone = tmp_path / "alone"
+    alone.mkdir()
+    name = f"{LENGTH:02}.png"
+    (alone / name).write_bytes((fresh / name).read_bytes())
+    table = pd.read_csv(fresh / "metadata.csv")
+    table[LENGTH:LENGTH + 1].to_csv(alone / "metadata.csv", index=False)
+    assert close(answers(predict(bundle, alone)), model,
+                 stacked[LENGTH:LENGTH + 1])
 
 
 def test_recent_photos_in_order(tmp_path: Path) -> None:

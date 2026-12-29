@@ -803,6 +803,27 @@ def near_numbers(
     return numbers
 
 
+def side_names(offsets: list[int]) -> list[str]:
+    """
+    行のずれの並びから, 前と後の何行かを表す言葉を作る関数
+
+    Parameters
+    ----------
+    offsets: list[int]
+        行のずれ (正なら先の行, 負なら前の行. 今の行の 0 を含む)
+
+    Returns
+    ----------
+    names: list[str]
+        「前の 2 行」のような言葉 (使わない側は入れない)
+    """
+    names = [f"{word}の {count} 行" for word, count in (
+        ("前", -min(offsets)), ("後", max(offsets))
+    ) if count]
+
+    return names
+
+
 def rows_sentence(bundle: "Bundle") -> str:
     """
     1 件の計算に, 続けて記録した何行が要るかを伝える文を返す関数
@@ -815,32 +836,49 @@ def rows_sentence(bundle: "Bundle") -> str:
     Returns
     ----------
     sentence: str
-        文 (前後の行の値を並べる入力が無ければ空)
+        文 (前後の行の値を並べる入力が無ければ空. 表では, 足りない行があれば計算
+        しない理由で伝わるので, 端の行の値を使うときだけ)
     """
-    places, offsets = place_columns(bundle), [0]
+    table = bundle.kind in TABLE_KINDS
+    names = used_columns(bundle) if table else place_columns(bundle)
+
+    # 足りない行があると計算しないものと, 同じ回の端の行の値を繰り返すもの
+    needed, held = [0], [0]
     for step in bundle.dataset.recipe.get("steps") or []:
         if step["op"] == NEIGHBOR_STEP:
+            offsets = held if step.get("edge") == "repeat" else needed
             offsets += [offset for name, (_, offset)
-                        in neighbor_columns(step).items() if name in places]
-    sides = [f"{word}の {count} 行" for word, count in (
-        ("前", -min(offsets)), ("後", max(offsets))
-    ) if count]
-    if not sides:
+                        in neighbor_columns(step).items() if name in names]
+    sides = side_names(needed + held)
+    if not sides or table and not any(held):
         return ""
-    count = max(offsets) - min(offsets) + 1
-    files = "" if bundle.kind in TABLE_KINDS else (
-        f"写真は、続けて撮った {count} 枚が要ります。"
+    lacking = side_names(needed)
+    count = max(needed + held) - min(needed + held) + 1
+    must = "が要ります" if lacking == sides else "を使います"
+    files = "" if table else (
+        f"写真は、続けて撮った {count} 枚{must}。"
         if bundle.kind == "image" else
-        f"ファイルは、続けて記録した {count} 個が要ります。"
+        f"ファイルは、続けて記録した {count} 個{must}。"
     )
     sentence = (
         f"1 件の計算に、続けて記録した {count} 行を使います (その行と、"
-        f"{'と、'.join(sides)})。{files}同じ回の行を一緒に渡してください。足りな"
-        "い行は計算しません。"
+        f"{'と、'.join(sides)})。{files}同じ回の行を一緒に渡してください。" + (
+            "足りない行は計算しません。" if lacking == sides else
+            f"{'と、'.join(lacking)}が足りない行は計算しません。" if lacking
+            else ""
+        )
     )
 
+    # 端の行の値で埋めて計算するので, 渡し忘れても止まらない
+    if any(held):
+        sentence += (
+            f"{'ほかの行が' if lacking else '前後の行が'}足りない所には、渡した行"
+            "のうち、同じ回の端の行の値を使います。回の途中の行だけを渡すと、学"
+            "習したときと違う値になります。"
+        )
+
     # フォルダのファイルは名前の順に読むので, 桁がそろわないと時刻の順にならない
-    if files and FILE_COLUMN in places.values():
+    if files and FILE_COLUMN in names.values():
         sentence += (
             "フォルダのファイルは名前の順に読むので、2 の前に 10 が来ないように"
             "、名前の数字の桁をそろえてください (0002、0010)。"
