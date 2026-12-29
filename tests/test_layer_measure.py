@@ -153,8 +153,8 @@ def test_sounds_are_measured(tmp_path: Path) -> None:
     assert result["over_limit"] == 0 and result["reasons"] == {}
     assert told[-1] == (80, 80) and (40, 80) in told
     assert [done for done, _ in told] == sorted(done for done, _ in told)
-    assert result["model"] == {"name": str(model), "revision": "main",
-                               "commit": None}
+    assert result["model"] == {"kind": "audio", "name": str(model),
+                               "revision": "main", "commit": None}
     assert result["data_version"] == evaluation_rows(sounds).version
     assert [item["id"] for item in result["items"]] == [
         f"{number:03d}.wav" for number in range(40)
@@ -463,7 +463,8 @@ def test_limit_does_not_depend_on_order(tmp_path: Path) -> None:
     ({"target": "path"}, "全ての件で違います"),
     ({"group_column": "same"}, "まとまりの列 same で数えて 1 個しか無い"),
     ({"model": {}}, "公開のモデルの名前"),
-    ({"limit": 0}, "1 以上"),
+    ({"limit": 9}, "10 以上"),
+    ({"batch_size": 0}, "1 以上"),
     ({"device": "abacus"}, "デバイス abacus は、この環境では使えません"),
     ({"source": pd.DataFrame({"tone": ["a"]})}, "場所を渡してください"),
     ({}, "公開のモデル .* を使えません"),
@@ -1105,14 +1106,16 @@ def test_files_are_fetched(
 
 
 def test_failed_fetch_is_left_to_the_build(
-    monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    ファイルをそろえられなくても止まらず, 組み立てる所で理由を伝え, 種類の違うデー
-    タでは何も読まないことを確かめる関数
+    重みのファイルをそろえられなくても止まらず, 組み立てる所で理由を伝えることを確
+    かめる関数
 
     Parameters
     ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
         属性の差し替え
 
@@ -1121,7 +1124,13 @@ def test_failed_fetch_is_left_to_the_build(
     None
     """
     hub = pytest.importorskip("huggingface_hub")
+    monkeypatch.setattr(hub.constants, "HF_HUB_CACHE", str(tmp_path))
     monkeypatch.setattr(hub.constants, "HF_HUB_OFFLINE", True)
+    place = tmp_path / "models--someone--tiny"
+    save_sound_model(place / "snapshots" / "abc")
+    (place / "snapshots" / "abc" / "model.safetensors").unlink()
+    (place / "refs").mkdir()
+    (place / "refs" / "main").write_text("abc")
     asked: list = []
 
     def refused(name: str, **options: Any) -> None:
@@ -1130,15 +1139,72 @@ def test_failed_fetch_is_left_to_the_build(
 
     monkeypatch.setattr(hub, "model_info", refused)
     told: list = []
-    with pytest.raises(ValueError, match="someone/missing"):
-        PublicModel("someone/missing", "audio",
-                    ready=lambda: told.append(True))
-    assert asked == ["someone/missing"] and told == [True]
-    with pytest.raises(ValueError, match="画像、音声、文のデータだけ"):
-        PublicModel("someone/missing", "table",
-                    ready=lambda: told.append(True))
-    assert len(asked) == len(told) == 1
+    model = PublicModel("someone/tiny", "audio",
+                        ready=lambda: told.append(True))
+    assert asked == ["someone/tiny"] and told == [True]
+    with pytest.raises(ValueError, match="someone/tiny を使えません"):
+        model.build()
     layers.fetch_files("x" * 300, "main")
+
+
+@pytest.mark.parametrize("made, kind, words", [
+    ("text", "audio", "音の特徴抽出の設定"),
+    ("text", "image", "画像の前処理の設定"),
+    ("sound", "text", "文を読むモデルではない"),
+    ("sound", "image", "画像の前処理の設定"),
+    ("bare", "audio", "音の特徴抽出の設定"),
+    ("text", "text", "文を番号に直す手順の設定を読めない"),
+    ("none", "audio", "モデルの名前の形ではありません"),
+    ("odd", "audio", "対応していない種類のモデル"),
+    ("sound", "table", "画像、音声、文のデータだけ")
+])
+def test_unusable_models_are_refused_before_fetching(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, made: str, kind: str,
+    words: str
+) -> None:
+    """
+    データの種類に合わないか, 前処理の設定が無いモデルは, 大きな重みを取らずに, 理
+    由を伝えて断ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        関数の差し替え
+    made: str
+        使うモデル (音, 前処理の設定の無い音, 知らない種類の音, 語の表の無い文, 無
+        い場所)
+    kind: str
+        データの種類
+    words: str
+        理由の文
+
+    Returns
+    ----------
+    None
+    """
+    folder = tmp_path / made
+    if made == "text":
+        transformers.BertModel(transformers.BertConfig(
+            hidden_size=16, num_hidden_layers=1, num_attention_heads=2,
+            intermediate_size=16, vocab_size=8, max_position_embeddings=8
+        )).save_pretrained(folder)
+    elif made != "none":
+        save_sound_model(folder)
+    if made == "bare":
+        (folder / "preprocessor_config.json").unlink()
+    elif made == "odd":
+        (folder / "config.json").write_text('{"model_type": "not-yet-known"}')
+    fetched, told = [], []
+    monkeypatch.setattr(layers, "fetch_files",
+                        lambda *given: fetched.append(given))
+    with pytest.raises(ValueError, match=words):
+        PublicModel(str(folder), kind, ready=lambda: told.append(True))
+    assert not fetched
+
+    # 理由を調べるために組み立てる前にも, 組み立て始めることを知らせる
+    assert told == ([] if kind == "table" else [True])
 
 
 def test_failed_batch_is_split(
@@ -1176,7 +1242,9 @@ def test_failed_batch_is_split(
     ]
 
 
-def test_sound_and_image_are_read_whole(tmp_path: Path) -> None:
+def test_sound_and_image_are_read_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """
     2 チャンネルの音は平均し, 画像は 0 から 1 の (色, 高さ, 幅) にして渡すことを確
     かめる関数
@@ -1185,6 +1253,8 @@ def test_sound_and_image_are_read_whole(tmp_path: Path) -> None:
     ----------
     tmp_path: Path
         pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        関数の差し替え
 
     Returns
     ----------
@@ -1192,6 +1262,7 @@ def test_sound_and_image_are_read_whole(tmp_path: Path) -> None:
     """
     image = pytest.importorskip("PIL.Image")
     model = PublicModel(str(save_sound_model(tmp_path / "model")), "audio")
+    monkeypatch.setattr(PublicModel, "read_settings", lambda _: None)
     both = np.stack([np.linspace(-0.5, 0.5, 800), np.zeros(800)], axis=1)
     sound = model.prepare({
         "samples": both.astype(np.float32), "sample_rate": RATE
@@ -1202,7 +1273,7 @@ def test_sound_and_image_are_read_whole(tmp_path: Path) -> None:
     picture[1, 2] = (255, 51, 0)
     (tmp_path / "photos").mkdir()
     image.fromarray(picture).save(tmp_path / "photos" / "a.png")
-    array = PublicModel("unused", "image").prepare(
+    array = PublicModel(str(tmp_path), "image").prepare(
         load_data(tmp_path / "photos").load_item(0)
     )
     assert array.shape == (3, 4, 6)

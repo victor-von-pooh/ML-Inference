@@ -24,10 +24,13 @@ from ml_inference import (
 )
 from ml_inference.audio import write_wav
 from ml_inference.bundle import Bundle
-from ml_inference.layers import NOT_FINITE, LayerSide, gathered_layers
+from ml_inference.layers import (
+    NOT_FINITE, LayerSide, gathered_layers, layer_name
+)
 from ml_inference.learned_types import learned_marks
 from ml_inference.own_layers import (
-    OwnModel, blank_model, check_kind, fixed_nodes, is_apart, item_order
+    OwnModel, blank_model, check_kind, fixed_nodes, is_apart, item_order,
+    node_weights
 )
 from ml_inference.predict import SPLIT_RECORD, predict
 
@@ -976,6 +979,41 @@ def test_random_side_reads_no_public_weights(
     assert fixed_nodes(bundle, blank, 0) == []
 
 
+def test_fixed_parts_are_named_like_layers() -> None:
+    """
+    部分モデルの中と, 式の中のモデルの部品も, 層と同じ名前で返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    line = {"unit": "nn.Linear",
+            "params": {"in_features": 4, "out_features": 4}}
+    size = {"shape": [2, 4], "dtype": "float32"}
+    model = build_model({
+        "format_version": 3, "inputs": {"x": size}, "subgraphs": {"block": {
+            "inputs": {"z": size}, "nodes": {
+                "one": {**line, "inputs": "z"},
+                "two": {**line, "inputs": "one"}
+            }, "outputs": {"o": "two"}
+        }}, "nodes": {
+            "deep": {"unit": "sub.block", "inputs": "x"},
+            "head": {**line, "inputs": "deep"}
+        }, "outputs": {"y": "head"}
+    }).eval()
+    names = {layer_name(*place)
+             for place in model_layers(model, torch.zeros(2, 4)).found}
+    assert set(node_weights(model)) == names == {"deep.one", "deep.two",
+                                                 "head"}
+    formula = torch.nn.Module()
+    formula.models = torch.nn.ModuleDict({"m": model})
+    assert set(node_weights(formula)) == {f"m.{name}" for name in names}
+
+
 def test_random_side_of_own_parts(tmp_path: Path) -> None:
     """
     重みの大きさをそろえる部品の途中の値は乱数の重みに合わせたままにすることと, 大
@@ -992,6 +1030,10 @@ def test_random_side_of_own_parts(tmp_path: Path) -> None:
     """
     normed = torch.nn.utils.parametrizations.spectral_norm
 
+    class Turn(torch.nn.Module):
+        def transform_input(self, value: torch.Tensor) -> torch.Tensor:
+            return value
+
     class Own(torch.nn.Module):
         def __init__(self, seed: int, size: int):
             super().__init__()
@@ -999,8 +1041,10 @@ def test_random_side_of_own_parts(tmp_path: Path) -> None:
             self.nodes = torch.nn.ModuleDict({
                 "even": normed(torch.nn.Linear(4, 4)),
                 "same": torch.nn.Linear(4, 4), "flat": torch.nn.Linear(4, 4),
-                "seen": torch.nn.Identity(),
+                "seen": torch.nn.Identity(), "turn": Turn(),
                 "part": torch.nn.Sequential(torch.nn.Linear(4, 4),
+                                            torch.nn.Linear(4, 5)),
+                "body": torch.nn.Sequential(torch.nn.Linear(4, 4),
                                             torch.nn.Linear(4, 4)),
                 "norm": torch.nn.BatchNorm1d(4, affine=False)
             })
@@ -1009,6 +1053,7 @@ def test_random_side_of_own_parts(tmp_path: Path) -> None:
             with torch.no_grad():
                 self.nodes["same"].weight.copy_(torch.eye(4))
                 self.nodes["part"][0].weight.copy_(torch.eye(4))
+                self.nodes["body"][0].weight.copy_(torch.eye(4))
 
     trained = Own(5, 3)
     trained.nodes["norm"].running_mean.fill_(7)
@@ -1019,7 +1064,9 @@ def test_random_side_of_own_parts(tmp_path: Path) -> None:
                       lambda _, seed, **__: Own(seed, 1))
         blank = blank_model(bundle, 0)
         # (値が全て同じ重みは, 読んだ重みとは決められない)
-        assert fixed_nodes(bundle, blank, 0) == ["same"]
+        assert fixed_nodes(bundle, blank, 0) == ["same", "body"]
+    # 入力の幅の直し方と同じ名前の関数は, 学習したモデルのものに替えない
+    assert "transform_input" not in vars(blank.nodes["turn"])
     bare = dict(Own(0, 1).named_buffers())
     kept = dict(blank.named_buffers())
     names = [name for name in kept if "parametrizations" in name]
@@ -1147,9 +1194,13 @@ def test_only_single_items_are_read_apart(
     assert not apart("audio", **{SPLIT_RECORD: {"overlap": 0.5}})
 
 
-@pytest.mark.parametrize("known, limit", [(9, 40), (40, 9)])
+@pytest.mark.parametrize("known, limit, words", [
+    (9, 40, "答えのある件が、まとまりの列 person で数えて 9 個しか"),
+    (40, 10, r"件数の上限 \(10\) までに選んだ件が、まとまりの列 person")
+])
 def test_too_few_items_stop_early(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, known: int, limit: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, known: int, limit: int,
+    words: str
 ) -> None:
     """
     件が少なすぎることを, 時間の掛かる計算の前に伝えることを確かめる関数
@@ -1164,6 +1215,8 @@ def test_too_few_items_stop_early(
         答えのある件の数
     limit: int
         件数の上限
+    words: str
+        理由の文
 
     Returns
     ----------
@@ -1172,6 +1225,7 @@ def test_too_few_items_stop_early(
     path = sound_bundle(tmp_path, ear_spec())
     sounds = write_sounds(tmp_path / "sounds", 40, 0)
     table = pd.read_csv(sounds / "metadata.csv")
+    table["person"] = [f"p{row % 10}" for row in range(40)]
     table.loc[known:, "pitch"] = np.nan
     table.to_csv(sounds / "metadata.csv", index=False)
     calls = []
@@ -1179,8 +1233,9 @@ def test_too_few_items_stop_early(
         monkeypatch.setattr(OwnModel, name, lambda *_, name=name: (
             calls.append(name)
         ))
-    with pytest.raises(ValueError, match="9 個しか無い"):
-        measure_layers({"bundle": path}, sounds, "pitch", "mae", limit=limit)
+    with pytest.raises(ValueError, match=words):
+        measure_layers({"bundle": path}, sounds, "pitch", "mae", limit=limit,
+                       group_column="person")
     assert set(calls) == (set() if known < 10 else {"check"})
 
 

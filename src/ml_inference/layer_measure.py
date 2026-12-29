@@ -174,10 +174,11 @@ class HubModel:
         Returns
         ----------
         told: dict
-            name, revision, 読んだ重みの配布元での変更の番号 commit
+            データの種類 kind, name, revision, 読んだ重みの配布元での変更の番号
+            commit
         """
-        told = {"name": self.name, "revision": self.revision,
-                "commit": self.commit}
+        told = {"kind": self.data.kind, "name": self.name,
+                "revision": self.revision, "commit": self.commit}
 
         return told
 
@@ -269,7 +270,8 @@ def scored(
 
 def check_enough(
     truth: np.ndarray, groups: np.ndarray, classes: Optional[list[str]],
-    target: str, group_column: Optional[str] = None
+    target: str, group_column: Optional[str] = None,
+    subject: str = "答えのある件"
 ) -> None:
     """
     読み取り器を当てはめられるだけの件があるかを確かめる関数
@@ -287,6 +289,8 @@ def check_enough(
     group_column: Optional[str] = None
         まとまりの列. 使う人が選ばずに決まることがあるので, 数が足りないときの文に
         名前を出す (同じ中身の件もまとめた後では, 省く)
+    subject: str = "答えのある件"
+        確かめる件の呼び方 (数が足りないときの文に出す)
 
     Returns
     ----------
@@ -304,7 +308,7 @@ def check_enough(
             f"まとまりの列 {group_column} "
         )
         raise ValueError(
-            f"答えのある件が、{what}で数えて {count} 個しか無いので、測れま"
+            f"{subject}が、{what}で数えて {count} 個しか無いので、測れま"
             f"せん。{2 * FOLDS} 個以上にしてください。"
         )
     kinds, sizes = np.unique(truth, return_counts=True)
@@ -367,12 +371,13 @@ def measure_layers(
     positive: Any = None
         precision と recall の陽性のクラス
     untrained: bool = True
-        同じ形で重みが乱数のモデルの層も測るか (時間は 2 倍になる)
+        同じ形で重みが乱数のモデルの層も測るか (時間は 2 倍になる). 自分で書いた部
+        品が, 学習で動く値を重みでなくバッファに持つと, その値は乱数にならない
     seed: int = 0
         乱数の重みの種
     limit: int = LIMIT
-        測る件数の上限. 超えたら, 識別子で決まる順で間引く. 推論パッケージでは,
-        学習に使っていない件を先に選ぶ
+        測る件数の上限 (組の数の 2 倍以上). 超えたら, 識別子で決まる順で間引く.
+        推論パッケージでは, 学習に使っていない件を先に選ぶ
     batch_size: int = 32
         1 回に渡す件数の上限
     device: str = "cpu"
@@ -405,10 +410,11 @@ def measure_layers(
         - reasons: 読めなかった理由から件の数 (多い順. 数とファイルの名前だけが
           違う理由は, 始めの件の文にまとめる)
         - unit, data_version: measure_bundle と同じ
-        - model: 測ったモデル. 公開のモデルなら name と revision と, 読んだ重みの
-          配布元での変更の番号 commit (保存した場所から読んだら None), 推論パッ
-          ケージなら bundle (場所) と fixed (組み立てるたびに同じ重みを読むので,
-          untrained でも乱数の重みにならない部品の名前)
+        - model: 測ったモデル. 公開のモデルなら渡したデータの種類 kind (audio,
+          image, text) と name と revision と, 読んだ重みの配布元での変更の番号
+          commit (保存した場所から読んだら None), 推論パッケージなら bundle
+          (場所) と fixed (組み立てるたびに同じ重みを読むので, untrained でも重み
+          の半分以上が乱数にならない部品の名前)
         - classes: 答えの種類の名前 (数なら None)
 
     Raises
@@ -433,10 +439,10 @@ def measure_layers(
             "公開のモデルの名前 (name) か、推論パッケージ (bundle) のどちらか 1 "
             "つを選んでください。"
         )
-    if limit < 1 or batch_size < 1:
+    if limit < 2 * FOLDS or batch_size < 1:
         raise ValueError(
-            "測る件数の上限 (limit) と 1 回に渡す件数 (batch_size) は、1 以上"
-            "にしてください。"
+            f"測る件数の上限 (limit) は {2 * FOLDS} 以上、1 回に渡す件数 "
+            "(batch_size) は 1 以上にしてください。"
         )
     try:
         torch.empty(0, device=device)
@@ -473,8 +479,12 @@ def measure_layers(
     first = side.choosing
     places = side.choose(known, ids, limit, batch_size, device,
                          lambda share: tell(first * share / 2))
-    check_enough(truth[places], groups[places], classes, target,
-                 group_column)
+    check_enough(
+        truth[places], groups[places], classes, target, group_column,
+        "答えのある件" if len(places) == known.sum() else (
+            f"件数の上限 ({limit}) までに選んだ件"
+        )
+    )
     found = side.gather(
         places, untrained, seed, batch_size, device,
         lambda done, _: tell((first + (1 - first) * (done / count)) / 2)

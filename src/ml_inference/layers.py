@@ -38,6 +38,12 @@ NOT_FINITE = "層の値に、数でないもの (無限大など) がありま�
 # モデルの音の設定を読めないときに, 部品の組み立てを試す標本化の周波数
 DEFAULT_RATE = 16000
 
+# データの種類ごとの, 前処理の設定の呼び方
+SETTING_NAMES = {
+    "audio": "音の特徴抽出", "image": "画像の前処理",
+    "text": "文を番号に直す手順"
+}
+
 # 組み立てる前にそろえるファイル. 重みは, transformers が選ぶ順で始めにあるもの
 WEIGHT_FILES = (
     "model.safetensors", "model.safetensors.index.json",
@@ -245,9 +251,6 @@ class PublicModel:
                 "い。"
             )
         self.name, self.kind, self.revision = name, kind, revision
-        fetch_files(name, revision)
-        if ready is not None:
-            ready()
 
         # 読んだ重みの, 配布元での変更の番号 (保存した場所から読むと None). 版の名
         # 前 main が指すものは, 後で変わることがある
@@ -258,31 +261,63 @@ class PublicModel:
         self.rate: Optional[int] = None
         self.tokenizer: Any = None
         self.most: Optional[int] = None
-        if kind == "image":
-            return
+
+        # 使えないモデルの大きな重みを取らないように, 設定だけを先に読む
         try:
-            library = import_module("transformers")
-            options = {"revision": revision, "trust_remote_code": False}
-            if kind == "audio":
-                self.rate = int(library.AutoFeatureExtractor.from_pretrained(
-                    name, **options
-                ).sampling_rate)
-            else:
-                self.tokenizer = library.AutoTokenizer.from_pretrained(
-                    name, **options
-                )
+            self.read_settings()
+            problem = None
         except Exception as error:
+            problem = error
+        if problem is None:
+            fetch_files(name, revision)
+        if ready is not None:
+            ready()
+        if problem is not None:
             # 名前の間違いか, データに合わない種類のモデルか, 設定が無いかは, 部品
             # を組み立てると分かる
             self.build(pretrained=False)
-            what = "音の特徴抽出" if kind == "audio" else "文を番号に直す手順"
             raise ValueError(
-                f"公開のモデル {name} の、{what}の設定を読めないので、使えませ"
-                "ん。別のモデルを選んでください。"
-            ) from error
-        most = getattr(self.tokenizer, "model_max_length", None)
-        if isinstance(most, int) and 0 < most < 10 ** 6:
-            self.most = most
+                f"公開のモデル {name} の、{SETTING_NAMES[kind]}の設定を読めな"
+                "いので、使えません。別のモデルを選んでください。"
+            ) from problem
+
+    def read_settings(self) -> None:
+        """
+        モデルと前処理の設定を読み, 前処理に要る値を覚える関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        Exception
+            設定を読めない場合 (読むライブラリの例外のまま)
+        """
+        library = import_module("transformers")
+        options = {"revision": self.revision, "trust_remote_code": False}
+        library.AutoConfig.from_pretrained(self.name, **options)
+        if self.kind == "image":
+            library.AutoImageProcessor.from_pretrained(self.name, **options)
+        elif self.kind == "audio":
+            self.rate = int(library.AutoFeatureExtractor.from_pretrained(
+                self.name, **options
+            ).sampling_rate)
+        else:
+            self.tokenizer = library.AutoTokenizer.from_pretrained(
+                self.name, **options
+            )
+            # 語の表のファイルが無いと, 印だけの表ができて, どの語も同じ番号になる
+            marks = set(self.tokenizer.all_special_tokens)
+            if all(word in marks for word in self.tokenizer.get_vocab()):
+                raise ValueError("語の表がありません。")
+            most = getattr(self.tokenizer, "model_max_length", None)
+            if isinstance(most, int) and 0 < most < 10 ** 6:
+                self.most = most
 
     def build(self, pretrained: bool = True, seed: int = 0) -> Any:
         """

@@ -166,8 +166,9 @@ def blank_model(bundle: Bundle, seed: int) -> Any:
         kept = parts.get(name)
         if kept is None:
             continue
-        if hasattr(part, INPUT_SCALE):
-            # torchvision の部品が, 読む重みに合わせて決める, 入力の幅の直し方
+        if isinstance(getattr(part, INPUT_SCALE, None), bool):
+            # torchvision の部品が, 読む重みに合わせて決める, 入力の幅の直し方 (自分
+            # で書いた部品には, 同じ名前の関数があるかもしれない)
             setattr(part, INPUT_SCALE, getattr(kept, INPUT_SCALE))
         if any(True for _ in part.parameters(recurse=False)) or (
             hasattr(part, "running_mean") or "parametrizations" in name
@@ -195,9 +196,13 @@ def node_weights(model: Any) -> dict[str, list[torch.Tensor]]:
     """
     weights: dict[str, list[torch.Tensor]] = {}
     for name, value in model.named_parameters():
-        # 部品は nodes の中, 式のモデルでは models の中のモデルの nodes の中
-        path = name.split(".")
-        node = path[1] if path[0] == "nodes" else ".".join(path[1:4:2])
+        # 部品は nodes の中. 部分モデルではその中の nodes の中, 式のモデルでは
+        # models の中のモデルの nodes の中
+        path, places = name.split("."), []
+        while len(path) > 2 and path[0] in ("nodes", "models"):
+            places.append(path[1])
+            path = path[2:]
+        node = ".".join(places)
         if value.ndim > 1 and value.numel() > 1 and (
             bool((value != value.flatten()[0]).any())
         ):
@@ -208,9 +213,11 @@ def node_weights(model: Any) -> dict[str, list[torch.Tensor]]:
 
 def fixed_nodes(bundle: Bundle, model: Any, seed: int) -> list[str]:
     """
-    乱数の種を変えても, 組み立てるたびに同じ重みになる部品を返す関数
+    乱数の種を変えても, 重みの半分以上が同じになる部品を返す関数
 
-    自分で書いた部品が, 学習済みの重みを中で読むと, 乱数の重みにできない
+    自分で書いた部品が, 学習済みの重みを中で読むと, 乱数の重みにできない. 読んだ本
+    体の後ろに, 乱数で始まる頭を足した部品もある. 位置を表す決まった値のように, 学
+    習していない重みも同じになるので, 1 つでも同じなら, とはしない
 
     Parameters
     ----------
@@ -227,12 +234,12 @@ def fixed_nodes(bundle: Bundle, model: Any, seed: int) -> list[str]:
         部品の名前
     """
     other = node_weights(blank_model(bundle, seed + 1))
-    names = [
-        name for name, weights in node_weights(model).items()
-        if len(weights) == len(other.get(name, [])) and all(
-            torch.equal(one, two) for one, two in zip(weights, other[name])
-        )
-    ]
+    names = []
+    for name, weights in node_weights(model).items():
+        pairs = list(zip(weights, other.get(name, [])))
+        same = sum(one.numel() for one, two in pairs if torch.equal(one, two))
+        if 2 * same >= sum(one.numel() for one in weights):
+            names.append(name)
 
     return names
 
