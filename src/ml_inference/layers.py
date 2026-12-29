@@ -14,7 +14,8 @@ import numpy as np
 import torch
 from ml_eda import ITEM_STEPS, Data
 from ml_modelcontrol import (
-    LayerError, ModelLayers, build_model, layer_features
+    LayerError, ModelLayers, build_model, gated_error, hub_read_error,
+    layer_features
 )
 
 from ml_inference.items import match_channels
@@ -262,6 +263,9 @@ class PublicModel:
         self.tokenizer: Any = None
         self.most: Optional[int] = None
 
+        # 設定で名前を決めてある, 重みのファイル (決めていなければ None)
+        self.named: Optional[str] = None
+
         # 使えないモデルの大きな重みを取らないように, 設定だけを先に読む
         try:
             self.read_settings()
@@ -269,13 +273,14 @@ class PublicModel:
         except Exception as error:
             problem = error
         if problem is None:
-            fetch_files(name, revision)
+            fetch_files(name, revision, self.named)
         if ready is not None:
             ready()
         if problem is not None:
             # 名前の間違いか, データに合わない種類のモデルか, 設定が無いかは, 部品
-            # を組み立てると分かる
-            self.build(pretrained=False)
+            # を組み立てると分かる (理由だけが要るので, 重みの場所は取らない)
+            with torch.device("meta"):
+                self.build(pretrained=False)
             raise ValueError(
                 f"公開のモデル {name} の、{SETTING_NAMES[kind]}の設定を読めな"
                 "いので、使えません。別のモデルを選んでください。"
@@ -300,7 +305,8 @@ class PublicModel:
         """
         library = import_module("transformers")
         options = {"revision": self.revision, "trust_remote_code": False}
-        library.AutoConfig.from_pretrained(self.name, **options)
+        config = library.AutoConfig.from_pretrained(self.name, **options)
+        self.named = getattr(config, "transformers_weights", None)
         if self.kind == "image":
             library.AutoImageProcessor.from_pretrained(self.name, **options)
         elif self.kind == "audio":
@@ -311,9 +317,11 @@ class PublicModel:
             self.tokenizer = library.AutoTokenizer.from_pretrained(
                 self.name, **options
             )
-            # 語の表のファイルが無いと, 印だけの表ができて, どの語も同じ番号になる
+            # 語の表のファイルが無いと, 印だけ (語の頭の印 ▁ が入ることもある) の
+            # 表ができて, どの語も同じ番号になる
             marks = set(self.tokenizer.all_special_tokens)
-            if all(word in marks for word in self.tokenizer.get_vocab()):
+            if all(word in marks or not word.strip("▁")
+                   for word in self.tokenizer.get_vocab()):
                 raise ValueError("語の表がありません。")
             most = getattr(self.tokenizer, "model_max_length", None)
             if isinstance(most, int) and 0 < most < 10 ** 6:
@@ -434,7 +442,9 @@ class PublicModel:
         return array
 
 
-def fetch_files(name: str, revision: str) -> None:
+def fetch_files(
+    name: str, revision: str, named: Optional[str] = None
+) -> None:
     """
     公開のモデルの設定と重みのファイルを, 組み立てる前に手元にそろえる関数
 
@@ -449,6 +459,8 @@ def fetch_files(name: str, revision: str) -> None:
         Hugging Face の名前か, 保存した場所
     revision: str
         版の名前
+    named: Optional[str] = None
+        設定で名前を決めてある, 重みのファイル
 
     Returns
     ----------
@@ -462,12 +474,13 @@ def fetch_files(name: str, revision: str) -> None:
     if Path(name).expanduser().is_dir():
         return
     hub = import_module("huggingface_hub")
+    choices = WEIGHT_FILES if named is None else (named,)
     try:
         listed = hub.model_info(name, revision=revision, timeout=LIST_WAIT)
         files = [item.rfilename for item in listed.siblings]
         wanted = {file for file in files
                   if "/" not in file and file.endswith(SETTING_ENDS)}
-        weights = next((file for file in WEIGHT_FILES if file in files), "")
+        weights = next((file for file in choices if file in files), "")
         if weights.endswith(".index.json"):
             # 分けて保存した重みは, 一覧に書かれたファイルを全て
             index = Path(hub.hf_hub_download(name, weights, revision=revision))
@@ -481,7 +494,15 @@ def fetch_files(name: str, revision: str) -> None:
         config = hub.try_to_load_from_cache(
             name, "config.json", revision=revision
         )
-        if not isinstance(config, str) or not has_weights(Path(config).parent):
+        if not isinstance(config, str) or not has_weights(
+            Path(config).parent, choices
+        ):
+            # 申請制か, 使わない設定か, つながらないかが分かれば, その直し方
+            known = gated_error(error) or hub_read_error(error, name)
+            if known is not None:
+                raise ValueError(
+                    f"公開のモデル {name} を使えません ({inner(known)})。"
+                ) from error
             raise ValueError(
                 f"公開のモデル {name} の重みを、配布元から取れませんでした。イン"
                 "ターネットにつながっているかと、ディスクの空きを確かめて、もう一"
@@ -489,7 +510,7 @@ def fetch_files(name: str, revision: str) -> None:
             ) from error
 
 
-def has_weights(folder: Path) -> bool:
+def has_weights(folder: Path, choices: Sequence[str]) -> bool:
     """
     取ったファイルの置き場所に, モデルの重みがそろっているかを返す関数
 
@@ -497,20 +518,25 @@ def has_weights(folder: Path) -> bool:
     ----------
     folder: Path
         1 つの版のファイルの置き場所 (取り終えたファイルだけがある)
+    choices: Sequence[str]
+        重みのファイルの名前 (選ぶ順)
 
     Returns
     ----------
     ready: bool
         重みのファイルがそろっているか
     """
-    file = next((folder / name for name in WEIGHT_FILES
+    file = next((folder / name for name in choices
                  if (folder / name).exists()), None)
     if file is None:
-        # (決まった名前でない重みを, 設定で指すモデルもある)
-        ready = any(folder.glob("*.safetensors")) or any(folder.glob("*.bin"))
+        ready = False
     elif file.suffix == ".json":
-        # 分けて保存した重みは, 一覧に書かれたファイルが全てあるか
-        parts = set(json.loads(file.read_text())["weight_map"].values())
+        # 分けて保存した重みは, 一覧に書かれたファイルが全てあるか (一覧が壊れてい
+        # れば, そろっていない)
+        try:
+            parts = set(json.loads(file.read_text())["weight_map"].values())
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return False
         ready = all((folder / part).exists() for part in parts)
     else:
         ready = True

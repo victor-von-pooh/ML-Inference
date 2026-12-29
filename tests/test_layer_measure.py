@@ -6,7 +6,7 @@ import shutil
 import wave
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
@@ -154,7 +154,8 @@ def test_sounds_are_measured(tmp_path: Path) -> None:
     assert told[-1] == (80, 80) and (40, 80) in told
     assert [done for done, _ in told] == sorted(done for done, _ in told)
     assert result["model"] == {"kind": "audio", "name": str(model),
-                               "revision": "main", "commit": None}
+                               "revision": "main", "commit": None,
+                               "rate": RATE}
     assert result["data_version"] == evaluation_rows(sounds).version
     assert [item["id"] for item in result["items"]] == [
         f"{number:03d}.wav" for number in range(40)
@@ -452,6 +453,15 @@ def test_limit_does_not_depend_on_order(tmp_path: Path) -> None:
         f"{number:03d}.wav" for number in range(25)
     ]
 
+    # 選んだ件の答えだけが全て同じなら, 上限のせいかもしれないことも伝える
+    file = sounds / "metadata.csv"
+    frame = pd.read_csv(file)
+    frame["rare"] = np.where(frame["file_name"].isin(names), "no", "yes")
+    frame.to_csv(file, index=False)
+    with pytest.raises(ValueError, match="件数の上限を増やすか、違いのある列"):
+        measure_layers({"name": str(model)}, sounds, "rare", "accuracy",
+                       id_column="path", limit=25, untrained=False)
+
 
 @pytest.mark.parametrize("change, words", [
     ({"target": "none"}, "読み取る答えの列 none がありません"),
@@ -459,7 +469,8 @@ def test_limit_does_not_depend_on_order(tmp_path: Path) -> None:
     ({"metrics": ["accuracy", "mae"]}, "一緒に測れません"),
     ({"metrics": "precision"}, "陽性のクラス"),
     ({"target": "tone", "metrics": "mae"}, "数がありません"),
-    ({"target": "same"}, "どの件でも同じ"),
+    ({"target": "same"}, "答えのある件では、読み取る答えの列 same の値が、どの"
+                         "件でも同じです。違いのある列"),
     ({"target": "path"}, "全ての件で違います"),
     ({"group_column": "same"}, "まとまりの列 same で数えて 1 個しか無い"),
     ({"model": {}}, "公開のモデルの名前"),
@@ -1099,6 +1110,14 @@ def test_files_are_fetched(
     assert hub.asked[0] == ("someone/tiny", "v2")
     assert hub.asked[-1] == ("someone/tiny", "v2", wanted)
 
+    # 設定で名前を決めてある重みなら, それだけ
+    hub.files = [*files, "custom.safetensors"]
+    layers.fetch_files("someone/tiny", "v2", "custom.safetensors")
+    settings = [file for file in wanted if not file.endswith((".safetensors",
+                                                              ".bin"))]
+    assert hub.asked[-1] == ("someone/tiny", "v2",
+                             sorted([*settings, "custom.safetensors"]))
+
     # 保存した場所なら, 配布元に聞かない
     hub.asked.clear()
     layers.fetch_files(str(tmp_path), "main")
@@ -1114,13 +1133,16 @@ def test_files_are_fetched(
     ([], False),
     (["model.safetensors.index.json", "a.safetensors"], False),
 
-    # 決まった名前でない重み
-    (["other.safetensors"], True),
-    (["other.bin"], True)
+    # 決まった名前でも, 設定で決めてある名前でもない重みは, 読まれない
+    (["other.safetensors"], False),
+    (["other.bin"], False)
+])
+@pytest.mark.parametrize("revision, named", [
+    ("main", None), ("v2", None), ("main", "custom.safetensors")
 ])
 def test_failed_fetch_needs_kept_weights(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: list[str],
-    ready: bool
+    ready: bool, revision: str, named: Optional[str]
 ) -> None:
     """
     重みのファイルを取れないときは, 前に取った重みがあれば組み立てに進み, 無ければ
@@ -1137,6 +1159,11 @@ def test_failed_fetch_needs_kept_weights(
         手元にある重みのファイル
     ready: bool
         組み立てに進むか
+    revision: str
+        頼む版 (手元にあるのは, この版だけ)
+    named: Optional[str]
+        設定で名前を決めてある, 重みのファイル (決めてあれば, 決まった名前の重み
+        があっても使わない)
 
     Returns
     ----------
@@ -1155,8 +1182,16 @@ def test_failed_fetch_needs_kept_weights(
                 "x": "a.safetensors", "y": "b.safetensors"
             }}).encode() if file.endswith(".json") else weights
         )
+    if named is not None:
+        settings = json.loads((folder / "config.json").read_text())
+        settings["transformers_weights"] = named
+        (folder / "config.json").write_text(json.dumps(settings))
+        if ready:
+            (folder / named).write_bytes(weights)
+            for file in files:
+                (folder / file).unlink()
     (place / "refs").mkdir()
-    (place / "refs" / "main").write_text("abc")
+    (place / "refs" / revision).write_text("abc")
     asked: list = []
 
     def refused(name: str, **options: Any) -> None:
@@ -1167,7 +1202,7 @@ def test_failed_fetch_needs_kept_weights(
     told: list = []
 
     def make() -> PublicModel:
-        return PublicModel("someone/tiny", "audio",
+        return PublicModel("someone/tiny", "audio", revision,
                            ready=lambda: told.append(True))
 
     if ready:
@@ -1181,6 +1216,112 @@ def test_failed_fetch_needs_kept_weights(
     assert asked == ["someone/tiny"] and told == [True] * ready
 
 
+@pytest.mark.parametrize("kind, words", [
+    ("gated", "HF_TOKEN"), ("offline", "HF_HUB_OFFLINE"),
+    ("away", "接続"), ("broken", "ディスクの空き")
+])
+def test_failed_fetch_tells_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, words: str
+) -> None:
+    """
+    重みを取れない理由が分かれば, その直し方を伝え, 重みの一覧が壊れているときも,
+    取り直すように伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+    kind: str
+        取れない理由 (申請制, 使わない設定, つながらない, 一覧が壊れている)
+    words: str
+        エラーの文に入る言葉
+
+    Returns
+    ----------
+    None
+    """
+    hub = pytest.importorskip("huggingface_hub")
+    place = tmp_path / "models--someone--tiny"
+    folder = save_sound_model(place / "snapshots" / "abc")
+    (folder / "model.safetensors").unlink()
+    (folder / "model.safetensors.index.json").write_text("{}")
+    (place / "refs").mkdir()
+    (place / "refs" / "main").write_text("abc")
+    monkeypatch.setattr(hub.constants, "HF_HUB_CACHE", str(tmp_path))
+    monkeypatch.setattr(hub.constants, "HF_HUB_OFFLINE", kind == "offline")
+    monkeypatch.setenv("HF_HUB_OFFLINE", str(int(kind == "offline")))
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+
+    def refused(name: str, **_: Any) -> SimpleNamespace:
+        if kind == "gated":
+            raise type("GatedRepoError", (OSError,), {})("403")
+        if kind == "offline":
+            raise hub.errors.OfflineModeIsEnabled("offline mode is enabled")
+        if kind == "away":
+            raise type("ConnectError", (OSError,), {})("no route")
+        return SimpleNamespace(siblings=[
+            SimpleNamespace(rfilename="model.safetensors.index.json")
+        ])
+
+    monkeypatch.setattr(hub, "model_info", refused)
+    monkeypatch.setattr(hub, "hf_hub_download", lambda _, file, **__: str(
+        folder / file
+    ))
+    monkeypatch.setattr(layers, "import_module", lambda name: (
+        hub if name == "huggingface_hub" else transformers
+    ))
+    monkeypatch.setattr(PublicModel, "read_settings", lambda _: None)
+    with pytest.raises(ValueError, match=words) as told:
+        PublicModel("someone/tiny", "audio")
+    assert "someone/tiny" in str(told.value)
+    assert str(told.value).endswith("。") and "weight_map" not in str(
+        told.value
+    )
+
+
+def test_settings_are_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    設定で名前を決めてある重みと, 1 度に読める長さを覚え, 長さの上限が無いことを表
+    す大きな数は使わないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        関数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    folder = save_sound_model(tmp_path / "sound")
+    assert PublicModel(str(folder), "audio").named is None
+    settings = json.loads((folder / "config.json").read_text())
+    settings["transformers_weights"] = "custom.safetensors"
+    (folder / "config.json").write_text(json.dumps(settings))
+    asked: list = []
+    monkeypatch.setattr(layers, "fetch_files",
+                        lambda *given: asked.append(given))
+    assert PublicModel(str(folder), "audio").named == "custom.safetensors"
+    assert asked == [(str(folder), "main", "custom.safetensors")]
+
+    (tmp_path / "vocab.txt").write_text("\n".join(
+        ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]", "red"]
+    ), encoding="utf-8")
+    for given, kept in ((8, 8), (10 ** 30, None)):
+        words = tmp_path / f"words{kept}"
+        transformers.BertTokenizer(
+            str(tmp_path / "vocab.txt"), model_max_length=given
+        ).save_pretrained(words)
+        transformers.BertConfig(vocab_size=6).save_pretrained(words)
+        assert PublicModel(str(words), "text").most == kept
+
+
 @pytest.mark.parametrize("made, kind, words", [
     ("text", "audio", "音の特徴抽出の設定"),
     ("text", "image", "画像の前処理の設定"),
@@ -1188,6 +1329,7 @@ def test_failed_fetch_needs_kept_weights(
     ("sound", "image", "画像の前処理の設定"),
     ("bare", "audio", "音の特徴抽出の設定"),
     ("text", "text", "文を番号に直す手順の設定を読めない"),
+    ("pieces", "text", "文を番号に直す手順の設定を読めない"),
     ("none", "audio", "モデルの名前の形ではありません"),
     ("odd", "audio", "対応していない種類のモデル"),
     ("sound", "table", "画像、音声、文のデータだけ")
@@ -1207,8 +1349,8 @@ def test_unusable_models_are_refused_before_fetching(
     monkeypatch: pytest.MonkeyPatch
         関数の差し替え
     made: str
-        使うモデル (音, 前処理の設定の無い音, 知らない種類の音, 語の表の無い文, 無
-        い場所)
+        使うモデル (音, 前処理の設定の無い音, 知らない種類の音, 語の表の無い文 2
+        種類, 無い場所)
     kind: str
         データの種類
     words: str
@@ -1224,6 +1366,11 @@ def test_unusable_models_are_refused_before_fetching(
             hidden_size=16, num_hidden_layers=1, num_attention_heads=2,
             intermediate_size=16, vocab_size=8, max_position_embeddings=8
         )).save_pretrained(folder)
+    elif made == "pieces":
+        # (語の表が無くても, 語の頭の印が表に入る種類)
+        transformers.T5Config(
+            d_model=16, d_kv=8, d_ff=16, num_layers=1, num_heads=2
+        ).save_pretrained(folder)
     elif made != "none":
         save_sound_model(folder)
     if made == "bare":
@@ -1233,12 +1380,22 @@ def test_unusable_models_are_refused_before_fetching(
     fetched, told = [], []
     monkeypatch.setattr(layers, "fetch_files",
                         lambda *given: fetched.append(given))
+    places, build = [], PublicModel.build
+
+    def watched(self: PublicModel, **options: Any) -> Any:
+        places.append(torch.empty(1).device.type)
+        return build(self, **options)
+
+    monkeypatch.setattr(PublicModel, "build", watched)
     with pytest.raises(ValueError, match=words):
         PublicModel(str(folder), kind, ready=lambda: told.append(True))
     assert not fetched
 
-    # 理由を調べるために組み立てる前にも, 組み立て始めることを知らせる
+    # 理由を調べるために組み立てる前にも, 組み立て始めることを知らせる. 重みの場所
+    # は取らない
     assert told == ([] if kind == "table" else [True])
+    assert places == ([] if kind == "table" else ["meta"])
+    assert torch.empty(1).device.type == "cpu"
 
 
 def test_failed_batch_is_split(

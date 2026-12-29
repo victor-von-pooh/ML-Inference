@@ -14,7 +14,9 @@ from typing import Any, Callable, Optional, Sequence, Union
 import numpy as np
 import torch
 from ml_eda import Data
-from ml_modelcontrol import build_model, get_unit, model_layers
+from ml_modelcontrol import (
+    GraphModel, build_model, get_unit, model_layers
+)
 
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.formula_beside import kept_loader
@@ -197,9 +199,13 @@ def node_weights(model: Any) -> dict[str, list[torch.Tensor]]:
     weights: dict[str, list[torch.Tensor]] = {}
     for name, value in model.named_parameters():
         # 部品は nodes の中. 部分モデルではその中の nodes の中, 式のモデルでは
-        # models の中のモデルの nodes の中
-        path, places = name.split("."), []
-        while len(path) > 2 and path[0] in ("nodes", "models"):
+        # models の中のモデルの nodes の中. 自分で書いた部品が, 同じ名前の入れ物を
+        # 持つことがあるので, 名前だけでは決めない
+        part, path, places = model, name.split("."), []
+        while path[0] == "nodes" if isinstance(part, GraphModel) else (
+            part is model and path[0] == "models"
+        ):
+            part = getattr(part, path[0])[path[1]]
             places.append(path[1])
             path = path[2:]
         node = ".".join(places)

@@ -108,6 +108,7 @@ class HubModel:
         self.learned = np.zeros(len(self.rows.frame), dtype=bool)
         self.checked = False
         self.commit: Optional[str] = None
+        self.rate: Optional[int] = None
 
     def choose(
         self, known: np.ndarray, ids: Sequence[str], limit: int, *_: Any
@@ -159,7 +160,7 @@ class HubModel:
             lambda: settings[-1](0, len(places))
         )
         found = public_layers(public, self.data, places, *settings)
-        self.commit = public.commit
+        self.commit, self.rate = public.commit, public.rate
 
         return found
 
@@ -175,10 +176,12 @@ class HubModel:
         ----------
         told: dict
             データの種類 kind, name, revision, 読んだ重みの配布元での変更の番号
-            commit
+            commit, 音声のモデルが受け取る 1 秒あたりの点の数 rate (音声でなけれ
+            ば None)
         """
         told = {"kind": self.data.kind, "name": self.name,
-                "revision": self.revision, "commit": self.commit}
+                "revision": self.revision, "commit": self.commit,
+                "rate": self.rate}
 
         return told
 
@@ -271,7 +274,7 @@ def scored(
 def check_enough(
     truth: np.ndarray, groups: np.ndarray, classes: Optional[list[str]],
     target: str, group_column: Optional[str] = None,
-    subject: str = "答えのある件"
+    limit: Optional[int] = None
 ) -> None:
     """
     読み取り器を当てはめられるだけの件があるかを確かめる関数
@@ -289,8 +292,9 @@ def check_enough(
     group_column: Optional[str] = None
         まとまりの列. 使う人が選ばずに決まることがあるので, 数が足りないときの文に
         名前を出す (同じ中身の件もまとめた後では, 省く)
-    subject: str = "答えのある件"
-        確かめる件の呼び方 (数が足りないときの文に出す)
+    limit: Optional[int] = None
+        件を選んだときの件数の上限 (選ぶ前の全ての件なら省く). 足りないのが上限の
+        せいかもしれないことを文に出す
 
     Returns
     ----------
@@ -302,6 +306,9 @@ def check_enough(
         まとまりの数が組の数の 2 倍より少ない場合, 答えが 1 種類だけの場合, ど
         のクラスにも 2 件以上無い場合
     """
+    subject = "答えのある件" if limit is None else (
+        f"件数の上限 ({limit}) までに選んだ件"
+    )
     count = len(np.unique(groups))
     if count < 2 * FOLDS:
         what = "まとまり" if group_column is None else (
@@ -314,8 +321,9 @@ def check_enough(
     kinds, sizes = np.unique(truth, return_counts=True)
     if len(kinds) < 2:
         raise ValueError(
-            f"読み取る答えの列 {target} の値が、どの件でも同じです。違いのある"
-            "列を選んでください。"
+            f"{subject}では、読み取る答えの列 {target} の値が、どの件でも同じ"
+            "です。" + ("" if limit is None else "件数の上限を増やすか、")
+            + "違いのある列を選んでください。"
         )
     if classes is not None and sizes.max() < 2:
         raise ValueError(
@@ -480,10 +488,7 @@ def measure_layers(
     places = side.choose(known, ids, limit, batch_size, device,
                          lambda share: tell(first * share / 2))
     check_enough(
-        truth[places], groups[places], classes, target, group_column,
-        "答えのある件" if len(places) == known.sum() else (
-            f"件数の上限 ({limit}) までに選んだ件"
-        )
+        truth[places], groups[places], classes, target, group_column, limit
     )
     found = side.gather(
         places, untrained, seed, batch_size, device,

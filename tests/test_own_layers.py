@@ -11,7 +11,7 @@ import pytest
 import torch
 from conftest import save_weights
 from ml_eda import Data, export_dataset, load_data
-from ml_modelcontrol import ModelLayers, build_model, model_layers
+from ml_modelcontrol import GraphModel, ModelLayers, build_model, model_layers
 from test_formulas import (
     PICTURE, formula_spec, picture_dataset, save_formula, write_pictures
 )
@@ -1013,6 +1013,16 @@ def test_fixed_parts_are_named_like_layers() -> None:
     formula.models = torch.nn.ModuleDict({"m": model})
     assert set(node_weights(formula)) == {f"m.{name}" for name in names}
 
+    # 自分で書いた部品が, 同じ名前の入れ物を持っていても, 1 つの部品
+    for inside in ("models", "nodes"):
+        own = torch.nn.Module()
+        setattr(own, inside, torch.nn.ModuleList(
+            [torch.nn.Linear(4, 4), torch.nn.Linear(4, 4)]
+        ))
+        model.nodes["head"] = own
+        assert set(node_weights(model)) == names
+        assert len(node_weights(model)["head"]) == 2
+
 
 def test_random_side_of_own_parts(tmp_path: Path) -> None:
     """
@@ -1034,9 +1044,11 @@ def test_random_side_of_own_parts(tmp_path: Path) -> None:
         def transform_input(self, value: torch.Tensor) -> torch.Tensor:
             return value
 
-    class Own(torch.nn.Module):
+    class Own(GraphModel):
         def __init__(self, seed: int, size: int):
-            super().__init__()
+            # (定義は渡さず, 部品だけを並べる)
+            torch.nn.Module.__init__(self)
+            self.eval_nodes = []
             torch.manual_seed(seed)
             self.nodes = torch.nn.ModuleDict({
                 "even": normed(torch.nn.Linear(4, 4)),
