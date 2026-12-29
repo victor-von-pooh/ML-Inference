@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 # 読まない)
 if TYPE_CHECKING:
     from ml_inference.actions import actions_of
+    from ml_inference.add_items import add_evaluation_items
     from ml_inference.anomaly import make_anomaly_bundle
     from ml_inference.arrays import (
         ARRAY_METRICS, array_errors, error_means, relative_l2_note
@@ -97,6 +98,7 @@ if TYPE_CHECKING:
 # 読まずに使えるように)
 SOURCES = {
     "actions_of": "ml_inference.actions",
+    "add_evaluation_items": "ml_inference.add_items",
     "make_anomaly_bundle": "ml_inference.anomaly",
     "ARRAY_METRICS": "ml_inference.arrays",
     "array_errors": "ml_inference.arrays",
@@ -260,6 +262,7 @@ __all__ = [
     "UNDECIDED",
     "UnregisteredUnitError",
     "actions_of",
+    "add_evaluation_items",
     "add_language_bundle",
     "apply_guards",
     "array_errors",
