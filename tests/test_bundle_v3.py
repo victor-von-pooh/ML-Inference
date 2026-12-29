@@ -261,8 +261,8 @@ def test_newer_bundle_stops(tmp_path: Path, table_dataset: Path) -> None:
     ----------
     None
     """
-    # バージョンごとの要る項目 (バージョン 28 は読めない. バージョン 27 は測った
-    # データを渡す式だけ. バージョン 26 は式でつないだモデルだけ. バージョン 25 は
+    # バージョンごとの要る項目 (バージョン 29 は読めない. バージョン 28 は言語モデ
+    # ルだけ. バージョン 27 は測ったデータを渡す式だけ. バージョン 26 は式でつないだモデルだけ. バージョン 25 は
     # 複素数の配列のデータセットだけ.
     # バージョン 24 は材料を 2 つ以上持つデータセットだけ. バージョン 23 は数値の配列の
     # 出力の形だけ, バージョン 22 は音声の出力の形だけ, バージョン 21 は時間の区間の出力の
@@ -273,8 +273,11 @@ def test_newer_bundle_stops(tmp_path: Path, table_dataset: Path) -> None:
     # は表の出力だけ. バージョン 6 は ready. バージョン 5 は dataset 無し. バージョン 4 は items)
     path = table_bundle(tmp_path, table_dataset)
     original = read_info(path)
+    rewrite(path, {**original, "format_version": 29})
+    with pytest.raises(ValueError, match="format_version 29 .*読めません"):
+        load_bundle(path)
     rewrite(path, {**original, "format_version": 28})
-    with pytest.raises(ValueError, match="format_version 28 .*読めません"):
+    with pytest.raises(ValueError, match="language とバージョン 28"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 26})
     with pytest.raises(ValueError, match="式の推論パッケージの output.form"):

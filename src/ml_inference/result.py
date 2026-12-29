@@ -35,6 +35,7 @@ from ml_inference.predict import (
 )
 from ml_inference.demand import conclude_demand
 from ml_inference.grouping import conclude_groups
+from ml_inference.language import language_sentences
 from ml_inference.price import conclude_price
 from ml_inference.ranking import conclude_ranking, request_users
 from ml_inference.search import conclude_search
@@ -346,6 +347,9 @@ def infer(
                 # 測ったデータは単位や並びの違いが起きやすいので, 先頭で伝える
                 result["sentences"][:0] = told + prediction.attrs[TAKES]
             result[OUTSIDE_TOLD] = told
+        elif bundle.from_language:
+            # 良い返事は 1 つとは限らないので, 正解の文とは比べない
+            result["sentences"].extend(language_sentences(bundle, prediction))
         elif bundle.form in TRUTH_METRICS and bundle.dataset is not None:
             metric = truth_metric(bundle, prediction, source, options)
             items = metric.pop(ITEMS_KEY, None)

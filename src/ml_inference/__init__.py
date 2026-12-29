@@ -42,6 +42,7 @@ if TYPE_CHECKING:
         group_far, group_representatives, group_summary, make_group_bundle
     )
     from ml_inference.items import POINT_KINDS, backproject, describe_items
+    from ml_inference.language import make_language_bundle
     from ml_inference.measure import (
         measure_answers, measure_bundle, recent_period
     )
@@ -144,6 +145,7 @@ SOURCES = {
     "POINT_KINDS": "ml_inference.items",
     "backproject": "ml_inference.items",
     "describe_items": "ml_inference.items",
+    "make_language_bundle": "ml_inference.language",
     "measure_answers": "ml_inference.measure",
     "measure_bundle": "ml_inference.measure",
     "recent_period": "ml_inference.measure",
@@ -291,6 +293,7 @@ __all__ = [
     "make_formula_bundles",
     "make_generator",
     "make_group_bundle",
+    "make_language_bundle",
     "make_price_bundle",
     "make_rank_bundle",
     "make_ready_bundle",

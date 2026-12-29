@@ -57,6 +57,7 @@ from ml_inference.dropped import (
     MISSING_PREFIX, dropped_reason, history_reasons
 )
 from ml_inference.grouping import group_of_bundle, predict_group
+from ml_inference.language import CUT, language_of_bundle, write_rows
 from ml_inference.price import predict_price, price_of_bundle
 from ml_inference.ranking import predict_rank, rank_of_bundle
 from ml_inference.ready import folder_options, read_images, weights_file
@@ -3025,7 +3026,8 @@ def predict(
         で, 前処理をかけずに推論する. 分割を渡せるのは表と時系列の推論
         パッケージだけで, 作ったときと同じ前処理のデータセットに限る.
         測ったデータから計算する式は, 1 行が 1 件の表か, 1 件目の軸が
-        件数の .npy か, 名前ごとの配列の .npz)
+        件数の .npy か, 名前ごとの配列の .npz. 言語モデルは, 文か発言の並
+        びの列を持つファイルか表)
     options: Optional[dict] = None
         読み込みの設定 (学習のときの設定に上書きする. 測ったデータの表の
         列の名前が違うときは {"takes": {"波": ["a", "b"]}} で選ぶ)
@@ -3063,7 +3065,8 @@ def predict(
         label, score (区間の無い件と予測しなかった件も, 区間の列が空の
         1 行で残る). 音声の推論パッケージは元の列と status, reason, output
         (1 件ごとの波形), seconds. 数値の配列の output は元の単位と元の軸の
-        並び)
+        並び. 言語モデルの prediction は書いた文で, 長さの上限で書き終えた
+        かの cut も並べる)
 
     Raises
     ----------
@@ -3140,6 +3143,9 @@ def predict(
         return result
     if bundle.from_takes:
         result = predict_takes(bundle, source, options, batch_size, device)
+        return result
+    if bundle.from_language:
+        result = predict_language(bundle, source, options, device)
         return result
     if bundle.from_noise:
         if options:
@@ -3293,7 +3299,7 @@ def attach_columns(
     )
     result["status"] = np.where(keep, OK, SKIPPED)
     result["reason"] = reasons
-    texts = ("output", "tokens", "segments") + (
+    texts = ("output", "tokens", "segments", CUT) + (
         ("prediction",) if bundle.form in ("class", "text") else ()
     )
     types = table_types(bundle)
@@ -3537,6 +3543,60 @@ def compare_files(
     told = {OUTSIDE_TOLD: beyond, TAKES: within + mixed}
 
     return outside, told
+
+
+def predict_language(
+    bundle: Bundle, source: Any, options: Optional[dict], device: str
+) -> pd.DataFrame:
+    """
+    言語モデルの推論パッケージで, 行ごとに続きの文を書かせる関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        言語モデルの推論パッケージ
+    source: Any
+        文か発言の並びの列を持つファイルの場所か表
+    options: Optional[dict]
+        読み込みの設定 (text_column で, 使う列を選ぶ)
+    device: str
+        使うデバイス
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        元の列と, status, reason, prediction (書いた文), cut (長さの上限で書き
+        終えたか)
+
+    Raises
+    ----------
+    ValueError
+        読めない場合と, 文の列が無い場合
+    """
+    if isinstance(source, dict):
+        raise ValueError(
+            "言語モデルの推論パッケージには、文の列を持つファイルか表を渡してくだ"
+            "さい。"
+        )
+    try:
+        data = read_source(bundle, source, options)
+    except ValueError as error:
+        raise ValueError(
+            f"{error}文の列の名前が学習のとき ("
+            f"{bundle.info['language']['column']}) と違うときは、読み込みの設定"
+            "の「文の列」に、使う列の名前を書いてください。"
+        ) from error
+    column = data.roles["text"]
+
+    # ファイルの読み込みが足す, 文字と単語の数の列は結果に要らない
+    made = [] if isinstance(source, pd.DataFrame) else [
+        data.roles.get(key, key) for key in ("length", "words")
+    ]
+    frame = data.frame.drop(columns=made)
+    columns, keep, reasons = write_rows(bundle, data.frame[column], device)
+    result = attach_columns(bundle, frame, columns, keep, reasons)
+
+    return result
 
 
 def predict_ready(
@@ -3818,7 +3878,9 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         するデータに要る材料 (materials. 名前, 種類, 列) も入る. 実演を
         まねて行動を出す推論パッケージだけ, 行動の名前と 1 度に出す歩数
         (actions. names と steps) も入る. 式でつないだモデルの推論パッケージ
-        だけ, 式の説明 (formula. formula_of_bundle の形) も入る.
+        だけ, 式の説明 (formula. formula_of_bundle の形) も入る. 言語モデル
+        の推論パッケージだけ, 文の渡し方と書かせ方 (language.
+        language_of_bundle の形) も入る.
         種類ごとの欄 (items, ready, rank, group, anomaly,
         uplift, price, demand, search) は, その種類の推論パッケージで
         なければ None. ready には, 重みのファイルを置く場所
@@ -3912,6 +3974,10 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
     # 式でつないだモデルの, 求める値と計算の仕方
     if bundle.from_formula:
         description["formula"] = formula_of_bundle(bundle)
+
+    # 言語モデルの, 文の渡し方と書かせ方
+    if bundle.from_language:
+        description["language"] = language_of_bundle(bundle)
 
     # 1 度に出す行動 (歩ごとの行動に戻すのは actions_of)
     plan = action_plan(bundle)

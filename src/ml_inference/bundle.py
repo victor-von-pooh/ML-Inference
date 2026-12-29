@@ -84,8 +84,9 @@ from ml_inference.weights import (
 # 形や入力の行の選び方によらずバージョン 24 で書く. 入力か正解の配列が複素数の
 # データセットの推論パッケージは, 材料の数にもよらずバージョン 25 で書く.
 # 式でつないだモデルの推論パッケージは, データセットによらずバージョン 26 で書く.
-# 途中の名前に測った値を渡す式の推論パッケージだけは, バージョン 27 で書く)
-BUNDLE_FORMAT_VERSION = 27
+# 途中の名前に測った値を渡す式の推論パッケージだけは, バージョン 27 で書く.
+# 渡した文の続きを書く言語モデルの推論パッケージは, バージョン 28 で書く)
+BUNDLE_FORMAT_VERSION = 28
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -128,6 +129,11 @@ FORMULA_BUNDLE_VERSION = 26
 # に, 読めないバージョンとして止まるように番号を分ける. 残りの決まりはバージョン
 # 26 と同じ
 TAKES_BUNDLE_VERSION = 27
+
+# 渡した文の続きを書く, 言語モデルの推論パッケージのバージョン. LoRA で足した重
+# みを知らない古い読む側が, 学習する前のモデルの文を返さずに, 読めないバージョン
+# として止まるように番号を分ける
+LANGUAGE_BUNDLE_VERSION = 28
 
 # 式でつないだモデルの推論パッケージのバージョン
 FORMULA_VERSIONS = (FORMULA_BUNDLE_VERSION, TAKES_BUNDLE_VERSION)
@@ -175,7 +181,7 @@ DATASETLESS_VERSIONS = (
     ANOMALY_BUNDLE_VERSION, UPLIFT_BUNDLE_VERSION, PRICE_BUNDLE_VERSION,
     DEMAND_BUNDLE_VERSION, SEARCH_BUNDLE_VERSION, FAR_GROUP_BUNDLE_VERSION,
     READY_FAR_GROUP_BUNDLE_VERSION, SINGLE_UPLIFT_BUNDLE_VERSION,
-    *FORMULA_VERSIONS
+    *FORMULA_VERSIONS, LANGUAGE_BUNDLE_VERSION
 )
 
 # 出力の形 ranking の推論パッケージのバージョン (ランキングの推論パッケージと検索の推論パッケージ)
@@ -203,7 +209,7 @@ TOP_KEYS = (
     "procedure", "model", "inputs", "dataset", "run", "conclusion",
     "decision", "check", "uncertainty", "notes", "items", "ready",
     "calibrate", "rank", "group", "anomaly", "uplift", "price", "demand",
-    "search"
+    "search", "language"
 )
 
 # 出力の扱い方
@@ -587,17 +593,36 @@ class Bundle:
 
         # dataset が null で, 既製のモデルの推論パッケージでもランキングの推論パッケージでも群分け
         # の推論パッケージでも異常の度合いの推論パッケージでも効果の推論パッケージでも値段の推論パッケージでも需要の
-        # 推論パッケージでも座標の式や測ったデータを渡す式の推論パッケージでもない
-        # 推論パッケージ
+        # 推論パッケージでも座標の式や測ったデータを渡す式の推論パッケージでも言語
+        # モデルの推論パッケージでもない推論パッケージ
         # (バージョン 5 と, 表の出力のバージョン 7)
         noise = self.info.get("dataset") is None and not (
             self.from_ready or self.from_rank or self.from_group
             or self.from_anomaly or self.from_uplift or self.from_price
             or self.from_demand or self.from_search or self.from_points
-            or self.from_takes
+            or self.from_takes or self.from_language
         )
 
         return noise
+
+    @property
+    def from_language(self) -> bool:
+        """
+        渡した文の続きを書く, 言語モデルの推論パッケージかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        language: bool
+            language (文の渡し方と書かせ方) を持つ推論パッケージ (バージョン
+            28) なら True
+        """
+        language = self.info.get("language") is not None
+
+        return language
 
     @property
     def from_ready(self) -> bool:
@@ -1227,6 +1252,10 @@ class Bundle:
             built = model.state_dict()
             state = {key: value for key, value in state.items()
                      if key in built}
+        if self.from_language:
+            from ml_inference.language import finish_model, fit_vocabulary
+
+            fit_vocabulary(model, state)
         if sourced:
             self.cache["pretrained_warnings"] = list(
                 self.cache.get("source_warnings") or []
@@ -1237,6 +1266,8 @@ class Bundle:
             # 半分の精度で配られたモデルは, 組み立てた直後の型が学習のときと違う
             # ことがある. 値が丸められないように, 型ごと置き換える
             model.load_state_dict(state, assign=whole)
+        if self.from_language:
+            finish_model(self, model)
         model.eval()
         if self.from_ready and self.form != "class":
             # 既製のモデルの埋め込みは分類の最後の層の入力
@@ -1659,6 +1690,16 @@ def check_info(info: Any) -> list[str]:
         from ml_inference.search import check_search_info
 
         errors.extend(check_search_info(info))
+    if (info.get("language") is None) == (version == LANGUAGE_BUNDLE_VERSION):
+        errors.append(
+            f"language とバージョン {LANGUAGE_BUNDLE_VERSION} は、必ず一緒に書いて"
+            "ください。"
+        )
+    if info.get("language") is not None:
+        # 言語モデルの推論パッケージの決まりは言語モデルのモジュールの役割
+        from ml_inference.language import check_language
+
+        errors.extend(check_language(info["language"]))
 
     return errors
 
@@ -2382,6 +2423,12 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
         # 雑音だけの推論パッケージと既製のモデルの推論パッケージは説明とレシピが空の
         # データセット
         dataset = Dataset(path=root, info={}, frames={}, recipe={})
+        if info.get("language") is not None:
+            # 渡す文は, 文のデータセットの推論パッケージと同じように読む
+            named = {"text_column": info["language"]["column"]}
+            dataset.info.update(kind="text", **named, source={
+                "loader": None, "options": dict(named)
+            })
     else:
         data_dir = inside(root, str(info["dataset"]))
         dataset = read_dataset(data_dir, frames=False)
