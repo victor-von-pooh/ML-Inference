@@ -8,7 +8,6 @@
 層の数だけでは, 情報を持っているのが学習したからか, 元の音や画像に近いからか
 が分からないので, 同じ形で重みが乱数のモデルと, 中身を見ない答えも一緒に測る
 """
-import hashlib
 import re
 from pathlib import Path
 from typing import Any, Callable, Optional, Sequence, Union
@@ -26,7 +25,7 @@ from ml_inference.measure import (
     CLASS_METRICS, VALUE_METRICS, checked_metrics, class_pairs, item_keys,
     number_values, positive_name, value_pairs
 )
-from ml_inference.own_layers import OwnModel
+from ml_inference.own_layers import OwnModel, item_order
 from ml_inference.predict import chosen_loader
 from ml_inference.probes import (
     FOLDS, blind_guesses, fold_numbers, joined_groups, read_out
@@ -93,6 +92,9 @@ def read_items(
 
 
 class HubModel:
+    # 測る手間の前の半分のうち, どの件を測るかを決める手間の割合
+    choosing = 0.0
+
     def __init__(
         self, model: dict, source: Union[str, Path, Data], options: dict
     ):
@@ -106,6 +108,32 @@ class HubModel:
         self.learned = np.zeros(len(self.rows.frame), dtype=bool)
         self.checked = False
         self.commit: Optional[str] = None
+
+    def choose(
+        self, known: np.ndarray, ids: Sequence[str], limit: int, *_: Any
+    ) -> np.ndarray:
+        """
+        測る件を, 上限を超えたら偏らないように間引いて選ぶ関数
+
+        Parameters
+        ----------
+        known: np.ndarray
+            件ごとの, 答えがあるか
+        ids: Sequence[str]
+            件ごとの識別子
+        limit: int
+            件数の上限
+        *_: Any
+            OwnModel.choose の残りの引数 (使わない)
+
+        Returns
+        ----------
+        places: np.ndarray
+            測る件の位置 (小さい順)
+        """
+        places = np.sort(item_order(np.flatnonzero(known), ids)[:limit])
+
+        return places
 
     def gather(
         self, places: Sequence[int], *settings: Any
@@ -193,36 +221,6 @@ def read_truth(
     )
 
     return truth
-
-
-def chosen_places(
-    known: np.ndarray, ids: Sequence[str], limit: int
-) -> np.ndarray:
-    """
-    測る件の位置を, 上限を超えたら偏らないように間引いて返す関数
-
-    Parameters
-    ----------
-    known: np.ndarray
-        件ごとの, 答えがあるか
-    ids: Sequence[str]
-        件ごとの識別子
-    limit: int
-        件数の上限
-
-    Returns
-    ----------
-    places: np.ndarray
-        測る件の位置 (小さい順). 識別子だけで決まり, どのモデルでも同じ件になる
-    """
-    places = np.flatnonzero(known)
-    if len(places) > limit:
-        order = sorted(places.tolist(), key=lambda place: hashlib.sha256(
-            f"layers {ids[place]}".encode()
-        ).digest())
-        places = np.sort(np.array(order[:limit], dtype=np.int64))
-
-    return places
 
 
 def scored(
@@ -342,7 +340,8 @@ def measure_layers(
         (metadata.csv) の列に書く
     target: str
         読み取る答えの列 (音の高さ, 話している人など). 推論パッケージの目的変数
-        でなくてよい. クラスのフォルダに分けたデータでは label
+        でなくてよい. クラスのフォルダに分けたデータでは label. 先の時刻の値を当
+        てる推論パッケージでも, 予測する先の時刻でなく, その行の値を読み取る
     metrics: Union[str, Sequence[str]]
         指標の名前の並び. 答えが種類なら accuracy, loss, precision, recall, 数
         なら mae, rmse
@@ -363,14 +362,15 @@ def measure_layers(
     seed: int = 0
         乱数の重みの種
     limit: int = LIMIT
-        測る件数の上限. 超えたら, 識別子で決まる順で間引く
+        測る件数の上限. 超えたら, 識別子で決まる順で間引く. 推論パッケージでは,
+        学習に使っていない件を先に選ぶ
     batch_size: int = 32
         1 回に渡す件数の上限
     device: str = "cpu"
         使うデバイス
     progress: Optional[Callable[[int, int], None]] = None
-        終わった手間の数と全ての手間の数を受け取る関数. 前の半分は特徴の計算 (終
-        わった件数), 後の半分は読み取り器の当てはめ (終わった層の割合)
+        終わった手間の数と全ての手間の数を受け取る関数. 前の半分は特徴の計算 (推論
+        パッケージでは, 測る件を選ぶ分も), 後の半分は読み取り器の当てはめ
 
     Returns
     ----------
@@ -395,7 +395,8 @@ def measure_layers(
         - unit, data_version: measure_bundle と同じ
         - model: 測ったモデル. 公開のモデルなら name と revision と, 読んだ重みの
           配布元での変更の番号 commit (保存した場所から読んだら None), 推論パッ
-          ケージなら bundle (場所)
+          ケージなら bundle (場所) と fixed (組み立てるたびに同じ重みを読むので,
+          untrained でも乱数の重みにならない部品の名前)
         - classes: 答えの種類の名前 (数なら None)
 
     Raises
@@ -437,31 +438,37 @@ def measure_layers(
     if "name" in model:
         side = HubModel(model, source, dict(options or {}))
     else:
-        side = OwnModel(model["bundle"], source, options, device)
+        side = OwnModel(model["bundle"], source, options)
     rows = side.rows
     keys = item_keys(rows, id_column, group_column, time_column)
     truth, classes, chosen = read_truth(rows, target, names, positive)
     known = ~np.isnan(truth) if classes is None else truth >= 0
     ids = [key["id"] for key in keys]
-    places = chosen_places(known, ids, limit)
     owners = [None if group_column is None else key["groups"][group_column]
               for key in keys]
-    check_enough(truth[places], joined_groups(
-        ids, owners
-    )[places], classes, target)
+    groups = joined_groups(ids, owners)
+    check_enough(truth[known], groups[known], classes, target)
 
-    # 層ごとの特徴
-    count = len(places)
+    # 終わった手間の割合を, 件数の 2 倍の中の数にして知らせる
+    count = min(int(known.sum()), limit)
 
-    def tell(done: int) -> None:
+    def tell(share: float) -> None:
         if progress is not None:
-            progress(done, 2 * count)
+            progress(int(2 * count * share), 2 * count)
 
-    found = side.gather(places, untrained, seed, batch_size, device,
-                        lambda done, _: tell(done))
+    # 測る件と, 層ごとの特徴. どちらのモデルも, 読み終えてから初めの 0 を知らせる
+    # (公開のモデルを読むのには何分もかかり, その間は計算していない)
+    first = side.choosing
+    places = side.choose(known, ids, limit, batch_size, device,
+                         lambda share: tell(first * share / 2))
+    check_enough(truth[places], groups[places], classes, target)
+    found = side.gather(
+        places, untrained, seed, batch_size, device,
+        lambda done, _: tell((first + (1 - first) * (done / count)) / 2)
+    )
     result = probed(found, places, keys, owners, truth, classes, names,
                     chosen, target, side.learned,
-                    lambda share: tell(count + int(count * share)))
+                    lambda share: tell((1 + share) / 2))
     result["left_out"]["unlabeled"] = int((~known).sum())
     result.update({
         "learned_checked": side.checked,

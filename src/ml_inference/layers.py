@@ -500,7 +500,8 @@ def public_layers(
     device: str = "cpu"
         使うデバイス
     progress: Optional[Callable[[int, int], None]] = None
-        終わった件数と全ての件数を受け取る関数
+        終わった件数と全ての件数を受け取る関数. モデルを読み終えたときにも 0 件と
+        知らせる
 
     Returns
     ----------
@@ -523,6 +524,7 @@ def public_layers(
     if untrained:
         models.append(model.build(False, seed))
     side = LayerSide(len(places), models, compute, device, progress)
+    side.tell(0)
     waiting: dict[tuple, list[tuple[int, np.ndarray]]] = {}
 
     def run(rows: list[tuple[int, np.ndarray]]) -> None:

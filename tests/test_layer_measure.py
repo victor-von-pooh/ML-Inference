@@ -906,6 +906,40 @@ def test_untrained_model_is_random(
     assert sorted(found.reasons) == ["", NOT_FINITE]
 
 
+def test_progress_starts_after_reading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    公開のモデルを読み終えてから, 件の計算を始める前に, 初めの進みを知らせることを
+    確かめる関数 (読む間は計算していないので, ほかの推論を先に通せる)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        関数の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    model = str(save_sound_model(tmp_path / "model"))
+    events: list = []
+    build, prepare = PublicModel.build, PublicModel.prepare
+    monkeypatch.setattr(PublicModel, "build", lambda *given: (
+        events.append("build") or build(*given)
+    ))
+    monkeypatch.setattr(PublicModel, "prepare", lambda *given: (
+        events.append("prepare") or prepare(*given)
+    ))
+    measure_layers(
+        {"name": model}, write_sounds(tmp_path / "sounds", 12), "tone",
+        "accuracy", progress=lambda *given: events.append(given)
+    )
+    assert events[:4] == ["build", "build", (0, 24), "prepare"]
+
+
 def test_failed_batch_is_split(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
