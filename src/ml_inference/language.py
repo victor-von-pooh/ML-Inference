@@ -657,8 +657,10 @@ def number_text(
     if talk is None and (value is None or not str(value).strip()):
         return [], EMPTY_TEXT
     if language["chat"]:
+        # 発言の前後の空白は, 学習のときと同じく除く. 文のすぐ後の続きを書くとき
+        # は, 空白にも意味があるので残す
         text = spoken_text(tokenizer, talk or asked_once(
-            str(value), language["system"]
+            str(value).strip(), language["system"]
         ))
         if text is None:
             return [], TALK_REFUSED

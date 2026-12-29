@@ -625,6 +625,36 @@ def test_room(tmp_path: Path, words: dict) -> None:
     assert "モデルが受け取れる長さ" in result["reason"][1]
 
 
+@pytest.mark.parametrize("chat", [True, False])
+def test_spaces_around_ask(chat: bool) -> None:
+    """
+    対話の書き方で渡すときだけ, 文の前後の空白を除くことを確かめる関数
+
+    Parameters
+    ----------
+    chat: bool
+        対話の書き方で渡すか
+
+    Returns
+    ----------
+    None
+    """
+    class Letters:
+        # 1 文字を 1 つの番号にする tokenizer
+        eos_token_id = -1
+
+        def apply_chat_template(self, talk: list, **options: Any) -> str:
+            return "".join(item["content"] for item in talk)
+
+        def __call__(self, text: str, **options: Any) -> dict:
+            return {"input_ids": [ord(letter) for letter in text]}
+
+    language = {"chat": chat, "system": None, "max_tokens": 20}
+    ids, reason = number_text(Letters(), language, " a  b\n")
+    assert "".join(map(chr, ids)) == ("a  b" if chat else " a  b\n")
+    assert reason == ""
+
+
 def test_difference_noted(tmp_path: Path, words: dict) -> None:
     """
     学習の後と違う文になっても, 注意を残して作ることを確かめる関数
