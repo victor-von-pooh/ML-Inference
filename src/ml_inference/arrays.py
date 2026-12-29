@@ -97,6 +97,67 @@ def is_complex(side: Optional[dict]) -> bool:
     return found
 
 
+def taken_shape(side: dict) -> tuple:
+    """
+    入力か正解の 1 件を, 元のファイルから受け取る形を返す関数
+
+    Parameters
+    ----------
+    side: dict
+        dataset.yaml の arrays の input か target. 前処理で格子を粗くした配列は,
+        coarsened に粗くする前の形 (shape) を持つ
+
+    Returns
+    ----------
+    shape: tuple
+        (チャンネル, 空間...) の形. 格子を粗くした配列では, 粗くする前の形
+    """
+    shape = tuple(
+        int(size) for size in (side.get("coarsened") or side)["shape"]
+    )
+
+    return shape
+
+
+def coarse_sentence(info: dict, output: dict) -> Optional[str]:
+    """
+    学習で格子を粗くしたので, 答えも粗い格子で出ることを述べる文を返す関数
+
+    Parameters
+    ----------
+    info: dict
+        dataset.yaml の中身
+    output: dict
+        数値の配列の出力の欄 (target_shape)
+
+    Returns
+    ----------
+    sentence: Optional[str]
+        文 (答えと同じ形の配列が, 粗くしたものでなければ None)
+    """
+    # 式の答えは, 正解でなく入力と同じ形のこともある
+    arrays = info.get("arrays")
+    arrays = arrays if isinstance(arrays, dict) else {}
+    side = next((
+        side for side in (arrays.get("target"), arrays.get("input"))
+        if side and tuple(side["shape"]) == tuple(output["target_shape"])
+    ), {})
+    coarsened = side.get("coarsened")
+    if coarsened is None:
+        return None
+    cells = [int(cell) for cell in coarsened["cells"]]
+    told = f"どの軸も {cells[0]} 点" if len(set(cells)) == 1 else (
+        f"軸ごとに {'、'.join(map(str, cells))} 点"
+    )
+    sentence = (
+        f"学習で格子を粗くしたので、答えは {tuple(side['shape'][1:])} の格子で"
+        f"出ます。元の {tuple(coarsened['shape'][1:])} の格子の、{told}ずつが"
+        "答えの 1 点です。"
+    )
+
+    return sentence
+
+
 def complex_sides(info: dict) -> tuple[bool, bool]:
     """
     データセットの説明から, 入力と正解の配列が複素数かを返す関数

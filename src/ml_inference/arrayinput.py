@@ -13,7 +13,7 @@ from typing import Any, Optional
 import numpy as np
 from ml_eda import Data, detect, load_data
 
-from ml_inference.arrays import channel_first, raw_axes
+from ml_inference.arrays import channel_first, raw_axes, taken_shape
 from ml_inference.sentences import inner
 
 # ML-EDA の読み込みの名前 (1 つのファイルに全ての件, 1 件 1 ファイル)
@@ -38,7 +38,7 @@ CHOOSE_INPUT = "「入力の配列」で、ある配列 ("
 
 def raw_shape(side: dict) -> tuple:
     """
-    配列の説明から, 1 件の元の軸の並びの形を返す関数
+    配列の説明から, 1 件を元のファイルから受け取る形を返す関数
 
     Parameters
     ----------
@@ -49,10 +49,10 @@ def raw_shape(side: dict) -> tuple:
     Returns
     ----------
     shape: tuple
-        元の軸の並びの形
+        元の軸の並びの形 (前処理で格子を粗くした配列では, 粗くする前の形)
     """
     # チャンネルの長さを元の位置に
-    channels, *space = [int(size) for size in side["shape"]]
+    channels, *space = taken_shape(side)
     axis = side["channel_axis"]
     shape = tuple(space) if axis is None else (
         (channels, *space) if axis == 0 else (*space, channels)
@@ -207,7 +207,7 @@ def same_axes(data: Data, side: dict) -> Data:
         )),
         source={**data.source, "arrays": {
             **data.source["arrays"],
-            "input": {**found, "shape": side["shape"],
+            "input": {**found, "shape": list(taken_shape(side)),
                       "channel_axis": side["channel_axis"]},
         }}
     )

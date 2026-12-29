@@ -62,8 +62,8 @@ CONTENT, TRUTH = "x", "y"
 
 # 値を変える 1 件ごとの前処理. 入力と同じものを求める式では, 答えも前処理の後の
 # 値になる
-CHANGING_STEPS = ("normalize", "standardize_array", "normalize_cloud",
-                  "pretrained_feature_extractor",
+CHANGING_STEPS = ("normalize", "coarsen_array", "standardize_array",
+                  "normalize_cloud", "pretrained_feature_extractor",
                   "pretrained_image_processor")
 
 # 件どうしで計算する式かを確かめる件数と, 同じとみなす差の割合

@@ -12,7 +12,7 @@ import yaml
 from ml_eda import Data
 
 from ml_inference.anomaly import conclude_anomaly
-from ml_inference.arrays import OUTPUT_KEYS
+from ml_inference.arrays import OUTPUT_KEYS, coarse_sentence
 from ml_inference.audio import write_wav
 from ml_inference.bundle import Bundle, inside, load_bundle
 from ml_inference.conclude import (
@@ -346,6 +346,8 @@ def infer(
             if tracks is not None:
                 result[TRACKS_KEY] = tracks
         if bundle.form == "array":
+            coarse = coarse_sentence(bundle.dataset.info, bundle.output_info)
+            result["sentences"] += [coarse] if coarse else []
             result[ARRAY_KEY] = {
                 name: bundle.output_info[name]
                 for name in (*OUTPUT_KEYS, "dtype")
