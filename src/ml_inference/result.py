@@ -257,7 +257,8 @@ def infer(
         推論パッケージでは, 正解と比べずに, formula (describe_bundle と同じ,
         値の名前と式と計算の仕方) を入れる. 座標の式では, summary に
         outside (学習した範囲の外の座標がある, 計算した行の数) も入る. 測った
-        データを渡す式の outside は, 学習で見た値の範囲の外の件の数.
+        データか表の列を渡す式と, 表の列から予測する推論パッケージの outside は,
+        学習で見た値の範囲の外の件の数.
         outside_sentences は, sentences のうち範囲を外れたことを伝える文 (外
         れた行が無ければ空の並び)
     """
@@ -347,17 +348,19 @@ def infer(
             unchecked = unchecked_sentence(prediction.attrs.get(UNCHECKED))
             if unchecked:
                 result["sentences"].append(unchecked)
-            if bundle.from_points or TAKES in prediction.attrs:
-                count = int((prediction[OUTSIDE] != "").sum())
+            if bundle.from_points or OUTSIDE_TOLD in prediction.attrs:
+                count = outside_count(prediction)
                 result["summary"][OUTSIDE] = count
             told = list(prediction.attrs.get(OUTSIDE_TOLD) or [])
             if bundle.from_points:
                 sentence = outside_sentence(bundle, count)
                 result["sentences"].append(sentence)
                 told += [sentence] if count else []
-            if TAKES in prediction.attrs:
-                # 測ったデータは単位や並びの違いが起きやすいので, 先頭で伝える
-                result["sentences"][:0] = told + prediction.attrs[TAKES]
+            if OUTSIDE_TOLD in prediction.attrs:
+                # 渡した値は単位や並びの違いが起きやすいので, 先頭で伝える
+                result["sentences"][:0] = [
+                    *told, *(prediction.attrs.get(TAKES) or [])
+                ]
             ordered = prediction.attrs.get(ORDER_TOLD)
             if ordered:
                 # 答えが正しいかに関わるので, 範囲を外れた件と同じ所で伝える
@@ -404,6 +407,12 @@ def infer(
     record = prediction.attrs.get(SHAPED)
     copied = prediction.attrs.get(COPIED)
     conclusion = conclude(prediction, bundle.task, bundle.classes, merged)
+    beyond = prediction.attrs.get(OUTSIDE_TOLD)
+    if beyond is not None:
+        # 答えを信じてよいかに関わるので, 予測した件数のすぐ後で伝える
+        conclusion["sentences"][1:1] = beyond
+        conclusion["summary"][OUTSIDE] = outside_count(prediction)
+        conclusion[OUTSIDE_TOLD] = [*beyond]
     sentence = origin_sentence(target_of(bundle))
     if sentence:
         conclusion["sentences"].append(sentence)
@@ -436,6 +445,28 @@ def infer(
         result[COPIED] = copied
 
     return result
+
+
+def outside_count(prediction: pd.DataFrame) -> int:
+    """
+    学習した範囲の外の値がある, 計算した行の数を返す関数
+
+    Parameters
+    ----------
+    prediction: pd.DataFrame
+        予測の表
+
+    Returns
+    ----------
+    count: int
+        行の数. 範囲の外の行が無い表には outside の列が無いことがあり, その場合は
+        0
+    """
+    if OUTSIDE_TOLD in prediction.attrs and not prediction.attrs[OUTSIDE_TOLD]:
+        return 0
+    count = int((prediction[OUTSIDE] != "").sum())
+
+    return count
 
 
 def extended_predict(
