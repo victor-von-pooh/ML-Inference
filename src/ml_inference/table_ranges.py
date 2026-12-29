@@ -87,8 +87,12 @@ def column_ranges(bundle: "Bundle") -> dict[str, tuple[float, float]]:
         列の名前から, 一番小さい値と大きい値. 値の記録が無いデータセットと, 表の列
         を受け取らない推論パッケージでは空
     """
-    used = bundle.from_columns if bundle.from_formula else bundle.column_output
-    if bundle.dataset is None or not used:
+    if bundle.dataset is None:
+        return {}
+    used = bundle.from_columns if bundle.from_formula else (
+        bundle.column_output or bundle.dataset.info.get("kind") == "table"
+    )
+    if not used:
         return {}
     written = read_written(bundle.dataset.info)
     if written is None:

@@ -382,17 +382,20 @@ def test_audio_bundle(tmp_path: Path) -> None:
     assert np.isnan(result["seconds"][3]) and result["output"][3] is None
 
     # 結論は件数と合計の秒, 結果に出力のサンプリング周波数. 正解の音声の
-    # 手順の無いデータセットなので, 正解とは比べない
+    # 手順の無いデータセットなので, 正解とは比べない. 短い件は, 足した無音の分だけ
+    # 1 件の大きさが学習の件より小さいので, 範囲の外と伝える
     found = infer(path, fresh)
     assert found["form"] == "audio" and found["output_rate"] == RATE
     assert found["summary"] == {
         "rows": 4, "predicted": 3, "skipped": 1,
-        "seconds": pytest.approx(3 * SECONDS),
+        "seconds": pytest.approx(3 * SECONDS), "outside": 1
     }
+    told, = found["outside_sentences"]
     assert found["sentences"] == [
-        "4 件のうち 3 件を推論 (1 件は推論できず)。",
+        "4 件のうち 3 件を推論 (1 件は推論できず)。", told,
         "出力の音声は合計 0.75 秒。",
     ]
+    assert found["frame"]["outside"].tolist() == ["", "音声", "", ""]
     assert found["frame"]["decision"].tolist() == ["", "", "", "予測なし"]
     assert found["truth_metric"]["metric"] == "si_sdr"
     assert "正解の音声を入力にそろえる手順が無い" in (
@@ -450,7 +453,7 @@ def test_audio_bundle(tmp_path: Path) -> None:
     (broken / "x.wav").write_bytes(b"RIFF....WAVEjunk")
     empty = infer(path, broken)
     assert empty["summary"] == {"rows": 1, "predicted": 0, "skipped": 1,
-                                "seconds": 0.0}
+                                "seconds": 0.0, "outside": 0}
     assert empty["sentences"] == ["1 件のうち 0 件を推論 (1 件は推論できず)。"]
     meta = yaml.safe_load(
         (write_result(empty, tmp_path / "none") / "result.yaml").read_text(
@@ -459,10 +462,9 @@ def test_audio_bundle(tmp_path: Path) -> None:
     )
     assert meta["format_version"] == 6 and meta["artifacts"]["count"] == 0
 
-    # 予測の表からも同じ結論
-    assert conclude_audio(predict(path, fresh))["summary"] == (
-        found["summary"]
-    )
+    # 予測の表からも同じ結論 (範囲の外の件の数は infer が足す)
+    again = conclude_audio(predict(path, fresh))["summary"]
+    assert {**again, "outside": 1} == found["summary"]
 
 
 def test_audio_bundle_checks(tmp_path: Path) -> None:

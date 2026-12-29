@@ -460,10 +460,17 @@ def test_vector_bundle_and_artifacts(
         expected = bundle.model()(torch.from_numpy(x))[0].numpy()
     assert np.allclose(result.loc[0, "output"], expected, atol=1e-6)
 
-    # 結論は件数だけ. 決め方と意思決定は使えない
+    # 結論は件数と, 範囲の外の行の数だけ. 決め方と意思決定は使えない
     out = infer(bundle, frame)
-    assert out["summary"] == {"rows": 60, "predicted": 59, "skipped": 1}
-    assert out["sentences"] == ["60 件のうち 59 件を推論 (1 件は推論できず)。"]
+    head = "60 件のうち 59 件を推論 (1 件は推論できず)。"
+    assert out["summary"] == {"rows": 60, "predicted": 59, "skipped": 1,
+                              "outside": 0}
+    assert out["sentences"] == [head]
+    frame.loc[5, "b"] = 900
+    far = infer(bundle, frame)
+    told, = far["outside_sentences"]
+    assert far["sentences"] == [head, told] and "b (学習では " in told
+    assert far["summary"]["outside"] == 1
     with pytest.raises(ValueError, match="vector"):
         infer(bundle, frame, rules={"min_confidence": 0.5})
     with pytest.raises(ValueError, match="vector"):

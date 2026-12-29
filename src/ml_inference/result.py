@@ -258,8 +258,9 @@ def infer(
         推論パッケージでは, 正解と比べずに, formula (describe_bundle と同じ,
         値の名前と式と計算の仕方) を入れる. 座標の式では, summary に
         outside (学習した範囲の外の座標がある, 計算した行の数) も入る. 測った
-        データか表の列を渡す式と, 表の列から予測する推論パッケージの outside は,
-        学習で見た値の範囲の外の件の数.
+        データか表の列を渡す式, 表の列から予測する推論パッケージ, 写真か音か数値
+        の配列を渡す推論パッケージの outside は, 学習で見た値の範囲の外の件の数
+        (1 件を何行にも分ける時間の区間の表でも, 件を数える).
         outside_sentences は, sentences のうち範囲を外れたことを伝える文 (外
         れた行が無ければ空の並び)
     """
@@ -339,6 +340,8 @@ def infer(
             }
             if prediction.attrs.get(RUNS_KEY):
                 result[RUNS_KEY] = runs_of(prediction)
+        if not bundle.from_formula:
+            tell_outside(result, prediction, bundle.form == "segments")
         if bundle.from_formula:
             # 答えは正解と同じものとは限らないので, 正解と比べない
             result[FORMULA_KEY] = formula_of_bundle(bundle)
@@ -411,12 +414,7 @@ def infer(
     record = prediction.attrs.get(SHAPED)
     copied = prediction.attrs.get(COPIED)
     conclusion = conclude(prediction, bundle.task, bundle.classes, merged)
-    beyond = prediction.attrs.get(OUTSIDE_TOLD)
-    if beyond is not None:
-        # 答えを信じてよいかに関わるので, 予測した件数のすぐ後で伝える
-        conclusion["sentences"][1:1] = beyond
-        conclusion["summary"][OUTSIDE] = outside_count(prediction)
-        conclusion[OUTSIDE_TOLD] = [*beyond]
+    tell_outside(conclusion, prediction)
     sentence = origin_sentence(target_of(bundle))
     if sentence:
         conclusion["sentences"].append(sentence)
@@ -451,24 +449,59 @@ def infer(
     return result
 
 
-def outside_count(prediction: pd.DataFrame) -> int:
+def tell_outside(
+    conclusion: dict, prediction: pd.DataFrame, split: bool = False
+) -> None:
     """
-    学習した範囲の外の値がある, 計算した行の数を返す関数
+    学習した範囲の外の件があることを, 結論の文と要約に入れる関数
+
+    範囲と比べなかった推論では, 何も入れない
+
+    Parameters
+    ----------
+    conclusion: dict
+        結論 (sentences の先頭は件数の文. summary, sentences, outside_sentences
+        を変える)
+    prediction: pd.DataFrame
+        予測の表
+    split: bool = False
+        1 件を何行にも分けた表か (時間の区間)
+
+    Returns
+    ----------
+    None
+    """
+    beyond = prediction.attrs.get(OUTSIDE_TOLD)
+    if beyond is None:
+        return
+
+    # 答えを信じてよいかに関わるので, 予測した件数のすぐ後で伝える
+    conclusion["sentences"][1:1] = beyond
+    conclusion["summary"][OUTSIDE] = outside_count(prediction, split)
+    conclusion[OUTSIDE_TOLD] = [*beyond]
+
+
+def outside_count(prediction: pd.DataFrame, split: bool = False) -> int:
+    """
+    学習した範囲の外の値がある, 計算した件の数を返す関数
 
     Parameters
     ----------
     prediction: pd.DataFrame
         予測の表
+    split: bool = False
+        1 件を何行にも分けた表か (件の番号の列 item で数える)
 
     Returns
     ----------
     count: int
-        行の数. 範囲の外の行が無い表には outside の列が無いことがあり, その場合は
+        件の数. 範囲の外の件が無い表には outside の列が無いことがあり, その場合は
         0
     """
     if OUTSIDE_TOLD in prediction.attrs and not prediction.attrs[OUTSIDE_TOLD]:
         return 0
-    count = int((prediction[OUTSIDE] != "").sum())
+    marked = prediction[prediction[OUTSIDE] != ""]
+    count = marked["item"].nunique() if split else len(marked)
 
     return count
 

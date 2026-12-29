@@ -37,6 +37,9 @@ MADE_COUNT = 8
 # 1 件の大きさが学習の何倍 (か何分の 1) なら, 行ごとの印に倍率も書くか
 TOLD_RATIO = 5
 
+# 範囲と 1 度に比べる件数
+CHUNK = 64
+
 # 文の中に並べる名前の数の上限
 LISTED = 10
 
@@ -605,7 +608,7 @@ def compare_takes(
     bundle: "Bundle", values: Mapping[str, np.ndarray], keep: np.ndarray
 ) -> tuple[list[str], list[str], list[str]]:
     """
-    渡した値を, 学習で見た値の範囲と比べる関数
+    途中の名前に渡した値を, 学習で見た値の範囲と比べる関数
 
     Parameters
     ----------
@@ -613,6 +616,34 @@ def compare_takes(
         測ったデータを渡す式の推論パッケージ
     values: Mapping[str, np.ndarray]
         渡す名前から値 (比べる名前だけでよい)
+    keep: np.ndarray
+        件ごとの, 計算したか
+
+    Returns
+    ----------
+    compared: tuple[list[str], list[str], list[str]]
+        compare_values の結果
+    """
+    inputs = bundle.spec["inputs"]
+    compared = compare_values({name: inputs[name] for name in values}, values,
+                              keep)
+
+    return compared
+
+
+def compare_values(
+    items: Mapping[str, Mapping], values: Mapping[str, np.ndarray],
+    keep: np.ndarray
+) -> tuple[list[str], list[str], list[str]]:
+    """
+    渡した値を, 学習で見た値の範囲と比べる関数
+
+    Parameters
+    ----------
+    items: Mapping[str, Mapping]
+        名前から, 値の説明 (shape, dtype, seen. 前処理の後の値なら prepared)
+    values: Mapping[str, np.ndarray]
+        名前から値 (先頭が件の軸)
     keep: np.ndarray
         件ごとの, 計算したか
 
@@ -632,26 +663,25 @@ def compare_takes(
     if not len(kept):
         return [""] * len(keep), told, within
     for name, value in values.items():
-        item = bundle.spec["inputs"][name]
-        gap = compare_seen(item["seen"], torch.from_numpy(value[kept]))
-        beyond = np.flatnonzero(gap.outside.numpy())
-        for index in beyond:
-            ratio = float(gap.ratios[index])
+        item = items[name]
+        beyond, ratios, shifted = seen_gap(item["seen"], value, kept)
+        for index in np.flatnonzero(beyond):
+            ratio = float(ratios[index])
             times = times_text(ratio) if (
                 not 1 / TOLD_RATIO < ratio < TOLD_RATIO
             ) else ""
             marks[kept[index]].append(
                 f"{name} (大きさが学習の{times})" if times else name
             )
-        shift = "" if gap.shift is None else times_text(gap.shift)
+        shift = "" if shifted is None else times_text(shifted)
         if shift:
             told.append(
                 f"渡した {name} の大きさは、学習で見た値の{shift}です。単位が違う"
                 "可能性があります。"
             )
-        if len(beyond):
+        if beyond.any():
             told.append(
-                f"渡した {name} のうち {len(beyond):,} 件は、学習で見た値の範囲"
+                f"渡した {name} のうち {beyond.sum():,} 件は、学習で見た値の範囲"
                 "の外です。範囲の外は学習していないので、答えが大きく外れること"
                 f"があります。{range_text(item)}その件は、表の {OUTSIDE} の列に"
                 f"、{name} が入っています。"
@@ -663,6 +693,42 @@ def compare_takes(
     outside = ["、".join(names) for names in marks]
 
     return outside, told, within
+
+
+def seen_gap(
+    seen: Mapping, value: np.ndarray, kept: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, Optional[float]]:
+    """
+    計算した件の値を, 何件かずつ, 学習で見た範囲と比べる関数
+
+    写真を何千枚も渡されても, 倍の精度に直した全ての件を一度に持たないようにする
+
+    Parameters
+    ----------
+    seen: Mapping
+        学習で見た値の範囲
+    value: np.ndarray
+        値 (先頭が件の軸)
+    kept: np.ndarray
+        計算した件の番号
+
+    Returns
+    ----------
+    gap: tuple[np.ndarray, np.ndarray, Optional[float]]
+        計算した件ごとの範囲の外か, 件ごとの大きさが学習の中央値の何倍か, 全体の
+        大きさが何倍ずれているか (ずれていなければ None)
+    """
+    gaps = [
+        compare_seen(seen, torch.from_numpy(value[kept[start:start + CHUNK]]))
+        for start in range(0, len(kept), CHUNK)
+    ]
+    beyond = torch.cat([gap.outside for gap in gaps]).numpy()
+    ratios = torch.cat([gap.ratios for gap in gaps])
+
+    # 全体のずれは, 件ごとの大きさだけを 1 つの数の件とみなして決める
+    shift = compare_seen(seen, ratios[:, None] * seen["size_mid"]).shift
+
+    return beyond, ratios.numpy(), shift
 
 
 def times_text(ratio: float) -> str:
@@ -695,7 +761,7 @@ def range_text(item: Mapping) -> str:
     Parameters
     ----------
     item: Mapping
-        定義の入力
+        定義の入力か, compare_values に渡す値の説明
 
     Returns
     ----------
@@ -704,7 +770,8 @@ def range_text(item: Mapping) -> str:
     """
     seen = item["seen"]
     text = (
-        f"学習で見た{'値の絶対値' if is_complex(item) else '値'}は "
+        f"学習で見た{'値の絶対値' if is_complex(item) else '値'}"
+        f"{' (読み込みと前処理の後) ' if item.get('prepared') else ''}は "
         f"{number_text(seen['low'])}〜{number_text(seen['high'])}"
     )
     if prod(item["shape"][1:]) > 1:
