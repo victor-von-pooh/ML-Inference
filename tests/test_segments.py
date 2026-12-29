@@ -572,7 +572,7 @@ def test_segments_conclusion(tmp_path: Path) -> None:
     # 予測の表から同じ結論. 区間の無い件だけなら, 区間の無い件の数を
     # 別の文にしない
     again = conclude_segments(predict(path, fresh), ["loud", "quiet"])
-    assert again["summary"] == summary
+    assert {**again["summary"], "outside": 0} == summary
     none = conclude_segments(predict(path, fresh / "d.wav"), ["loud", "quiet"])
     assert none["summary"]["empty"] == 1 and none["summary"]["segments"] == 0
     assert none["sentences"] == [

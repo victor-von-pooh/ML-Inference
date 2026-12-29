@@ -17,6 +17,9 @@ from test_audio import RATE, SECONDS, tone, write_wave
 from test_formula_beside import (
     ANGLE, IMAGE, MEMO, WORDS, shots_bundle, write_shots
 )
+from test_segments import (
+    STEPS, level_dataset, level_spec, level_weights, write_level
+)
 
 from ml_inference import infer, load_bundle, make_bundle, predict
 from ml_inference.formula_takes import seen_gap
@@ -123,6 +126,54 @@ def test_whole_numbers_are_told(tmp_path: Path) -> None:
     shift, beyond = result.attrs["outside_sentences"]
     assert "単位が違う可能性があります。" in shift
     assert beyond.startswith("渡した 配列 のうち 9 件は、")
+
+
+def test_every_form_tells_in_the_result(tmp_path: Path) -> None:
+    """
+    数値の配列や時間の区間を答えるモデルでも, 範囲を外れたことを結論の件数の文のす
+    ぐ後に書き, 外れた件の数を要約に入れる. 1 件を何行にも分ける時間の区間の表で
+    も, 件で数えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    source = save_folder(tmp_path / "train", make_items(8, 0),
+                         make_items(8, 1))
+    bundle = train_bundle(tmp_path, source)
+    items = make_items(5, 2)
+    items[[1, 3]] *= 1000
+    result = infer(bundle, save_folder(tmp_path / "far", items))
+    marks = [*result["frame"]["outside"]]
+    assert [bool(mark) for mark in marks] == [False, True, False, True, False]
+    assert result["form"] == "array" and result["summary"]["outside"] == 2
+    told, = result["outside_sentences"]
+    assert result["sentences"][:2] == ["5 件のうち 5 件を推論。", told]
+    assert told.startswith("渡した 配列 のうち 2 件は、学習で見た値の範囲の外")
+    result = infer(bundle, save_folder(tmp_path / "same", make_items(5, 2)))
+    assert result["outside_sentences"] == []
+    assert result["summary"]["outside"] == 0
+
+    root = tmp_path / "level"
+    make_bundle(root / "bundle", level_spec(), level_dataset(root),
+                level_weights(root / "w.pt"), form="segments",
+                output_options={"classes": ["loud", "quiet"], "step": 0.01,
+                                "threshold": 0.9, "min_seconds": 0.02})
+    write_level(root / "fresh/a.wav", [0.9] * 15 + [0.0] * (STEPS - 15))
+    write_level(root / "fresh/b.wav", [0.5] * STEPS)
+    result = infer(root / "bundle", root / "fresh")
+    assert [*result["frame"]["item"]] == [0, 0, 1]
+    marks = [bool(mark) for mark in result["frame"]["outside"]]
+    assert marks == [True, True, False]
+    assert result["summary"]["outside"] == 1
+    told, = result["outside_sentences"]
+    assert result["sentences"][1] == told
+    assert told.startswith("渡した 音声 のうち 1 件は、")
 
 
 def test_photos_and_columns_are_told_together(tmp_path: Path) -> None:
