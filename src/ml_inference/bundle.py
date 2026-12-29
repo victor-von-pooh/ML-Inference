@@ -24,10 +24,13 @@ from ml_inference.conclude import check_rules, plain
 from ml_inference.formula_columns import column_values, is_columns
 from ml_inference.formula_draws import is_draws
 from ml_inference.formula_points import COLUMN, is_points, sample_points
+from ml_inference.formula_takes import (
+    SAMPLE_FILE, TAKES, is_takes, run_sample, sample_takes
+)
 from ml_inference.formulas import (
     CHECKED_ITEMS, check_formula_bundle, check_formula_info, formula_fields,
-    formula_seed, mixes_items, refuse_options, run_weights, settle_places,
-    used_state, whole_note
+    formula_seed, mixes_items, mixes_made, refuse_options, run_weights,
+    settle_places, used_state, whole_note
 )
 from ml_inference.hub_files import copy_hub_settings, has_hub_settings
 from ml_inference.items import (
@@ -77,8 +80,9 @@ from ml_inference.weights import (
 # バージョン 23 で書く. 材料を 2 つ以上持つデータセットの推論パッケージは, 出力の
 # 形や入力の行の選び方によらずバージョン 24 で書く. 入力か正解の配列が複素数の
 # データセットの推論パッケージは, 材料の数にもよらずバージョン 25 で書く.
-# 式でつないだモデルの推論パッケージは, データセットによらずバージョン 26 で書く)
-BUNDLE_FORMAT_VERSION = 26
+# 式でつないだモデルの推論パッケージは, データセットによらずバージョン 26 で書く.
+# 新しく測ったデータを受け取る式の推論パッケージだけは, バージョン 27 で書く)
+BUNDLE_FORMAT_VERSION = 27
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -116,10 +120,18 @@ COMPLEX_BUNDLE_VERSION = 25
 # 止まるように番号を分ける. 残りの決まりはバージョン 24 と 25 と同じ
 FORMULA_BUNDLE_VERSION = 26
 
+# 途中の名前に測ったデータを渡す式の推論パッケージのバージョン. データセットが無
+# いので, 古い読む側が件数と種を受け取る推論パッケージと読み違えずに, 読めない
+# バージョンとして止まるように番号を分ける. 残りの決まりはバージョン 26 と同じ
+TAKES_BUNDLE_VERSION = 27
+
+# 式でつないだモデルの推論パッケージのバージョン
+FORMULA_VERSIONS = (FORMULA_BUNDLE_VERSION, TAKES_BUNDLE_VERSION)
+
 # 足した材料を受ける入力を持てるバージョン (出力の形や行の決まりは, 材料が 1 つ
 # のときの番号で見る)
 MIXED_VERSIONS = (MATERIAL_BUNDLE_VERSION, COMPLEX_BUNDLE_VERSION,
-                  FORMULA_BUNDLE_VERSION)
+                  *FORMULA_VERSIONS)
 
 # 既製のモデルの前処理 (ML-EDA の model_inputs の入力が持つキー) ごとの,
 # 推論に必要なものの注意書きの主語, 述語, ファイルの呼び方
@@ -159,7 +171,7 @@ DATASETLESS_VERSIONS = (
     ANOMALY_BUNDLE_VERSION, UPLIFT_BUNDLE_VERSION, PRICE_BUNDLE_VERSION,
     DEMAND_BUNDLE_VERSION, SEARCH_BUNDLE_VERSION, FAR_GROUP_BUNDLE_VERSION,
     READY_FAR_GROUP_BUNDLE_VERSION, SINGLE_UPLIFT_BUNDLE_VERSION,
-    FORMULA_BUNDLE_VERSION
+    *FORMULA_VERSIONS
 )
 
 # 出力の形 ranking の推論パッケージのバージョン (ランキングの推論パッケージと検索の推論パッケージ)
@@ -234,7 +246,12 @@ ORIGIN_TYPES = ("process", "annotation", "measurement", "synthetic",
                 "unknown")
 
 # 入力の中身の出どころ (state と time は繰り返しの手順の中身と時刻)
-INPUT_SOURCES = ("features", "items", "state", "time", COLUMN)
+INPUT_SOURCES = ("features", "items", "state", "time", COLUMN, TAKES)
+
+# 式の推論パッケージだけに書ける出どころと, そのバージョン (表の列の座標と, 途
+# 中の名前に渡す測ったデータ)
+SOURCE_VERSIONS = {COLUMN: FORMULA_BUNDLE_VERSION,
+                   TAKES: TAKES_BUNDLE_VERSION}
 
 # 推論パッケージを作るときに確かめる見本の件数 (雑音だけの推論パッケージは作る件数)
 SAMPLE_ROWS = 8
@@ -384,8 +401,8 @@ class Bundle:
         kind: str
             table, timeseries, image, text, pointcloud, audio, array, items
             (バージョン 2 のデータセットの推論パッケージ), noise (雑音だけの推論パッケージ),
-            points (座標の式の推論パッケージ), ready
-            (既製のモデルの推論パッケージ), rank (ランキングの推論パッケージ), group (群分けの
+            points (座標の式の推論パッケージ), takes (測ったデータを渡す式の推論
+            パッケージ), ready (既製のモデルの推論パッケージ), rank (ランキングの推論パッケージ), group (群分けの
             推論パッケージ), anomaly (異常の度合いの推論パッケージ), uplift (効果の推論パッケージ),
             price (値段の推論パッケージ), demand (需要の推論パッケージ), search (検索の推論パッケージ)
         """
@@ -423,6 +440,9 @@ class Bundle:
         if self.from_points:
             kind = "points"
             return kind
+        if self.from_takes:
+            kind = "takes"
+            return kind
         if self.from_noise:
             kind = "noise"
             return kind
@@ -442,7 +462,7 @@ class Bundle:
         Returns
         ----------
         formula: bool
-            モデルの定義が式 (バージョン 26) なら True
+            モデルの定義が式 (バージョン 26 と 27) なら True
         """
         formula = is_formula(self.spec)
 
@@ -465,6 +485,24 @@ class Bundle:
         points = self.from_formula and is_points(self.spec)
 
         return points
+
+    @property
+    def from_takes(self) -> bool:
+        """
+        途中の名前に測ったデータを渡す式の推論パッケージかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        takes: bool
+            モデルの定義が, 測ったデータの配列か表だけを受け取る式なら True
+        """
+        takes = self.from_formula and is_takes(self.spec)
+
+        return takes
 
     @property
     def from_columns(self) -> bool:
@@ -545,12 +583,14 @@ class Bundle:
 
         # dataset が null で, 既製のモデルの推論パッケージでもランキングの推論パッケージでも群分け
         # の推論パッケージでも異常の度合いの推論パッケージでも効果の推論パッケージでも値段の推論パッケージでも需要の
-        # 推論パッケージでも座標の式の推論パッケージでもない推論パッケージ
+        # 推論パッケージでも座標の式や測ったデータを渡す式の推論パッケージでもない
+        # 推論パッケージ
         # (バージョン 5 と, 表の出力のバージョン 7)
         noise = self.info.get("dataset") is None and not (
             self.from_ready or self.from_rank or self.from_group
             or self.from_anomaly or self.from_uplift or self.from_price
             or self.from_demand or self.from_search or self.from_points
+            or self.from_takes
         )
 
         return noise
@@ -1399,12 +1439,10 @@ def check_info(info: Any) -> list[str]:
                 f"inputs.{name}.source は {'、'.join(INPUT_SOURCES)} の"
                 "どちらかにしてください。"
             )
-        elif item.get("source") == COLUMN and (
-            version != FORMULA_BUNDLE_VERSION
-        ):
+        elif version != SOURCE_VERSIONS.get(item.get("source"), version):
             errors.append(
-                f"inputs.{name}.source の {COLUMN} (表の列の座標) は、式の推論"
-                f"パッケージ (バージョン {FORMULA_BUNDLE_VERSION}) だけに書けま"
+                f"inputs.{name}.source の {item['source']} は、式の推論パッケージ "
+                f"(バージョン {SOURCE_VERSIONS[item['source']]}) だけに書けま"
                 "す。"
             )
         prepend = item.get("prepend") or []
@@ -1416,7 +1454,7 @@ def check_info(info: Any) -> list[str]:
 
     # 複素数の出力はバージョン 25 と, 式の推論パッケージだけ
     output = info.get("output")
-    if version == FORMULA_BUNDLE_VERSION:
+    if version in FORMULA_VERSIONS:
         errors.extend(check_formula_info(info))
     elif isinstance(output, dict) and output.get("dtype") is not None and (
         version != COMPLEX_BUNDLE_VERSION
@@ -1512,7 +1550,7 @@ def check_info(info: Any) -> list[str]:
         )
     if (output.get("form") == "table") != (
         version == TABLE_BUNDLE_VERSION
-    ) and info.get("format_version") != FORMULA_BUNDLE_VERSION:
+    ) and info.get("format_version") not in FORMULA_VERSIONS:
         errors.append(
             f"出力の形 table はバージョン {TABLE_BUNDLE_VERSION} のノイズだけの推論パッケージ"
             f"だけで、バージョン {TABLE_BUNDLE_VERSION} の推論パッケージの出力の形は table "
@@ -2396,7 +2434,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
     check_items_bundle(bundle)
     check_material_bundle(bundle)
     check_audio_bundle(bundle)
-    check_formula_bundle(bundle, FORMULA_BUNDLE_VERSION)
+    check_formula_bundle(bundle, FORMULA_VERSIONS)
     if form == "array" and not bundle.from_formula:
         # 出力の欄が, 推論パッケージの中のデータセットの正解の配列と同じか
         # (複素数の型だけは, 欄が無ければ実数の意味になるので, 無いことも)
@@ -2557,9 +2595,9 @@ def check_material_bundle(bundle: Bundle) -> None:
         データセットの配列の型が合わない場合と, 入力の material がデータ
         セットの足した材料に無い場合
     """
-    # 式の推論パッケージは, 材料の数と配列の型によらずバージョン 26
+    # 式の推論パッケージは, 材料の数と配列の型によらずバージョン 26 か 27
     version = bundle.info.get("format_version")
-    if version == FORMULA_BUNDLE_VERSION:
+    if version in FORMULA_VERSIONS:
         check_material_names(bundle)
         return
 
@@ -3207,18 +3245,19 @@ def make_bundle(
     data_dir = None
     token_notes: list[str] = []
     points = formula and is_points(spec_dict)
-    if points:
-        # 学習にデータを使っていても, この式に渡すのは座標だけ
+    takes = formula and is_takes(spec_dict)
+    if points or takes:
+        # 学習にデータを使っていても, この式に渡すのは座標か測ったデータだけ
         dataset = None
     elif dataset is None and formula and not is_draws(spec_dict):
         raise ValueError(
             "式でつないだモデルの推論パッケージには、学習に使ったデータセット"
-            "が必要です。座標だけから計算する式と、データを受け取らない式では"
-            "要りません。"
+            "が必要です。座標や測ったデータだけから計算する式と、データを受け"
+            "取らない式では要りません。"
         )
     if dataset is None:
-        # 雑音だけの推論パッケージと, 座標か乱数の式の推論パッケージ (データ
-        # セットを持たず, 説明とレシピが空)
+        # 雑音だけの推論パッケージと, 座標か乱数か測ったデータの式の推論パッケー
+        # ジ (データセットを持たず, 説明とレシピが空)
         full: Union[Dataset, ItemDataset] = Dataset(
             path=final, info={}, frames={}, recipe={}
         )
@@ -3307,6 +3346,10 @@ def make_bundle(
         elif data_dir is not None and isinstance(full, ItemDataset):
             # バージョン 2 のデータセットは, 入力の元のファイルの中身で比べる
             write_item_learned(full, writing / "dataset")
+        # 実験が残した, 渡すデータの見本
+        sample = run_sample(spec) if takes else None
+        if sample is not None:
+            shutil.copy(sample, writing / SAMPLE_FILE)
         # 重みの要らない式は, 写さないときも空の重みを置く
         copy_weights = copy_weights or source is None
         if copy_weights and kept is not None:
@@ -3315,7 +3358,8 @@ def make_bundle(
             shutil.copy(source, writing / "final_model.pt")
         hub_notes = copy_hub_settings(spec_dict, source, writing)
         info = {
-            "format_version": FORMULA_BUNDLE_VERSION if formula
+            "format_version": TAKES_BUNDLE_VERSION if takes
+            else FORMULA_BUNDLE_VERSION if formula
             else COMPLEX_BUNDLE_VERSION
             if any(complex_sides(full.info)) else MATERIAL_BUNDLE_VERSION
             if full.info.get("materials") else bundle_version(
@@ -3400,6 +3444,12 @@ def make_bundle(
             bundle.info["inputs"] = info["inputs"] = settle_places(bundle)
             info["check"] = None
             info["uncertainty"] = None
+        elif takes:
+            made, known = sample_takes(bundle)
+            if known:
+                sample_inference(bundle, made)
+            info["check"] = None
+            info["uncertainty"] = None
         elif bundle.column_output:
             check_sample(bundle, full)
             measure_column(bundle, full, run, info, calibrate)
@@ -3409,11 +3459,13 @@ def make_bundle(
             info["uncertainty"] = None
         if formula:
             # 見本で, 1 件ずつの答えが一度に計算した答えと同じなら小分けに
-            samples = [] if bundle.from_draws else (
+            samples = [] if bundle.from_draws else made if takes else (
                 sample_points(spec_dict, CHECKED_ITEMS) if points
                 else sample_tensors(bundle, full)
             )
-            whole = mixes_items(bundle, samples)
+            whole = mixes_made(bundle, samples) if takes and not known else (
+                mixes_items(bundle, samples)
+            )
             info["model"]["whole"] = whole
             info["notes"] += [whole_note(spec_dict)] if whole else []
         (writing / "inference.yaml").write_text(

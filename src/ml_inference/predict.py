@@ -27,6 +27,9 @@ from ml_inference.formula_columns import (
     UNCHECKED, column_values, neighbor_reasons, used_only
 )
 from ml_inference.formula_points import COLUMN, read_points, with_outside
+from ml_inference.formula_takes import (
+    OUTSIDE_TOLD, TAKES, compare_takes, read_takes
+)
 from ml_inference.formulas import (
     formula_of_bundle, number_columns, run_formula
 )
@@ -820,7 +823,7 @@ def require_split_bundle(bundle: Bundle) -> None:
         bundle.from_rank or bundle.from_search or bundle.from_group
         or bundle.from_anomaly or bundle.from_uplift or bundle.from_price
         or bundle.from_demand or bundle.from_items or bundle.from_ready
-        or bundle.from_noise or bundle.from_points
+        or bundle.from_noise or bundle.from_points or bundle.from_takes
         or bool(bundle.dataset.info.get("materials"))
     )
     if special or bundle.kind not in TABLE_KINDS:
@@ -1619,8 +1622,8 @@ def shape_inputs(
                 bundle, item, sources, count, procedure
             ))
             continue
-        if item["source"] == COLUMN:
-            # 座標は, 式の入力の形と型にそろえてある
+        if item["source"] in (COLUMN, TAKES):
+            # 座標と測ったデータは, 式の入力の形と型にそろえてある
             tensors.append(torch.from_numpy(np.array(sources[name])))
             continue
         if (item.get("material") or item["source"]) not in sources:
@@ -2925,9 +2928,12 @@ def predict(
         ランキングの推論パッケージはユーザーの値の並びかユーザーの列を持つ表.
         書き出したデータセットの分割は {"dataset": 場所, "split": 名前}
         で, 前処理をかけずに推論する. 分割を渡せるのは表と時系列の推論
-        パッケージだけで, 作ったときと同じ前処理のデータセットに限る)
+        パッケージだけで, 作ったときと同じ前処理のデータセットに限る.
+        測ったデータから計算する式は, 1 行が 1 件の表か, 1 件目の軸が
+        件数の .npy か, 名前ごとの配列の .npz)
     options: Optional[dict] = None
-        読み込みの設定 (学習のときの設定に上書きする)
+        読み込みの設定 (学習のときの設定に上書きする. 測ったデータの表の
+        列の名前が違うときは {"takes": {"波": ["a", "b"]}} で選ぶ)
     batch_size: Optional[int] = None
         1 回に渡す件数 (省くと 256. 数値の配列は, 1 件の値の数が多いほど
         減らす)
@@ -3036,6 +3042,9 @@ def predict(
         return result
     if bundle.from_points:
         result = predict_points(bundle, source, options, batch_size, device)
+        return result
+    if bundle.from_takes:
+        result = predict_takes(bundle, source, options, batch_size, device)
         return result
     if bundle.from_noise:
         if options:
@@ -3349,6 +3358,45 @@ def predict_points(
     result = with_outside(result, [
         names if kept else "" for names, kept in zip(outside, keep)
     ])
+
+    return result
+
+
+def predict_takes(
+    bundle: Bundle, source: Any, options: Optional[dict], batch_size: int,
+    device: str
+) -> pd.DataFrame:
+    """
+    測ったデータを渡す式の推論パッケージで, 件ごとの値を求める関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        測ったデータを渡す式の推論パッケージ
+    source: Any
+        配列のファイルか表のファイルの場所, 配列, 名前から配列の辞書, 表
+    options: Optional[dict]
+        表の読み込みの設定と, takes (渡す名前から, 使う列の名前の並び)
+    batch_size: int
+        1 回に渡す件数
+    device: str
+        使うデバイス
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        渡した表の列 (配列なら件の名前の path) と, status, reason, 求めた値の
+        列, outside (学習で見た値の範囲の外の名前. 計算しなかった件と, 範囲の中
+        の件は空). attrs の outside_sentences に範囲を外れたことを伝える文,
+        takes に値の読み方などのほかの文
+    """
+    frame, values, reasons, notes = read_takes(bundle, source, options)
+    keep = np.array([not reason for reason in reasons], dtype=bool)
+    columns = infer_kept(bundle, values, keep, reasons, batch_size, device)
+    outside, told, within = compare_takes(bundle, values, keep)
+    result = attach_columns(bundle, frame, columns, keep, reasons)
+    result = with_outside(result, outside)
+    result.attrs.update({OUTSIDE_TOLD: told, TAKES: within + notes})
 
     return result
 

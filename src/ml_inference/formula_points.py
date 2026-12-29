@@ -7,7 +7,7 @@
 import ast
 from math import prod
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable, Optional
+from typing import TYPE_CHECKING, Any, Iterable, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -203,8 +203,7 @@ def point_output(name: str, shape: tuple, dtype: str) -> Optional[dict]:
         form (table), columns, shape. 1 点の値が縦横のある配列か, 数が多くて表に
         できなければ None
     """
-    parts = PARTS if dtype.startswith("complex") else ("",)
-    width = prod(shape) * len(parts)
+    width = len(column_names(name, shape, dtype))
     if len(shape) > 1 or width > COLUMN_LIMIT:
         return None
 
@@ -213,15 +212,40 @@ def point_output(name: str, shape: tuple, dtype: str) -> Optional[dict]:
         name.startswith(RESERVED_PREFIXES)
     ):
         name = f"求めた値 ({name})"
-    names = [name] if prod(shape) == 1 else [
-        f"{name} {place + 1}" for place in range(prod(shape))
-    ]
     output = {"form": "table", "shape": [width], "columns": [
-        {"name": f"{column} {part}".strip(), "type": "number", "mean": 0.0,
-         "std": 1.0, "integer": False} for column in names for part in parts
+        {"name": column, "type": "number", "mean": 0.0, "std": 1.0,
+         "integer": False} for column in column_names(name, shape, dtype)
     ]}
 
     return output
+
+
+def column_names(name: str, shape: Sequence[int], dtype: str) -> list[str]:
+    """
+    1 件の値を表に並べるときの, 列の名前を返す関数
+
+    Parameters
+    ----------
+    name: str
+        値の名前
+    shape: Sequence[int]
+        1 件の形 (1 つの数なら空)
+    dtype: str
+        値の型の名前
+
+    Returns
+    ----------
+    columns: list[str]
+        後ろの軸から先に進む順の列の名前 (2 つ以上の数なら番号も付け, 複素数は
+        実部と虚部の 2 列ずつ)
+    """
+    parts, count = PARTS if dtype.startswith("complex") else ("",), prod(shape)
+    names = [name] if count == 1 else [
+        f"{name} {place + 1}" for place in range(count)
+    ]
+    columns = [f"{one} {part}".strip() for one in names for part in parts]
+
+    return columns
 
 
 def sample_points(
@@ -255,9 +279,9 @@ def sample_points(
     return tensors
 
 
-def read_table(source: Any, options: dict) -> pd.DataFrame:
+def read_table(source: Any, options: dict, wanted: str) -> pd.DataFrame:
     """
-    座標の表を読む関数
+    式に渡す値の表を読む関数
 
     Parameters
     ----------
@@ -265,6 +289,8 @@ def read_table(source: Any, options: dict) -> pd.DataFrame:
         ファイルの場所か表
     options: dict
         読み込みの設定
+    wanted: str
+        表でないものを渡されたときの文の, 「を渡してください。」の前の部分
 
     Returns
     ----------
@@ -280,15 +306,11 @@ def read_table(source: Any, options: dict) -> pd.DataFrame:
         frame = source.reset_index(drop=True)
         return frame
     if not isinstance(source, (str, Path)):
-        raise ValueError(
-            "この推論パッケージは座標から計算するので、データの代わりに、座標の"
-            "列がある表 (CSV など) を渡してください。"
-        )
+        raise ValueError(f"{wanted} を渡してください。")
     path = Path(source).expanduser()
     if not path.is_file():
         raise ValueError(
-            f"{path} はファイルではありません。座標の列がある表 (CSV など) の"
-            "ファイルを選んでください。"
+            f"{path} はファイルではありません。{wanted} を渡してください。"
         )
     frame = load_data(path, **{"kind": "table", **options}).frame
 
@@ -361,16 +383,16 @@ def column_numbers(
     frame: pd.DataFrame, column: str, name: str, reasons: list[str]
 ) -> np.ndarray:
     """
-    座標の列を数にし, 数にできない行の理由を書き足す関数
+    列を数にし, 数にできない行の理由を書き足す関数
 
     Parameters
     ----------
     frame: pd.DataFrame
-        座標の表
+        渡した表
     column: str
         列の名前
     name: str
-        座標の名前
+        渡す値の呼び名. 例: 座標 x
     reasons: list[str]
         行ごとの, 計算しない理由 (空なら計算する. 書き足す)
 
@@ -389,9 +411,9 @@ def column_numbers(
     for row in np.flatnonzero(~np.isfinite(numbers)):
         if not reasons[row]:
             reasons[row] = (
-                f"座標 {name} の列「{column}」が空です。" if empty[row] else
-                f"座標 {name} の列「{column}」の値「{values.iloc[row]}」は、計算"
-                "に使える数ではありません。"
+                f"{name} の列「{column}」が空です。" if empty[row] else
+                f"{name} の列「{column}」の値「{values.iloc[row]}」は、計算に使え"
+                "る数ではありません。"
             )
 
     return numbers
@@ -430,7 +452,9 @@ def read_points(
     """
     options = dict(options or {})
     chosen = options.pop(POINTS, None)
-    frame = read_table(source, options)
+    frame = read_table(source, options, (
+        "この推論パッケージは座標から計算するので、座標の列がある表 (CSV など)"
+    ))
     frame.columns = [str(column) for column in frame.columns]
     columns = chosen_columns(bundle, frame, chosen)
     reasons, points = [""] * len(frame), {}
@@ -442,7 +466,7 @@ def read_points(
                                    item["low"], dtype=item["dtype"])
             continue
         numbers = np.column_stack([
-            column_numbers(frame, column, name, reasons)
+            column_numbers(frame, column, f"座標 {name}", reasons)
             for column in columns[name]
         ])
         edge = EDGE * (item["high"] - item["low"])

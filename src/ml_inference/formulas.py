@@ -26,6 +26,7 @@ from ml_inference.formula_points import (
     COLUMN, COLUMN_LIMIT, free_places, is_points, point_inputs, point_output,
     points_of, same_points, sample_points
 )
+from ml_inference.formula_takes import TAKES, is_takes, takes_of
 from ml_inference.procedures import make_generator
 from ml_inference.sentences import inner
 from ml_inference.target_unit import SAME_UNIT_STEPS, target_steps
@@ -239,8 +240,8 @@ def formula_fields(spec: dict, dataset: Dataset) -> tuple[dict, dict]:
     spec: dict
         式の定義
     dataset: Dataset
-        データセット (説明とレシピを読む. 座標の式と, データセットを渡さなか
-        った入力の無い式では, 中身の無いもの)
+        データセット (説明とレシピを読む. 座標の式, 測ったデータを渡す式と, デー
+        タセットを渡さなかった入力の無い式では, 中身の無いもの)
 
     Returns
     ----------
@@ -255,17 +256,19 @@ def formula_fields(spec: dict, dataset: Dataset) -> tuple[dict, dict]:
     ValueError
         まだ推論パッケージにできない式の場合と, データセットと合わない場合
     """
-    drawn = is_draws(spec)
+    drawn, takes = is_draws(spec), is_takes(spec)
     if drawn:
         inputs = {}
     elif is_points(spec):
         inputs = point_inputs(spec)
+    elif takes:
+        inputs = {name: {"source": TAKES} for name in spec["inputs"]}
     else:
         inputs = formula_inputs(spec, dataset)
 
     # 表の行ごとの答えと, 新しく作る 1 件ごとの答えは, 表の列にする
     output = None
-    if drawn or is_points(spec) or is_columns(dataset.info):
+    if drawn or takes or is_points(spec) or is_columns(dataset.info):
         output = point_output(formula_name(spec), *value_item(spec))
     output = output or formula_output(spec, dataset)
     kinds = {"role": "generate" if drawn else "predict", "output": output,
@@ -613,19 +616,21 @@ def check_formula_info(info: dict) -> list[str]:
     if info.get("procedure") is not None:
         errors.append("式の推論パッケージは procedure を持てません。")
 
-    # データセットが無いのは, 座標だけを受け取る式と, 何も受け取らない式だけ
+    # データセットが無いのは, 座標か測ったデータだけを受け取る式と, 何も受け取ら
+    # ない式だけ
     inputs = info.get("inputs")
     sources = [
         item.get("source") for item in inputs.values()
         if isinstance(item, dict)
     ] if isinstance(inputs, dict) else []
     if info.get("dataset") is None and any(
-        one != COLUMN for one in sources
+        one not in (COLUMN, TAKES) for one in sources
     ):
         errors.append(
             "式の推論パッケージの dataset を null にできるのは、座標だけから計算"
-            f"する式 (inputs の source が全て {COLUMN}) と、データを受け取らない"
-            "式 (inputs が空) だけです。"
+            f"する式 (inputs の source が全て {COLUMN})、測ったデータだけを渡す"
+            f"式 (source が全て {TAKES}) と、データを受け取らない式 (inputs が空) "
+            "だけです。"
         )
 
     # 書いていないまま小分けに計算すると, 違う答えになる式がある
@@ -649,7 +654,9 @@ def check_formula_info(info: dict) -> list[str]:
     return errors
 
 
-def check_formula_bundle(bundle: "Bundle", version: int) -> None:
+def check_formula_bundle(
+    bundle: "Bundle", versions: tuple[int, int]
+) -> None:
     """
     読んだ推論パッケージの, 式の定義とほかの項目が合うかを確かめる関数
 
@@ -657,8 +664,8 @@ def check_formula_bundle(bundle: "Bundle", version: int) -> None:
     ----------
     bundle: Bundle
         読んだ推論パッケージ
-    version: int
-        式の推論パッケージのバージョン
+    versions: tuple[int, int]
+        式の推論パッケージのバージョン (測ったデータを渡す式は後の方)
 
     Returns
     ----------
@@ -669,24 +676,28 @@ def check_formula_bundle(bundle: "Bundle", version: int) -> None:
     ValueError
         バージョンと定義が合わない場合と, 項目が定義から決まるものと違う場合
     """
-    if bundle.from_formula != (bundle.info["format_version"] == version):
+    number = bundle.info["format_version"]
+    wanted = versions[bundle.from_takes] if bundle.from_formula else None
+    if (number if number in versions else None) != wanted:
         raise ValueError(
-            "式でつないだモデルの推論パッケージは、バージョン "
-            f"{version} にしてください。ほかの推論パッケージは、バージョン "
-            f"{version} にできません。"
+            "この式の推論パッケージは、バージョン "
+            f"{wanted} にしてください。" if wanted else
+            f"バージョン {versions[0]} と {versions[1]} は、式でつないだモデルの"
+            "推論パッケージだけに使えます。"
         )
     if not bundle.from_formula:
         return
 
-    # 座標だけを受け取る式はデータセットを持たず, データを受け取る式は必ず持つ.
-    # 何も受け取らない式は, 答えの形を決めるためだけに使うので, どちらでもよい
+    # 座標か測ったデータだけを受け取る式はデータセットを持たず, データを受け取る
+    # 式は必ず持つ. 何も受け取らない式は, 答えの形を決めるためだけに使うので,
+    # どちらでもよい
     if not is_draws(bundle.spec) and (
-        is_points(bundle.spec) != (bundle.info.get("dataset") is None)
-    ):
+        is_points(bundle.spec) or bundle.from_takes
+    ) != (bundle.info.get("dataset") is None):
         raise ValueError(
-            "inference.yaml の dataset が、式の定義と合いません。座標だけから"
-            "計算する式なら null に、ほかの式ならデータセットの説明の場所にして"
-            "ください。"
+            "inference.yaml の dataset が、式の定義と合いません。座標や測った"
+            "データだけから計算する式なら null に、ほかの式ならデータセットの"
+            "説明の場所にしてください。"
         )
 
     # 作ったときと同じ決め方で, もう一度決めて比べる
@@ -976,6 +987,41 @@ def mixes_items(bundle: "Bundle", tensors: list) -> bool:
     mixed = changes_together(bundle, tensors, count) or (
         changes_together(bundle, resized, count)
     )
+
+    return mixed
+
+
+def mixes_made(bundle: "Bundle", tensors: list) -> bool:
+    """
+    一緒に渡した件で答えが変わる式かを, 作った値だけで確かめる関数
+
+    見本の無い式では, 作った値が本当のデータと違うために, 計算できなかったり,
+    答えが数にならなかったりする (決まった形の行列だけを受け取る式など). 違い
+    を確かめられないときは, 変わるとみなす
+
+    Parameters
+    ----------
+    bundle: Bundle
+        測ったデータを渡す式の推論パッケージ
+    tensors: list
+        定義の順の, 範囲の中の乱数
+
+    Returns
+    ----------
+    mixed: bool
+        変わるか, 確かめられないなら True
+    """
+    seed = bundle.info["model"].get("seed")
+    try:
+        value = formula_value(
+            bundle.model(), tensors, len(tensors[0]),
+            None if seed is None else make_generator(seed)
+        )
+        mixed = not bool(value.isfinite().all()) or (
+            mixes_items(bundle, tensors)
+        )
+    except Exception:
+        mixed = True
 
     return mixed
 
@@ -1275,7 +1321,8 @@ def formula_of_bundle(bundle: "Bundle") -> dict:
     formula: dict
         name (求める値の名前), formula (式), whole (渡した件を一度に計算する
         か), seed (乱数の種. 引かない式なら None), sentences (結果に添える
-        文). 座標の式だけ, points (points_of の座標の説明) も
+        文). 座標の式だけ, points (points_of の座標の説明) も. 測ったデータを
+        渡す式だけ, takes_of の takes と sample も
     """
     model = bundle.info["model"]
     formula = {
@@ -1283,6 +1330,7 @@ def formula_of_bundle(bundle: "Bundle") -> dict:
         "whole": model["whole"], "seed": model.get("seed"),
         "sentences": formula_sentences(bundle),
         **({"points": points_of(bundle)} if bundle.from_points else {}),
+        **(takes_of(bundle) if bundle.from_takes else {}),
     }
 
     return formula
