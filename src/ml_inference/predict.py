@@ -39,7 +39,9 @@ from ml_inference.formula_files import (
 )
 from ml_inference.formula_rows import ROWS, NearRows, near_reasons
 from ml_inference.formula_numbers import number_reasons
-from ml_inference.formula_points import COLUMN, read_points, with_outside
+from ml_inference.formula_points import (
+    COLUMN, OUTSIDE, read_points, with_outside
+)
 from ml_inference.formula_sounds import (
     heard_rate, kept_sound, rate_gap, sound_columns
 )
@@ -78,6 +80,9 @@ from ml_inference.sentences import inner
 from ml_inference.shaped import (
     SHAPED, OldMlEda, copied_marks, note_copied, shape_table,
     transform_shaped
+)
+from ml_inference.table_ranges import (
+    column_ranges, compare_columns, joined_names
 )
 from ml_inference.tables import decode_table_rows, table_width
 from ml_inference.target_unit import original_unit, unrestorable_steps
@@ -3278,9 +3283,23 @@ def predict(
     keep = np.array([not r for r in reasons], dtype=bool)
     columns = infer_kept(bundle, sources, keep, reasons, batch_size, device)
     result = attach_columns(bundle, data.frame, columns, keep, reasons)
+    told: dict = {}
     if files:
         outside, told = compare_files(bundle, files, sources, keep)
         result = with_outside(result, outside)
+
+    # 前処理を済ませた分割の値は, 前処理の前の範囲と比べられない
+    ranges = {} if is_preprocessed(data) else column_ranges(bundle)
+    if ranges:
+        found, beyond = compare_columns(ranges, data.frame, keep)
+        told[OUTSIDE_TOLD] = [*told.get(OUTSIDE_TOLD, []), *beyond]
+        if beyond:
+            # 範囲の中の行だけなら, 空の列は増やさない
+            before = result.pop(OUTSIDE) if files else [""] * len(result)
+            result = with_outside(result, [
+                "、".join(filter(None, pair))
+                for pair in zip(before, joined_names(found))
+            ])
     if learned is not None:
         result = result.rename(columns={"learned": "learned (入力)"})
         result["learned"] = learned
@@ -3300,8 +3319,7 @@ def predict(
     )
     if split_runs(data.source):
         result.attrs[RUNS_KEY] = True
-    if files:
-        result.attrs.update(told)
+    result.attrs.update(told)
     if data.source.get(SHAPED):
         result.attrs[SHAPED] = dict(data.source[SHAPED])
     if bundle.from_columns and not is_preprocessed(data):
