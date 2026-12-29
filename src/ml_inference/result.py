@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 import re
 import shutil
-from typing import Any, Optional, Union
+from typing import Any, Callable, Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -35,7 +35,7 @@ from ml_inference.predict import (
 )
 from ml_inference.demand import conclude_demand
 from ml_inference.grouping import conclude_groups
-from ml_inference.language import language_sentences
+from ml_inference.language import NOT_COUNTED, language_sentences
 from ml_inference.price import conclude_price
 from ml_inference.ranking import conclude_ranking, request_users
 from ml_inference.search import conclude_search
@@ -180,7 +180,8 @@ def infer(
     forecast: bool = False, decision: Optional[dict] = None,
     k: Optional[int] = None,
     seen: Union[str, Path, pd.DataFrame, None] = None,
-    extend: bool = False
+    extend: bool = False,
+    progress: Optional[Callable[[int, int], Any]] = None
 ) -> dict:
     """
     新しいデータを推論し, 結論まで出す関数
@@ -222,6 +223,9 @@ def infer(
         時刻でずらす列を使う推論パッケージで, 手元の値だけで答えを出せる
         先の行 (newest_lag の期の数) を系列ごとに足して予測するか.
         forecast とは一緒に使えない
+    progress: Optional[Callable[[int, int], Any]] = None
+        言語モデルの推論パッケージで, 1 件を書き終えるたびに呼ぶ関数 (predict
+        の progress)
 
     Returns
     ----------
@@ -255,6 +259,8 @@ def infer(
     """
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
+    if progress is not None and not bundle.from_language:
+        raise ValueError(NOT_COUNTED)
     if batch_size is None:
         batch_size = default_batch(bundle)
 
@@ -298,7 +304,7 @@ def infer(
         if given or decision or forecast:
             bundle.require_column("結論の決め方、意思決定、何期も先の予測")
         prediction = predict(bundle, source, options, batch_size, device,
-                             k=k, seen=seen)
+                             k=k, seen=seen, progress=progress)
         result = {
             "bundle": {"name": bundle.info.get("name"),
                        "path": str(bundle.path)},

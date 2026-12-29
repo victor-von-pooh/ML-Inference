@@ -5,7 +5,7 @@ import math
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import Any, Mapping, Optional, Union
+from typing import Any, Callable, Mapping, Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -62,7 +62,9 @@ from ml_inference.dropped import (
     MISSING_PREFIX, dropped_reason, history_reasons
 )
 from ml_inference.grouping import group_of_bundle, predict_group
-from ml_inference.language import CUT, language_of_bundle, write_rows
+from ml_inference.language import (
+    CUT, NOT_COUNTED, language_of_bundle, write_rows
+)
 from ml_inference.price import predict_price, price_of_bundle
 from ml_inference.ranking import predict_rank, rank_of_bundle
 from ml_inference.ready import folder_options, read_images, weights_file
@@ -3035,7 +3037,8 @@ def predict(
     source: Union[str, Path, pd.DataFrame, Data, dict, list],
     options: Optional[dict] = None, batch_size: Optional[int] = None,
     device: str = "cpu", k: Optional[int] = None,
-    seen: Union[str, Path, pd.DataFrame, None] = None
+    seen: Union[str, Path, pd.DataFrame, None] = None,
+    progress: Optional[Callable[[int, int], Any]] = None
 ) -> pd.DataFrame:
     """
     新しいデータを前処理して推論し, 行ごとの予測を返す関数
@@ -3069,6 +3072,10 @@ def predict(
         の推論パッケージの, 問いごとに返す件数 (省くとパッケージの search.k)
     seen: Union[str, Path, pd.DataFrame, None] = None
         ランキングの推論パッケージの, 前に反応した品物の表 (渡すと除いて並べる)
+    progress: Optional[Callable[[int, int], Any]] = None
+        言語モデルの推論パッケージで, 書き始める前と 1 件を書き終えるたびに, 書
+        き終えた件数と, 書く行の件数を渡して呼ぶ関数. False を返すと書くのを
+        止め, 残りの行は理由を付けて飛ばす. ほかの推論パッケージには渡せない
 
     Returns
     ----------
@@ -3099,7 +3106,8 @@ def predict(
     Raises
     ----------
     ValueError
-        前処理できない場合と, 出力の形が合わない場合
+        前処理できない場合と, 出力の形が合わない場合と, 言語モデルでない推論パ
+        ッケージに progress を渡した場合
     """
     # データの読み込みと, 種類に合わせた中身 (バージョン 2 のデータセットの推論パッケージは
     # 1 件の扱いで)
@@ -3109,6 +3117,8 @@ def predict(
         bundle = load_bundle(bundle)
     if batch_size is None:
         batch_size = default_batch(bundle)
+    if progress is not None and not bundle.from_language:
+        raise ValueError(NOT_COUNTED)
     if is_preprocessed(source):
         require_split_bundle(bundle)
         if isinstance(source, Data):
@@ -3173,7 +3183,7 @@ def predict(
         result = predict_takes(bundle, source, options, batch_size, device)
         return result
     if bundle.from_language:
-        result = predict_language(bundle, source, options, device)
+        result = predict_language(bundle, source, options, device, progress)
         return result
     if bundle.from_noise:
         if options:
@@ -3574,7 +3584,8 @@ def compare_files(
 
 
 def predict_language(
-    bundle: Bundle, source: Any, options: Optional[dict], device: str
+    bundle: Bundle, source: Any, options: Optional[dict], device: str,
+    progress: Optional[Callable[[int, int], Any]] = None
 ) -> pd.DataFrame:
     """
     言語モデルの推論パッケージで, 行ごとに続きの文を書かせる関数
@@ -3589,6 +3600,8 @@ def predict_language(
         読み込みの設定 (text_column で, 使う列を選ぶ)
     device: str
         使うデバイス
+    progress: Optional[Callable[[int, int], Any]] = None
+        1 件を書き終えるたびに呼ぶ関数 (predict の progress)
 
     Returns
     ----------
@@ -3621,7 +3634,9 @@ def predict_language(
         data.roles.get(key, key) for key in ("length", "words")
     ]
     frame = data.frame.drop(columns=made)
-    columns, keep, reasons = write_rows(bundle, data.frame[column], device)
+    columns, keep, reasons = write_rows(
+        bundle, data.frame[column], device, progress
+    )
     result = attach_columns(bundle, frame, columns, keep, reasons)
 
     return result
