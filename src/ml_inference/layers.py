@@ -12,7 +12,9 @@ from typing import Any, Callable, Optional, Sequence
 import numpy as np
 import torch
 from ml_eda import ITEM_STEPS, Data
-from ml_modelcontrol import LayerError, build_model, layer_features
+from ml_modelcontrol import (
+    LayerError, ModelLayers, build_model, layer_features
+)
 
 from ml_inference.items import match_channels
 from ml_inference.learned import item_digest
@@ -38,6 +40,9 @@ DEFAULT_RATE = 16000
 
 @dataclass
 class LayerValues:
+    # 層の名前から, 部品の名前 (公開のモデルそのものなら空) と, 中の層の番号 (部品
+    # の出口なら None)
+    parts: dict[str, tuple[str, Optional[int]]] = field(default_factory=dict)
     # 層の名前から, 件ごとの特徴 (渡した件の数, 特徴). 読めなかった件は 0
     trained: dict[str, np.ndarray] = field(default_factory=dict)
     # 同じ形で重みが乱数のモデルの, 層の名前から件ごとの特徴 (比べないなら空)
@@ -46,6 +51,173 @@ class LayerValues:
     reasons: list[str] = field(default_factory=list)
     # 件ごとの, モデルに渡した値の指紋 (読めなかった件は None)
     digests: list[Optional[bytes]] = field(default_factory=list)
+    # 特徴を取り出せなかった層の名前から, 理由
+    skipped: dict[str, str] = field(default_factory=dict)
+
+
+class LayerSide:
+    def __init__(
+        self, count: int, models: list, compute: Callable[..., ModelLayers],
+        device: str = "cpu",
+        progress: Optional[Callable[[int, int], None]] = None
+    ):
+        # 件数, 学習したモデルと (比べるなら) 重みが乱数のモデル, 特徴を取り出す関
+        # 数, デバイス, 進み具合を受け取る関数を保存
+        self.count = count
+        self.models = [model.to(device) for model in models]
+        self.compute = compute
+        self.device = device
+        self.progress = progress
+        self.done = 0
+        self.found = LayerValues(reasons=[""] * count, digests=[None] * count)
+
+    def tell(self, count: int) -> None:
+        """
+        終わった件数を足して知らせる関数
+
+        Parameters
+        ----------
+        count: int
+            終わった件数
+
+        Returns
+        ----------
+        None
+        """
+        self.done += count
+        if self.progress is not None:
+            self.progress(self.done, self.count)
+
+    def refuse(self, spot: int, reason: str) -> None:
+        """
+        1 件を, 読めなかった理由を付けて飛ばす関数
+
+        Parameters
+        ----------
+        spot: int
+            件の位置
+        reason: str
+            理由
+
+        Returns
+        ----------
+        None
+        """
+        self.found.reasons[spot] = reason
+        self.tell(1)
+
+    def run(self, spots: list[int], inputs: list[torch.Tensor]) -> None:
+        """
+        何件かを計算し, 層ごとの特徴を書き込む関数
+
+        Parameters
+        ----------
+        spots: list[int]
+            件の位置
+        inputs: list[torch.Tensor]
+            モデルの入力の順の, 先頭が件の軸の値
+
+        Returns
+        ----------
+        None
+
+        Raises
+        ----------
+        LayerError
+            途中の層を選べないモデルの場合
+        """
+        given = [value.to(self.device) for value in inputs]
+        try:
+            kept = [self.compute(model, *given) for model in self.models]
+        except LayerError:
+            # 層を選べないのは, どの件でも同じ
+            raise
+        except Exception as error:
+            # まとめて計算できなかった件は, 1 件ずつの計算し直し
+            if len(spots) > 1:
+                for row, spot in enumerate(spots):
+                    self.run([spot], [value[row:row + 1] for value in inputs])
+                return
+            self.refuse(spots[0], f"計算できません ({inner(error)})。")
+            return
+        found = self.found
+        for row, spot in enumerate(spots):
+            arrays = tuple(value[row].numpy() for value in inputs)
+            found.digests[spot] = item_digest(
+                arrays[0] if len(arrays) == 1 else arrays
+            )
+        for store, layers in zip((found.trained, found.untrained), kept):
+            found.skipped.update({
+                layer_name(*place): reason
+                for place, reason in layers.skipped.items()
+            })
+            for (part, number), value in layers.found.items():
+                name = layer_name(part, number)
+                found.parts[name] = (part, number)
+                table = store.setdefault(name, np.zeros(
+                    (self.count, value.shape[1]), dtype=np.float32
+                ))
+                table[spots] = value.float().cpu().numpy()
+            for spot, fine in zip(spots, finite_rows(layers.found)):
+                if not fine:
+                    found.reasons[spot] = NOT_FINITE
+        self.tell(len(spots))
+
+
+def layer_name(part: str, number: Optional[int]) -> str:
+    """
+    層を 1 つに決める名前を返す関数
+
+    Parameters
+    ----------
+    part: str
+        部品の名前 (公開のモデルそのものなら空)
+    number: Optional[int]
+        中の層の番号 (部品の出口なら None)
+
+    Returns
+    ----------
+    name: str
+        名前
+    """
+    name = ":".join(filter(None, [
+        part, None if number is None else str(number)
+    ]))
+
+    return name
+
+
+def gathered_layers(side: LayerSide) -> LayerValues:
+    """
+    集め終えた特徴を, どの件でも取り出せた層だけにして返す関数
+
+    Parameters
+    ----------
+    side: LayerSide
+        全ての件を計算した後の入れ物
+
+    Returns
+    ----------
+    found: LayerValues
+        層ごとの特徴
+
+    Raises
+    ----------
+    ValueError
+        計算できた件があるのに, 特徴を取り出せる層が 1 つも無い場合
+    """
+    # 件を分けて渡した回の一部でだけ取り出せなかった層は, 数がそろわないので除く
+    found = side.found
+    for name in found.skipped:
+        for store in (found.parts, found.trained, found.untrained):
+            store.pop(name, None)
+    if not found.parts and any(found.digests):
+        told = "".join(sorted(set(found.skipped.values())))
+        raise ValueError(
+            f"{told}このモデルには、特徴を取り出せる層がありません。"
+        )
+
+    return found
 
 
 class PublicModel:
@@ -286,13 +458,15 @@ def finite_rows(found: dict[Any, torch.Tensor]) -> np.ndarray:
     Parameters
     ----------
     found: dict[Any, torch.Tensor]
-        層の番号から (件数, 特徴) の値
+        層から (件数, 特徴) の値
 
     Returns
     ----------
     finite: np.ndarray
-        件ごとの真偽値
+        件ごとの真偽値 (層が無ければ空)
     """
+    if not found:
+        return np.zeros(0, dtype=bool)
     finite = torch.stack([
         value.isfinite().all(dim=1) for value in found.values()
     ]).all(dim=0).cpu().numpy()
@@ -338,59 +512,31 @@ def public_layers(
     LayerError
         途中の層を選べないモデルの場合
     """
-    count = len(places)
-    found = LayerValues(reasons=[""] * count, digests=[None] * count)
-    sides = [(found.trained, model.build().to(device))]
-    if untrained:
-        sides.append((found.untrained, model.build(False, seed).to(device)))
-    waiting: dict[tuple, list[tuple[int, np.ndarray]]] = {}
-    done = 0
+    def compute(module: Any, batch: torch.Tensor) -> ModelLayers:
+        layers = ModelLayers(found={
+            ("", number): value
+            for number, value in layer_features(module, batch).items()
+        })
+        return layers
 
-    def tell() -> None:
-        if progress is not None:
-            progress(done, count)
+    models = [model.build()]
+    if untrained:
+        models.append(model.build(False, seed))
+    side = LayerSide(len(places), models, compute, device, progress)
+    waiting: dict[tuple, list[tuple[int, np.ndarray]]] = {}
 
     def run(rows: list[tuple[int, np.ndarray]]) -> None:
-        nonlocal done
-        batch = torch.from_numpy(np.stack([array for _, array in rows]))
-        spots = [spot for spot, _ in rows]
-        try:
-            kept = [layer_features(module, batch.to(device))
-                    for _, module in sides]
-        except LayerError:
-            # 層を選べないのは, どの件でも同じ
-            raise
-        except Exception as error:
-            # まとめて計算できなかった件は, 1 件ずつの計算し直し
-            if len(rows) > 1:
-                for row in rows:
-                    run([row])
-                return
-            found.reasons[spots[0]] = f"計算できません ({inner(error)})。"
-            kept = []
-        for (store, _), layers in zip(sides, kept):
-            finite = finite_rows(layers)
-            for number, value in layers.items():
-                table = store.setdefault(str(number), np.zeros(
-                    (count, value.shape[1]), dtype=np.float32
-                ))
-                table[spots] = value.float().cpu().numpy()
-            for spot, fine in zip(spots, finite):
-                if not fine:
-                    found.reasons[spot] = NOT_FINITE
-        done += len(rows)
-        tell()
+        side.run([spot for spot, _ in rows], [
+            torch.from_numpy(np.stack([array for _, array in rows]))
+        ])
 
     # 読みながら, 同じ形の件がたまるか, 待っている件が増えたら, 件の多い形から計算
     for spot, place in enumerate(places):
         try:
             array = model.prepare(data.load_item(int(place)))
         except Exception as error:
-            found.reasons[spot] = unread_reason(error)
-            done += 1
-            tell()
+            side.refuse(spot, unread_reason(error))
             continue
-        found.digests[spot] = item_digest(array)
         rows = waiting.setdefault(array.shape, [])
         rows.append((spot, array))
         if len(rows) >= batch_size:
@@ -403,5 +549,6 @@ def public_layers(
             run(waiting.pop(max(waiting, key=lambda key: len(waiting[key]))))
     for rows in waiting.values():
         run(rows)
+    found = gathered_layers(side)
 
     return found
