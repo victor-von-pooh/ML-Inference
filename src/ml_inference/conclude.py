@@ -5,6 +5,8 @@ import numpy as np
 import pandas as pd
 
 from ml_inference.arrays import by_channels, is_complex, output_first
+from ml_inference.joined_sounds import SPLIT_RECORD, fits_parts
+from ml_inference.runs import RUN_COLUMN, WHOLE_COLUMN
 from ml_inference.segments import segment_seconds
 
 # 判断の名前
@@ -601,7 +603,8 @@ def conclude_audio(prediction: pd.DataFrame) -> dict:
     Parameters
     ----------
     prediction: pd.DataFrame
-        predict の表 (1 行が 1 件. 推論した行の seconds が出力の秒)
+        predict の表 (1 行が 1 件. 推論した行の seconds が出力の秒. 録音を分けて計
+        算したなら, 重なる所を 2 度数えないように, 録音ごとの長さで数える)
 
     Returns
     ----------
@@ -615,7 +618,10 @@ def conclude_audio(prediction: pd.DataFrame) -> dict:
     ok = conclusion["frame"]["status"] == OK_STATUS
     seconds = 0.0
     if "seconds" in prediction.columns:
-        values = pd.to_numeric(prediction.loc[ok, "seconds"])
+        apart = prediction.attrs.get(SPLIT_RECORD) and fits_parts(prediction)
+        values = pd.to_numeric(prediction[ok].drop_duplicates(
+            RUN_COLUMN
+        )[WHOLE_COLUMN] if apart else prediction.loc[ok, "seconds"])
         seconds = float(values.fillna(0.0).sum())
     conclusion["summary"]["seconds"] = seconds
     if conclusion["summary"]["predicted"]:
