@@ -27,8 +27,8 @@ from ml_inference.calibrate import apply_calibration
 from ml_inference.file_order import ORDER_TOLD, check_file_order, order_note
 from ml_inference.formula_beside import (
     alone_options, column_key, given_columns, near_failed, near_sources,
-    needed_materials, read_columns, reads_other_pairs, require_columns,
-    table_place, used_learned
+    needed_materials, partner_data, read_columns, reads_other_pairs,
+    require_columns, table_place, used_learned
 )
 from ml_inference.formula_columns import (
     UNCHECKED, column_values, is_filed, near_numbers, neighbor_reasons,
@@ -429,7 +429,8 @@ def load_source(
         data = same_axes(source, bundle.dataset.info["arrays"]["input"])
         return data
     if isinstance(source, Data):
-        return source
+        data = partner_data(bundle, source)
+        return data
     if isinstance(source, pd.DataFrame):
         frame = source.reset_index(drop=True)
         if kind in TABLE_KINDS:
@@ -473,7 +474,7 @@ def load_source(
         return data
     merged = {**(recorded.get("options") or {}), **(options or {})}
 
-    # 式が組にしたものを使わなければ, 写真などだけのフォルダも読む
+    # 式が組の片方だけを使うなら, その側のファイルだけのフォルダも読む
     alone = alone_options(bundle, merged)
     try:
         data = read_place(bundle, path, merged)
@@ -481,8 +482,13 @@ def load_source(
             data = read_place(bundle, path, alone)
     except ValueError:
         if alone:
-            data = read_place(bundle, path, alone)
-            return data
+            merged = alone
+            try:
+                data = partner_data(bundle, read_place(bundle, path, alone))
+                return data
+            except ValueError:
+                if not merged.get("as_written"):
+                    raise
 
         # 新しいデータには, 正解の列も, 予測に使わない列も無いことがある. 文字の
         # まま読む列を, 表にある列だけにして読み直す. 予測に使う列が足りないと
@@ -497,6 +503,7 @@ def load_source(
             raise
         if kept:
             data = read_place(bundle, path, {**merged, "as_written": kept})
+    data = partner_data(bundle, data)
 
     return data
 
