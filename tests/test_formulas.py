@@ -23,6 +23,7 @@ from ml_inference import (
     truth_metric, write_result
 )
 from ml_inference.formulas import CHECKED_ITEMS, WHOLE_NOTE
+from ml_inference.procedures import make_generator
 from ml_inference.result import TRUTH_KEY
 from ml_inference.units import spec_units
 
@@ -531,11 +532,127 @@ def test_formula_draws(tmp_path: Path) -> None:
     assert info["model"]["seed"] == 3
     assert not np.allclose(values_of(tmp_path / "b", fresh), first[:4])
 
-    # 1 つの乱数を全ての件で使う式は, 一度に計算する
-    spec = formula_spec("E(image) * noise(mean(E(image)))", [2, SMALL])
+
+@pytest.mark.parametrize("formula", [
+    "E(image) * noise(mean(E(image)))", f"E(image) + normal(1, {SMALL})",
+    f"mean(reshape(E(image), -1, 1, {SMALL}) * uniform(1, 7, 1), dim=1)",
+])
+def test_shared_draws(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, formula: str
+) -> None:
+    """
+    1 つの乱数を全ての件で使う式は, 引いた値を使い回して分けて計算し, 一度に計
+    算したときと同じ答えになることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        差し替え
+    formula: str
+        式
+
+    Returns
+    ----------
+    None
+    """
+    dataset = picture_dataset(tmp_path)
+    spec = formula_spec(formula, [2, SMALL])
+    model = save_formula(tmp_path, spec)
+    info = make_bundle(tmp_path / "bundle", spec, dataset, tmp_path / "w.pt",
+                       seed=3)
+
+    # 値を使い回さない古い読む側は, 一度に計算する
+    assert info["model"]["whole"] is info["model"]["shared_draws"] is True
+    assert WHOLE_NOTE not in info["notes"]
+
+    # 正しい値は, 同じ種で一度に計算したもの
+    fresh = write_pictures(tmp_path / "fresh", 7, 7)
+    with torch.no_grad():
+        expected = model(picture_tensor(fresh, dataset),
+                         generator=make_generator(3)).numpy()
+    counts = counted_items(monkeypatch)
+    for size, wanted in ((None, [1, 6]), (1, [1] * 7), (4, [1, 4, 2])):
+        counts.clear()
+        got = values_of(tmp_path / "bundle", fresh, size)
+        assert counts == wanted and np.allclose(got, expected, atol=1e-5)
+    result = infer(tmp_path / "bundle", fresh)
+    assert result["formula"]["whole"] is False
+    assert WHOLE_NOTE not in result["sentences"]
+
+
+@pytest.mark.parametrize("formula", [
+    # 件どうしで計算する式 (平均, 最大, 順位, 件数) に, 全ての件で同じ乱数を足す
+    f"E(image) - mean(E(image), dim=0) + normal(1, {SMALL})",
+    f"E(image) / max(abs(image)) + normal(1, {SMALL})",
+    f"argsort(E(image), dim=0) + normal(1, {SMALL})",
+    f"E(image) * 件数 + normal(1, {SMALL})",
+    # 件ごとの乱数と, 件数で大きさか範囲が変わる乱数も引く
+    f"E(image) + noise(E(image)) + normal(1, {SMALL})",
+    "E(image) + mean(normal(件数, 1))",
+])
+def test_mixed_items_stay_together(tmp_path: Path, formula: str) -> None:
+    """
+    件どうしの計算か, 件数で変わる乱数のある式は, 全ての件で同じ乱数を使っていて
+    も分けないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    formula: str
+        式
+
+    Returns
+    ----------
+    None
+    """
+    dataset = picture_dataset(tmp_path, [RESIZE])
+    spec = formula_spec(formula, [2, SMALL])
     save_formula(tmp_path, spec)
-    info = make_bundle(tmp_path / "c", spec, dataset, tmp_path / "w.pt")
+    info = make_bundle(tmp_path / "bundle", spec, dataset, tmp_path / "w.pt")
     assert info["model"]["whole"] is True
+    assert "shared_draws" not in info["model"]
+    assert WHOLE_NOTE in info["notes"]
+
+
+@pytest.mark.parametrize("values, wanted", [
+    # 一番大きい途中の値は, 入力の画像 (3 x 8 x 8) を並べ直したもの
+    (3 * 192, [1, 3, 3, 1]), (100, [1] * 8), (10 ** 6, [1, 7])
+])
+def test_large_items_are_few(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, values: int, wanted: list
+) -> None:
+    """
+    1 件の計算が大きい式では, 途中の値の大きさから 1 回に渡す件数を減らすことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        差し替え
+    values: int
+        1 回に計算する途中の値の数の上限
+    wanted: list
+        件数の並び
+
+    Returns
+    ----------
+    None
+    """
+    dataset = picture_dataset(tmp_path)
+    spec = formula_spec(*RESTORE)
+    model = save_formula(tmp_path, spec)
+    make_bundle(tmp_path / "bundle", spec, dataset, tmp_path / "w.pt")
+    fresh = write_pictures(tmp_path / "fresh", 8, 7)
+    counts = counted_items(monkeypatch)
+    monkeypatch.setattr(formulas, "MADE_VALUES", values)
+    got = values_of(tmp_path / "bundle", fresh)
+    assert counts == wanted
+    assert close(got, model, picture_tensor(fresh, dataset))
 
 
 @pytest.mark.parametrize("axis", [0, -1, None])
@@ -927,6 +1044,7 @@ def test_formula_options(
 @pytest.mark.parametrize("change, message", [
     ({"format_version": 3}, "バージョン 26 にしてください"),
     ({"model": {"whole": None}}, "model.whole"),
+    ({"model": {"shared_draws": 1}}, "model.shared_draws"),
     ({"model": {"seed": "3"}}, "model.seed (乱数の種) は整数"),
     ({"model": {"seed": 3}}, "model.seed (乱数の種) が、式の定義と合い"),
     ({"output": {"form": "class"}}, "式の推論パッケージの output.form は"),
