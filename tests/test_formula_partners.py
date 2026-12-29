@@ -16,7 +16,7 @@ from test_audio import write_wave
 from test_formulas import RESIZE, close, formula_spec, layer, save_formula
 from test_materials import joined_spec
 
-from ml_inference import describe_bundle, make_bundle, predict
+from ml_inference import describe_bundle, infer, make_bundle, predict
 
 # 学習に使う組の数と, 新しいファイルの数
 COUNT, FRESH = 12, 3
@@ -228,9 +228,15 @@ def test_only_partner_given(
     assert close(np.stack([*rows["output"]]), model,
                  partner_values(bundle, fresh, places))
 
-    # 学習に使ったフォルダは, 今までどおり組で読む
+    # 組のままのフォルダでも, 名前が付くのは使う側 (.npy の相手は, 読み込みが件にしな
+    # いので, 写真の名前)
     trained = predict(bundle, pairs)
-    assert len(trained) == COUNT
+    side = "before" if kinds[1] == "grid" else "after"
+    assert [*trained["path"]] == [
+        PLACES[way].format(side=side, index=index, tail=TAILS[kinds[
+            side == "after"
+        ]]) for index in range(COUNT)
+    ]
     assert set(trained["learned"]) == {"train", "valid"}
 
 
@@ -466,6 +472,73 @@ def test_partners_of_three(tmp_path: Path) -> None:
         predict(bundle, sides["other"])
 
 
+@pytest.mark.parametrize("way", ["folder", "name", "inside"])
+def test_names_stay_on_the_used_side(tmp_path: Path, way: str) -> None:
+    """
+    組のままのフォルダを渡すと, 使う側に余りがあっても無くても, 欠けがあっても, 件の名
+    前は使う側のファイルになり, 番号の順に並ぶ
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    way: str
+        組の置き方
+
+    Returns
+    ----------
+    None
+    """
+    pairs = tmp_path / "pairs"
+    write_side(pairs, "before", way)
+    write_side(pairs, "after", way, seed=1)
+    bundle, model = partner_bundle(tmp_path, load_data(
+        pairs, loader="image_folder", folders="pair"
+    ))
+
+    # 組がそろう場所, 使う側が 2 つ多い場所, 使う側が 2 つ欠けた場所
+    for name, count, first in (("same", 4, 0), ("more", 6, 0), ("less", 2, 1)):
+        folder = tmp_path / name
+        write_side(folder, "before", way, count=4, seed=3)
+        places = write_side(folder, "after", way, count=count, seed=4,
+                            first=first)
+        rows = predict(bundle, folder)
+        assert [*rows["path"]] == places, name
+        assert set(rows["status"]) == {"ok"}, name
+        assert close(np.stack([*rows["output"]]), model,
+                     partner_values(bundle, folder, places)), name
+
+
+def test_cells_follow_the_used_side(tmp_path: Path) -> None:
+    """
+    件の側のファイルだけを書いた表の値は, 同じ組の使う側の件に付く. 組の無い件では欠損
+    のまま
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    folders = [tmp_path / "pairs", tmp_path / "fresh"]
+    for seed, (folder, count) in enumerate(zip(folders, (COUNT, FRESH))):
+        before = write_side(folder, "before", count=count, seed=seed)
+        places = write_side(folder, "after", count=count + seed, seed=5)
+        pd.DataFrame({
+            "file_name": before[::-1], "番号": range(count)
+        }).to_csv(folder / "metadata.csv", index=False)
+    bundle, _ = partner_bundle(tmp_path, load_data(
+        folders[0], loader="image_folder", folders="pair"
+    ))
+    rows = predict(bundle, folders[1])
+    assert [*rows["path"]] == places
+    assert [*rows["番号"][:FRESH]] == ["2", "1", "0"]
+    assert rows["番号"].isna().tolist() == [False] * FRESH + [True]
+
+
 def test_table_beside_partner(tmp_path: Path) -> None:
     """
     表の列に相手の場所を書いたデータで学習した式にも, 相手のファイルと, 使う列だけを渡
@@ -538,3 +611,71 @@ def test_table_rows_name_the_main_side(tmp_path: Path) -> None:
     given = torch.tensor(angles[:, None], dtype=torch.float32)
     assert close(np.stack([*rows["output"]]), model,
                  partner_values(bundle, folders[1], after[:FRESH]), given)
+
+
+@pytest.mark.parametrize("kinds, formula, names, told", [
+    # 表の列も使うと, 件の名前が使わない側になる
+    (("photo", "photo"), "E(one) * angle", ("one",),
+     "件の名前は「before」のファイルです。計算に使った画像は「after」で、場所は結果"
+     "の表の「after」の列にあります。"),
+    (("sound", "sound"), "E(one) * angle", ("one",),
+     "件の名前は「before」のファイルです。計算に使った音声は「after」で、場所は結果"
+     "の表の「after」の列にあります。"),
+    (("photo", "grid"), "E(one)", ("one",),
+     "件の名前のファイルは、計算に使っていません。計算に使った配列の場所は、結果の表の"
+     "「after」の列にあります。"),
+    # 名前が使った側になる式, 両方を使う式, 名前の側だけを使う式
+    (("photo", "photo"), "E(one)", ("one",), None),
+    (("photo", "photo"), "(E(main) + D(one)) * angle", ("main", "one"),
+     None),
+    (("photo", "photo"), "E(main) * angle", ("main",), None),
+])
+def test_name_of_the_unused_side_is_told(
+    tmp_path: Path, kinds: tuple[str, str], formula: str,
+    names: tuple[str, ...], told: Optional[str]
+) -> None:
+    """
+    件の名前が, 計算に使っていないファイルのものになる結果にだけ, そのことを伝える文が
+    付く
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    kinds: tuple[str, str]
+        件にする側と相手の, ファイルの種類
+    formula: str
+        式 (angle は表の列)
+    names: tuple[str, ...]
+        式の入力の名前 (main は件のファイル)
+    told: Optional[str]
+        結果に付く文 (付かないなら None)
+
+    Returns
+    ----------
+    None
+    """
+    folder = tmp_path / "pairs"
+    before = write_side(folder, "before", what=kinds[0])
+    write_side(folder, "after", what=kinds[1], seed=1)
+    pd.DataFrame({
+        "file_name": before, "角度": np.linspace(0.1, 0.9, COUNT)
+    }).to_csv(folder / "metadata.csv", index=False)
+    data = load_data(folder, loader=(
+        "audio_folder" if kinds[0] == "sound" else "image_folder"
+    ), **({} if kinds[1] == "grid" else {"folders": "pair"}))
+    angle = {"angle": {"shape": [2, 1], "dtype": "float32",
+                       "source": "columns.角度"}}
+    bundle, _ = partner_bundle(tmp_path, data, formula, {
+        "materials": [ANGLES], "inputs": angle
+    } if "angle" in formula else None, names)
+
+    result = infer(bundle, folder)
+    assert set(result["frame"]["status"]) == {"ok"}
+    found = [one for one in result["sentences"] if "件の名前" in one]
+    assert found == ([] if told is None else [told])
+    if told is not None:
+        assert [*result["frame"]["path"]] == before
+
+    # 範囲を外れたことを伝える文とは分ける
+    assert not {*found} & {*(result.get("outside_sentences") or [])}

@@ -22,6 +22,7 @@ from ml_inference.conclude import (
 from ml_inference.decision import decide
 from ml_inference.file_order import ORDER_TOLD
 from ml_inference.forecast import forecast as forecast_rows
+from ml_inference.formula_beside import side_sentence
 from ml_inference.formula_columns import UNCHECKED, unchecked_sentence
 from ml_inference.formula_points import OUTSIDE, outside_sentence
 from ml_inference.formula_sounds import sound_sentences, track_count
@@ -349,9 +350,9 @@ def infer(
             result["sentences"].extend(
                 sound_sentences(bundle, prediction)
             )
-            unchecked = unchecked_sentence(prediction.attrs.get(UNCHECKED))
-            if unchecked:
-                result["sentences"].append(unchecked)
+            notes = (side_sentence(bundle, prediction),
+                     unchecked_sentence(prediction.attrs.get(UNCHECKED)))
+            result["sentences"].extend(filter(None, notes))
             if bundle.from_points or OUTSIDE_TOLD in prediction.attrs:
                 count = outside_count(prediction)
                 result["summary"][OUTSIDE] = count

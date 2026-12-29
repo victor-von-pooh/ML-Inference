@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 from unicodedata import normalize
 
 import numpy as np
+import pandas as pd
 import torch
 from ml_eda import Data, Dataset, load_data
 
@@ -476,9 +477,7 @@ def reads_other_pairs(bundle: "Bundle", data: Data) -> bool:
     学習のときの組とは違うファイルを, 組にして読んだかを返す関数
 
     写真のフォルダが 1 つだけだと, 読み込みは, フォルダの中のファイルどうしを 1 件の
-    組とみなす. そのままでは, ほとんどの写真が 1 件として計算されない. 相手だけを使う
-    式では, 件の無い相手のファイルも計算されない. 表の列も使う式は, 列の値が件のファイ
-    ルの行にあるので, 組のまま読む
+    組とみなす. そのままでは, ほとんどの写真が 1 件として計算されない
 
     Parameters
     ----------
@@ -490,20 +489,78 @@ def reads_other_pairs(bundle: "Bundle", data: Data) -> bool:
     Returns
     ----------
     other: bool
-        組にしたファイルがあり, 学習のときと同じ名前のものが 1 つも無いか, 相手だけ
-        を使う (表の列は使わない) 式で, 件の無い相手のファイルがあれば True
+        組にしたファイルがあり, 学習のときと同じ名前のものが 1 つも無ければ True
     """
     trained, read = ({
-        item["column"]: item.get("extra")
-        for item in (source or {}).get("paired_files") or []
+        item["column"] for item in (source or {}).get("paired_files") or []
     } for source in (bundle.dataset.info.get("source"), data.source))
-    other = bool(read) and not {*read} & {*trained} or (
-        not needed_columns(bundle) and any(
-            read.get(item["column"]) for item in used_partners(bundle)
-        )
-    )
+    other = bool(read) and not read & trained
 
     return other
+
+
+def reads_partner_first(bundle: "Bundle") -> bool:
+    """
+    組のままのフォルダでも, 相手のファイルを件として読む式かを返す関数
+
+    相手だけを使う式の結果に件のファイルの名前が付くと, 使っていないファイルの答えに見
+    える. 表の列も使う式は, 列の値が件のファイルの行にあるので, 組のまま読む
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+
+    Returns
+    ----------
+    first: bool
+        名前で組にしたデータで学習し, 相手 1 つだけを使う (表の列は使わない) なら
+        True
+    """
+    first = len(used_partners(bundle)) == 1 and bool(
+        named_pairs(bundle)
+    ) and not needed_columns(bundle)
+
+    return first
+
+
+def with_pair_cells(bundle: "Bundle", data: Data, pairs: Data) -> Data:
+    """
+    件のファイルの行に書いた表の値を, 同じ組の相手の件に移して返す関数
+
+    表には件のファイルの場所だけが書いてあるので, 相手のファイルを件として読むと, 天気
+    などの列が欠損になる
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ (reads_partner_first が True のもの)
+    data: Data
+        相手のファイルを件として読んだデータ
+    pairs: Data
+        同じ場所を組のまま読んだデータ
+
+    Returns
+    ----------
+    filled: Data
+        欠損を埋めたデータ (組の無い件は欠損のまま)
+    """
+    [partner] = used_partners(bundle)
+    column, frame = partner["column"], data.frame.copy()
+    if column not in pairs.frame.columns:
+        return data
+    rows = pairs.frame.dropna(subset=[column]).drop_duplicates(
+        column
+    ).set_index(column)
+    names = (pairs.source.get("metadata") or {}).get("columns") or []
+    for name in names:
+        if name in frame.columns and name in rows.columns:
+            frame[name] = frame[name].where(
+                frame[name].notna(), frame["path"].map(rows[name])
+            )
+    filled = replace(data, frame=frame)
+
+    return filled
 
 
 def named_pairs(bundle: "Bundle") -> list[dict]:
@@ -695,6 +752,56 @@ def partner_data(bundle: "Bundle", data: Data) -> Data:
     )
 
     return given
+
+
+def side_sentence(bundle: "Bundle", prediction: pd.DataFrame) -> str:
+    """
+    件の名前が, 計算に使っていないファイルのものであることを伝える文を返す関数
+
+    組の相手だけを使う式でも, 表の列も使うときなどは, 件の名前が 1 つ目の側のファイル
+    になる. 答えを見る人は, 名前のファイルの答えだと受け取ってしまう
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    prediction: pd.DataFrame
+        predict() の返した予測の表
+
+    Returns
+    ----------
+    sentence: str
+        画面に出す文 (件のファイルも使う式か, 件の名前が使ったファイルのものなら空)
+    """
+    partners = used_partners(bundle)
+    columns = [item["column"] for item in partners]
+    if not partners or not {"path", *columns} <= {*prediction.columns}:
+        return ""
+    rows = prediction[prediction["status"] == "ok"]
+    if rows.empty or any(
+        (rows[column] == rows["path"]).all() for column in columns
+    ):
+        return ""
+
+    # 種類の違う相手を一緒に使う式では, 画像や音声とは言えない
+    words = {KIND_WORDS.get(item["kind"], "ファイル") for item in partners}
+    word = "ファイル" if len(words) > 1 else words.pop()
+    records = named_pairs(bundle)
+    sides = {item["column"]: item["place"] for item in records}
+    places = "と".join(f"「{column}」" for column in columns)
+    if {*columns} <= {*sides}:
+        used = "と".join(f"「{sides[column]}」" for column in columns)
+        sentence = (
+            f"件の名前は「{records[0]['main']}」のファイルです。計算に使った{word}は"
+            f"{used}で、場所は結果の表の{places}の列にあります。"
+        )
+    else:
+        sentence = (
+            f"件の名前のファイルは、計算に使っていません。計算に使った{word}の場所は、"
+            f"結果の表の{places}の列にあります。"
+        )
+
+    return sentence
 
 
 def kept_loader(loader: Optional[Callable], kept: list[int]) -> Optional[

@@ -28,8 +28,8 @@ from ml_inference.file_order import ORDER_TOLD, check_file_order, order_note
 from ml_inference.formula_beside import (
     FOLDERS_OPTION, alone_options, column_key, given_columns, goal_words,
     near_failed, near_sources, needed_materials, pair_advice, partner_data,
-    read_columns, reads_other_pairs, require_columns, table_place,
-    used_learned
+    read_columns, reads_other_pairs, reads_partner_first, require_columns,
+    table_place, used_learned, with_pair_cells
 )
 from ml_inference.formula_columns import (
     UNCHECKED, column_values, is_filed, near_numbers, neighbor_reasons,
@@ -488,8 +488,11 @@ def load_source(
     # 式が組の片方だけを使うなら, その側のファイルだけのフォルダも読む
     alone = alone_options(bundle, merged)
     try:
-        data = read_place(bundle, path, merged)
-        if alone and reads_other_pairs(bundle, data):
+        partner = bool(alone) and reads_partner_first(bundle)
+        data = read_place(bundle, path, alone if partner else merged)
+        if partner and (data.source.get("metadata") or {}).get("unlisted"):
+            data = pair_cells(bundle, data, path, merged)
+        if alone and not partner and reads_other_pairs(bundle, data):
             data = read_place(bundle, path, alone)
     except ValueError:
         if alone:
@@ -569,6 +572,37 @@ def read_place(bundle: Bundle, path: Path, options: dict) -> Data:
         data = reread_table(path, data, recorded.get("columns"), options)
 
     return data
+
+
+def pair_cells(
+    bundle: Bundle, data: Data, path: Path, options: dict
+) -> Data:
+    """
+    相手のファイルを件として読んだデータに, 組の行に書いた表の値を入れる関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    data: Data
+        相手のファイルを件として読んだデータ
+    path: Path
+        ファイルかディレクトリ
+    options: dict
+        組にする読み込みの設定
+
+    Returns
+    ----------
+    filled: Data
+        値を入れたデータ (組が 1 つも無い場所では, 渡したまま)
+    """
+    try:
+        pairs = read_place(bundle, path, options)
+    except ValueError:
+        return data
+    filled = with_pair_cells(bundle, data, pairs)
+
+    return filled
 
 
 def reads_apart(path: Path, options: dict) -> bool:
