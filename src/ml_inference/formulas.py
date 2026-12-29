@@ -22,11 +22,16 @@ from ml_inference.formula_columns import (
 from ml_inference.formula_draws import (
     DRAWN_NOTE, check_draws, is_draws, spread_draws
 )
+from ml_inference.formula_files import (
+    check_filed, filed_inputs, files_of
+)
 from ml_inference.formula_points import (
     COLUMN, COLUMN_LIMIT, free_places, is_points, point_inputs, point_output,
     points_of, same_points, sample_points
 )
-from ml_inference.formula_takes import TAKES, is_takes, takes_of
+from ml_inference.formula_takes import (
+    TAKES, is_measured, is_takes, takes_of
+)
 from ml_inference.procedures import make_generator
 from ml_inference.sentences import inner
 from ml_inference.target_unit import SAME_UNIT_STEPS, target_steps
@@ -307,17 +312,20 @@ def formula_inputs(spec: dict, dataset: Dataset) -> dict:
     ]
     kinds = {item["name"]: item["kind"] for item in materials}
     refuse_formula(spec, kinds, is_columns(info))
+    check_filed(spec, kinds)
     if is_columns(info):
         inputs = column_inputs(spec, dataset)
         return inputs
 
-    # 足した材料を受ける入力には, 材料の名前も書く
-    inputs = {}
+    # 足した材料を受ける入力には, 材料の名前も書く. ファイルで測った値を渡す入力
+    # は, 件の形がデータと違ってよい
+    filed, inputs = filed_inputs(spec), {}
     for name, item in spec["inputs"].items():
         added = item["source"] != materials[0]["name"]
-        check_shape(name, item, item_shape(
-            info, item["source"] if added else None
-        ))
+        if name not in filed:
+            check_shape(name, item, item_shape(
+                info, item["source"] if added else None
+            ))
         inputs[name] = {"source": "items"}
         if added:
             inputs[name]["material"] = item["source"]
@@ -665,7 +673,7 @@ def check_formula_bundle(
     bundle: Bundle
         読んだ推論パッケージ
     versions: tuple[int, int]
-        式の推論パッケージのバージョン (測ったデータを渡す式は後の方)
+        式の推論パッケージのバージョン (測った値を渡す式は後の方)
 
     Returns
     ----------
@@ -677,7 +685,9 @@ def check_formula_bundle(
         バージョンと定義が合わない場合と, 項目が定義から決まるものと違う場合
     """
     number = bundle.info["format_version"]
-    wanted = versions[bundle.from_takes] if bundle.from_formula else None
+    wanted = versions[is_measured(bundle.spec)] if (
+        bundle.from_formula
+    ) else None
     if (number if number in versions else None) != wanted:
         raise ValueError(
             "この式の推論パッケージは、バージョン "
@@ -1322,7 +1332,8 @@ def formula_of_bundle(bundle: "Bundle") -> dict:
         name (求める値の名前), formula (式), whole (渡した件を一度に計算する
         か), seed (乱数の種. 引かない式なら None), sentences (結果に添える
         文). 座標の式だけ, points (points_of の座標の説明) も. 測ったデータを
-        渡す式だけ, takes_of の takes と sample も
+        渡す式だけ, takes_of の takes と sample も. 測った値を音や画像のファイル
+        で渡す式だけ, takes (files_of の説明) も
     """
     model = bundle.info["model"]
     formula = {
@@ -1331,6 +1342,7 @@ def formula_of_bundle(bundle: "Bundle") -> dict:
         "sentences": formula_sentences(bundle),
         **({"points": points_of(bundle)} if bundle.from_points else {}),
         **(takes_of(bundle) if bundle.from_takes else {}),
+        **({TAKES: files_of(bundle)} if filed_inputs(bundle.spec) else {}),
     }
 
     return formula

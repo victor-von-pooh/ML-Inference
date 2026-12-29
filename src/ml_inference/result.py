@@ -323,7 +323,7 @@ def infer(
             unchecked = unchecked_sentence(prediction.attrs.get(UNCHECKED))
             if unchecked:
                 result["sentences"].append(unchecked)
-            if bundle.from_points or bundle.from_takes:
+            if bundle.from_points or TAKES in prediction.attrs:
                 count = int((prediction[OUTSIDE] != "").sum())
                 result["summary"][OUTSIDE] = count
             told = list(prediction.attrs.get(OUTSIDE_TOLD) or [])
@@ -331,7 +331,7 @@ def infer(
                 sentence = outside_sentence(bundle, count)
                 result["sentences"].append(sentence)
                 told += [sentence] if count else []
-            if bundle.from_takes:
+            if TAKES in prediction.attrs:
                 # 測ったデータは単位や並びの違いが起きやすいので, 先頭で伝える
                 result["sentences"][:0] = told + prediction.attrs[TAKES]
             result[OUTSIDE_TOLD] = told

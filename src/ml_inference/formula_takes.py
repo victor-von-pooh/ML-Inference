@@ -68,6 +68,28 @@ def is_takes(spec: dict) -> bool:
     return takes
 
 
+def is_measured(spec: dict) -> bool:
+    """
+    測った値を渡す入力がある式かを返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+
+    Returns
+    ----------
+    measured: bool
+        学習で見た値の範囲 (seen) を持つ入力が 1 つでもあれば True (配列か表で渡
+        す入力も, 音や画像のファイルで渡す入力も)
+    """
+    measured = any(
+        item.get("seen") for item in (spec.get("inputs") or {}).values()
+    )
+
+    return measured
+
+
 def item_columns(name: str, item: Mapping) -> list[str]:
     """
     測ったデータを表で渡すときの, 列の名前を返す関数
@@ -590,7 +612,7 @@ def compare_takes(
     bundle: Bundle
         測ったデータを渡す式の推論パッケージ
     values: Mapping[str, np.ndarray]
-        渡す名前から値
+        渡す名前から値 (比べる名前だけでよい)
     keep: np.ndarray
         件ごとの, 計算したか
 
@@ -609,8 +631,9 @@ def compare_takes(
     kept = np.flatnonzero(keep)
     if not len(kept):
         return [""] * len(keep), told, within
-    for name, item in bundle.spec["inputs"].items():
-        gap = compare_seen(item["seen"], torch.from_numpy(values[name][kept]))
+    for name, value in values.items():
+        item = bundle.spec["inputs"][name]
+        gap = compare_seen(item["seen"], torch.from_numpy(value[kept]))
         beyond = np.flatnonzero(gap.outside.numpy())
         for index in beyond:
             ratio = float(gap.ratios[index])

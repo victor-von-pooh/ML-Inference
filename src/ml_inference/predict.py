@@ -3,14 +3,15 @@ import hashlib
 import json
 import math
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Mapping, Optional, Union
 
 import numpy as np
 import pandas as pd
 import torch
 from ml_eda import (
-    Data, ItemSplit, detect, load_data, load_dataset, load_items,
+    Data, Dataset, ItemSplit, detect, load_data, load_dataset, load_items,
     transform_entry
 )
 
@@ -25,6 +26,9 @@ from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
 from ml_inference.formula_columns import (
     UNCHECKED, column_values, neighbor_reasons, used_only
+)
+from ml_inference.formula_files import (
+    MIXED_NOTES, TakenFile, taken_files
 )
 from ml_inference.formula_points import COLUMN, read_points, with_outside
 from ml_inference.formula_takes import (
@@ -1347,7 +1351,7 @@ def trained_channels(
 
 
 def items_of(
-    bundle: Bundle, data: Data
+    bundle: Bundle, data: Data, file: Optional[TakenFile] = None
 ) -> tuple[Optional[np.ndarray], list[str]]:
     """
     1 件ずつ中身の手順をかけて並べ, 行ごとの問題を返す関数
@@ -1358,6 +1362,8 @@ def items_of(
         推論の推論パッケージ
     data: Data
         読み込んだデータ
+    file: Optional[TakenFile] = None
+        途中の名前に渡すファイルの読み方 (学習と同じデータを渡すなら None)
 
     Returns
     ----------
@@ -1379,7 +1385,7 @@ def items_of(
     numeric = bundle.kind == "array"
     complex_input = complex_sides(bundle.dataset.info)[0]
     trained = trained_shape(bundle)
-    shape = trained
+    shape = trained if file is None else file.shape
     channels = trained_channels(bundle, trained)
     for index in range(len(data.frame)):
         try:
@@ -1409,10 +1415,16 @@ def items_of(
             # ある PNG を飛ばさないため)
             if channels is not None:
                 item = match_channels(item, channels)
-            array = bundle.dataset.transform_item(item)
+            array, reason = (bundle.dataset.transform_item(item), "") if (
+                file is None
+            ) else file.read(partial(Dataset.transform_item, item=item))
         except Exception as error:
             arrays.append(None)
             reasons.append(f"中身を読めません ({inner(error)})。")
+            continue
+        if reason:
+            arrays.append(None)
+            reasons.append(reason)
             continue
         if shape is not None and array.shape != shape:
             arrays.append(None)
@@ -1467,7 +1479,8 @@ def type_reason(complex_input: bool) -> str:
 
 
 def material_of(
-    bundle: Bundle, data: Data, material: dict
+    bundle: Bundle, data: Data, material: dict,
+    file: Optional[TakenFile] = None
 ) -> tuple[Optional[np.ndarray], list[str]]:
     """
     足した材料を 1 件ずつ読んで中身の手順をかけ, 行ごとの問題を返す関数
@@ -1480,6 +1493,8 @@ def material_of(
         読み込んだデータ (材料の列を持つ)
     material: dict
         データセットの説明の材料 (name, kind, column)
+    file: Optional[TakenFile] = None
+        途中の名前に渡すファイルの読み方 (学習と同じデータを渡すなら None)
 
     Returns
     ----------
@@ -1519,6 +1534,14 @@ def material_of(
                 pd.isna(value) or not str(value).strip()
             ):
                 raise ValueError("文が空です。")
+            if file is not None:
+                array, reason = file.read(partial(
+                    Dataset.transform_material, name=name, value=value,
+                    source=source
+                ))
+                arrays.append(array)
+                reasons.append(reason)
+                continue
             array = bundle.dataset.transform_material(name, value, source)
             if shape is not None and array.shape != shape:
                 raise ValueError(
@@ -2761,7 +2784,8 @@ DECODERS = {
 
 
 def read_inputs(
-    bundle: Bundle, data: Data
+    bundle: Bundle, data: Data,
+    files: Optional[Mapping[Optional[str], TakenFile]] = None
 ) -> tuple[dict, list[str], Optional[list[str]]]:
     """
     読んだデータに前処理をかけ, モデルに渡す中身と行ごとの状態を返す関数
@@ -2772,6 +2796,8 @@ def read_inputs(
         推論パッケージ
     data: Data
         読み込んだデータ (表を整えた後)
+    files: Optional[Mapping[Optional[str], TakenFile]] = None
+        途中の名前に渡すファイルの読み方 (taken_files の結果. 省略すると作る)
 
     Returns
     ----------
@@ -2781,6 +2807,7 @@ def read_inputs(
         いない行は空の文字. 照らし合わせる記録が無ければ None)
     """
     # 出どころごとの中身と, 行ごとの問題
+    files = taken_files(bundle) if files is None else files
     count = len(data.frame)
     sources: dict = {}
     reasons = [""] * count
@@ -2805,7 +2832,9 @@ def read_inputs(
         if compared is not None and known is not None:
             learned = learned_rows(known, data.frame, compared)
     for material in bundle.added_materials.values():
-        values, found = material_of(bundle, data, material)
+        values, found = material_of(
+            bundle, data, material, files.get(material["name"])
+        )
         if values is not None:
             sources[material["name"]] = values
         reasons = [a or b for a, b in zip(reasons, found)]
@@ -2821,7 +2850,7 @@ def read_inputs(
                 known, material_rows(bundle.dataset.info, sources), reasons
             )
     if "items" in plan:
-        items, found = items_of(bundle, data)
+        items, found = items_of(bundle, data, files.get(None))
         if items is not None:
             sources["items"] = items
         reasons = [a or b for a, b in zip(reasons, found)]
@@ -3060,12 +3089,16 @@ def predict(
             "推論パッケージ) だけに渡せます。この推論パッケージにはデータを渡してください。"
         )
     data = read_source(bundle, source, options)
-    sources, reasons, learned = read_inputs(bundle, data)
+    files = taken_files(bundle)
+    sources, reasons, learned = read_inputs(bundle, data, files)
 
     # 予測できる行だけ推論し, 元の列に予測の列を並べる
     keep = np.array([not r for r in reasons], dtype=bool)
     columns = infer_kept(bundle, sources, keep, reasons, batch_size, device)
     result = attach_columns(bundle, data.frame, columns, keep, reasons)
+    if files:
+        outside, told = compare_files(bundle, files, sources, keep)
+        result = with_outside(result, outside)
     if learned is not None:
         result = result.rename(columns={"learned": "learned (入力)"})
         result["learned"] = learned
@@ -3083,6 +3116,8 @@ def predict(
     result.attrs["unused_columns"] = unused_columns(
         bundle, list(data.frame.columns)
     )
+    if files:
+        result.attrs.update(told)
     if data.source.get(SHAPED):
         result.attrs[SHAPED] = dict(data.source[SHAPED])
     if bundle.from_columns and not is_preprocessed(data):
@@ -3399,6 +3434,43 @@ def predict_takes(
     result.attrs.update({OUTSIDE_TOLD: told, TAKES: within + notes})
 
     return result
+
+
+def compare_files(
+    bundle: Bundle, files: Mapping[Optional[str], TakenFile], sources: dict,
+    keep: np.ndarray
+) -> tuple[list[str], dict]:
+    """
+    途中の名前に渡したファイルの値を, 学習で見た値の範囲と比べる関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        測った値をファイルで渡す式の推論パッケージ
+    files: Mapping[Optional[str], TakenFile]
+        読み終えた, ファイルの読み方
+    sources: dict
+        出どころごとの, 全ての行の値 (1 件も読めなかったものは無い)
+    keep: np.ndarray
+        行ごとの, 計算したか
+
+    Returns
+    ----------
+    outside: list[str]
+        行ごとの, 範囲の外の名前 (無ければ空)
+    told: dict
+        予測の表の attrs に足す, outside_sentences (範囲を外れたことを伝える文)
+        と takes (値の読み方などのほかの文)
+    """
+    outside, beyond, within = compare_takes(bundle, {
+        file.name: sources[material or "items"]
+        for material, file in files.items()
+        if (material or "items") in sources
+    }, keep)
+    mixed = [MIXED_NOTES[file.kind] for file in files.values() if file.mixed]
+    told = {OUTSIDE_TOLD: beyond, TAKES: within + mixed}
+
+    return outside, told
 
 
 def predict_ready(
