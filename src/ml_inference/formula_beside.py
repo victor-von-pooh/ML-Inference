@@ -16,10 +16,11 @@ from ml_eda import Data, Dataset, load_data
 
 from ml_inference.dropped import listed
 from ml_inference.formula_columns import (
-    TABLE_KINDS, column_inputs, is_beside, is_filed, known_columns,
-    source_columns, used_columns
+    NEIGHBOR_STEP, TABLE_KINDS, column_inputs, is_beside, is_filed,
+    known_columns, place_columns, source_columns, used_columns, used_neighbors
 )
 from ml_inference.formula_points import COLUMN
+from ml_inference.formula_rows import NearRows
 from ml_inference.learned import (
     DIGEST_BYTES, LEARNED_FILE, LEARNED_SPLITS, item_digest, learned_splits,
     read_learned
@@ -209,13 +210,20 @@ def needed_columns(bundle: "Bundle") -> list[str]:
     Returns
     ----------
     names: list[str]
-        元の表の列の名前
+        元の表の列の名前 (前後の行の値を並べる式では, 続いた行かを見分ける列も. 行
+        がどの件かの列は, 渡す人が書くものではないので除く)
     """
-    dataset = bundle.dataset
-    known = known_columns(dataset)
-    names = [name for name in source_columns(
-        dataset.recipe.get("steps") or [], used_columns(bundle)
-    ) if name in known]
+    dataset, places = bundle.dataset, place_columns(bundle)
+    known = known_columns(dataset) - {*places.values()}
+    steps = dataset.recipe.get("steps") or []
+    names = source_columns(steps, used_columns(bundle))
+    if places:
+        names += [
+            name for step in used_neighbors(steps, names, set())[0]
+            if step["op"] == NEIGHBOR_STEP
+            for name in (*listed(step.get("by")), *listed(step.get("time")))
+        ]
+    names = [name for name in dict.fromkeys(names) if name in known]
 
     return names
 
@@ -269,6 +277,71 @@ def given_columns(bundle: "Bundle") -> list[str]:
     names = [*dict.fromkeys([*needed_columns(bundle), *texts])]
 
     return names
+
+
+def near_sources(
+    bundle: "Bundle", sources: dict, numbers: dict[str, np.ndarray]
+) -> dict:
+    """
+    出どころごとの配列を, 前後の行の値を並べた, 入力ごとの配列に替える関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        from_near の推論パッケージ
+    sources: dict
+        出どころごとの, 全ての行の配列 (読めた件が無い出どころは無い)
+    numbers: dict[str, np.ndarray]
+        写真などの前後の行の値を並べる入力の名前から, 並べる行の番号
+
+    Returns
+    ----------
+    result: dict
+        式が使うものだけを, 入力の順に並べた配列
+    """
+    result = {}
+    for name, item in bundle.input_plan().items():
+        place = column_key(name) if item["source"] == COLUMN else (
+            item.get("material") or item["source"]
+        )
+        if place not in sources:
+            continue
+        if name in numbers:
+            result[column_key(name)] = NearRows(sources[place], numbers[name])
+        else:
+            result[place] = sources[place]
+
+    return result
+
+
+def near_failed(
+    bundle: "Bundle", numbers: dict[str, np.ndarray],
+    failed: dict[str, list[str]]
+) -> dict[str, list[str]]:
+    """
+    前後の行の値を並べる入力ごとに, 元の値を読めなかった理由を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        from_near の推論パッケージ
+    numbers: dict[str, np.ndarray]
+        写真などの前後の行の値を並べる入力の名前から, 並べる行の番号
+    failed: dict[str, list[str]]
+        出どころの名前から, 行ごとの読めなかった理由
+
+    Returns
+    ----------
+    reasons: dict[str, list[str]]
+        入力の名前から, 行ごとの理由 (読めた行は空の文字)
+    """
+    plan = bundle.input_plan()
+    reasons = {
+        name: failed[plan[name].get("material") or plan[name]["source"]]
+        for name in numbers
+    }
+
+    return reasons
 
 
 def table_place(path: Path) -> Path:

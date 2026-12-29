@@ -7,6 +7,7 @@ from typing import Any, Optional, Union
 import warnings
 
 import numpy as np
+import pandas as pd
 import torch
 import yaml
 from ml_eda import (
@@ -22,24 +23,28 @@ from ml_inference.arrays import (
 from ml_inference.calibrate import CALIBRATE_METHODS, check_calibrate
 from ml_inference.conclude import check_rules, plain
 from ml_inference.formula_beside import (
-    column_key, column_tensors, is_all_columns, needed_materials, takes_rows,
-    write_used_learned
+    column_key, column_tensors, is_all_columns, near_sources,
+    needed_materials, takes_rows, write_used_learned
 )
 from ml_inference.formula_columns import (
-    TABLE_KINDS, column_values, is_beside, is_columns
+    TABLE_KINDS, column_values, is_beside, is_columns, near_numbers,
+    numbered_split
 )
 from ml_inference.formula_draws import is_draws
 from ml_inference.formula_files import taken_files
 from ml_inference.formula_numbers import number_checks
 from ml_inference.formula_points import COLUMN, is_points, sample_points
+from ml_inference.formula_rows import (
+    ROWS, NearRows, check_near, near_inputs
+)
 from ml_inference.formula_sounds import add_sounds, kept_sound
 from ml_inference.formula_takes import (
-    SAMPLE_FILE, TAKES, is_measured, is_takes, run_sample, sample_takes
+    SAMPLE_FILE, TAKES, is_takes, run_sample, sample_takes
 )
 from ml_inference.formulas import (
     CHECKED_ITEMS, check_formula_bundle, check_formula_info, formula_fields,
-    formula_seed, mixes_items, mixes_made, refuse_options, run_weights,
-    settle_places, used_state, value_item, whole_note
+    formula_seed, formula_version, mixes_items, mixes_made, refuse_options,
+    run_weights, settle_places, used_state, value_item, whole_note
 )
 from ml_inference.hub_files import copy_hub_settings, has_hub_settings
 from ml_inference.items import (
@@ -91,8 +96,9 @@ from ml_inference.weights import (
 # データセットの推論パッケージは, 材料の数にもよらずバージョン 25 で書く.
 # 式でつないだモデルの推論パッケージは, データセットによらずバージョン 26 で書く.
 # 途中の名前に測った値を渡す式の推論パッケージだけは, バージョン 27 で書く.
-# 渡した文の続きを書く言語モデルの推論パッケージは, バージョン 28 で書く)
-BUNDLE_FORMAT_VERSION = 28
+# 渡した文の続きを書く言語モデルの推論パッケージは, バージョン 28 で書く.
+# 前後の行の写真などの値を渡す式の推論パッケージだけは, バージョン 29 で書く)
+BUNDLE_FORMAT_VERSION = 29
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -141,8 +147,14 @@ TAKES_BUNDLE_VERSION = 27
 # として止まるように番号を分ける
 LANGUAGE_BUNDLE_VERSION = 28
 
-# 式でつないだモデルの推論パッケージのバージョン
-FORMULA_VERSIONS = (FORMULA_BUNDLE_VERSION, TAKES_BUNDLE_VERSION)
+# 前後の行の写真などの値を渡す式の推論パッケージのバージョン. 古い読む側が, 次の
+# 行の写真の代わりに今の行の写真を渡して違う答えを出さずに, 読めないバージョンと
+# して止まるように番号を分ける. 残りの決まりはバージョン 26 と同じ
+NEAR_BUNDLE_VERSION = 29
+
+# 式でつないだモデルの推論パッケージのバージョン (formula_version で選ぶ順)
+FORMULA_VERSIONS = (FORMULA_BUNDLE_VERSION, TAKES_BUNDLE_VERSION,
+                    NEAR_BUNDLE_VERSION)
 
 # 足した材料を受ける入力を持てるバージョン (出力の形や行の決まりは, 材料が 1 つ
 # のときの番号で見る)
@@ -266,8 +278,8 @@ INPUT_SOURCES = ("features", "items", "state", "time", COLUMN, TAKES)
 
 # 式の推論パッケージだけに書ける出どころと, そのバージョン (表の列の座標と, 途
 # 中の名前に渡す測ったデータ)
-SOURCE_VERSIONS = {COLUMN: FORMULA_BUNDLE_VERSION,
-                   TAKES: TAKES_BUNDLE_VERSION}
+SOURCE_VERSIONS = {COLUMN: (FORMULA_BUNDLE_VERSION, NEAR_BUNDLE_VERSION),
+                   TAKES: (TAKES_BUNDLE_VERSION,)}
 
 # 推論パッケージを作るときに確かめる見本の件数 (雑音だけの推論パッケージは作る件数)
 SAMPLE_ROWS = 8
@@ -483,7 +495,7 @@ class Bundle:
         Returns
         ----------
         formula: bool
-            モデルの定義が式 (バージョン 26 と 27) なら True
+            モデルの定義が式 (バージョン 26, 27, 29) なら True
         """
         formula = is_formula(self.spec)
 
@@ -538,16 +550,38 @@ class Bundle:
         ----------
         columns: bool
             モデルの定義が式で, 学習に使ったデータセットが表か, 写真などと一緒に
-            置いた表の列を受け取るなら True (何も受け取らない式は False)
+            置いた表の列か, 前後の行の写真などを受け取るなら True (何も受け取ら
+            ない式は False)
         """
         columns = self.from_formula and not self.from_draws and (
             is_columns(self.dataset.info) or self.from_beside and any(
                 item["source"] == COLUMN
                 for item in self.info["inputs"].values()
-            )
+            ) or self.from_near
         )
 
         return columns
+
+    @property
+    def from_near(self) -> bool:
+        """
+        前後の行の写真などの値を渡す式の推論パッケージかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        near: bool
+            前後の行の値を並べる入力があれば True. どの行が続いているかを, 表の
+            列から決める
+        """
+        near = self.from_formula and bool(
+            near_inputs(self.info.get("inputs") or {})
+        )
+
+        return near
 
     @property
     def from_beside(self) -> bool:
@@ -1082,6 +1116,9 @@ class Bundle:
             # 足した材料の中身を受ける入力 (書いていなければ先頭の材料)
             if item.get("material") is not None:
                 plan[name]["material"] = str(item["material"])
+            # 前後の行の値を並べる入力の, 並べる行がどの件かの列
+            if item.get(ROWS) is not None:
+                plan[name][ROWS] = [*map(str, item[ROWS])]
 
         return plan
 
@@ -1520,11 +1557,13 @@ def check_info(info: Any) -> list[str]:
                 f"inputs.{name}.source は {'、'.join(INPUT_SOURCES)} の"
                 "どちらかにしてください。"
             )
-        elif version != SOURCE_VERSIONS.get(item.get("source"), version):
+        elif version not in SOURCE_VERSIONS.get(
+            item.get("source"), (version,)
+        ):
+            known = " か ".join(map(str, SOURCE_VERSIONS[item["source"]]))
             errors.append(
                 f"inputs.{name}.source の {item['source']} は、式の推論パッケージ "
-                f"(バージョン {SOURCE_VERSIONS[item['source']]}) だけに書けま"
-                "す。"
+                f"(バージョン {known}) だけに書けます。"
             )
         prepend = item.get("prepend") or []
         if not isinstance(prepend, list) or not all(
@@ -1532,6 +1571,7 @@ def check_info(info: Any) -> list[str]:
         ):
             errors.append(f"inputs.{name}.prepend は整数の並びにしてください。")
         errors.extend(check_row(name, item))
+        errors.extend(check_near(name, item, version == NEAR_BUNDLE_VERSION))
 
     # 複素数の出力はバージョン 25 と, 式の推論パッケージだけ
     output = info.get("output")
@@ -2693,7 +2733,7 @@ def check_material_bundle(bundle: Bundle) -> None:
         データセットの配列の型が合わない場合と, 入力の material がデータ
         セットの足した材料に無い場合
     """
-    # 式の推論パッケージは, 材料の数と配列の型によらずバージョン 26 か 27
+    # 式の推論パッケージは, 材料の数と配列の型によらずバージョン 26, 27, 29
     version = bundle.info.get("format_version")
     if version in FORMULA_VERSIONS:
         check_material_names(bundle)
@@ -3470,10 +3510,8 @@ def make_bundle(
             shutil.copy(source, writing / "final_model.pt")
         hub_notes = copy_hub_settings(spec_dict, source, writing)
         info = {
-            "format_version": TAKES_BUNDLE_VERSION if (
-                formula and is_measured(spec_dict)
-            ) else FORMULA_BUNDLE_VERSION if formula
-            else COMPLEX_BUNDLE_VERSION
+            "format_version": formula_version(spec_dict, FORMULA_VERSIONS)
+            if formula else COMPLEX_BUNDLE_VERSION
             if any(complex_sides(full.info)) else MATERIAL_BUNDLE_VERSION
             if full.info.get("materials") else bundle_version(
                 data_dir, item_info, kinds["output"]["form"], inputs,
@@ -3588,12 +3626,12 @@ def make_bundle(
             info["model"]["whole"] = whole
             if bundle.from_columns and not whole:
                 # 番号が選べる範囲に無い行は, 計算する前に外す
-                values, _ = column_values(bundle, full.frames[
-                    train_split(full)
-                ])
+                values = column_split(
+                    bundle, full.frames[train_split(full)]
+                )
                 numbers = number_checks(
                     bundle, column_tensors(bundle, values)
-                )
+                ) if values else []
                 info["model"].update({"numbers": numbers} if numbers else {})
             info["notes"] += [whole_note(spec_dict)] if whole else []
         (writing / "inference.yaml").write_text(
@@ -4643,16 +4681,19 @@ def split_sources(
     split: str
         分割の名前
     start: int
-        最初の行
+        最初の行 (前後の行の値を渡す式では, 前後の行がそろう行だけを数える)
     stop: int
         最後の行の次
 
     Returns
     ----------
     sources: dict
-        features と items の配列 (あるものだけ). 表の列の式では, 式の入力
-        ごとの値
+        features と items の配列 (あるものだけ). 表の列の式と, 前後の行の値を並
+        べる入力では, 式の入力ごとの値
     """
+    if bundle.from_near:
+        sources = near_split(bundle, dataset, split, slice(start, stop))
+        return sources
     sources = {}
     if bundle.from_columns:
         values, _ = column_values(
@@ -4684,6 +4725,83 @@ def split_sources(
         # ファイルで測った値を渡す入力は, 途中の値の形に合わせる
         place = material or "items"
         sources[place] = file.fit_split(sources[place])
+
+    return sources
+
+
+def column_split(
+    bundle: Bundle, frame: pd.DataFrame
+) -> dict[str, np.ndarray]:
+    """
+    前処理を済ませた分割の表から, 式に渡す列の値を取り出す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        from_columns の推論パッケージ
+    frame: pd.DataFrame
+        分割の表 (全ての行)
+
+    Returns
+    ----------
+    values: dict[str, np.ndarray]
+        表の列を受け取る入力の名前から, 件ごとの値 (前後の行の値を渡す式では,
+        前後の行がそろう行だけ)
+    """
+    if not bundle.from_near:
+        values, _ = column_values(bundle, frame)
+        return values
+    values, reasons = column_values(bundle, numbered_split(bundle, frame))
+    kept = np.array([not reason for reason in reasons], dtype=bool)
+    values = {name: value[kept] for name, value in values.items()}
+
+    return values
+
+
+def near_split(
+    bundle: Bundle, dataset: Dataset, split: str, chosen: slice
+) -> dict:
+    """
+    前処理を済ませた分割の一部を, 前後の行の値を渡す式の入力にする関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        from_near の推論パッケージ
+    dataset: Dataset
+        分割の表を持つデータセット
+    split: str
+        分割の名前
+    chosen: slice
+        前後の行がそろう行のうち, 取り出す範囲
+
+    Returns
+    ----------
+    sources: dict
+        near_sources の値. 写真などは, 使うときに, その件の分だけを読む
+    """
+    frame = numbered_split(bundle, dataset.frames[split])
+    values, reasons = column_values(bundle, frame)
+    kept = np.flatnonzero([not reason for reason in reasons])[chosen]
+    found = dataset.materials(split)
+    main, *added = found
+    whole = {
+        "items": found[main],
+        **{name: found[name] for name in added
+           if name in bundle.added_materials},
+        **{column_key(name): value for name, value in values.items()}
+    }
+    for material, file in taken_files(bundle).items():
+        # ファイルで測った値を渡す入力は, 途中の値の形に合わせる
+        place = material or "items"
+        whole[place] = file.fit_split(np.asarray(whole[place]))
+    sources = {
+        name: value[kept] if isinstance(value, NearRows) else (
+            NearRows(value, kept)
+        ) for name, value in near_sources(
+            bundle, whole, near_numbers(bundle, frame)
+        ).items()
+    }
 
     return sources
 

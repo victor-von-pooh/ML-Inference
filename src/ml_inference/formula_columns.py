@@ -18,6 +18,7 @@ from ml_inference.dropped import (
     MISSING_PREFIX, listed, missing_reason, neighbor_name
 )
 from ml_inference.formula_points import COLUMN
+from ml_inference.formula_rows import NearRows, near_inputs, near_reasons
 from ml_inference.shaped import transform_shaped
 
 if TYPE_CHECKING:
@@ -34,6 +35,9 @@ ALONE_STEPS = ("drop_columns", "drop_missing", "drop_duplicates",
 
 # 続けて記録した表の, 前後の行の値を並べる手順
 NEIGHBOR_STEP = "neighbor_rows"
+
+# 写真や音声のフォルダを読んだ表の, ファイルの場所の列
+FILE_COLUMN = "path"
 
 # 日時を分ける手順が作る部分の既定 (ML-EDA の公開の名前に無いので, 写して持つ)
 DATE_PARTS = ("year", "month", "day", "weekday", "hour")
@@ -128,7 +132,7 @@ def known_columns(dataset: Dataset) -> set[str]:
         ファイルの大きさや指紋の列など)
     """
     source = dataset.info.get("source") or {}
-    if not is_filed(dataset.info):
+    if dataset.info.get("kind", "table") in TABLE_KINDS:
         names = {str(name) for name in source.get("columns") or []}
         return names
     names = {str(name) for name in (
@@ -218,14 +222,111 @@ def used_columns(bundle: "Bundle") -> list[str]:
     Returns
     ----------
     names: list[str]
-        重なりの無い列の名前
+        重なりの無い列の名前 (前後の行の値を並べる入力では, 並べる行がどの件かの
+        列も)
     """
-    names = [*dict.fromkeys(
-        name for item in bundle.info["inputs"].values()
-        if item["source"] == COLUMN for name in item["columns"]
-    )]
+    inputs = bundle.info["inputs"]
+    names = [*dict.fromkeys([
+        *(name for item in inputs.values()
+          if item["source"] == COLUMN for name in item["columns"]),
+        *(name for rows in near_inputs(inputs).values() for name in rows)
+    ])]
 
     return names
+
+
+def place_columns(bundle: "Bundle") -> dict[str, str]:
+    """
+    並べる行がどの件かの列から, 行がどの件かの元の列を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        式の推論パッケージ
+
+    Returns
+    ----------
+    places: dict[str, str]
+        列の名前から, 元の列の名前 (前後の行の値を並べる入力が無ければ空). 元の列
+        は写真の場所などで, 新しいデータでは行の番号に替える
+    """
+    made: dict[str, str] = {}
+    for step in bundle.dataset.recipe.get("steps") or []:
+        if step["op"] == NEIGHBOR_STEP:
+            made.update(made_columns(step))
+    places = {
+        name: made.get(name, name)
+        for rows in near_inputs(bundle.info.get("inputs") or {}).values()
+        for name in rows
+    }
+
+    return places
+
+
+def numbered_rows(bundle: "Bundle", frame: pd.DataFrame) -> pd.DataFrame:
+    """
+    行がどの件かの列を, 渡した表の行の番号に替える関数
+
+    学習と同じ手順をかけると, 前後の行の番号が並ぶ. 写真の要らない式には, この列の
+    無い表も渡せる
+
+    Parameters
+    ----------
+    bundle: Bundle
+        式の推論パッケージ
+    frame: pd.DataFrame
+        新しい表
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        替えた表 (前後の行の値を並べる入力が無ければ, 渡した表のまま)
+    """
+    places = {*place_columns(bundle).values()}
+    result = frame.assign(**{
+        name: np.arange(len(frame), dtype=float) for name in places
+    }) if places else frame
+
+    return result
+
+
+def numbered_split(bundle: "Bundle", frame: pd.DataFrame) -> pd.DataFrame:
+    """
+    前処理を済ませた分割の, 並べる行がどの件かの列を, 分割の中の行の番号に替える関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        式の推論パッケージ
+    frame: pd.DataFrame
+        分割の表 (全ての行)
+
+    Returns
+    ----------
+    result: pd.DataFrame
+        替えた表 (同じ回に無い行, 除いた行, 別の分割にある行は欠損)
+
+    Raises
+    ----------
+    ValueError
+        列が分割に無い場合
+    """
+    places = place_columns(bundle)
+    missing = [name for name in dict.fromkeys(
+        [*places, *places.values()]
+    ) if name not in frame]
+    if missing:
+        raise ValueError(
+            f"データセットに、前後の行がどの件かの列 {'、'.join(missing)} があ"
+            "りません。学習に使ったデータセットを選んでください。"
+        )
+    result = frame.assign(**{
+        name: frame[name].map({
+            value: row for row, value in enumerate(frame[place])
+        }) for name, place in places.items()
+    })
+
+    return result
 
 
 def chosen_columns(step: dict) -> list[str]:
@@ -517,6 +618,7 @@ def used_only(
     dataset, names = bundle.dataset, used_columns(bundle)
     given = {str(name) for name in frame.columns}
     steps, unchecked = dataset.recipe.get("steps") or [], []
+    given |= {*place_columns(bundle).values()}
     gone = known_columns(dataset) - given
     truths = {str(name) for name in dataset.truth_names()}
 
@@ -557,6 +659,8 @@ def used_only(
         ) if kept]
     features = [item for item in dataset.info["features"]
                 if item["name"] in names]
+    features += [{"name": name, "type": "float"}
+                 for name in place_columns(bundle)]
     part = replace(bundle, dataset=replace(
         dataset, info={**dataset.info, "features": features},
         recipe={**dataset.recipe, "steps": steps}
@@ -587,6 +691,15 @@ def column_values(
     """
     numbers, reasons = {}, [""] * len(frame)
     empty: list[list[str]] = [[] for _ in range(len(frame))]
+    inputs = bundle.info["inputs"]
+    near = {name: rows for name, rows in near_inputs(inputs).items()
+            if inputs[name]["source"] == COLUMN}
+    own = {*place_columns(bundle), *(
+        column for name, item in inputs.items()
+        if item["source"] == COLUMN and name not in near
+        for column in item["columns"]
+    )}
+    wrong: dict[str, dict[int, str]] = {}
     for name in used_columns(bundle):
         column = frame[name]
         kind = getattr(column.dtype, "kind", "O")
@@ -596,6 +709,13 @@ def column_values(
             ).map(str), errors="coerce"
         ).to_numpy(dtype=np.float64, na_value=np.nan)
         missing = column.isna().to_numpy()
+        if name not in own:
+            # 前後の行の値だけを使う列は, 今の行の値が空でもよい
+            wrong[name] = {
+                int(row): f"列「{name}」の値が、空か、計算に使える数ではありま"
+                "せん。" for row in np.flatnonzero(~np.isfinite(numbers[name]))
+            }
+            continue
         for row in np.flatnonzero(missing):
             empty[row].append(name)
         for row in np.flatnonzero(~np.isfinite(numbers[name]) & ~missing):
@@ -608,17 +728,125 @@ def column_values(
         + (" など。" if len(names) > NAMES_LIMIT else "。")
         if names else reason for names, reason in zip(empty, reasons)
     ]
-    values = {
-        name: np.stack([
-            numbers[column]
-            for column in bundle.info["inputs"][name]["columns"]
-        ], axis=1).reshape(len(frame), *item["shape"][1:]).astype(
+    places = {name: row_numbers(numbers, rows) for name, rows in near.items()}
+    reasons = near_reasons(places, {
+        name: [
+            next((wrong[column][row] for column in inputs[name]["columns"]
+                  if row in wrong.get(column, {})), "")
+            for row in range(len(frame))
+        ] for name in near
+    }, reasons)
+    values = {}
+    for name, item in bundle.spec["inputs"].items():
+        if inputs[name]["source"] != COLUMN:
+            continue
+        value = np.stack([
+            numbers[column] for column in inputs[name]["columns"]
+        ], axis=1)
+        if name in near:
+            value = np.asarray(NearRows(value, places[name]))
+        values[name] = value.reshape(len(frame), *item["shape"][1:]).astype(
             item.get("dtype", "float32")
-        ) for name, item in bundle.spec["inputs"].items()
-        if bundle.info["inputs"][name]["source"] == COLUMN
-    }
+        )
 
     return values, reasons
+
+
+def row_numbers(columns: Any, rows: list[str]) -> np.ndarray:
+    """
+    並べる行がどの件かの列から, 行の番号を取り出す関数
+
+    Parameters
+    ----------
+    columns: Any
+        列の名前から, 行の番号の並び (表か辞書. 行が無ければ欠損)
+    rows: list[str]
+        並べる行がどの件かの列
+
+    Returns
+    ----------
+    numbers: np.ndarray
+        (件数, 並べる行の数) の番号 (行が無い所は 0. その件は計算しない)
+    """
+    numbers = np.nan_to_num(np.stack([
+        np.asarray(columns[name], dtype=float) for name in rows
+    ], axis=1)).astype(int)
+
+    return numbers
+
+
+def near_numbers(
+    bundle: "Bundle", frame: pd.DataFrame
+) -> dict[str, np.ndarray]:
+    """
+    写真などの前後の行の値を並べる入力の, 並べる行の番号を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        式の推論パッケージ
+    frame: pd.DataFrame
+        並べる行の列に, 行の番号が入った表 (numbered_rows に前処理をかけたもの
+        か, numbered_split の値)
+
+    Returns
+    ----------
+    numbers: dict[str, np.ndarray]
+        入力の名前から, (件数, 並べる行の数) の番号. 表の列を受け取る入力は,
+        column_values が値を並べるので除く
+    """
+    inputs = bundle.info["inputs"]
+    numbers = {name: row_numbers(frame, rows)
+               for name, rows in near_inputs(inputs).items()
+               if inputs[name]["source"] != COLUMN}
+
+    return numbers
+
+
+def rows_sentence(bundle: "Bundle") -> str:
+    """
+    1 件の計算に, 続けて記録した何行が要るかを伝える文を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        式の推論パッケージ
+
+    Returns
+    ----------
+    sentence: str
+        文 (前後の行の値を並べる入力が無ければ空)
+    """
+    places, offsets = place_columns(bundle), [0]
+    for step in bundle.dataset.recipe.get("steps") or []:
+        if step["op"] == NEIGHBOR_STEP:
+            offsets += [offset for name, (_, offset)
+                        in neighbor_columns(step).items() if name in places]
+    sides = [f"{word}の {count} 行" for word, count in (
+        ("前", -min(offsets)), ("後", max(offsets))
+    ) if count]
+    if not sides:
+        return ""
+    count = max(offsets) - min(offsets) + 1
+    files = "" if bundle.kind in TABLE_KINDS else (
+        f"写真は、続けて撮った {count} 枚が要ります。"
+        if bundle.kind == "image" else
+        f"ファイルは、続けて記録した {count} 個が要ります。"
+    )
+    sentence = (
+        f"1 件の計算に、続けて記録した {count} 行を使います (その行と、"
+        f"{'と、'.join(sides)})。{files}同じ回の行を一緒に渡してください。足りな"
+        "い行は計算しません。"
+    )
+
+    # フォルダのファイルは名前の順に読むので, 桁がそろわないと時刻の順にならない
+    if files and FILE_COLUMN in places.values():
+        sentence += (
+            "フォルダのファイルは名前の順に読むので、2 の前に 10 が来ないように"
+            "、名前の数字の桁をそろえてください (0002、0010)。"
+        )
+
+    return sentence
 
 
 def neighbor_reasons(
@@ -655,8 +883,15 @@ def neighbor_reasons(
         name = listed(step["columns"])[0]
         made = {neighbor_name(name, offset): offset
                 for offset in listed(step.get("offsets", [1]))}
+
+        # 写真のフォルダに置いた表では, 時刻も文字で読むので, 数にする手順もかける
+        clocks = listed(step.get("time"))
+        casts = [{**cast, "columns": clocks, "state": {"columns": clocks}}
+                 for cast in dataset.recipe["steps"] if cast["op"] == "cast"
+                 and clocks and {*clocks} <= {*cast["state"]["columns"]}]
         marks = transform_shaped(replace(
             dataset, recipe={**dataset.recipe, "steps": [
+                *casts,
                 {**step, "columns": [name], "state": {"columns": [name]}}
             ]}, info={**dataset.info, "features": [
                 {"name": column, "type": "float"} for column in made
