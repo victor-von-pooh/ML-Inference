@@ -306,9 +306,11 @@ def number_message(bundle: "Bundle", tree: ast.expr, size: int) -> str:
         message = (
             f"式の中の番号「{ast.unparse(tree)}」が、{allowed}になりません。"
         )
-    elif any(step.get("op") == ENCODED and column in step.get("columns", [])
+    elif any(step.get("op") == ENCODED
+             and column in ((step.get("state") or {}).get("categories") or {})
              for step in bundle.dataset.recipe.get("steps") or []):
-        # 種類の名前の列は, 渡した表に番号が無い
+        # 種類の名前の列は, 渡した表に番号が無い. 手順の columns は auto のこと
+        # や, 書いていないことがあるので, 学習のときに覚えた種類で見る
         message = f"列「{column}」の値が、学習のデータに無い種類か、空です。"
     else:
         message = f"列「{column}」の番号は、{allowed}にしてください。"

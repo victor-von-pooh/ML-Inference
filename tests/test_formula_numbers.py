@@ -201,7 +201,10 @@ def test_skipped_numbers(
     )
 
 
-def test_unknown_kinds(tmp_path: Path) -> None:
+@pytest.mark.parametrize("columns", [
+    {"columns": ["floor"]}, {"columns": "auto"}, {}
+], ids=["named", "auto", "omitted"])
+def test_unknown_kinds(tmp_path: Path, columns: dict) -> None:
     """
     種類の名前を番号に直した列では, 学習に無い種類と空の行を飛ばし, 表に無い番号で
     なく, 値のどこが悪いかを理由に書くことを確かめる関数
@@ -210,6 +213,8 @@ def test_unknown_kinds(tmp_path: Path) -> None:
     ----------
     tmp_path: Path
         作業のディレクトリ
+    columns: dict
+        番号に直す列の書き方
 
     Returns
     ----------
@@ -218,7 +223,7 @@ def test_unknown_kinds(tmp_path: Path) -> None:
     place, _ = floor_bundle(
         tmp_path, "x * (1 + arange(3)[k])",
         np.array(["red", "blue", "green", "blue"] * 10),
-        [{"op": "label_encode", "columns": ["floor"]}]
+        [{"op": "label_encode", **columns}]
     )
     result = predict(place, pd.DataFrame({
         "area": [2.0] * 5, "floor": ["blue", "purple", None, "green", "red"]
