@@ -25,7 +25,7 @@ FOLDS = 5
 STRENGTHS = (100.0, 10.0, 1.0, 0.1, 0.01, 0.001, 0.0001)
 
 # クラスの読み取り器の当てはめを繰り返す回数の上限と, 終える傾きの大きさ. 強さを
-# 選ぶときは, 選ぶ強さが変わらない範囲で粗く終える (時間が 3 分の 1 ほどになる)
+# 選ぶときは, 強さごとの外れの大きさを比べられれば足りるので, 粗く終える
 STEPS = 200
 SLOPE = 1e-7
 ROUGH = 1e-4
@@ -368,7 +368,8 @@ class Splits:
             組の件の特徴
         """
         # 残りの件でほぼ一定の特徴が 1 件だけ大きく外れると, その 1 件で層の数が
-        # 決まってしまう. 残りの件の値の幅の 1 つ分外までに収める
+        # 決まってしまう. 残りの件の値の幅の 1 つ分外までに収める. とても大きな値が
+        # まれに出る答えでは, 正しい件も収めて, その件の外れが大きくなることがある
         center, factor, low, high = ruler
         part = (self.x[self.folds[fold]] - center) * factor
         width = high - low
@@ -397,14 +398,13 @@ def strength_losses(
     Returns
     ----------
     totals: np.ndarray
-        (組の数, 候補の数) の外れの大きさ. 調べなかった候補は無限大
+        (組の数, 候補の数) の外れの大きさ
     """
     count = len(splits.folds)
     pairs = [(first, second) for first in range(count)
              for second in range(first + 1, count)]
-    totals = np.full((count, len(strengths)), np.inf)
+    totals = np.zeros((count, len(strengths)))
     if classes is None:
-        totals[:] = 0
         for first, second in pairs:
             inside, y, ruler = splits.rest({first, second})
             fitted = fit_values(inside, y, strengths)
@@ -417,24 +417,19 @@ def strength_losses(
                 ]
         return totals
 
-    # 弱い強さほど時間が掛かるので, 強い順に全ての組で試し, どの組でも前の強さより
-    # 良くならなければ終える
-    before: dict[tuple[int, int], tuple] = {}
-    for place, strength in enumerate(strengths):
-        totals[:, place] = 0
-        for first, second in pairs:
-            inside, y, ruler = splits.rest({first, second})
-            fitted = fit_classes(inside.float(), y, classes, strength,
-                                 before.get((first, second)), ROUGH)
-            before[first, second] = fitted
+    # 外れが大きくなった所でやめずに, 全ての強さを試す. 答えがばらつきの小さい向き
+    # にある特徴では, いちど悪くなった後の弱い強さで初めて読み取れる
+    for first, second in pairs:
+        inside, y, ruler = splits.rest({first, second})
+        inside, fitted = inside.float(), None
+        for place, strength in enumerate(strengths):
+            fitted = fit_classes(inside, y, classes, strength, fitted, ROUGH)
             for fold, other in ((first, second), (second, first)):
                 part = splits.scaled(other, ruler).float()
                 totals[fold, place] += losses(
                     answers(part, fitted, classes),
                     splits.y[splits.folds[other]], classes
                 )
-        if place and (totals[:, :place + 1].argmin(axis=1) < place).all():
-            break
 
     return totals
 

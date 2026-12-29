@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional, Sequence, Union
 
 import numpy as np
+import torch
 from ml_eda import Data, load_data
 
 from ml_inference.class_labels import label_names
@@ -34,6 +35,13 @@ from ml_inference.sentences import inner
 
 # 1 度に測る件数の上限. 層の計算と読み取り器の当てはめに掛かる時間を抑える
 LIMIT = 10000
+
+# 理由の文の中の, 件ごとに違う所 (ファイルの名前と数). 括弧の始めにある名前には,
+# 空白が入ることがある
+NAMED = re.compile(
+    r"(?<=[(（])[^()（）]+?\.[A-Za-z][A-Za-z0-9]{1,4}\b"
+    r"|[^\s(（]+\.[A-Za-z0-9]{2,5}\b|[\d,.]*\d"
+)
 
 
 def read_items(
@@ -317,7 +325,8 @@ def measure_layers(
         - reasons: 読めなかった理由から件の数 (多い順. 数とファイルの名前だけが
           違う理由は, 始めの件の文にまとめる)
         - unit, data_version: measure_bundle と同じ
-        - model: 測ったモデルの name と revision
+        - model: 測ったモデルの name と revision と, 読んだ重みの配布元での変更
+          の番号 commit (保存した場所から読んだら None)
         - classes: 答えの種類の名前 (数なら None)
 
     Raises
@@ -343,6 +352,12 @@ def measure_layers(
             "測る件数の上限 (limit) と 1 回に渡す件数 (batch_size) は、1 以上"
             "にしてください。"
         )
+    try:
+        torch.empty(0, device=device)
+    except Exception as error:
+        raise ValueError(
+            f"計算するデバイス {device} は、この環境では使えません。"
+        ) from error
 
     # 評価のデータと, 読み取る答え
     rows, data = read_items(source, dict(options or {}))
@@ -375,7 +390,8 @@ def measure_layers(
                      "unlabeled": int((~known).sum()), "learned": 0},
         "over_limit": int(known.sum()) - len(places),
         "unit": rows.unit, "data_version": rows.version,
-        "model": {"name": name, "revision": public.revision},
+        "model": {"name": name, "revision": public.revision,
+                  "commit": public.commit},
     })
 
     return result
@@ -480,7 +496,7 @@ def counted_reasons(reasons: Sequence[str]) -> dict[str, int]:
     """
     kinds: dict[str, list] = {}
     for reason in filter(None, reasons):
-        key = re.sub(r"[^\s(（]+\.[A-Za-z0-9]{2,5}\b|[\d,.]*\d", "#", reason)
+        key = NAMED.sub("#", reason)
         kind = kinds.setdefault(key, [reason, 0])
         kind[1] += 1
     counts = dict(sorted(kinds.values(), key=lambda kind: -kind[1]))

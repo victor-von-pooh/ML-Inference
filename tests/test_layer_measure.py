@@ -1,5 +1,6 @@
 # 公開のモデルの層ごとに, 知りたい情報をどれだけ読み取れるかを測る関数. ネット
 # ワークは使わず, 重みが乱数の小さなモデルを保存して読む
+import shutil
 import wave
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ from ml_modelcontrol import LayerError, get_unit
 
 from ml_inference import layer_items, layer_measure, layers, measure_layers
 from ml_inference.evaluation import evaluation_rows
+from ml_inference.layer_measure import counted_reasons
 from ml_inference.layers import (
     NOT_FINITE, PublicModel, public_layers, unread_reason
 )
@@ -146,7 +148,8 @@ def test_sounds_are_measured(tmp_path: Path) -> None:
     assert result["over_limit"] == 0 and result["reasons"] == {}
     assert told[-1] == (80, 80) and (40, 80) in told
     assert [done for done, _ in told] == sorted(done for done, _ in told)
-    assert result["model"] == {"name": str(model), "revision": "main"}
+    assert result["model"] == {"name": str(model), "revision": "main",
+                               "commit": None}
     assert result["data_version"] == evaluation_rows(sounds).version
     assert [item["id"] for item in result["items"]] == [
         f"{number:03d}.wav" for number in range(40)
@@ -253,6 +256,40 @@ def test_numbers_match_unit(tmp_path: Path) -> None:
                 wanted = unit(torch.from_numpy(sound)[None])["summary"][0]
             assert np.allclose(found.trained[str(number)][row],
                                wanted.numpy(), atol=1e-5)
+
+
+def test_positive_class_is_counted(tmp_path: Path) -> None:
+    """
+    適合率と再現率を, 選んだ陽性のクラスで数えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    model = save_sound_model(tmp_path / "model")
+    sounds = write_sounds(tmp_path / "sounds")
+    table = pd.read_csv(sounds / "metadata.csv")
+    table.loc[:9, "tone"] = "low"
+    table.to_csv(sounds / "metadata.csv", index=False)
+    truth = table["tone"].tolist()
+    for positive in ("high", "low"):
+        result = measure_layers(
+            {"name": str(model)}, sounds, "tone", ["recall", "precision"],
+            positive=positive, untrained=False
+        )
+        for entry in (*result["layers"], result["blind"]):
+            # 再現率の分母は, 正解が陽性の件
+            assert entry["values"]["recall"]["unders"] == [
+                float(one == positive) for one in truth
+            ]
+            assert entry["values"]["recall"]["tops"] == (
+                entry["values"]["precision"]["tops"]
+            )
 
 
 def test_broken_items_are_left_out(tmp_path: Path) -> None:
@@ -422,6 +459,7 @@ def test_limit_does_not_depend_on_order(tmp_path: Path) -> None:
     ({"group_column": "same"}, "まとまりで数えて 1 個しか無い"),
     ({"model": {}}, "公開のモデルの名前"),
     ({"limit": 0}, "1 以上"),
+    ({"device": "abacus"}, "デバイス abacus は、この環境では使えません"),
     ({"source": pd.DataFrame({"tone": ["a"]})}, "場所を渡してください"),
     ({}, "公開のモデル .* を使えません"),
     ({"source": "table.csv"}, "画像、音声、文のデータだけ")
@@ -665,6 +703,51 @@ def test_wrong_kinds_are_told(tmp_path: Path) -> None:
             PublicModel(str(name), kind).build()
         assert "部品を作れません" not in str(raised.value)
 
+    # 重みが無いか, 壊れているか, 設定が壊れているフォルダ
+    for name, file, words in (("lost", "model.safetensors", None),
+                              ("junk", "model.safetensors", b"junk"),
+                              ("torn", "config.json", b"{torn")):
+        folder = tmp_path / name
+        shutil.copytree(sound, folder)
+        if words is None:
+            (folder / file).unlink()
+        else:
+            (folder / file).write_bytes(words)
+        with pytest.raises(ValueError, match="重みのファイルを読めません"):
+            PublicModel(str(folder), "audio").build()
+
+
+def test_commit_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    名前で読んだ公開のモデルでは, 版の名前が指す変更の番号を返すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        ダウンロードしたファイルの置き場所を替える道具
+
+    Returns
+    ----------
+    None
+    """
+    hub = pytest.importorskip("huggingface_hub")
+    monkeypatch.setattr(hub.constants, "HF_HUB_CACHE", str(tmp_path))
+    monkeypatch.setattr(hub.constants, "HF_HUB_OFFLINE", True)
+    commit, place = "0123456789abcdef" * 2 + "01234567", tmp_path / (
+        "models--someone--tiny"
+    )
+    save_sound_model(place / "snapshots" / commit)
+    (place / "refs").mkdir()
+    (place / "refs" / "main").write_text(commit)
+    public = PublicModel("someone/tiny", "audio")
+    assert public.commit is None
+    public.build()
+    assert public.commit == commit
+
 
 def test_reasons_are_joined(tmp_path: Path) -> None:
     """
@@ -701,6 +784,18 @@ def test_reasons_are_joined(tmp_path: Path) -> None:
     # 英語の理由は, 日本語に言い直す
     told_in = unread_reason(ValueError("cannot identify image file"))
     assert "壊れているか、読めない形式" in told_in and "image" not in told_in
+
+    # かなの入った名前の件でも同じ
+    for name in ("'/data/しゃしん/いぬ03.png'", "/data/しゃしん/いぬ03.png"):
+        assert unread_reason(OSError(f"cannot open {name}")) == told_in
+
+    # 名前に空白が入っていても, 名前と数だけが違う理由はまとめる
+    assert list(counted_reasons([
+        "中身を読めません (いぬ 01.wav に欄がありません)。", "",
+        "中身を読めません (ねこ02.wav に欄がありません)。",
+        "計算できません (標本が 5 個)。", "計算できません (標本が 1,205 個)。",
+        "計算できません (音が 0.5 秒)。"
+    ]).values()) == [2, 2, 1]
     assert str(tmp_path / "sounds") not in "".join(result["reasons"])
     assert (40, 80) in told
 

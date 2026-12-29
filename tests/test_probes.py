@@ -366,6 +366,63 @@ def test_one_strange_item_does_not_decide() -> None:
     assert np.abs(found).max() < 5 * np.abs(truth).max()
 
 
+def test_room_is_left_for_measured_items() -> None:
+    """
+    当てはめた件の値の幅の 1 つ分外までの件は, 収めずにそのまま当てることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    x = torch.linspace(0, 1, 40, dtype=torch.float64)[:, None]
+    x[3], x[17] = 1.9, 5.0
+    numbers = np.ones(40, dtype=int)
+    numbers[[3, 17]] = 0
+    splits = Splits(x, x[:, 0], numbers)
+    inside, _, ruler = splits.rest({0})
+    low, high = inside.min(), inside.max()
+    near, far = splits.scaled(0, ruler)[:, 0]
+    assert high < near < high + (high - low)
+    assert far == high + (high - low)
+
+
+def test_quiet_directions_are_read() -> None:
+    """
+    答えが, ばらつきの小さい向きだけにあるときも読み取ることを確かめる関数. 強い順
+    に試すと, 外れはいちど大きくなってから小さくなる
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(0)
+    loud, truth = rng.normal(size=(200, 20)), rng.integers(0, 2, 200)
+    turn = np.linalg.qr(rng.normal(size=(64, 64)))[0]
+    quiet = (2 * truth - 1) * 0.1 + rng.normal(size=200) * 0.04
+    x = loud @ (turn[:20] * np.linspace(3, 1, 20)[:, None])
+    x = x + np.outer(quiet, turn[20]) + rng.normal(size=(200, 64)) * 0.005
+    numbers = fold_numbers(np.arange(200), names_of(200), truth)
+    found = read_out(x, truth, numbers, 2)
+    assert (found.guesses.argmax(axis=1) == truth).mean() > 0.9
+
+    # 良くなる前に, 一度は悪くなる
+    totals = strength_losses(Splits(
+        torch.from_numpy(x), torch.from_numpy(truth), numbers
+    ), 2, STRENGTHS)
+    best = totals.argmin(axis=1)
+    assert any(totals[fold, :best[fold]].max() > totals[fold, 0]
+               for fold in range(len(totals)))
+
+
 def test_same_person_is_not_a_clue() -> None:
     """
     特徴が人の違いしか表さないデータで, 人をまとめれば当たらず, まとめなければ当た

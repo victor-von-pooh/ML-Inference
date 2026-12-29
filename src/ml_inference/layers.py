@@ -4,8 +4,10 @@
 層の番号と特徴のまとめ方は, 公開のモデルの部品 (hf.AudioFeatures など) に layer
 を書いたときと同じ. ここで比べて選んだ番号は, そのままモデルの定義に書ける
 """
+import re
 from dataclasses import dataclass, field
 from importlib import import_module
+from pathlib import Path
 from typing import Any, Callable, Optional, Sequence
 
 import numpy as np
@@ -57,6 +59,10 @@ class PublicModel:
                 "い。"
             )
         self.name, self.kind, self.revision = name, kind, revision
+
+        # 読んだ重みの, 配布元での変更の番号 (保存した場所から読むと None). 版の名
+        # 前 main が指すものは, 後で変わることがある
+        self.commit: Optional[str] = None
 
         # 前処理に要る値. 音は, モデルが学習した標本化の周波数にそろえる. 文は,
         # モデルが 1 度に読める長さまで使う
@@ -136,10 +142,17 @@ class PublicModel:
             origin = getattr(error, "origin", error)
             if isinstance(origin, LayerError):
                 raise origin
+            reason = inner(origin) if is_japanese(origin) else (
+                "設定か重みのファイルを読めません。保存した場所なら、ファイルが"
+                "そろっていて壊れていないかを、Hugging Face の名前なら、インター"
+                "ネットにつながっているかを確かめてください"
+            )
             raise ValueError(
-                f"公開のモデル {self.name} を使えません ({inner(origin)})。"
+                f"公開のモデル {self.name} を使えません ({reason})。"
             ) from error
         module = model.nodes["features"].eval()
+        if pretrained:
+            self.commit = read_commit(self.name, self.revision)
 
         # 番号の並びを切る長さは, 部品が 1 度に読める長さまで
         limit = getattr(module, "limit", None)
@@ -196,6 +209,54 @@ class PublicModel:
         return array
 
 
+def read_commit(name: str, revision: str) -> Optional[str]:
+    """
+    読んだ公開のモデルの, 配布元での変更の番号を返す関数
+
+    Parameters
+    ----------
+    name: str
+        Hugging Face の名前か, 保存した場所
+    revision: str
+        版の名前
+
+    Returns
+    ----------
+    commit: Optional[str]
+        番号 (保存した場所から読んだ場合と, 分からない場合は None)
+    """
+    if Path(name).is_dir():
+        return None
+
+    # 読んだファイルは, 変更の番号を名前にしたフォルダに置いてある
+    found = import_module("huggingface_hub").try_to_load_from_cache(
+        name, "config.json", revision=revision
+    )
+    commit = Path(found).parent.name if isinstance(found, str) else None
+
+    return commit
+
+
+def is_japanese(told: Any) -> bool:
+    """
+    エラーの文が, 画面にそのまま出せる日本語かを返す関数
+
+    Parameters
+    ----------
+    told: Any
+        文 (例外でもよい)
+
+    Returns
+    ----------
+    fits: bool
+        かなのある文なら True. 引用符の中と場所の名前のかなは数えない
+    """
+    words = re.sub(r"'[^']*'|\"[^\"]*\"|\S*[/\\]\S*", "", str(told))
+    fits = any("ぁ" <= letter <= "ヶ" for letter in words)
+
+    return fits
+
+
 def unread_reason(error: Exception) -> str:
     """
     中身を読めなかった理由の文を返す関数
@@ -210,10 +271,8 @@ def unread_reason(error: Exception) -> str:
     reason: str
         理由. 画像や音を読むライブラリの英語の文は, 日本語に言い直す
     """
-    told = str(error)
     reason = (
-        f"中身を読めません ({inner(error)})。"
-        if any("ぁ" <= letter <= "ヶ" for letter in told) else
+        f"中身を読めません ({inner(error)})。" if is_japanese(error) else
         "中身を読めません。ファイルが壊れているか、読めない形式です。"
     )
 
