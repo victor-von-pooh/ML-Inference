@@ -32,6 +32,9 @@ from ml_inference.formulas import formula_of_bundle
 from ml_inference.future import (
     blank_future, future_rows, newest_lag, time_keys, time_lag
 )
+from ml_inference.graph_pictures import (
+    PICTURES, RECORD, kept_pictures, write_pictures
+)
 from ml_inference.heard import HEARD_TOLD
 from ml_inference.joined_sounds import (
     SPLIT_RECORD, fits_parts, joined_sentences
@@ -123,9 +126,9 @@ TRACKS_KEY = "output_tracks"
 TOKENS_COLUMN = "tokens"
 
 # 書き出すときに result.yaml へコピーしない結果の項目 (表, 形, 読んだ場所,
-# 読んだバージョンと中身と列の型と数に見える文字の行の記録)
+# 読んだバージョンと中身と列の型と数に見える文字の行の記録, グラフの図)
 RESULT_OWN_KEYS = ("frame", "form", "directory", "format_version",
-                   "artifacts", COLUMN_TYPES_KEY, TEXT_ROWS_KEY)
+                   "artifacts", COLUMN_TYPES_KEY, TEXT_ROWS_KEY, PICTURES)
 
 
 def source_fields(bundle: Bundle, source: Any) -> dict:
@@ -276,7 +279,8 @@ def infer(
         outside_sentences は, sentences のうち範囲を外れたことを伝える文 (外
         れた行が無ければ空の並び). グラフの頂点の表と辺の表を渡す式では,
         skipped_sentences (sentences のうち, 計算しなかったグラフの中で答えの表
-        に行の無いものの, 名前と理由の文. 無ければ空の並び) も.
+        に行の無いものの, 名前と理由の文. 無ければ空の並び) と,
+        graph_pictures (始めの何枚かのグラフの, 頂点の置き場所と辺の両端) も.
         heard_sentences は, sentences のうち渡した音の使い方を伝える文 (音の一
         部だけから答えたことと, 録音を分けて計算したこと. 伝えることが無ければ空の
         並び)
@@ -406,6 +410,7 @@ def infer(
                 # 結果の表に出てこない件は, 文でしか伝わらない
                 result[SKIPPED_TOLD] = [*prediction.attrs[SKIPPED_TOLD]]
                 result["sentences"][:0] = result[SKIPPED_TOLD]
+                result[PICTURES] = prediction.attrs[PICTURES]
         elif bundle.from_language:
             # 良い返事は 1 つとは限らないので, 正解の文とは比べない
             result["sentences"].extend(language_sentences(bundle, prediction))
@@ -780,7 +785,8 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
 
     予測と判断の表は predictions.csv に, 結論と列の型 (column_types) は
     result.yaml に書く. 配列の出力は artifacts/ に npy で, 音声の出力は
-    16 bit の wav で書き, 表の artifact の列から指す
+    16 bit の wav で書き, 表の artifact の列から指す. グラフの頂点の表と辺の表
+    を渡した結果は, 図に使う頂点の置き場所を graphs.json に書く
 
     Parameters
     ----------
@@ -805,6 +811,7 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
     root = Path(path).expanduser()
     form = result.get("form") or (result.get("artifacts") or {}).get("form")
     frame, artifacts = result["frame"], None
+    pictures = kept_pictures(result)
     if form in FILE_FORMS:
         frame, artifacts = place_artifacts(result, frame, root, form)
         artifacts["form"] = form
@@ -835,6 +842,9 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
     meta.update({
         k: v for k, v in result.items() if k not in RESULT_OWN_KEYS
     })
+    meta.pop(RECORD, None)
+    if pictures:
+        meta[RECORD] = write_pictures(pictures, root)
     if artifacts:
         meta["artifacts"] = artifacts
     if types:
