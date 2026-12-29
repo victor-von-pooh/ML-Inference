@@ -7,6 +7,7 @@
 部分だけを置く
 """
 import json
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Optional, Sequence
 
@@ -1458,6 +1459,97 @@ def whole_note(spec: dict) -> str:
     return note
 
 
+def written_formula(spec: dict) -> str:
+    """
+    結果に出す, 使う人が書いた式を返す関数
+
+    画面は, 範囲を分けた点を並べる長い式に書き換えて渡すことがある. 定義の ui に,
+    書き換える前の式が残る
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+
+    Returns
+    ----------
+    text: str
+        書き換える前の式 (書き換えていなければ, 定義の式)
+    """
+    hints = spec.get("ui")
+    given = hints.get("formula") if isinstance(hints, dict) else None
+    text = given if isinstance(given, str) and given else spec["formula"]
+
+    return text
+
+
+def value_axes(spec: dict) -> list[dict]:
+    """
+    1 件の答えが範囲全体の図になる式の, 図の軸を返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+
+    Returns
+    ----------
+    axes: list[dict]
+        答えの後ろの軸の順の, name (座標の名前), low と high (範囲), count (等間
+        隔に並ぶ点の数). 定義の ui に無いか, 答えの形と合わなければ空
+    """
+    hints = spec.get("ui")
+    rows = hints.get("axes") if isinstance(hints, dict) else None
+    if not isinstance(rows, list) or not rows or not all(
+        isinstance(row, dict) and isinstance(row.get("name"), str) and all(
+            isinstance(row.get(key), (int, float))
+            for key in ("low", "high", "count")
+        ) for row in rows
+    ):
+        return []
+    shape = [*value_item(spec)[0]]
+    axes = rows if shape[-len(rows):] == [
+        row["count"] for row in rows
+    ] else []
+
+    return axes
+
+
+def axes_sentence(spec: dict) -> str:
+    """
+    1 件の答えが範囲全体の図になる式の, 答えの形と図の軸を伝える文を返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+
+    Returns
+    ----------
+    sentence: str
+        文 (1 件の答えが範囲全体の図にならなければ空)
+    """
+    axes = value_axes(spec)
+    if not axes:
+        return ""
+    counts = [axis["count"] for axis in axes]
+    width = math.prod(value_item(spec)[0]) // math.prod(counts)
+    sizes = [*([width] if width > 1 else []), *counts]
+    size = f"{sizes[0]} 個" if len(sizes) == 1 else (
+        f"{' x '.join(map(str, sizes))} "
+    )
+    ways = {1: ["始めから終わりへ"], 2: ["上から下へ", "左から右へ"]}.get(
+        len(axes), [f"{order + 1} つ目の軸で" for order in range(len(axes))]
+    )
+    parts = "、".join(
+        f"{way} {axis['name']} が {axis['low']:g} から {axis['high']:g} まで"
+        for way, axis in zip(ways, axes)
+    )
+    sentence = f"1 件の答えは {size}の値で、{parts}動きます。"
+
+    return sentence
+
+
 def formula_sentences(bundle: "Bundle") -> list[str]:
     """
     結果に添える, 答えの意味と読み方の文を返す関数
@@ -1470,17 +1562,20 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        何を計算したか, 渡す件か作る件数で答えが変わるか, 乱数の種, 渡したデー
-        タか学習に使ったデータと正解の前処理の後の値であること, 目標の写真に
-        何を渡すか
+        何を計算したか, 答えが範囲全体の図になるなら図の軸, 渡す件か作る件数で
+        答えが変わるか, 乱数の種, 渡したデータか学習に使ったデータと正解の前処理
+        の後の値であること, 目標の写真に何を渡すか
     """
     spec, model = bundle.spec, bundle.info["model"]
-    name = formula_name(spec)
+    name, formula = formula_name(spec), written_formula(spec)
     sentences = [
-        f"求めた値は「{name}」で、式は「{spec['formula']}」です。"
-        if name != spec["formula"] else
-        f"求めた値の式は「{spec['formula']}」です。"
+        f"求めた値は「{name}」で、式は「{formula}」です。"
+        if name not in (formula, spec["formula"]) else
+        f"求めた値の式は「{formula}」です。"
     ]
+    told = axes_sentence(spec)
+    if told:
+        sentences.append(told)
     drawn = is_draws(spec)
     whole = is_whole(model)
     if whole:
@@ -1567,18 +1662,21 @@ def formula_of_bundle(bundle: "Bundle") -> dict:
     Returns
     ----------
     formula: dict
-        name (求める値の名前), formula (式), whole (渡した件を一度に計算する
-        か), seed (乱数の種. 引かない式なら None), sentences (結果に添える
-        文). 座標の式だけ, points (points_of の座標の説明) も. 表の行ごとの値を
-        渡す式だけ, tables (told_tables の表の説明) も. 測ったデータを
-        渡す式だけ, takes_of の takes と sample も. 測った値を音や画像のファイル
-        で渡す式だけ, takes (files_of の説明) も
+        name (求める値の名前), formula (使う人が書いた式), whole (渡した件を一
+        度に計算するか), seed (乱数の種. 引かない式なら None), sentences (結果
+        に添える文). 1 件の答えが範囲全体の図になる式だけ, axes (value_axes の
+        図の軸) も. 座標の式だけ, points (points_of の座標の説明) も. 表の行ごと
+        の値を渡す式だけ, tables (told_tables の表の説明) も. 測ったデータを渡す
+        式だけ, takes_of の takes と sample も. 測った値を音や画像のファイルで渡
+        す式だけ, takes (files_of の説明) も
     """
-    model = bundle.info["model"]
+    model, axes = bundle.info["model"], value_axes(bundle.spec)
     formula = {
-        "name": formula_name(bundle.spec), "formula": bundle.spec["formula"],
+        "name": formula_name(bundle.spec),
+        "formula": written_formula(bundle.spec),
         "whole": is_whole(model), "seed": model.get("seed"),
         "sentences": formula_sentences(bundle),
+        **({"axes": axes} if axes else {}),
         **({"points": points_of(bundle)} if bundle.from_points else {}),
         **(takes_of(bundle) if bundle.from_takes else {}),
         **({TABLES: told_tables(bundle)} if bundle.from_tables else {}),
