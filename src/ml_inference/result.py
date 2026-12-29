@@ -75,6 +75,10 @@ ARRAY_KEY = "output_array"
 # 式で求めた値の結果に入れる, 値の名前と式と計算の仕方の項目
 FORMULA_KEY = "formula"
 
+# 式で求めた値の結果に入れる, 件の名前が計算に使っていないファイルのものだと伝える
+# 文の項目 (画面が, 文の並びから探さずに, 名前のそばに出せるように)
+NAME_KEY = "name_note"
+
 # 列の型を残す結果のバージョン (混ざる列の無い結果)
 COLUMN_TYPES_FORMAT_VERSION = 3
 
@@ -258,7 +262,9 @@ def infer(
         なく表の列に入れる (rmse, mae, relative_l2 と, チャンネルごとの
         rmse:<チャンネル> など. 比べなかった件は空). 式でつないだモデルの
         推論パッケージでは, 正解と比べずに, formula (describe_bundle と同じ,
-        値の名前と式と計算の仕方) を入れる. 座標の式では, summary に
+        値の名前と式と計算の仕方) と, name_note (sentences のうち, 件の名前
+        が計算に使っていないファイルのものだと伝える文. 使ったファイルの名前
+        なら空) を入れる. 座標の式では, summary に
         outside (学習した範囲の外の座標がある, 計算した行の数) も入る. 測った
         データか表の列を渡す式, 表の列から予測する推論パッケージ, 写真か音か数値
         の配列を渡す推論パッケージの outside は, 学習で見た値の範囲の外の件の数
@@ -354,7 +360,8 @@ def infer(
             result["sentences"].extend(
                 sound_sentences(bundle, prediction)
             )
-            notes = (side_sentence(bundle, prediction),
+            result[NAME_KEY] = side_sentence(bundle, prediction)
+            notes = (result[NAME_KEY],
                      unchecked_sentence(prediction.attrs.get(UNCHECKED)))
             result["sentences"].extend(filter(None, notes))
             if bundle.from_points or OUTSIDE_TOLD in prediction.attrs:
