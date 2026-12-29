@@ -283,13 +283,15 @@ def lap_options(bundle: "Bundle") -> dict:
 
 
 def learned_recordings(
-    frame: pd.DataFrame, record: dict, learned: list[str]
+    frame: pd.DataFrame, record: dict, learned: list[str],
+    sounds: Sequence[Sequence[np.ndarray]]
 ) -> list[str]:
     """
     学習に使った録音を, 重ねて分けた区間の全てに示す関数
 
     重ねて分けると, 区間の始まりが学習のときとずれるので, 指紋は初めの区間など, 始ま
-    りの同じ区間でしか一致しない. 1 つでも一致した録音は, 学習に使った録音とみなす
+    りの同じ区間でしか一致しない. 1 つでも一致した録音は, 学習に使った録音とみなす.
+    無音の区間は, 別の録音とも一致するので, その区間だけに示す
 
     Parameters
     ----------
@@ -299,6 +301,8 @@ def learned_recordings(
         録音を分けた記録
     learned: list[str]
         区間ごとの, 指紋の一致した分割の名前 (一致しなければ空)
+    sounds: Sequence[Sequence[np.ndarray]]
+        モデルに渡す音ごとの, 区間ごとの値
 
     Returns
     ----------
@@ -309,10 +313,10 @@ def learned_recordings(
         return learned
     names = frame[RUN_COLUMN].astype(str).tolist()
     used: dict[str, str] = {}
-    for name, split in zip(names, learned):
-        if split:
+    for index, (name, split) in enumerate(zip(names, learned)):
+        if split and any(np.ptp(values[index]) > 0 for values in sounds):
             used.setdefault(name, split)
-    splits = [used.get(name, "") for name in names]
+    splits = [used.get(name, split) for name, split in zip(names, learned)]
 
     return splits
 

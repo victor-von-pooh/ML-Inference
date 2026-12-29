@@ -3338,7 +3338,14 @@ def predict(
     sources, reasons, learned = read_inputs(bundle, data, files)
     apart = data.source.get(SPLIT_RECORD) or {}
     if apart and learned is not None:
-        learned = learned_recordings(data.frame, apart, learned)
+        sound_names = ["items", *[
+            item["name"] for item in bundle.added_materials.values()
+            if item["kind"] == "audio"
+        ]]
+        learned = learned_recordings(
+            data.frame, apart, learned,
+            [sources[name] for name in sound_names if name in sources]
+        )
 
     # 予測できる行だけ推論し, 元の列に予測の列を並べる
     keep = np.array([not r for r in reasons], dtype=bool)

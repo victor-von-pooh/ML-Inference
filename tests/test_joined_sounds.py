@@ -300,7 +300,9 @@ def test_answers_of_other_lengths_stay_apart(tmp_path: Path) -> None:
                for text in result["sentences"])
 
 
-def write_table(root: Path, counts: list[int], seed: int = 0) -> np.ndarray:
+def write_table(
+    root: Path, counts: list[int], seed: int = 0, quiet: int = 0
+) -> np.ndarray:
     """
     入力の録音と, 正解の録音を書いた表を作る関数
 
@@ -312,6 +314,8 @@ def write_table(root: Path, counts: list[int], seed: int = 0) -> np.ndarray:
         録音ごとのサンプルの数
     seed: int = 0
         乱数の種
+    quiet: int = 0
+        初めの録音の始めに置く, 完全な無音のサンプルの数
 
     Returns
     ----------
@@ -322,6 +326,8 @@ def write_table(root: Path, counts: list[int], seed: int = 0) -> np.ndarray:
     for index, count in enumerate(counts):
         clean = make_noise(count, seed=seed + index)
         last = clean + make_noise(count, 0.04, seed + index + 90)
+        if index == 0:
+            clean[:quiet] = last[:quiet] = 0
         save_sound(root / f"noisy/{index}.wav", last)
         save_sound(root / f"clean/{index}.wav", clean)
         rows.append(f"noisy/{index}.wav,clean/{index}.wav")
@@ -330,22 +336,46 @@ def write_table(root: Path, counts: list[int], seed: int = 0) -> np.ndarray:
     return last
 
 
-def test_parts_are_compared_with_the_truth(tmp_path: Path) -> None:
+def table_bundle(root: Path, counts: list[int], quiet: int = 0) -> Path:
     """
-    正解の音声を表に書いた録音も, 区間ごとに正解と比べ, 答えを 1 本につなげる
+    正解の録音を表に書いたデータを区間に分けて, 音を返すモデルの推論パッケージを作る関
+    数
+
+    Parameters
+    ----------
+    root: Path
+        作業のディレクトリ
+    counts: list[int]
+        録音ごとのサンプルの数
+    quiet: int = 0
+        初めの録音の始めに置く, 完全な無音のサンプルの数
+
+    Returns
+    ----------
+    bundle: Path
+        推論パッケージ
     """
-    write_table(tmp_path / "learned", [3 * LENGTH] * 4)
+    write_table(root / "learned", counts, quiet=quiet)
     export_dataset(load_data(
-        tmp_path / "learned", loader="audio_folder", split_seconds=SECONDS
+        root / "learned", loader="audio_folder", split_seconds=SECONDS
     ), {
         "target": "clean", "item_steps": [dict(s) for s in SOUND_STEPS],
         "target_steps": [{"op": "align_audio"}],
         "split": {"method": "group", "column": "file", "valid": 0.25,
                   "test": 0.0, "seed": 0},
-    }, tmp_path / "dataset")
-    make_bundle(tmp_path / "bundle", gain_spec(), tmp_path / "dataset",
-                gain_weights(tmp_path / "w.pt"), form="audio",
+    }, root / "dataset")
+    make_bundle(root / "bundle", gain_spec(), root / "dataset",
+                gain_weights(root / "w.pt"), form="audio",
                 target={"kind": "audio"})
+
+    return root / "bundle"
+
+
+def test_parts_are_compared_with_the_truth(tmp_path: Path) -> None:
+    """
+    正解の音声を表に書いた録音も, 区間ごとに正解と比べ, 答えを 1 本につなげる
+    """
+    table_bundle(tmp_path, [3 * LENGTH] * 4)
     given = write_table(tmp_path / "new", [2 * LENGTH + 300], 50)
     result = infer(tmp_path / "bundle", tmp_path / "new")
     metric = result["truth_metric"]
@@ -365,6 +395,27 @@ def test_parts_are_compared_with_the_truth(tmp_path: Path) -> None:
         ["train"] * 3 + ["valid"]
     )
     assert frame["start"].nunique() > 3
+
+
+def test_silence_does_not_mark_a_recording_as_learned(tmp_path: Path) -> None:
+    """
+    学習の録音と同じように完全な無音で始まる新しい録音は, 無音の区間だけを学習に使っ
+    たものとし, 残りは正解と比べる. 無音で始まる学習の録音をもう一度渡すと, 無音でな
+    い区間も一致するので, 録音の全体を学習に使ったものとする
+    """
+    # 重ねた区間と学習の区間の始まりは, 3 秒の所でもう一度そろう
+    bundle = table_bundle(tmp_path, [14 * LENGTH] * 4, quiet=LENGTH)
+    write_table(tmp_path / "new", [6 * LENGTH] * 2, 50, quiet=LENGTH)
+    result = infer(bundle, tmp_path / "new")
+    marks = {name: part["learned"].tolist()
+             for name, part in result["frame"].groupby("file")}
+    assert marks["noisy/0.wav"][0] == "train"
+    assert set(marks["noisy/0.wav"][1:]) == set(marks["noisy/1.wav"]) == {""}
+    assert result["truth_metric"]["learned"] == 1
+
+    again = infer(bundle, tmp_path / "learned")["frame"]
+    first = again[again["file"] == "noisy/0.wav"]
+    assert set(first["learned"]) == {"train"}
 
 
 @pytest.mark.parametrize("starts, total, wanted", [
