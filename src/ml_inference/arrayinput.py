@@ -4,15 +4,21 @@
 
 読むのは ML-EDA の読み込み. 置き方 (1 つのファイルか, 1 件 1 ファイルの
 フォルダか) が学習と違っても読めるように, 読み込みを場所から選び, 学習の
-ときの設定のうち使えないものを外し, チャンネルの軸を学習のときにそろえる
+ときの設定のうち使えないものを外し, チャンネルの軸を学習のときにそろえる.
+1 件に何種類かの配列を使う推論パッケージでは, 学習のときの配列の名前で組にする
 """
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 import numpy as np
 from ml_eda import Data, detect, load_data
 
+from ml_inference.array_sets import (
+    FOLDER_SETS, FRAMES_OPTION, SPLIT_WAYS, STACKED_SETS, absent_names,
+    held_names, lacking_advice, learned_names, main_name, name_parts,
+    needed_names, placed_options, set_names, set_options
+)
 from ml_inference.arrays import channel_first, raw_axes, taken_shape
 from ml_inference.sentences import inner
 
@@ -25,9 +31,6 @@ ARRAY_SUFFIXES = (".npz", ".npy")
 # 置き方ごとに意味が変わる読み込みの設定 (ファイルでは配列の名前, フォルダ
 # では正解の場所の列)
 PLACE_OPTIONS = ("input", "target")
-
-# フォルダの .npy の先頭の軸を時刻として, 時刻ごとの件に分ける設定
-FRAMES_OPTION = "split_frames"
 
 # ML-EDA が, 名前から入力と正解の配列だと分かる名前
 USUAL_NAMES = {"input": "x", "target": "y"}
@@ -97,7 +100,9 @@ def is_single(shape: tuple, side: dict) -> bool:
     return single
 
 
-def holds_frames(path: Path, side: dict) -> Optional[bool]:
+def holds_frames(
+    path: Path, side: dict, name: Optional[str] = None
+) -> Optional[bool]:
     """
     フォルダの .npy が, 1 回の計算の全ての時刻を並べたものかを, 形から決める関数
 
@@ -110,6 +115,8 @@ def holds_frames(path: Path, side: dict) -> Optional[bool]:
         .npy か, .npy を入れたフォルダ
     side: dict
         学習の入力の配列の説明 (arrays の input)
+    name: Optional[str] = None
+        入力の配列の名前 (何種類かの配列が混ざるフォルダで, 形を見るファイル)
 
     Returns
     ----------
@@ -120,6 +127,9 @@ def holds_frames(path: Path, side: dict) -> Optional[bool]:
     files = [path] if path.is_file() else sorted(
         place for place in path.rglob("*.npy") if place.is_file()
     )
+    files = [place for place in files if path.is_dir() and (
+        name in name_parts(place, path)
+    )] or files
     try:
         shape = np.load(files[0], mmap_mode="r", allow_pickle=False).shape
     except (IndexError, ValueError, OSError, EOFError):
@@ -307,7 +317,78 @@ def unsure_inputs(source: dict) -> list[str]:
     return names
 
 
-def read_arrays(path: Path, info: dict, options: dict) -> Data:
+def load_problem(
+    path: Path, error: Exception, info: dict, needed: list[str]
+) -> str:
+    """
+    数値の配列を読めない理由と直し方の文を返す関数
+
+    推論パッケージが使う配列が無いために読めないときは, その名前を伝える. ただし,
+    入力の配列だけが無く, 学習のときに無かった名前の配列があるときは, 名前を変えて
+    保存したことがあるので, 選べる配列を伝える読み込みの文のままにする
+
+    Parameters
+    ----------
+    path: Path
+        ファイルかフォルダ
+    error: Exception
+        数値の配列の読み込みのエラー
+    info: dict
+        推論パッケージのデータセットの dataset.yaml の中身
+    needed: list[str]
+        推論パッケージが 1 件に使う配列の名前 (先頭は入力の配列)
+
+    Returns
+    ----------
+    problem: str
+        画面の文
+    """
+    held = held_names(path)
+    lacking = [name for name in needed if name not in held]
+    renamed = lacking == needed[:1] and path.is_file() and (
+        held - learned_names(info)
+    )
+    problem = lacking_advice(path, info, needed, lacking) if (
+        lacking and not renamed
+    ) else read_problem(path, error)
+
+    return problem
+
+
+def load_arrays(path: Path, loader: str, options: dict, loose: bool) -> Data:
+    """
+    数値の配列を読む関数
+
+    Parameters
+    ----------
+    path: Path
+        ファイルかフォルダ
+    loader: str
+        読み込みの名前
+    options: dict
+        読み込みの設定
+    loose: bool
+        組にする所を決めた設定で読めなければ, 決めずに読み直すか. 種類ごとのフォル
+        ダで学習した推論パッケージに, 計算ごとのフォルダを渡すことがある
+
+    Returns
+    ----------
+    data: Data
+        読んだデータ
+    """
+    try:
+        data = load_data(path, loader=loader, **options)
+    except ValueError:
+        if not loose or options.get("folders") not in SPLIT_WAYS:
+            raise
+        data = load_data(path, loader=loader, **{**options, **FOLDER_SETS})
+
+    return data
+
+
+def read_arrays(
+    path: Path, info: dict, options: dict, columns: Iterable[str] = ()
+) -> Data:
     """
     数値の配列のファイルかフォルダを, 学習のときと同じ 1 件の並びで読む関数
 
@@ -319,6 +400,8 @@ def read_arrays(path: Path, info: dict, options: dict) -> Data:
         推論パッケージのデータセットの dataset.yaml の中身
     options: dict
         読み込みの設定 (学習のときの設定に上書きする)
+    columns: Iterable[str] = ()
+        推論パッケージが使う, 入力と組にした配列の列の名前
 
     Returns
     ----------
@@ -328,7 +411,7 @@ def read_arrays(path: Path, info: dict, options: dict) -> Data:
     Raises
     ----------
     ValueError
-        読めない場合と, 入力の配列を決められない場合
+        読めない場合, 入力の配列を決められない場合, 使う配列が足りない場合
     """
     # 表や画像など, 数値の配列でないファイル
     if path.is_file() and path.suffix.lower() not in ARRAY_SUFFIXES and (
@@ -340,7 +423,8 @@ def read_arrays(path: Path, info: dict, options: dict) -> Data:
         )
 
     # 学習と違う読み込みでは, 学習のときの配列の名前は使えない (フォルダで
-    # 学習した名前 targets は .npz に無い)
+    # 学習した名前 targets は .npz に無い). 何種類かの配列を組にして学習したと
+    # きは, 名前がどの置き方でも同じなので使う
     side = info["arrays"]["input"]
     recorded = info.get("source") or {}
     kept = recorded.get("options") or {}
@@ -350,13 +434,27 @@ def read_arrays(path: Path, info: dict, options: dict) -> Data:
         name: value for name, value in kept.items()
         if not (switched and name in (*PLACE_OPTIONS, FRAMES_OPTION))
     }
-    framed = holds_frames(path, side) if loader == FOLDER_LOADER else None
+    framed = holds_frames(path, side, main_name(info, options)) if (
+        loader == FOLDER_LOADER
+    ) else None
     if framed or (framed is False and FRAMES_OPTION in given):
         given[FRAMES_OPTION] = framed
+    sets = set_options(info, loader == FILE_LOADER, options) if (
+        switched
+    ) else {}
+    given |= sets | placed_options(path, info, options, framed)
+    if given.get("folders") == STACKED_SETS["folders"]:
+        given.pop(FRAMES_OPTION, None)
+    switched = switched and not sets
+    needed = needed_names(info, columns, options)
     try:
-        data = load_data(path, loader=loader, **{**given, **options})
+        # 学習のときの名前があれば, 組にする所を決めなくても取り違えない
+        data = load_arrays(
+            path, loader, {**given, **options},
+            "folders" not in options and bool(set_names(info))
+        )
     except Exception as error:
-        problem = read_problem(path, error)
+        problem = load_problem(path, error, info, needed)
         if CHOOSE_INPUT in problem:
             names = name_advice(info, options, switched)
             problem += f"{names}保存し直しても読めます。"
@@ -372,6 +470,9 @@ def read_arrays(path: Path, info: dict, options: dict) -> Data:
             "設定の「入力の配列」で選んでください (選べる配列: "
             f"{'、'.join(unsure)})。"
         )
+    lacking = absent_names(data.source, needed)
+    if lacking:
+        raise ValueError(lacking_advice(path, info, needed, lacking))
     data = same_axes(data, side)
 
     return data
@@ -440,8 +541,11 @@ def missing_target(source: Any, info: dict, options: dict) -> str:
                   "比べるときは、入力と正解の配列を 1 つの .npz に入れてください。")
         return reason
 
-    # 学習のときの名前は, 学習と同じ読み方のときだけ使っている
-    switched = loader not in (None, recorded.get("loader"))
+    # 学習のときの名前は, 学習と同じ読み方のときと, 何種類かの配列を組にして学習
+    # したときだけ使っている
+    switched = loader not in (None, recorded.get("loader")) and not (
+        set_options(info, loader == FILE_LOADER, options)
+    )
     name = options.get("target") or (
         None if switched else info["arrays"]["target"]["name"]
     )
@@ -451,9 +555,13 @@ def missing_target(source: Any, info: dict, options: dict) -> str:
                   "を targets のフォルダに、同じファイル名で置いてください。")
         return reason
     head = f"正解の配列「{name}」" if name else "正解の配列"
-    fix = ("metadata.csv の、正解の .npy の場所を書いた列の名前を "
-           f"{name} にする" if loader == FOLDER_LOADER else
-           f"{name_advice(info, options, switched)}保存し直す")
+    if loader != FOLDER_LOADER:
+        fix = f"{name_advice(info, options, switched)}保存し直す"
+    elif set_names(info):
+        fix = f"入力の配列と同じ置き方で、正解の配列を {name} という名前で置く"
+    else:
+        fix = ("metadata.csv の、正解の .npy の場所を書いた列の名前を "
+               f"{name} にする")
     reason = (f"渡したデータに{head}が見つからないので、正解と比べていません。"
               f"比べるときは、{fix}か、読み込みの設定の「正解の配列」で選んで"
               "ください。")
