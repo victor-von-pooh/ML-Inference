@@ -69,6 +69,56 @@ def is_columns(info: dict) -> bool:
     return columns
 
 
+def is_beside(info: dict) -> bool:
+    """
+    ファイルの中身に, 組にしたものや表の列を足したデータセットかを返す関数
+
+    Parameters
+    ----------
+    info: dict
+        dataset.yaml の中身
+
+    Returns
+    ----------
+    beside: bool
+        材料が 2 つ以上で, 先頭が表か時系列でなければ True
+    """
+    materials = info.get("materials") or []
+    beside = bool(materials) and materials[0]["kind"] not in TABLE_KINDS
+
+    return beside
+
+
+def known_columns(dataset: Dataset) -> set[str]:
+    """
+    学習に使ったデータの, 前処理の前の表にあった列の名前を返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        データセット
+
+    Returns
+    ----------
+    names: set[str]
+        列の名前. ファイルのデータでは, 一緒に置いた表の列と, 前処理の手順に書いて
+        ある列 (読み込みが付ける, ファイルの大きさや指紋の列など)
+    """
+    source = dataset.info.get("source") or {}
+    if not is_beside(dataset.info):
+        names = {str(name) for name in source.get("columns") or []}
+        return names
+    names = {str(name) for name in (
+        source.get("metadata") or {}
+    ).get("columns") or []}
+    for step in dataset.recipe.get("steps") or []:
+        names |= {str(name) for name in (
+            *listed(step.get("columns")), *listed(step.get("column"))
+        ) if name != "auto"}
+
+    return names
+
+
 def column_inputs(spec: dict, dataset: Dataset) -> dict:
     """
     式の入力ごとに, 表のどの列を渡すかを決める関数
@@ -145,7 +195,7 @@ def used_columns(bundle: "Bundle") -> list[str]:
     """
     names = [*dict.fromkeys(
         name for item in bundle.info["inputs"].values()
-        for name in item["columns"]
+        if item["source"] == COLUMN for name in item["columns"]
     )]
 
     return names
@@ -401,11 +451,9 @@ def used_only(
     """
     dataset, names = bundle.dataset, used_columns(bundle)
     given = {str(name) for name in frame.columns}
-    known = {str(name) for name in (
-        dataset.info.get("source") or {}
-    ).get("columns") or []}
     steps, unchecked = dataset.recipe.get("steps") or [], []
-    gone, truths = known - given, {str(name) for name in dataset.truth_names()}
+    gone = known_columns(dataset) - given
+    truths = {str(name) for name in dataset.truth_names()}
 
     # 使わない前後の行の値は作らない. それを読む後の手順からも除く
     alone = all(step["op"] in (*ALONE_STEPS, NEIGHBOR_STEP)
@@ -502,6 +550,7 @@ def column_values(
         ], axis=1).reshape(len(frame), *item["shape"][1:]).astype(
             item.get("dtype", "float32")
         ) for name, item in bundle.spec["inputs"].items()
+        if bundle.info["inputs"][name]["source"] == COLUMN
     }
 
     return values, reasons

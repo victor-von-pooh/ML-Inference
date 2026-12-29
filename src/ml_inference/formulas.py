@@ -16,6 +16,7 @@ from ml_eda import STEP_NAMES, Dataset
 from torch.overrides import TorchFunctionMode
 
 from ml_inference.arrays import COMPLEX_DTYPE, item_shape
+from ml_inference.formula_beside import beside_inputs, is_all_columns
 from ml_inference.formula_columns import (
     SCALING_STEPS, TABLE_KINDS, column_inputs, is_columns, scaling_sentence
 )
@@ -274,7 +275,7 @@ def formula_fields(spec: dict, dataset: Dataset) -> tuple[dict, dict]:
 
     # 表の行ごとの答えと, 新しく作る 1 件ごとの答えは, 表の列にする
     output = None
-    if drawn or takes or is_points(spec) or is_columns(dataset.info):
+    if drawn or takes or is_points(spec) or is_all_columns(inputs):
         output = point_output(formula_name(spec), *value_item(spec))
     output = output or formula_output(spec, dataset)
     kinds = {"role": "generate" if drawn else "predict", "output": output,
@@ -298,7 +299,7 @@ def formula_inputs(spec: dict, dataset: Dataset) -> dict:
     ----------
     inputs: dict
         入力の名前から, source (items) と, 足した材料なら material. 表の列を
-        渡す式では, column_inputs の結果
+        受け取る入力では, column_inputs の結果
 
     Raises
     ----------
@@ -312,7 +313,10 @@ def formula_inputs(spec: dict, dataset: Dataset) -> dict:
         {"name": CONTENT, "kind": str(info.get("kind", "table"))}
     ]
     kinds = {item["name"]: item["kind"] for item in materials}
-    refuse_formula(spec, kinds, is_columns(info))
+    placed = beside_inputs(spec, dataset)
+    items = {name: item for name, item in spec["inputs"].items()
+             if name not in placed}
+    refuse_formula({**spec, "inputs": items}, kinds, is_columns(info))
     check_filed(spec, kinds)
     if is_columns(info):
         inputs = column_inputs(spec, dataset)
@@ -322,6 +326,9 @@ def formula_inputs(spec: dict, dataset: Dataset) -> dict:
     # は, 件の形がデータと違ってよい
     filed, inputs = filed_inputs(spec), {}
     for name, item in spec["inputs"].items():
+        if name in placed:
+            inputs[name] = placed[name]
+            continue
         added = item["source"] != materials[0]["name"]
         if name not in filed:
             check_shape(name, item, item_shape(
@@ -357,8 +364,8 @@ def refuse_formula(
     Raises
     ----------
     ValueError
-        座標とデータの両方を使う式, 正解を使う式, 表の列と画像などの両方を持つ
-        データの式の場合と, どの値かが分からない入力がある場合
+        座標とデータの両方を使う式, 正解を使う式, 表に画像などを足したデータの
+        式の場合と, どの値かが分からない入力がある場合
     """
     text, items = f"式「{spec['formula']}」", spec["inputs"]
     places = [name for name, item in items.items() if "low" in item]
@@ -380,10 +387,11 @@ def refuse_formula(
             f"{text}は、正解 ({'、'.join(truths)}) も使って計算します。新しい"
             "データには正解が無いので、推論パッケージを作れません。"
         )
-    if set(kinds.values()) & set(TABLE_KINDS):
+    if next(iter(kinds.values())) in TABLE_KINDS:
         raise ValueError(
-            f"{text}のデータには、画像などのほかに表の列があります。両方を持つ"
-            "データの式の推論パッケージは、まだ作れません。"
+            f"{text}のデータは、表に画像などを足したものです。この形のデータの式"
+            "の推論パッケージは、まだ作れません。画像のフォルダを先に選び、表は"
+            "その直下に metadata.csv として置いてください。"
         )
     unknown = [name for name, source in sources.items()
                if source not in kinds]
@@ -1327,6 +1335,9 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
         )
     steps = [step for step in item_steps(bundle.dataset)
              if step.get("op") in CHANGING_STEPS]
+    made = drawn or bundle.from_beside and is_all_columns(
+        bundle.info["inputs"]
+    )
     if drawn:
         steps += [step for step in (bundle.dataset.recipe or {}).get(
             "steps"
@@ -1334,7 +1345,7 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
     names = dict.fromkeys(
         STEP_NAMES.get(step["op"], step["op"]) for step in steps
     )
-    if names and drawn:
+    if names and made:
         sentences.append(
             "学習に使ったデータの値は、前処理 "
             f"({'、'.join(names)}) で変えたものです。学習に使ったデータと同じ"

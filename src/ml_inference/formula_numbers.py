@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any, Optional
 import numpy as np
 import torch
 
+from ml_inference.formula_beside import column_tensors
+from ml_inference.formula_points import COLUMN
 from ml_inference.formulas import CHECKED_ITEMS, formula_value
 from ml_inference.procedures import make_generator
 
@@ -32,14 +34,14 @@ def number_checks(bundle: "Bundle", tensors: list) -> list[dict]:
 
     学習の行の番号が 1 つでも範囲を外れる式 (前の行を選ぶ「k - 1」で, 始めの行だけ
     最後の行を選ぶものなど) は, 書いたとおりの計算とみなして調べない. モデルの出力
-    から決まる番号と, 繰り返しの中で使う番号も調べない
+    から決まる番号, 写真などの値から決まる番号, 繰り返しの中で使う番号も調べない
 
     Parameters
     ----------
     bundle: Bundle
         表の列の式の推論パッケージ (行ごとに計算できるもの)
     tensors: list
-        定義の順の, 学習の全ての行の入力
+        定義の順の, 学習の全ての行の入力 (column_tensors の値)
 
     Returns
     ----------
@@ -47,9 +49,11 @@ def number_checks(bundle: "Bundle", tensors: list) -> list[dict]:
         番号の formula (式) と size (選べる数)
     """
     model, sizes = bundle.model(), {}
+    files = {name for name, item in bundle.info["inputs"].items()
+             if item["source"] != COLUMN}
     few = [tensor[:CHECKED_ITEMS] for tensor in tensors]
     for tree, chosen, place in number_places(model):
-        if not is_direct(model, tree):
+        if not is_direct(model, tree, files):
             continue
         try:
             numbers = part_value(bundle, tree, tensors)
@@ -102,10 +106,9 @@ def number_reasons(
         tree = trees.get(item["formula"])
         if not kept or tree is None:
             continue
-        numbers = part_value(bundle, tree, [
-            torch.from_numpy(np.asarray(values[name])[kept])
-            for name in model.input_names
-        ])
+        numbers = part_value(bundle, tree, column_tensors(bundle, {
+            name: np.asarray(value)[kept] for name, value in values.items()
+        }))
         fits = fitting(numbers, item["size"])
         message = number_message(bundle, tree, item["size"])
         for row, fit in zip(kept, fits.tolist()):
@@ -170,9 +173,9 @@ def number_places(model: Any) -> list[tuple]:
     return places
 
 
-def is_direct(model: Any, tree: ast.expr) -> bool:
+def is_direct(model: Any, tree: ast.expr, files: set[str]) -> bool:
     """
-    渡した値から, モデルと繰り返しを通さずに決まる番号かを返す関数
+    表の列の値から, モデルと繰り返しを通さずに決まる番号かを返す関数
 
     Parameters
     ----------
@@ -180,11 +183,13 @@ def is_direct(model: Any, tree: ast.expr) -> bool:
         式でつないだモデル
     tree: ast.expr
         番号の式
+    files: set[str]
+        写真などのファイルを受け取る入力の名前
 
     Returns
     ----------
     direct: bool
-        入力を使い, モデルと繰り返しを使わなければ True
+        表の列の入力を使い, モデル, 繰り返し, ファイルを使わなければ True
     """
     book, names, rest = model.book, set(), [tree]
     while rest:
@@ -194,7 +199,7 @@ def is_direct(model: Any, tree: ast.expr) -> bool:
         names |= found
         rest += [book.rows[name] for name in found if name in book.rows]
     direct = bool(names & {*model.input_names}) and names.isdisjoint(
-        {*book.models, *book.outputs, *book.owners}
+        {*book.models, *book.outputs, *book.owners, *files}
     )
 
     return direct
