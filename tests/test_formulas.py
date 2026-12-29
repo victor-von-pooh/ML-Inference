@@ -603,6 +603,47 @@ def test_array_formulas(tmp_path: Path, axis: Optional[int]) -> None:
     assert values.shape == (4, 6, 5) and close(values, model, given)
 
 
+def test_arrays_without_truth(tmp_path: Path) -> None:
+    """
+    正解の配列を入れていない立体のデータでも, 渡した配列と同じ形の答えと, 違う形の
+    答えを受け取れることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    shape = (2, 4, 6, 5)
+    given = np.random.default_rng(0).normal(size=(9, *shape))
+    for place, items in (("learned", given[:6]), ("fresh", given[6:])):
+        (tmp_path / place).mkdir()
+        for number, item in enumerate(items):
+            np.save(tmp_path / place / f"{number}.npy",
+                    item.astype(np.float32))
+    dataset = tmp_path / "dataset"
+    export_dataset(load_data(tmp_path / "learned"), {
+        "format_version": 1, "task": "none", "steps": [],
+        "split": {"method": "random", "valid": 0.2, "test": 0.2, "seed": 0}
+    }, dataset)
+    inputs = {"field": {"shape": [2, *shape], "dtype": "float32",
+                        "source": "x"}}
+    models = {"G": {"spec": layer(shape, shape), "inputs": ["field"]}}
+    fresh = torch.from_numpy(given[6:].astype(np.float32))
+    for formula, one in (("G(field)", shape),
+                         ("mean(G(field), dim=1)", shape[1:])):
+        spec = formula_spec(formula, [2, *one], inputs, models)
+        model = save_formula(tmp_path, spec)
+        make_bundle(tmp_path / "bundle", spec, dataset, tmp_path / "w.pt",
+                    overwrite=True)
+        values = values_of(tmp_path / "bundle", tmp_path / "fresh")
+        assert values.shape == (3, *one) and close(values, model, fresh)
+        assert TRUTH_KEY not in infer(tmp_path / "bundle", tmp_path / "fresh")
+
+
 def test_complex_formula(tmp_path: Path) -> None:
     """
     複素数の値を求める式は複素数のまま返し, その大きさを求める式は実数を返す
