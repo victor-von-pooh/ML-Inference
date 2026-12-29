@@ -13,7 +13,7 @@ import shutil
 from itertools import islice
 from pathlib import Path
 from typing import (
-    Any, Callable, Iterable, Mapping, NamedTuple, Optional, Union
+    Any, Callable, Iterable, Mapping, NamedTuple, Optional, Sequence, Union
 )
 
 import numpy as np
@@ -25,8 +25,8 @@ from ml_modelcontrol import dump_spec, load_spec
 from torch import nn
 
 from ml_inference.bundle import (
-    LANGUAGE_BUNDLE_VERSION, Bundle, bundle_notes, inside, load_bundle,
-    plan_weights, run_summary
+    JOINED_LANGUAGE_VERSION, LANGUAGE_BUNDLE_VERSION, Bundle, bundle_notes,
+    inside, load_bundle, plan_weights, run_summary
 )
 from ml_inference.hub_files import copy_hub_settings
 from ml_inference.pretrained_steps import PRETRAINED_INSTALL
@@ -37,9 +37,12 @@ from ml_inference.units import check_units
 LORA_FILE, TOKENIZER_DIR = "lora.pt", "tokenizer"
 SETTINGS_FILE = "generation_config.json"
 
-# language の欄
-LANGUAGE_KEYS = ("column", "chat", "system", "max_tokens", "new_tokens",
-                 "ends", "lora", "tokenizer", "check")
+# language の欄 (columns は, 2 つ以上の列をつなぐときだけ持つ)
+LANGUAGE_KEYS = ("column", "columns", "chat", "system", "max_tokens",
+                 "new_tokens", "ends", "lora", "tokenizer", "check")
+
+# 2 つ以上の列をつなぐときに, 間に挟む空の行と, つないだ文の列の名前の区切り
+JOINT, NAME_JOINT = "\n\n", ", "
 
 # 作るときに, 学習のコードが書いた文と比べる件数の上限. CPU では大きなモデルが 1
 # 件に何分もかかるので, 少しだけ比べる
@@ -72,10 +75,20 @@ NO_TALKS = (
     "このモデルは文の続きを書くように学習したので、発言の並びは渡せません。文"
     "だけを渡してください。"
 )
+NO_JOINED_TALKS = (
+    "このモデルは、いくつかの列をつないで 1 つの文として学習したので、発言の並"
+    "びは渡せません。文だけを渡してください。"
+)
 NO_ROOM = (
     "文が長すぎます。モデルが受け取れる長さに届いているので、続きを書けません。"
 )
 STOPPED = "途中で止めたので、書いていません。"
+
+# つなぐ列が足りない表を渡されたときの文
+LOST_COLUMNS = (
+    "列「{lost}」がありません。学習のときと同じ名前の列 ({columns}) を持つ表を"
+    "渡してください。渡された表の列は、{given} です。"
+)
 
 # 進みを受け取れない推論パッケージに, 進みを受け取る関数を渡したときの文
 NOT_COUNTED = (
@@ -150,8 +163,8 @@ class LoraLayer(nn.Module):
 
 def make_language_bundle(
     path: Union[str, Path], spec: Union[str, Path, dict], network: nn.Module,
-    tokenizer: Any, column: str, chat: bool, max_tokens: int,
-    new_tokens: int, system: Optional[str] = None,
+    tokenizer: Any, column: Union[str, Sequence[str]], chat: bool,
+    max_tokens: int, new_tokens: int, system: Optional[str] = None,
     ends: Optional[Iterable[int]] = None,
     written: Iterable[Mapping[str, Any]] = (),
     run: Union[str, Path, None] = None, name: Optional[str] = None,
@@ -171,8 +184,10 @@ def make_language_bundle(
         定義から組み立てて学習したモデル. LoRA を足したものは, 足したまま渡す
     tokenizer: Any
         学習に使った Hugging Face の tokenizer
-    column: str
-        学習で問いに使った列の名前. 推論で渡す表でも, 同じ名前の列を読む
+    column: Union[str, Sequence[str]]
+        学習で問いに使った列の名前. 推論で渡す表でも, 同じ名前の列を読む. 2 つ
+        以上の列をつないで問いにしたなら, つないだ順に並べた列の名前 (つなぎ方
+        は joined_text)
     chat: bool
         文をモデルの対話の書き方で, ユーザーの発言として渡すか. False なら, 文の
         すぐ後の続きを書く
@@ -229,13 +244,17 @@ def make_language_bundle(
             "chat を False にすると、渡した文のすぐ後の続きを書きます。"
         )
     marks = [tokenizer.eos_token_id] if ends is None else ends
+    columns = [column] if isinstance(column, str) else list(column)
+    joined = len(columns) > 1
     language: dict[str, Any] = {
-        "column": column, "chat": bool(chat), "system": system,
+        "column": NAME_JOINT.join(map(str, columns)),
+        **({"columns": columns} if joined else {}),
+        "chat": bool(chat), "system": system,
         "max_tokens": int(max_tokens), "new_tokens": int(new_tokens),
         "ends": sorted({int(mark) for mark in marks if mark is not None}),
         "lora": None, "tokenizer": TOKENIZER_DIR, "check": None
     }
-    errors = check_language(language)
+    errors = check_language(language, joined)
     if errors:
         raise ValueError("言語モデルの設定のエラー: " + "".join(errors))
     spec_dict = load_spec(spec)
@@ -274,7 +293,8 @@ def make_language_bundle(
             Path(run).expanduser().resolve()
         )
         info: dict[str, Any] = {
-            "format_version": LANGUAGE_BUNDLE_VERSION,
+            "format_version": JOINED_LANGUAGE_VERSION if joined
+            else LANGUAGE_BUNDLE_VERSION,
             "name": name or final.name,
             "created_at": dt.datetime.now().astimezone().isoformat(),
             "role": "generate",
@@ -664,6 +684,8 @@ def number_text(
         書かない理由 (書けるなら空)
     """
     talk, reason = asked_talk(value)
+    if language.get("columns") and (talk is not None or reason):
+        return [], NO_JOINED_TALKS
     if reason:
         return [], reason
     if talk is not None and not language["chat"]:
@@ -696,6 +718,69 @@ def number_text(
         )
 
     return ids, ""
+
+
+def joined_text(cells: Iterable[Any]) -> str:
+    """
+    1 つの行の, いくつかの列の文を, 空の行を挟んで 1 つの文につなぐ関数
+
+    学習のコードも同じつなぎ方をする. 変えると, 学習のときと違う文を渡してしまう
+
+    Parameters
+    ----------
+    cells: Iterable[Any]
+        つなぐ順に並べた, セルの値
+
+    Returns
+    ----------
+    text: str
+        それぞれの前後の空白を除いてつないだ文. 欠けた値と空の文は飛ばすので, 全
+        て空なら空の文
+    """
+    parts = ["" if pd.api.types.is_scalar(cell) and pd.isna(cell)
+             else str(cell).strip() for cell in cells]
+    text = JOINT.join(filter(None, parts))
+
+    return text
+
+
+def joined_texts(language: Mapping[str, Any], frame: pd.DataFrame
+                 ) -> pd.Series:
+    """
+    渡された表から, 学習のときと同じつなぎ方をした文の列を作る関数
+
+    Parameters
+    ----------
+    language: Mapping[str, Any]
+        推論パッケージの language の欄 (columns を持つもの)
+    frame: pd.DataFrame
+        渡された表
+
+    Returns
+    ----------
+    texts: pd.Series
+        行ごとの文. 列は名前で合わせるので, 並びは違ってよい. つないだ文の列
+        (名前は language の column) だけがある表なら, その文
+
+    Raises
+    ----------
+    ValueError
+        つなぐ列が足りない場合
+    """
+    columns = language["columns"]
+    lost = [name for name in columns if name not in frame.columns]
+    if lost and language["column"] in frame.columns:
+        columns, lost = [language["column"]], []
+    if lost:
+        raise ValueError(LOST_COLUMNS.format(
+            lost="」「".join(lost), columns="、".join(columns),
+            given="、".join(map(str, frame.columns)) or "ありません"
+        ))
+    texts = pd.Series([
+        joined_text(cells) for cells in zip(*(frame[name] for name in columns))
+    ], index=frame.index, dtype=object)
+
+    return texts
 
 
 def asked_once(text: str, system: Optional[str]) -> list[dict]:
@@ -1030,16 +1115,25 @@ def language_of_bundle(bundle: Bundle) -> dict:
     ----------
     language: dict
         column, chat, system, max_tokens, new_tokens, check (inference.yaml の
-        language と同じ) と, 画面に出す説明の文 (sentences)
+        language と同じ) と, 問いに使う列の並び (columns. 2 つ以上なら, その順
+        につなぐ), 画面に出す説明の文 (sentences)
     """
     keys = ("column", "chat", "system", "max_tokens", "new_tokens", "check")
     language = {key: bundle.info["language"][key] for key in keys}
+    columns = bundle.info["language"].get("columns")
+    language["columns"] = list(columns or [language["column"]])
     way = (
-        "渡した文を、ユーザーの発言としてモデルに渡し、返事を書かせます。発言の並"
-        "び (role と content) を渡すと、その続きの返事を書かせます。"
-        if language["chat"] else "渡した文のすぐ後の続きを、モデルに書かせます。"
+        "渡した文を、ユーザーの発言としてモデルに渡し、返事を書かせます。" + (
+            "" if columns else "発言の並び (role と content) を渡すと、その続き"
+            "の返事を書かせます。"
+        ) if language["chat"] else
+        "渡した文のすぐ後の続きを、モデルに書かせます。"
     )
-    sentences = [way] + ([
+    joint = [
+        f"列「{'」「'.join(columns)}」を、この順に空の行を挟んでつなぎ、1 つの"
+        "文にして渡します。空の列は飛ばします。"
+    ] if columns else []
+    sentences = joint + [way] + ([
         "文だけを渡したときは、学習した会話と同じ system の発言「"
         f"{language['system']}」を先頭に置きます。"
     ] if language["system"] else [])
@@ -1083,7 +1177,7 @@ def language_sentences(bundle: Bundle, prediction: pd.DataFrame) -> list[str]:
     return sentences
 
 
-def check_language(language: Any) -> list[str]:
+def check_language(language: Any, joined: bool) -> list[str]:
     """
     推論パッケージの language の欄の形を確かめる関数
 
@@ -1091,6 +1185,8 @@ def check_language(language: Any) -> list[str]:
     ----------
     language: Any
         inference.yaml の language
+    joined: bool
+        2 つ以上の列をつなぐ推論パッケージか
 
     Returns
     ----------
@@ -1108,6 +1204,21 @@ def check_language(language: Any) -> list[str]:
     for key in ("column", "tokenizer"):
         if not isinstance(language.get(key), str) or not language[key]:
             errors.append(f"language.{key} に文字が必要です。")
+    columns = language.get("columns")
+    if joined and not (
+        isinstance(columns, list) and len(columns) > 1
+        and all(isinstance(name, str) and name for name in columns)
+        and len(set(columns)) == len(columns)
+    ):
+        errors.append(
+            "language.columns に、つなぐ列の名前を、重ならないように 2 つ以上並"
+            "べてください。"
+        )
+    elif not joined and "columns" in language:
+        errors.append(
+            "language.columns は、2 つ以上の列をつなぐ推論パッケージだけに"
+            f"書いてください (バージョンは {JOINED_LANGUAGE_VERSION})。"
+        )
     if not isinstance(language.get("chat"), bool):
         errors.append("language.chat は true か false にしてください。")
     for key in ("system", "lora"):
