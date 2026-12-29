@@ -7,8 +7,11 @@
 った角度や, 写真を説明する文から写真を作るモデルなど) は, ファイルが無くても, 表だけで計
 算できる
 """
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+import re
+from dataclasses import replace
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Any, Callable, Optional
+from unicodedata import normalize
 
 import numpy as np
 import torch
@@ -35,6 +38,10 @@ BESIDE_TABLE = "metadata.csv"
 
 # 組にするファイルの置き方を選ぶ, 読み込みの設定
 FOLDERS_OPTION = "folders"
+
+# 名前で組にしたときの, 名前の違う所. フォルダの名前, ファイルの名前の番号のほかの部
+# 分, 件ごとのフォルダの中のファイルの名前
+NAMED_LAYOUTS = ("folder", "name", "inside")
 
 # 指紋が, 式の使う値だけで取ったものであることを表す印
 USED_KEY = "used_only"
@@ -408,10 +415,38 @@ def read_columns(path: Path, options: Optional[dict]) -> Data:
     return data
 
 
+def used_partners(bundle: "Bundle") -> list[dict]:
+    """
+    式が, 件のファイルを使わず, 組にした相手のファイルだけを使うときの, 相手の材料を
+    返す関数
+
+    2 台のカメラの写真の組で学習し, 片方の写真だけを重ね直す式などで, 新しいデータに
+    は相手のファイルだけがあればよい
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+
+    Returns
+    ----------
+    partners: list[dict]
+        データセットの説明の材料 (name, kind, column). ほかの式なら空
+    """
+    if not bundle.from_beside or not is_filed(bundle.dataset.info):
+        return []
+    main = bundle.dataset.info["materials"][0]["name"]
+    files = [item for item in needed_materials(bundle)
+             if item["kind"] not in (*TABLE_KINDS, "text")]
+    partners = [] if main in {item["name"] for item in files} else files
+
+    return partners
+
+
 def alone_options(bundle: "Bundle", options: dict) -> dict:
     """
-    組にしたものを使わない式に, 写真などだけのフォルダを渡したときの, 読み込みの設定
-    を返す関数
+    組の片方だけを使う式に, その側のファイルだけを渡したときの, 読み込みの設定を返す
+    関数
 
     Parameters
     ----------
@@ -423,10 +458,12 @@ def alone_options(bundle: "Bundle", options: dict) -> dict:
     Returns
     ----------
     alone: dict
-        組にする置き方を外した設定 (外すものが無いか, 式が組にしたものを使うなら空)
+        組にする置き方を外した設定 (件のファイルだけを使う式で, 外すものが無いか, 式
+        が組の両方を使うなら空)
     """
-    if not options.get(FOLDERS_OPTION) or not bundle.from_beside or (
-        bundle.added_materials
+    if len(used_partners(bundle)) != 1 and (
+        not options.get(FOLDERS_OPTION) or not bundle.from_beside
+        or bundle.added_materials
     ):
         return {}
     alone = {**options, FOLDERS_OPTION: None}
@@ -439,7 +476,9 @@ def reads_other_pairs(bundle: "Bundle", data: Data) -> bool:
     学習のときの組とは違うファイルを, 組にして読んだかを返す関数
 
     写真のフォルダが 1 つだけだと, 読み込みは, フォルダの中のファイルどうしを 1 件の
-    組とみなす. そのままでは, ほとんどの写真が 1 件として計算されない
+    組とみなす. そのままでは, ほとんどの写真が 1 件として計算されない. 相手だけを使う
+    式では, 件の無い相手のファイルも計算されない. 表の列も使う式は, 列の値が件のファイ
+    ルの行にあるので, 組のまま読む
 
     Parameters
     ----------
@@ -451,14 +490,145 @@ def reads_other_pairs(bundle: "Bundle", data: Data) -> bool:
     Returns
     ----------
     other: bool
-        組にしたファイルがあり, 学習のときと同じ名前のものが 1 つも無ければ True
+        組にしたファイルがあり, 学習のときと同じ名前のものが 1 つも無いか, 相手だけ
+        を使う (表の列は使わない) 式で, 件の無い相手のファイルがあれば True
     """
     trained, read = ({
-        item["column"] for item in (source or {}).get("paired_files") or []
+        item["column"]: item.get("extra")
+        for item in (source or {}).get("paired_files") or []
     } for source in (bundle.dataset.info.get("source"), data.source))
-    other = bool(read) and not read & trained
+    other = bool(read) and not {*read} & {*trained} or (
+        not needed_columns(bundle) and any(
+            read.get(item["column"]) for item in used_partners(bundle)
+        )
+    )
 
     return other
+
+
+def side_names(place: str, root: str, layout: str) -> list[str]:
+    """
+    ファイルが組のどちらの側かを見分ける名前を返す関数
+
+    Parameters
+    ----------
+    place: str
+        渡したフォルダからの, ファイルの場所
+    root: str
+        渡したフォルダの名前
+    layout: str
+        学習のときの, 名前の違う所 (NAMED_LAYOUTS のどれか)
+
+    Returns
+    ----------
+    names: list[str]
+        名前 (先に書いたものほど確か. 名前で組にしていなければ空)
+    """
+    path = PurePosixPath(place)
+    words = [word.strip("_-. ") for word in re.split(r"[0-9]+", path.stem)]
+    names = {
+        "folder": [*path.parent.parts[::-1], root],
+        "name": ["_".join(filter(None, words))],
+        "inside": [path.stem],
+    }.get(layout, [])
+
+    return names
+
+
+def partner_data(bundle: "Bundle", data: Data) -> Data:
+    """
+    相手のファイルだけを渡されたデータを, 相手の列を持つ形にして返す関数
+
+    渡したフォルダに, 学習のときの組の両方の名前があれば, 相手の側だけを残す. 使わない
+    側の写真で計算すると, 止まらずに違う答えになる
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    data: Data
+        読んだデータ
+
+    Returns
+    ----------
+    given: Data
+        列を足したデータ (相手だけを使う式でないか, 列がもうあれば, 渡したまま)
+
+    Raises
+    ----------
+    ValueError
+        渡したファイルが, どれも使わない側の場合
+    """
+    frame, partners = data.frame, used_partners(bundle)
+    lost = [item for item in partners if item["column"] not in frame.columns
+            and item["kind"] == data.kind]
+    if not lost or "path" not in frame.columns:
+        return data
+
+    # 学習のときの組の名前のうち, 渡したファイルごとに当てはまるもの
+    records = [
+        item for item in (bundle.dataset.info.get("source") or {}).get(
+            "paired_files"
+        ) or [] if item["layout"] in NAMED_LAYOUTS
+    ]
+    wanted = {item["column"]: item["place"] for item in records}
+    known = {item[key] for item in records for key in ("main", "place")}
+    root = Path(str(data.source.get("root") or data.source.get("path"))).name
+    sides = [next((
+        name for name in side_names(
+            normalize("NFC", str(place)), normalize("NFC", root),
+            records[0]["layout"] if records else ""
+        ) if name in known
+    ), None) for place in frame["path"]]
+
+    # 相手を 2 つ以上使う式では, 名前が合わないと, どの相手のファイルかが分からない
+    partner = next((item for item in lost if len(partners) == 1
+                    or wanted.get(item["column"]) in {*sides} - {None}), None)
+    if partner is None:
+        return data
+    name = wanted.get(partner["column"])
+    kept = [index for index, side in enumerate(sides)
+            if side is not None and side == name]
+    kept = kept or [index for index, side in enumerate(sides) if side is None]
+    if not kept:
+        word = KIND_WORDS.get(partner["kind"], "ファイル")
+        raise ValueError(
+            f"この式が使うのは「{name}」の{word}です。渡した{word}は、どれも"
+            f"「{sides[0]}」のものです。「{name}」の{word}を渡してください。"
+        )
+    frame = frame.iloc[kept].reset_index(drop=True)
+    frame[partner["column"]] = frame["path"]
+    given = replace(
+        data, frame=frame, item_loader=kept_loader(data.item_loader, kept),
+        head_loader=kept_loader(data.head_loader, kept)
+    )
+
+    return given
+
+
+def kept_loader(loader: Optional[Callable], kept: list[int]) -> Optional[
+    Callable
+]:
+    """
+    1 件の中身を読む関数を, 残した件の番号で読むものに替える関数
+
+    Parameters
+    ----------
+    loader: Optional[Callable]
+        元の件の番号で読む関数 (無ければ None)
+    kept: list[int]
+        残した件の, 元の番号
+
+    Returns
+    ----------
+    reader: Optional[Callable]
+        残した件の番号で読む関数
+    """
+    reader = None if loader is None else (
+        lambda index, *rest: loader(kept[index], *rest)
+    )
+
+    return reader
 
 
 def require_columns(bundle: "Bundle", data: Data) -> None:
