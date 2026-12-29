@@ -21,7 +21,13 @@ from ml_inference.arrays import (
 )
 from ml_inference.calibrate import CALIBRATE_METHODS, check_calibrate
 from ml_inference.conclude import check_rules, plain
-from ml_inference.formula_columns import column_values, is_columns
+from ml_inference.formula_beside import (
+    column_key, column_tensors, is_all_columns, needed_materials,
+    write_used_learned
+)
+from ml_inference.formula_columns import (
+    TABLE_KINDS, column_values, is_beside, is_columns
+)
 from ml_inference.formula_draws import is_draws
 from ml_inference.formula_files import taken_files
 from ml_inference.formula_numbers import number_checks
@@ -457,6 +463,11 @@ class Bundle:
             kind = "noise"
             return kind
         kind = str(self.dataset.info.get("kind", "table"))
+        if kind not in TABLE_KINDS and self.from_columns and is_all_columns(
+            self.info["inputs"]
+        ):
+            # 写真などと一緒に置いた表の列だけを使う式には, 表だけを渡す
+            kind = "table"
 
         return kind
 
@@ -526,14 +537,39 @@ class Bundle:
         Returns
         ----------
         columns: bool
-            モデルの定義が式で, 学習に使ったデータセットが表なら True (何も受け
-            取らない式は False)
+            モデルの定義が式で, 学習に使ったデータセットが表か, 写真などと一緒に
+            置いた表の列を受け取るなら True (何も受け取らない式は False)
         """
         columns = self.from_formula and not self.from_draws and (
-            is_columns(self.dataset.info)
+            is_columns(self.dataset.info) or self.from_beside and any(
+                item["source"] == COLUMN
+                for item in self.info["inputs"].values()
+            )
         )
 
         return columns
+
+    @property
+    def from_beside(self) -> bool:
+        """
+        写真などに, 組にしたものや表の列を足したデータの, 式の推論パッケージか
+        を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        beside: bool
+            モデルの定義が, データを受け取る式で, 学習に使ったデータセットがファイ
+            ルの中身に材料を足したものなら True
+        """
+        beside = self.from_formula and not self.from_draws and (
+            is_beside(self.dataset.info)
+        )
+
+        return beside
 
     @property
     def from_draws(self) -> bool:
@@ -1062,12 +1098,18 @@ class Bundle:
         Returns
         ----------
         materials: dict[str, dict]
-            材料の名前から, データセットの説明の材料 (kind と column)
+            材料の名前から, データセットの説明の材料 (kind と column). 式の推論
+            パッケージでは, 式が使うものだけ
         """
+        used = {item["name"] for item in needed_materials(self)} if (
+            self.from_beside
+        ) else None
         materials = {
             item["name"]: item
             for item in (self.dataset.info.get("materials") or [])[1:]
-            if item["kind"] != "table"
+            if item["kind"] != "table" and (
+                used is None or item["name"] in used
+            )
         }
 
         return materials
@@ -3471,6 +3513,12 @@ def make_bundle(
             encoding="utf-8"
         )
         bundle = load_bundle(writing)
+        if bundle.from_beside:
+            # 式が使う値だけで比べる (使わないものは, 新しいデータに無いため)
+            write_used_learned(writing / "dataset", {
+                name: split_sources(bundle, full, name, 0, len(frame))
+                for name, frame in full.frames.items()
+            })
         if calibrate is not None and not (
             bundle.column_output and bundle.form == "class"
         ):
@@ -3540,8 +3588,11 @@ def make_bundle(
             info["model"]["whole"] = whole
             if bundle.from_columns and not whole:
                 # 番号が選べる範囲に無い行は, 計算する前に外す
+                values, _ = column_values(bundle, full.frames[
+                    train_split(full)
+                ])
                 numbers = number_checks(
-                    bundle, sample_tensors(bundle, full, None)
+                    bundle, column_tensors(bundle, values)
                 )
                 info["model"].update({"numbers": numbers} if numbers else {})
             info["notes"] += [whole_note(spec_dict)] if whole else []
@@ -4578,8 +4629,7 @@ def output_fields(
 
 
 def split_sources(
-    bundle: Bundle, dataset: Dataset, split: str, start: int,
-    stop: Optional[int]
+    bundle: Bundle, dataset: Dataset, split: str, start: int, stop: int
 ) -> dict:
     """
     前処理を済ませた分割の一部を, 中身の出どころごとの配列にする関数
@@ -4594,8 +4644,8 @@ def split_sources(
         分割の名前
     start: int
         最初の行
-    stop: Optional[int]
-        最後の行の次 (None なら終わりの行まで)
+    stop: int
+        最後の行の次
 
     Returns
     ----------
@@ -4603,22 +4653,27 @@ def split_sources(
         features と items の配列 (あるものだけ). 表の列の式では, 式の入力
         ごとの値
     """
+    sources = {}
     if bundle.from_columns:
-        sources, _ = column_values(
+        values, _ = column_values(
             bundle, dataset.frames[split].iloc[start:stop]
         )
-        return sources
+        sources = {column_key(name): value for name, value in values.items()}
+        if is_all_columns(bundle.info["inputs"]):
+            return sources
 
     # 中身の配列はファイルから必要な行だけを読む (材料が 2 つ以上なら, 足した
     # 材料は材料の名前で)
     found = dataset.materials(split)
     main, *added = found
-    sources = {}
     if bundle.kind in ("table", "timeseries"):
         sources["features"] = np.asarray(found[main][start:stop])
     else:
-        sources["items"] = np.asarray(found[main][start:stop])
-        if dataset.features:
+        items = {item["source"] for item in bundle.input_plan().values()
+                 if item.get("material") is None}
+        if not bundle.from_beside or "items" in items:
+            sources["items"] = np.asarray(found[main][start:stop])
+        if dataset.features and not bundle.from_beside:
             sources["features"] = dataset.frames[split][
                 dataset.features
             ].to_numpy(dtype=np.float32)[start:stop]
@@ -4716,9 +4771,28 @@ def check_sample(bundle: Bundle, dataset: Dataset) -> None:
     sample_inference(bundle, sample_tensors(bundle, dataset))
 
 
-def sample_tensors(
-    bundle: Bundle, dataset: Dataset, rows: Optional[int] = SAMPLE_ROWS
-) -> list:
+def train_split(dataset: Dataset) -> str:
+    """
+    見本の値を取る分割の名前を返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        分割の表を持つデータセット
+
+    Returns
+    ----------
+    split: str
+        train (無ければ先頭の分割)
+    """
+    split = "train" if "train" in dataset.frames else next(
+        iter(dataset.frames)
+    )
+
+    return split
+
+
+def sample_tensors(bundle: Bundle, dataset: Dataset) -> list:
     """
     データセットの学習用の見本を, モデルの入力の順のテンソルにする関数
 
@@ -4728,22 +4802,19 @@ def sample_tensors(
         作っている推論パッケージ
     dataset: Dataset
         分割の表を持つデータセット
-    rows: Optional[int] = SAMPLE_ROWS
-        始めから何件を使うか (None なら学習用の全ての件)
 
     Returns
     ----------
     tensors: list
-        入力
+        最初の数件の入力
     """
     # 予測の関数はこのモジュールを読むので, 使うときに読み込む
     from ml_inference.predict import shape_inputs
 
     # 前処理を済ませた学習用の最初の数件 (分割の名前は train を優先)
-    split = "train" if "train" in dataset.frames else next(
-        iter(dataset.frames)
+    sources = split_sources(
+        bundle, dataset, train_split(dataset), 0, SAMPLE_ROWS
     )
-    sources = split_sources(bundle, dataset, split, 0, rows)
     tensors = shape_inputs(bundle, sources)
 
     return tensors

@@ -24,6 +24,11 @@ from ml_inference.arrays import (
 )
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
+from ml_inference.formula_beside import (
+    alone_options, column_key, needed_columns, needed_materials,
+    read_columns, reads_other_pairs, require_columns, table_place,
+    used_learned
+)
 from ml_inference.formula_columns import (
     UNCHECKED, column_values, neighbor_reasons, used_only, without_blanks
 )
@@ -368,6 +373,9 @@ def read_source(
     if placed and lost_words(bundle, data):
         merged = {**(recorded.get("options") or {}), **(options or {})}
         path = Path(source).expanduser()
+        if bundle.from_beside and bundle.kind in TABLE_KINDS:
+            # 写真などの読み込みの設定は, 表には使えない
+            merged, path = options or {}, table_place(path)
         data = as_words(bundle, data, file_texts(path, data, merged))
     data = shaped_source(bundle, data)
 
@@ -441,6 +449,9 @@ def load_source(
     if not path.exists():
         raise ValueError(f"{path} がありません。")
     recorded = bundle.dataset.info.get("source") or {}
+    if bundle.from_beside and kind in TABLE_KINDS:
+        data = read_columns(path, options)
+        return data
     if path.is_dir() and kind in TABLE_KINDS and (
         not recorded.get("demonstrations")
     ):
@@ -452,9 +463,18 @@ def load_source(
         data = read_arrays(path, bundle.dataset.info, options or {})
         return data
     merged = {**(recorded.get("options") or {}), **(options or {})}
+
+    # 式が組にしたものを使わなければ, 写真などだけのフォルダも読む
+    alone = alone_options(bundle, merged)
     try:
         data = read_place(bundle, path, merged)
+        if alone and reads_other_pairs(bundle, data):
+            data = read_place(bundle, path, alone)
     except ValueError:
+        if alone:
+            data = read_place(bundle, path, alone)
+            return data
+
         # 新しいデータには, 正解の列も, 予測に使わない列も無いことがある. 文字の
         # まま読む列を, 表にある列だけにして読み直す. 予測に使う列が足りないと
         # きは, 前処理が伝えて止まる
@@ -1707,8 +1727,9 @@ def shape_inputs(
             ))
             continue
         if item["source"] in (COLUMN, TAKES):
-            # 座標と測ったデータは, 式の入力の形と型にそろえてある
-            tensors.append(torch.from_numpy(np.array(sources[name])))
+            # 座標と表の列と測ったデータは, 式の入力の形と型にそろえてある
+            key = column_key(name) if bundle.from_columns else name
+            tensors.append(torch.from_numpy(np.array(sources[key])))
             continue
         if (item.get("material") or item["source"]) not in sources:
             raise ValueError(
@@ -2890,8 +2911,11 @@ def read_inputs(
         reasons = [a or b for a, b in zip(reasons, found)]
     if bundle.from_columns:
         # 式が使う列だけに前処理をかける
+        if bundle.from_beside and bundle.kind not in TABLE_KINDS:
+            require_columns(bundle, data)
         values, found = formula_values(bundle, data)
-        sources.update(values)
+        sources.update({column_key(name): value
+                        for name, value in values.items()})
         reasons = [a or b for a, b in zip(reasons, found)]
     if "features" in plan or bundle.from_columns:
         # 表と時系列は元の行で比べる (比べる列が無いデータでは比べない)
@@ -2924,11 +2948,14 @@ def read_inputs(
         reasons = [a or b for a, b in zip(reasons, found)]
         # 学習に使った件 (指紋を持つ推論パッケージだけ)
         known = read_learned(bundle.dataset.path)
-        if known is not None:
+        if known is not None and not bundle.from_beside:
             learned = [""] * count if items is None else learned_splits(
                 known, material_rows(bundle.dataset.info, sources),
                 reasons if bundle.dataset.info.get("materials") else found
             )
+    if bundle.from_beside:
+        # 式が使う値だけで取った指紋と比べる
+        learned = used_learned(bundle, sources, reasons)
 
     return sources, reasons, learned
 
@@ -3917,7 +3944,9 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
             not bundle.from_formula
         ) else None,
         "classes": bundle.classes,
-        "features": [item["name"] for item in dataset.get("features", [])],
+        "features": needed_columns(bundle) if bundle.from_beside else [
+            item["name"] for item in dataset.get("features", [])
+        ],
         "text_column": dataset.get("text_column"),
         "reading": options_of(bundle),
         "steps": [s["op"] for s in prepared.recipe.get("steps", [])],
@@ -3966,8 +3995,12 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         "demand": demand_of_bundle(bundle),
         "search": search_of_bundle(bundle),
     }
-    # 推論するデータに要る材料 (材料が 1 つの推論パッケージには足さない)
-    if dataset.get("materials"):
+    # 推論するデータに要る材料 (材料が 1 つの推論パッケージと, 表だけを渡す式の推
+    # 論パッケージには足さない)
+    if bundle.from_beside:
+        if bundle.kind not in TABLE_KINDS:
+            description["materials"] = needed_materials(bundle)
+    elif dataset.get("materials"):
         description["materials"] = [
             dict(item) for item in dataset["materials"]
         ]
