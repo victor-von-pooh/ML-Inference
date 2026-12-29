@@ -51,6 +51,7 @@ from ml_inference.formula_takes import (
 from ml_inference.formulas import (
     formula_of_bundle, number_columns, run_formula
 )
+from ml_inference.item_ranges import compare_items, read_ranges
 from ml_inference.items import (
     captured, match_channels, prepare_item, restore_size, work_directory
 )
@@ -3284,22 +3285,26 @@ def predict(
     columns = infer_kept(bundle, sources, keep, reasons, batch_size, device)
     result = attach_columns(bundle, data.frame, columns, keep, reasons)
     told: dict = {}
+    marks = []
     if files:
         outside, told = compare_files(bundle, files, sources, keep)
-        result = with_outside(result, outside)
+        marks.append(outside)
 
-    # 前処理を済ませた分割の値は, 前処理の前の範囲と比べられない
+    # 前処理を済ませた分割の値は, 前処理の前の表の範囲と比べられない
     ranges = {} if is_preprocessed(data) else column_ranges(bundle)
     if ranges:
         found, beyond = compare_columns(ranges, data.frame, keep)
         told[OUTSIDE_TOLD] = [*told.get(OUTSIDE_TOLD, []), *beyond]
-        if beyond:
-            # 範囲の中の行だけなら, 空の列は増やさない
-            before = result.pop(OUTSIDE) if files else [""] * len(result)
-            result = with_outside(result, [
-                "、".join(filter(None, pair))
-                for pair in zip(before, joined_names(found))
-            ])
+        marks += [joined_names(found)] if beyond else []
+    if read_ranges(bundle):
+        outside, beyond = compare_items(bundle, sources, keep)
+        told[OUTSIDE_TOLD] = [*told.get(OUTSIDE_TOLD, []), *beyond]
+        marks += [outside] if beyond else []
+    if marks:
+        # 範囲の中の件だけなら, 空の列は増やさない (途中の名前に渡す式を除く)
+        result = with_outside(result, [
+            "、".join(filter(None, names)) for names in zip(*marks)
+        ])
     if learned is not None:
         result = result.rename(columns={"learned": "learned (入力)"})
         result["learned"] = learned

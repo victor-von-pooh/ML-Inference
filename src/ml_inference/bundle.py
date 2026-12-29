@@ -47,6 +47,7 @@ from ml_inference.formulas import (
     run_weights, settle_places, used_state, value_item, whole_note
 )
 from ml_inference.hub_files import copy_hub_settings, has_hub_settings
+from ml_inference.item_ranges import write_ranges
 from ml_inference.items import (
     ITEM_FORMS, PREPARE_KINDS, check_items, check_point_count
 )
@@ -3600,6 +3601,9 @@ def make_bundle(
                 raise ValueError(
                     "意思決定の決め方のエラー: " + "".join(errors)
                 )
+        if isinstance(full, Dataset) and full.frames:
+            # 渡したデータが学習の値の範囲の外かを伝えるため
+            write_ranges(bundle, full, writing / "dataset")
         if formula:
             settled = formula_seed(bundle, seed)
             bundle.info["model"]["seed"] = info["model"]["seed"] = settled
