@@ -20,7 +20,7 @@ from ml_inference.anomaly import anomaly_of_bundle, predict_anomaly
 from ml_inference.arrayinput import read_arrays, same_axes, shape_advice
 from ml_inference.arrays import (
     COMPLEX_DTYPE, complex_sides, is_complex, item_shape, original_axes,
-    shape_gap
+    shape_gap, taken_shape
 )
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
@@ -1518,6 +1518,9 @@ def items_of(
     complex_input = complex_sides(bundle.dataset.info)[0]
     trained = trained_shape(bundle)
     shape = trained if file is None else file.shape
+    taken = taken_shape(bundle.dataset.info["arrays"]["input"]) if (
+        numeric and trained is not None
+    ) else None
     channels = trained_channels(bundle, trained)
     rate = heard_rate(bundle)
     for index in range(len(data.frame)):
@@ -1539,12 +1542,12 @@ def items_of(
                 misfits += 1
                 reasons.append(type_reason(complex_input))
                 continue
-            if numeric and trained not in (None, np.shape(item)):
-                # 数値の配列の前処理は形を変えないので, かける前に比べる
+            if numeric and taken not in (None, np.shape(item)):
+                # 格子を粗くする前の形で受け取るので, 前処理をかける前に比べる
                 # (どの軸がどう違うかを理由に書くため)
                 arrays.append(None)
                 misfits += 1
-                gap = shape_gap(np.shape(item), trained, "学習")
+                gap = shape_gap(np.shape(item), taken, "学習")
                 side = bundle.dataset.info["arrays"]["input"]
                 reasons.append(f"入力の配列の形が、学習と違います。{gap}です。"
                                f"{shape_advice(data, side)}")

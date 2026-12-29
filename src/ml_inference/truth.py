@@ -15,12 +15,14 @@ from typing import Any, Callable, Optional, Union
 
 import numpy as np
 import pandas as pd
-from ml_eda import SEGMENTS_COLUMN, align_target_audio
+from ml_eda import (
+    SEGMENTS_COLUMN, align_target_array, align_target_audio
+)
 
 from ml_inference.arrayinput import missing_target, raw_shape
 from ml_inference.arrays import (
     array_errors, by_channels, error_means, output_first, relative_l2_note,
-    shape_gap, spread_note, zero_target_note
+    shape_gap, spread_note, taken_shape, zero_target_note
 )
 from ml_inference.audio import si_sdr
 from ml_inference.bundle import Bundle, load_bundle
@@ -29,6 +31,9 @@ from ml_inference.scores import text_errors
 from ml_inference.segments import segment_error
 from ml_inference.sentences import inner
 from ml_inference.texts import target_tokenizer_step, truth_texts
+
+# 格子を粗くして学習したときに, 比べ方に添える文
+COARSE_TRUTH = "正解も、学習と同じ割合で格子を粗くしてから比べています。"
 
 # 正解と比べる出力の形と, 形ごとの指標の名前 (学習のスクリプトの指標と
 # 同じ名前)
@@ -642,7 +647,10 @@ def array_scores(
     # 1 件ずつ読んで比べた値だけ (全ての件の正解を一度に持たない). 読めない
     # 正解と, 形の違う正解が 1 件でもあれば理由だけ
     output = bundle.output_info
-    expected = tuple(output["target_shape"])
+    side = coarse_target(bundle)
+    expected = tuple(output["target_shape"]) if side is None else (
+        taken_shape(side)
+    )
     kinds = (False, True) if by_channels(output["channels"]) else (False,)
     parts: list[list[dict]] = [[] for _ in kinds]
     try:
@@ -661,6 +669,7 @@ def array_scores(
                     "ください。"
                 )
                 return found
+            target = on_learned_grid(bundle, target)
             estimate = output_first(array, output)
             for by_channel, part in zip(kinds, parts):
                 part.append(array_errors(estimate[None], target[None],
@@ -675,6 +684,51 @@ def array_scores(
     ]
 
     return found
+
+
+def coarse_target(bundle: Bundle) -> Optional[dict]:
+    """
+    学習で正解の格子を粗くした推論パッケージの, 正解の配列の説明を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        出力の形が array の推論パッケージ
+
+    Returns
+    ----------
+    side: Optional[dict]
+        dataset.yaml の arrays の target (粗くしていなければ None)
+    """
+    side = (bundle.dataset.info.get("arrays") or {}).get("target") or {}
+    found = side if side.get("coarsened") else None
+
+    return found
+
+
+def on_learned_grid(bundle: Bundle, target: np.ndarray) -> np.ndarray:
+    """
+    元の格子の正解の配列を, 学習と同じ割合で粗くして, 予測と同じ格子にする関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        出力の形が array の推論パッケージ
+    target: np.ndarray
+        (チャンネル, 空間...) の並びの, 元の単位の正解
+
+    Returns
+    ----------
+    aligned: np.ndarray
+        粗くした正解 (学習で正解を粗くしていない推論パッケージと, 元の格子でない
+        配列では, 渡したもの)
+    """
+    side = coarse_target(bundle)
+    if side is None or target.shape != taken_shape(side):
+        return target
+    aligned = align_target_array(target, side)
+
+    return aligned
 
 
 def array_summary(bundle: Bundle, found: list[dict], rows: np.ndarray) -> dict:
@@ -704,6 +758,7 @@ def array_summary(bundle: Bundle, found: list[dict], rows: np.ndarray) -> dict:
             found[0]["relative_l2"],
             found[1]["relative_l2"] if len(found) > 1 else None, channels
         ),
+        "" if coarse_target(bundle) is None else COARSE_TRUTH,
     )
     summary: dict[str, Any] = {
         "values": known_values(error_means(found[0])), "channels": None,
