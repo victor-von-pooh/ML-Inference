@@ -8,7 +8,7 @@
 """
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 from ml_eda import Data, detect, load_data
@@ -25,6 +25,9 @@ ARRAY_SUFFIXES = (".npz", ".npy")
 # 置き方ごとに意味が変わる読み込みの設定 (ファイルでは配列の名前, フォルダ
 # では正解の場所の列)
 PLACE_OPTIONS = ("input", "target")
+
+# フォルダの .npy の先頭の軸を時刻として, 時刻ごとの件に分ける設定
+FRAMES_OPTION = "split_frames"
 
 # ML-EDA が, 名前から入力と正解の配列だと分かる名前
 USUAL_NAMES = {"input": "x", "target": "y"}
@@ -94,7 +97,46 @@ def is_single(shape: tuple, side: dict) -> bool:
     return single
 
 
-def array_loader(path: Path, side: dict) -> str:
+def holds_frames(path: Path, side: dict) -> Optional[bool]:
+    """
+    フォルダの .npy が, 1 回の計算の全ての時刻を並べたものかを, 形から決める関数
+
+    学習と違う置き方でも読めるように, 学習のときの設定より先に見る. 今の時刻だけ
+    を 1 件ずつ渡すことも, 計算の全ての時刻をまとめて渡すこともできる
+
+    Parameters
+    ----------
+    path: Path
+        .npy か, .npy を入れたフォルダ
+    side: dict
+        学習の入力の配列の説明 (arrays の input)
+
+    Returns
+    ----------
+    framed: Optional[bool]
+        始めのファイルが, 学習の 1 件を時刻の順に並べた形なら True, 1 件の形なら
+        False (どちらでもないか, 読めなければ None)
+    """
+    files = [path] if path.is_file() else sorted(
+        place for place in path.rglob("*.npy") if place.is_file()
+    )
+    try:
+        shape = np.load(files[0], mmap_mode="r", allow_pickle=False).shape
+    except (IndexError, ValueError, OSError, EOFError):
+        return None
+
+    # 長さ 1 の軸は, 1 件に足した軸のこともあるので, 時刻とはみなさない
+    raw = raw_shape(side)
+    framed = None
+    if shape[1:] == raw and shape[0] > 1:
+        framed = True
+    elif len(shape) <= len(raw):
+        framed = False
+
+    return framed
+
+
+def array_loader(path: Path, side: dict, framed: bool = False) -> str:
     """
     渡した場所を読む, 数値の配列の読み込みの名前を返す関数
 
@@ -104,11 +146,14 @@ def array_loader(path: Path, side: dict) -> str:
         ファイルかフォルダ
     side: dict
         学習の入力の配列の説明 (arrays の input)
+    framed: bool = False
+        1 回の計算の時刻を並べた .npy で学習したか
 
     Returns
     ----------
     loader: str
-        フォルダと, 1 件だけの .npy は array_folder, 他は array_file
+        フォルダと, 1 件だけの .npy と, 1 回の計算の .npy は array_folder, 他は
+        array_file
     """
     # .npy は頭の形だけで見分ける. 読めないファイルの理由は読み込みが出す
     if path.is_dir():
@@ -119,7 +164,9 @@ def array_loader(path: Path, side: dict) -> str:
         shape = np.load(path, mmap_mode="r", allow_pickle=False).shape
     except (ValueError, OSError, EOFError):
         return FILE_LOADER
-    loader = FOLDER_LOADER if is_single(shape, side) else FILE_LOADER
+    loader = FOLDER_LOADER if framed or is_single(shape, side) else (
+        FILE_LOADER
+    )
 
     return loader
 
@@ -296,13 +343,16 @@ def read_arrays(path: Path, info: dict, options: dict) -> Data:
     # 学習した名前 targets は .npz に無い)
     side = info["arrays"]["input"]
     recorded = info.get("source") or {}
-    loader = array_loader(path, side)
+    kept = recorded.get("options") or {}
+    loader = array_loader(path, side, bool(kept.get(FRAMES_OPTION)))
     switched = loader != recorded.get("loader")
     given = {
-        name: value
-        for name, value in (recorded.get("options") or {}).items()
-        if not (switched and name in PLACE_OPTIONS)
+        name: value for name, value in kept.items()
+        if not (switched and name in (*PLACE_OPTIONS, FRAMES_OPTION))
     }
+    framed = holds_frames(path, side) if loader == FOLDER_LOADER else None
+    if framed or (framed is False and FRAMES_OPTION in given):
+        given[FRAMES_OPTION] = framed
     try:
         data = load_data(path, loader=loader, **{**given, **options})
     except Exception as error:
@@ -346,7 +396,9 @@ def shape_advice(data: Data, side: dict) -> str:
     # 1 件 1 ファイルなら, 件の軸は無い
     raw = raw_shape(side)
     if data.source.get("loader") == FOLDER_LOADER:
-        advice = f"1 件の .npy を、学習と同じ {raw} の形で保存し直してください。"
+        advice = (f"1 件の .npy を、学習と同じ {raw} の形で保存し直してくださ"
+                  "い。1 回の計算の時刻をまとめて渡すなら、時刻を先頭の軸に並べ"
+                  f"た (時刻の数, {', '.join(map(str, raw))}) の形です。")
         return advice
     sizes = ", ".join(map(str, raw))
     advice = (f"学習と同じ形の件を先頭の軸に並べた (件数, {sizes}) の配列で"

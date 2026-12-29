@@ -39,6 +39,7 @@ from ml_inference.grouping import conclude_groups
 from ml_inference.language import NOT_COUNTED, language_sentences
 from ml_inference.price import conclude_price
 from ml_inference.ranking import conclude_ranking, request_users
+from ml_inference.runs import RUNS_KEY, runs_of
 from ml_inference.search import conclude_search
 from ml_inference.shaped import COPIED, SHAPED, shaped_sentence
 from ml_inference.target_unit import unit_notes
@@ -246,9 +247,11 @@ def infer(
         サンプリング周波数) も. 式で求めた音のうち, 1 件のファイルに別々の
         音が入るものは, output_tracks (音の数) も. 数値の配列の推論パッケージで
         は, output_array (書き出す配列の channel_axis, channels, target_shape.
-        複素数の配列なら dtype も) も. データセットから作った文, 時間の区間, 音声, 数値の配列の推論
-        パッケージでは, truth_metric (truth_metric() が返す, 渡したデータの
-        正解と比べた数) も. 数値の配列の 1 件ごとの誤差は truth_metric では
+        複素数の配列なら dtype も) も. 1 つの .npy に並べた時刻ごとに分けて読ん
+        だデータでは, output_runs (計算ごとの name, steps (時刻の数), empty (答
+        えの無い時刻の数)) も. データセットから作った文, 時間の区間, 音声, 数値
+        の配列の推論パッケージでは, truth_metric (truth_metric() が返す, 渡した
+        データの正解と比べた数) も. 数値の配列の 1 件ごとの誤差は truth_metric では
         なく表の列に入れる (rmse, mae, relative_l2 と, チャンネルごとの
         rmse:<チャンネル> など. 比べなかった件は空). 式でつないだモデルの
         推論パッケージでは, 正解と比べずに, formula (describe_bundle と同じ,
@@ -332,6 +335,8 @@ def infer(
                 for name in (*OUTPUT_KEYS, "dtype")
                 if name in bundle.output_info
             }
+            if prediction.attrs.get(RUNS_KEY):
+                result[RUNS_KEY] = runs_of(prediction)
         if bundle.from_formula:
             # 答えは正解と同じものとは限らないので, 正解と比べない
             result[FORMULA_KEY] = formula_of_bundle(bundle)

@@ -72,6 +72,7 @@ if TYPE_CHECKING:
         RESULT_FORMAT_VERSION, artifact_path, infer, read_result, write_result
     )
     from ml_inference.reviews import read_reviews, record_review
+    from ml_inference.run_files import write_run
     from ml_inference.samples import make_sample_bundle
     from ml_inference.scores import (
         CLASS_OUTPUT_KINDS, ITEM_SCORE_METRICS, class_rivals, item_scores,
@@ -192,6 +193,7 @@ SOURCES = {
     "write_result": "ml_inference.result",
     "read_reviews": "ml_inference.reviews",
     "record_review": "ml_inference.reviews",
+    "write_run": "ml_inference.run_files",
     "make_sample_bundle": "ml_inference.samples",
     "CLASS_OUTPUT_KINDS": "ml_inference.scores",
     "ITEM_SCORE_METRICS": "ml_inference.scores",
@@ -341,6 +343,7 @@ __all__ = [
     "weight_licenses",
     "widen_evaluation",
     "write_result",
+    "write_run",
 ]
 
 
