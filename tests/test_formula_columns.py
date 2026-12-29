@@ -304,7 +304,9 @@ def test_filter_not_checked(tmp_path: Path) -> None:
     assert set(result["frame"]["status"]) == {"ok"}
     assert "学習では列 rent で行を絞りましたが" in result["sentences"][-1]
 
-    # 列があれば, 条件に合わない行を理由を付けて除く
+    # 列があれば, 条件に合わない行と空の行を, 理由を付けて除く
+    result = infer(bundle, FRESH.assign(rent=[None, 9.0, 12.0]))
+    assert "条件に合わない行" in result["frame"]["reason"][0]
     result = infer(bundle, FRESH.assign(rent=[1.0, 9.0, 12.0]))
     assert [*result["frame"]["status"]] == ["skipped", "ok", "ok"]
     assert "確かめていません" not in "".join(result["sentences"])
@@ -338,8 +340,8 @@ def test_columns_refused(tmp_path: Path) -> None:
 
 def test_target_not_needed(tmp_path: Path) -> None:
     """
-    家賃を正解に選んだデータセットでも, 家賃の無い新しい表で計算できることを
-    確かめる関数
+    家賃を正解に選んだデータセットでも, 家賃の列が無いか空の新しい表で計算でき
+    ることを確かめる関数
 
     Parameters
     ----------
@@ -350,8 +352,12 @@ def test_target_not_needed(tmp_path: Path) -> None:
     ----------
     None
     """
-    bundle, model = room_bundle(tmp_path, target="rent", task="regression")
-    assert np.allclose(predict(bundle, FRESH)["求めた値"],
-                       direct(model, FRESH["area"], FRESH["walk"]), atol=1e-5)
+    bundle, model = room_bundle(tmp_path, target="rent", task="regression",
+                                steps=[{"op": "drop_missing"}])
+    for fresh in (FRESH, FRESH.assign(rent=np.nan)):
+        assert np.allclose(
+            predict(bundle, fresh)["求めた値"],
+            direct(model, FRESH["area"], FRESH["walk"]), atol=1e-5
+        )
     assert describe_bundle(bundle)["formula"]["formula"] == "u(x, t)"
     assert "points" not in describe_bundle(bundle)["formula"]

@@ -25,7 +25,7 @@ from ml_inference.arrays import (
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
 from ml_inference.formula_columns import (
-    UNCHECKED, column_values, neighbor_reasons, used_only
+    UNCHECKED, column_values, neighbor_reasons, used_only, without_blanks
 )
 from ml_inference.formula_files import (
     MIXED_NOTES, TakenFile, taken_files
@@ -1189,6 +1189,7 @@ def formula_values(
         check_preprocessed(bundle, data)
         values, reasons = column_values(bundle, data.frame)
         return values, number_reasons(bundle, values, reasons)
+    data = replace(data, frame=without_blanks(bundle, data.frame))
     part, _ = used_only(bundle, data.frame)
     frame, failed = transformed(part, data)
     values, reasons = column_values(part, frame)
