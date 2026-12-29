@@ -588,13 +588,14 @@ def goal_words(bundle: "Bundle", column: str) -> str:
     Returns
     ----------
     words: str
-        渡す写真と, 学習で使った写真の文 (目標の写真の列でなければ空)
+        ロボットが目標の動作を終えた姿の写真を渡すことと, 学習で使った写真の文
+        (目標の写真の列でなければ空)
     """
     source = bundle.dataset.info.get("source") or {}
     goals = (source.get("demonstrations") or {}).get("goals") or {}
     words = (
-        f"「{column}」には、腕が目標に着いた姿の写真を渡してください。学習では、"
-        f"1 回の実演の最後の「{goals[column]}」の写真を使いました。"
+        f"「{column}」には、ロボットが目標の動作を終えた姿の写真を渡してください。"
+        f"学習では、1 回の実演の最後の「{goals[column]}」の写真を使いました。"
     ) if column in goals else ""
 
     return words

@@ -394,8 +394,8 @@ def test_photo_of_the_goal(tmp_path: Path) -> None:
         "split": {"method": "group", "column": "episode", "valid": 0.2,
                   "seed": 0}
     }, tmp_path / "dataset")
-    told = f"「{goal}」には、腕が目標に着いた姿の写真を渡してください。学習では、" \
-        f"1 回の実演の最後の「{camera}」の写真を使いました。"
+    told = f"「{goal}」には、ロボットが目標の動作を終えた姿の写真を渡してくださ" \
+        f"い。学習では、1 回の実演の最後の「{camera}」の写真を使いました。"
     bundles = {}
     for name, formula, inputs in (
         ("both", "E(image) - E(aim)", {
@@ -418,7 +418,9 @@ def test_photo_of_the_goal(tmp_path: Path) -> None:
     # 今の写真だけでは, 何の写真を足すかを伝える
     shots = write_photos(tmp_path / "shots", 3, 0)
     assert set(predict(bundles["now"], shots)["status"]) == {"ok"}
-    with pytest.raises(ValueError, match=f"「{goal}」の列を足して.*姿の写真"):
+    with pytest.raises(
+        ValueError, match=f"「{goal}」の列を足して.*動作を終えた姿の写真"
+    ):
         predict(bundles["both"], shots)
 
     # 目標の写真の場所の列を足すと計算でき, 記録の最後の行では差が 0 になる
