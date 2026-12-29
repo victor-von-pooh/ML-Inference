@@ -176,7 +176,7 @@ def measurable_metrics(bundle: Bundle) -> tuple[str, ...]:
         or bundle.from_anomaly or bundle.from_uplift or bundle.from_price
         or bundle.from_demand or bundle.from_items or bundle.from_ready
         or bundle.from_noise or bundle.from_points or bundle.from_takes
-        or bundle.from_language
+        or bundle.from_tables or bundle.from_language
     )
     if special or bundle.form not in FORM_METRICS:
         raise ValueError(

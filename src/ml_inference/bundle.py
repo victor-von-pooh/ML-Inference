@@ -11,9 +11,9 @@ import pandas as pd
 import torch
 import yaml
 from ml_eda import (
-    DATASET_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS, MATERIALS_FORMAT_VERSION,
-    PLACEMENTS, Dataset, ItemDataset, load_dataset, load_items, model_inputs,
-    readable_version
+    DATASET_FORMAT_VERSION, GRAPHS_FORMAT_VERSION, ITEMS_FORMAT_VERSIONS,
+    MATERIALS_FORMAT_VERSION, PLACEMENTS, Dataset, ItemDataset, load_dataset,
+    load_items, model_inputs, readable_version
 )
 from ml_modelcontrol import build_model, dump_spec, load_spec
 
@@ -38,6 +38,9 @@ from ml_inference.formula_rows import (
     ROWS, NearRows, check_near, near_inputs
 )
 from ml_inference.formula_sounds import add_sounds, kept_sound
+from ml_inference.formula_tables import (
+    TABLES, check_tables, is_tabled, mixes_tables, sample_tables, tables_of
+)
 from ml_inference.formula_takes import (
     SAMPLE_FILE, TAKES, is_takes, run_sample, sample_takes
 )
@@ -99,8 +102,9 @@ from ml_inference.weights import (
 # 渡した文の続きを書く言語モデルの推論パッケージは, バージョン 28 で書く.
 # 前後の行の写真などの値を渡す式の推論パッケージだけは, バージョン 29 で書く.
 # 2 つ以上の列をつないだ文の続きを書く言語モデルの推論パッケージだけは, バー
-# ジョン 30 で書く)
-BUNDLE_FORMAT_VERSION = 30
+# ジョン 30 で書く.
+# 1 件が表の何行かになる値を渡す式の推論パッケージは, バージョン 31 で書く)
+BUNDLE_FORMAT_VERSION = 31
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -161,9 +165,16 @@ JOINED_LANGUAGE_VERSION = 30
 # 言語モデルの推論パッケージのバージョン
 LANGUAGE_VERSIONS = (LANGUAGE_BUNDLE_VERSION, JOINED_LANGUAGE_VERSION)
 
+# グラフの頂点と辺のように, 1 件が表の何行かになる値を渡す式の推論パッケージのバー
+# ジョン. 古い読む側が, 頂点を 1 件とみなして小分けに計算し, つながりの違う答えを
+# 出さずに, 読めないバージョンとして止まるように番号を分ける. 渡す表と, 同じ 1 件
+# かを見分ける列は tables に書くので, ほかの表を渡す式を足しても番号は増やさない.
+# 残りの決まりはバージョン 26 と同じ
+TABLES_BUNDLE_VERSION = 31
+
 # 式でつないだモデルの推論パッケージのバージョン (formula_version で選ぶ順)
 FORMULA_VERSIONS = (FORMULA_BUNDLE_VERSION, TAKES_BUNDLE_VERSION,
-                    NEAR_BUNDLE_VERSION)
+                    NEAR_BUNDLE_VERSION, TABLES_BUNDLE_VERSION)
 
 # 足した材料を受ける入力を持てるバージョン (出力の形や行の決まりは, 材料が 1 つ
 # のときの番号で見る)
@@ -236,7 +247,7 @@ TOP_KEYS = (
     "procedure", "model", "inputs", "dataset", "run", "conclusion",
     "decision", "check", "uncertainty", "notes", "items", "ready",
     "calibrate", "rank", "group", "anomaly", "uplift", "price", "demand",
-    "search", "language"
+    "search", "language", TABLES
 )
 
 # 出力の扱い方
@@ -283,12 +294,13 @@ ORIGIN_TYPES = ("process", "annotation", "measurement", "synthetic",
                 "unknown")
 
 # 入力の中身の出どころ (state と time は繰り返しの手順の中身と時刻)
-INPUT_SOURCES = ("features", "items", "state", "time", COLUMN, TAKES)
+INPUT_SOURCES = ("features", "items", "state", "time", COLUMN, TAKES, TABLES)
 
 # 式の推論パッケージだけに書ける出どころと, そのバージョン (表の列の座標と, 途
-# 中の名前に渡す測ったデータ)
+# 中の名前に渡す測ったデータと, 1 件が表の何行かになる値)
 SOURCE_VERSIONS = {COLUMN: (FORMULA_BUNDLE_VERSION, NEAR_BUNDLE_VERSION),
-                   TAKES: (TAKES_BUNDLE_VERSION,)}
+                   TAKES: (TAKES_BUNDLE_VERSION,),
+                   TABLES: (TABLES_BUNDLE_VERSION,)}
 
 # 推論パッケージを作るときに確かめる見本の件数 (雑音だけの推論パッケージは作る件数).
 # 式の推論パッケージは見本を一度に計算するので, 1 件の計算が大きくてもメモリが足
@@ -441,9 +453,11 @@ class Bundle:
             table, timeseries, image, text, pointcloud, audio, array, items
             (バージョン 2 のデータセットの推論パッケージ), noise (雑音だけの推論パッケージ),
             points (座標の式の推論パッケージ), takes (測ったデータを渡す式の推論
-            パッケージ), ready (既製のモデルの推論パッケージ), rank (ランキングの推論パッケージ), group (群分けの
-            推論パッケージ), anomaly (異常の度合いの推論パッケージ), uplift (効果の推論パッケージ),
-            price (値段の推論パッケージ), demand (需要の推論パッケージ), search (検索の推論パッケージ)
+            パッケージ), graph (頂点の表と辺の表を渡す式の推論パッケージ),
+            ready (既製のモデルの推論パッケージ), rank (ランキングの推論パッケー
+            ジ), group (群分けの推論パッケージ), anomaly (異常の度合いの推論パッ
+            ケージ), uplift (効果の推論パッケージ), price (値段の推論パッケージ),
+            demand (需要の推論パッケージ), search (検索の推論パッケージ)
         """
         # 効果の推論パッケージ (バージョン 12 と 18) の uplift, 値段の推論パッケージ (バージョン 13) の price,
         # 需要の推論パッケージ (バージョン 14) の demand
@@ -529,6 +543,24 @@ class Bundle:
         points = self.from_formula and is_points(self.spec)
 
         return points
+
+    @property
+    def from_tables(self) -> bool:
+        """
+        1 件が表の何行かになる値を渡す式の推論パッケージかを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        tables: bool
+            グラフの頂点の表と辺の表などを渡す式なら True
+        """
+        tables = self.from_formula and is_tabled(self.spec)
+
+        return tables
 
     @property
     def from_takes(self) -> bool:
@@ -1583,6 +1615,7 @@ def check_info(info: Any) -> list[str]:
             errors.append(f"inputs.{name}.prepend は整数の並びにしてください。")
         errors.extend(check_row(name, item))
         errors.extend(check_near(name, item, version == NEAR_BUNDLE_VERSION))
+    errors.extend(check_tables(info, version == TABLES_BUNDLE_VERSION))
 
     # 複素数の出力はバージョン 25 と, 式の推論パッケージだけ
     output = info.get("output")
@@ -2924,8 +2957,9 @@ def read_dataset(
     Returns
     ----------
     dataset: Union[Dataset, ItemDataset]
-        データセット (表まで読むバージョン 2 と 3 は ItemDataset. コピーはバージョンに
-        依らず, 説明だけの Dataset で, バージョン 2 と 3 のレシピは空)
+        データセット (表まで読むバージョン 2 と 3 は ItemDataset, バージョン 5 は
+        値まで読む GraphDataset. コピーはバージョンに依らず, 説明だけの Dataset
+        で, バージョン 2 と 3 のレシピは空)
 
     Raises
     ----------
@@ -2949,14 +2983,15 @@ def read_dataset(
         dataset = Dataset(path=path, info=info, frames={}, recipe={})
         return dataset
 
-    # バージョン 1 のコピーは説明とレシピ (バージョンの確認と, レシピが外を指さないことの
-    # 確認)
-    if not readable_version(version):
+    # バージョン 1 とグラフのコピーは説明とレシピ (バージョンの確認と, レシピが外を指
+    # さないことの確認)
+    if version != GRAPHS_FORMAT_VERSION and not readable_version(version):
         raise ValueError(
             f"format_version {version} のデータセットは、入っている ML-EDA "
             f"(バージョン {DATASET_FORMAT_VERSION} と "
             f"{' と '.join(str(v) for v in ITEMS_FORMAT_VERSIONS)} と "
-            f"{MATERIALS_FORMAT_VERSION}) では読めません。"
+            f"{MATERIALS_FORMAT_VERSION} と {GRAPHS_FORMAT_VERSION}) では読めま"
+            "せん。"
         )
     file = inside(path, str(info.get("recipe", "recipe.yaml")))
     recipe = yaml.safe_load(file.read_text(encoding="utf-8"))
@@ -3252,8 +3287,8 @@ def make_bundle(
         だけを渡せる
     dataset: Union[str, Path, None]
         ML-EDA で書き出したデータセットのディレクトリ (バージョン 1 か, 材料を
-        2 つ以上持つバージョン 4 か, バージョン 2 の
-        ファイルの組). None は雑音だけの推論パッケージ (データセットを持たず, 件数
+        2 つ以上持つバージョン 4 か, バージョン 2 のファイルの組か, 式で使う
+        バージョン 5 のグラフ). None は雑音だけの推論パッケージ (データセットを持たず, 件数
         と種で推論する. バージョン 5. 表の出力はバージョン 7) か, 座標だけか乱数
         だけから計算する式 (画像などを作る式は, 学習に使ったデータセットを渡す
         と, 答えを画像として書く)
@@ -3409,6 +3444,7 @@ def make_bundle(
     token_notes: list[str] = []
     points = formula and is_points(spec_dict)
     takes = formula and is_takes(spec_dict)
+    tabled = formula and is_tabled(spec_dict)
     if points or takes:
         # 学習にデータを使っていても, この式に渡すのは座標か測ったデータだけ
         dataset = None
@@ -3436,6 +3472,14 @@ def make_bundle(
                 f"データセット {data_dir} はディレクトリではありません。"
             )
         full = read_dataset(data_dir, frames=True)
+        if full.info.get("kind") == "graph" and not tabled and not (
+            formula and is_draws(spec_dict)
+        ):
+            raise ValueError(
+                "このデータセットは、大きさの違うグラフの 1 枚を 1 件とします。"
+                "推論パッケージを作れるのは、頂点や辺の値を渡す式でつないだモデ"
+                "ルだけです。"
+            )
     if formula:
         if isinstance(full, ItemDataset):
             raise ValueError(
@@ -3558,6 +3602,8 @@ def make_bundle(
         if formula:
             # 見本で確かめるまでは, 全ての件を一度に計算する
             info["model"].update(whole=True, seed=seed)
+        if tabled:
+            info[TABLES] = tables_of(full.info)
         if item_info is not None:
             info["items"] = item_info
         (writing / "inference.yaml").write_text(
@@ -3615,6 +3661,11 @@ def make_bundle(
             bundle.info["inputs"] = info["inputs"] = settle_places(bundle)
             info["check"] = None
             info["uncertainty"] = None
+        elif tabled:
+            made = sample_tables(bundle, full, SAMPLE_ROWS)
+            sample_inference(bundle, made)
+            info["check"] = None
+            info["uncertainty"] = None
         elif takes:
             made, known = sample_takes(bundle)
             if known:
@@ -3630,11 +3681,15 @@ def make_bundle(
             info["uncertainty"] = None
         if formula:
             # 見本で, 1 件ずつの答えが一度に計算した答えと同じなら小分けに
-            samples = [] if bundle.from_draws else made if takes else (
+            samples = [] if bundle.from_draws else made if (
+                takes or tabled
+            ) else (
                 sample_points(spec_dict, CHECKED_ITEMS) if points
                 else sample_tensors(bundle, full)
             )
-            mixes = mixes_made if takes and not known else mixes_items
+            mixes = mixes_tables if tabled else mixes_made if (
+                takes and not known
+            ) else mixes_items
             whole = mixes(bundle, samples)
             info["model"]["whole"] = whole
             # 件数に依らない乱数を引く式は, 引いた値を使い回せば小分けにできる

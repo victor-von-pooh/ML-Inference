@@ -261,11 +261,11 @@ def test_newer_bundle_stops(tmp_path: Path, table_dataset: Path) -> None:
     ----------
     None
     """
-    # バージョンごとの要る項目 (バージョン 31 は読めない. バージョン 30 は 2 つ
-    # 以上の列をつなぐ言語モデルだけ. バージョン 29 は前後の行の値を渡す式だけ.
-    # バージョン 28 は言語モデルだけ. バージョン 27 は測ったデータを渡す式だけ.
-    # バージョン 26 は式でつないだモデルだけ. バージョン 25 は複素数の配列のデー
-    # タセットだけ.
+    # バージョンごとの要る項目 (一番新しいバージョンの次は読めない. バージョン 31 は
+    # 1 件が表の何行かになる値を渡す式だけ. バージョン 30 は 2 つ以上の列をつなぐ
+    # 言語モデルだけ. バージョン 29 は前後の行の値を渡す式だけ. バージョン 28 は言
+    # 語モデルだけ. バージョン 27 は測ったデータを渡す式だけ. バージョン 26 は式で
+    # つないだモデルだけ. バージョン 25 は複素数の配列のデータセットだけ.
     # バージョン 24 は材料を 2 つ以上持つデータセットだけ. バージョン 23 は数値の配列の
     # 出力の形だけ, バージョン 22 は音声の出力の形だけ, バージョン 21 は時間の区間の出力の
     # 形だけ, バージョン 20 は CTC の空白の番号. バージョン 19 は行を選ぶ入力.
@@ -275,8 +275,13 @@ def test_newer_bundle_stops(tmp_path: Path, table_dataset: Path) -> None:
     # は表の出力だけ. バージョン 6 は ready. バージョン 5 は dataset 無し. バージョン 4 は items)
     path = table_bundle(tmp_path, table_dataset)
     original = read_info(path)
-    rewrite(path, {**original, "format_version": 31})
-    with pytest.raises(ValueError, match="format_version 31 .*読めません"):
+    newer = bundle_module.BUNDLE_FORMAT_VERSION + 1
+    rewrite(path, {**original, "format_version": newer})
+    with pytest.raises(ValueError, match=f"format_version {newer} .*読めませ"):
+        load_bundle(path)
+    rewrite(path, {**original,
+                   "format_version": bundle_module.TABLES_BUNDLE_VERSION})
+    with pytest.raises(ValueError, match="渡す表の名前から"):
         load_bundle(path)
     rewrite(path, {**original, "format_version": 30})
     with pytest.raises(ValueError, match="language とバージョン 28 か 30"):

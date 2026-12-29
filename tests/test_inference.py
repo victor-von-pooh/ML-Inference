@@ -16,6 +16,7 @@ from ml_inference import (
     check_rules, conclude, describe_bundle, infer, load_bundle, make_bundle,
     predict, write_result
 )
+from ml_inference.bundle import BUNDLE_FORMAT_VERSION
 from ml_inference.dropped import dropped_reason
 
 
@@ -488,7 +489,7 @@ def test_load_bundle_checks(tmp_path: Path, table_dataset: Path) -> None:
     write(dataset="../dataset")
     with pytest.raises(ValueError, match="推論パッケージの外"):
         load_bundle(path)
-    write(format_version=31)
+    write(format_version=BUNDLE_FORMAT_VERSION + 1)
     with pytest.raises(ValueError, match="読めません"):
         load_bundle(path)
     write(inputs={"y": {"source": "features"}})
