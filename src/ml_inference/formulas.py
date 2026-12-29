@@ -1238,19 +1238,51 @@ def mixes_made(
     mixed: bool
         変わるか, 確かめられないなら True
     """
-    seed = bundle.info["model"].get("seed")
-    try:
-        value = formula_value(
-            bundle.model(), tensors, len(tensors[0]),
-            None if seed is None else make_generator(seed)
-        )
-        mixed = not bool(value.isfinite().all()) or (
-            mixes_items(bundle, tensors, shared)
-        )
-    except Exception:
-        mixed = True
+    seed, mixed = bundle.info["model"].get("seed"), True
+    for made in (tensors, whole_made(bundle.spec, tensors)):
+        try:
+            value = formula_value(
+                bundle.model(), made, len(made[0]),
+                None if seed is None else make_generator(seed)
+            )
+            mixed = not bool(value.isfinite().all()) or (
+                mixes_items(bundle, made, shared)
+            )
+        except Exception:
+            # 種類や表の行を選ぶ番号は, 小数では計算できない
+            continue
+        break
 
     return mixed
+
+
+def whole_made(spec: dict, tensors: list) -> list[torch.Tensor]:
+    """
+    範囲の中の乱数のうち, 番号かもしれない値を整数にする関数
+
+    定義には, 学習で見た値が整数だけだったかが無い. 番号なら範囲の両端も整数になる
+    ので, それで見分ける
+
+    Parameters
+    ----------
+    spec: dict
+        測ったデータを渡す式の定義
+    tensors: list
+        定義の順の, 範囲の中の乱数
+
+    Returns
+    ----------
+    numbers: list[torch.Tensor]
+        両端が整数の値を丸めたもの (ほかの値は元のまま)
+    """
+    numbers = [
+        tensor.round() if tensor.is_floating_point() and all(
+            float(item["seen"][key]).is_integer() for key in ("low", "high")
+        ) else tensor
+        for item, tensor in zip(spec["inputs"].values(), tensors)
+    ]
+
+    return numbers
 
 
 def changes_together(
