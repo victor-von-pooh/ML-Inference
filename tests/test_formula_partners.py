@@ -16,7 +16,9 @@ from test_audio import write_wave
 from test_formulas import RESIZE, close, formula_spec, layer, save_formula
 from test_materials import joined_spec
 
-from ml_inference import describe_bundle, infer, make_bundle, predict
+from ml_inference import (
+    describe_bundle, infer, make_bundle, predict, read_result, write_result
+)
 
 # 学習に使う組の数と, 新しいファイルの数
 COUNT, FRESH = 12, 3
@@ -674,8 +676,13 @@ def test_name_of_the_unused_side_is_told(
     assert set(result["frame"]["status"]) == {"ok"}
     found = [one for one in result["sentences"] if "件の名前" in one]
     assert found == ([] if told is None else [told])
+    assert result["name_note"] == (told or "")
     if told is not None:
         assert [*result["frame"]["path"]] == before
 
     # 範囲を外れたことを伝える文とは分ける
     assert not {*found} & {*(result.get("outside_sentences") or [])}
+
+    # 書き出した結果にも残る
+    root = write_result(result, tmp_path / "result")
+    assert read_result(root)["name_note"] == (told or "")
