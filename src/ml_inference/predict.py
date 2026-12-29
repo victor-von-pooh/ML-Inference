@@ -71,6 +71,7 @@ from ml_inference.language import (
 from ml_inference.price import predict_price, price_of_bundle
 from ml_inference.ranking import predict_rank, rank_of_bundle
 from ml_inference.ready import folder_options, read_images, weights_file
+from ml_inference.runs import RUNS_KEY, split_runs
 from ml_inference.search import predict_search, search_of_bundle
 from ml_inference.segments import segments_from_logits
 from ml_inference.sentences import inner
@@ -3297,6 +3298,8 @@ def predict(
     result.attrs["unused_columns"] = unused_columns(
         bundle, list(data.frame.columns)
     )
+    if split_runs(data.source):
+        result.attrs[RUNS_KEY] = True
     if files:
         result.attrs.update(told)
     if data.source.get(SHAPED):
