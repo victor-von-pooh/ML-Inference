@@ -16,7 +16,9 @@ from ml_eda import STEP_NAMES, Dataset
 from torch.overrides import TorchFunctionMode
 
 from ml_inference.arrays import COMPLEX_DTYPE, item_shape
-from ml_inference.formula_beside import beside_inputs, takes_rows
+from ml_inference.formula_beside import (
+    beside_inputs, goal_words, needed_materials, takes_rows
+)
 from ml_inference.formula_columns import (
     SCALING_STEPS, TABLE_KINDS, column_inputs, is_columns, rows_sentence,
     scaling_sentence
@@ -1443,7 +1445,8 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
     ----------
     sentences: list[str]
         何を計算したか, 渡す件か作る件数で答えが変わるか, 乱数の種, 渡したデー
-        タか学習に使ったデータと正解の前処理の後の値であること
+        タか学習に使ったデータと正解の前処理の後の値であること, 目標の写真に
+        何を渡すか
     """
     spec, model = bundle.spec, bundle.info["model"]
     name = formula_name(spec)
@@ -1498,6 +1501,13 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
         sentences += [text for text in [
             rows_sentence(bundle), scaling_sentence(bundle.dataset)
         ] if text]
+
+    # 目標の写真は, 今の写真とは別に撮って渡す
+    if bundle.from_beside:
+        sentences += [text for text in (
+            goal_words(bundle, str(item.get("column")))
+            for item in needed_materials(bundle)
+        ) if text]
 
     # 数の正解の単位を変えた手順 (クラスの名前には単位が無い)
     info, recipe = bundle.dataset.info, bundle.dataset.recipe or {}

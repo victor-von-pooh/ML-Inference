@@ -571,6 +571,36 @@ def pair_advice(bundle: "Bundle", column: Optional[str] = None) -> str:
     return advice
 
 
+def goal_words(bundle: "Bundle", column: str) -> str:
+    """
+    目標の写真の列に, 何の写真を渡すかを伝える文を返す関数
+
+    実演の記録から学んだモデルの目標の写真は, 1 回の実演の最後の写真. 使うときは今
+    の写真とは別に撮って渡すが, 列の名前だけでは何の写真かが分からない
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    column: str
+        推論するデータに要る列の名前
+
+    Returns
+    ----------
+    words: str
+        ロボットが目標の動作を終えた姿の写真を渡すことと, 学習で使った写真の文
+        (目標の写真の列でなければ空)
+    """
+    source = bundle.dataset.info.get("source") or {}
+    goals = (source.get("demonstrations") or {}).get("goals") or {}
+    words = (
+        f"「{column}」には、ロボットが目標の動作を終えた姿の写真を渡してください。"
+        f"学習では、1 回の実演の最後の「{goals[column]}」の写真を使いました。"
+    ) if column in goals else ""
+
+    return words
+
+
 def side_names(place: str, root: str, layout: str) -> list[str]:
     """
     ファイルが組のどちらの側かを見分ける名前を返す関数

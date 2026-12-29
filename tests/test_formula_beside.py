@@ -369,6 +369,71 @@ def test_robot_records_or_photos(tmp_path: Path) -> None:
         predict(bundle, shots)
 
 
+def test_photo_of_the_goal(tmp_path: Path) -> None:
+    """
+    実演の最後の写真を目標の写真として学んだ式は, 目標の写真に何の写真を渡すかを, 結
+    果に添える文と, その列が無いときの文で伝える. 目標の写真を使わない式では, 伝えない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    record = write_records(tmp_path / "robot", "top")
+    data = load_data(record, goal="camera_top")
+    [(goal, camera)] = data.source["demonstrations"]["goals"].items()
+    export_dataset(data, {
+        "format_version": 1, "task": "none", "steps": [], "materials": [{
+            "name": "goal", "kind": "image", "column": goal,
+            "item_steps": [RESIZE]
+        }], "item_steps": [RESIZE],
+        "split": {"method": "group", "column": "episode", "valid": 0.2,
+                  "seed": 0}
+    }, tmp_path / "dataset")
+    told = f"「{goal}」には、ロボットが目標の動作を終えた姿の写真を渡してくださ" \
+        f"い。学習では、1 回の実演の最後の「{camera}」の写真を使いました。"
+    bundles = {}
+    for name, formula, inputs in (
+        ("both", "E(image) - E(aim)", {
+            **IMAGE, "aim": {**IMAGE["image"], "source": "goal"}
+        }), ("now", "E(image)", IMAGE)
+    ):
+        (tmp_path / name).mkdir()
+        spec = formula_spec(formula, [2, 2], inputs, MODELS)
+        save_formula(tmp_path / name, spec)
+        bundles[name] = tmp_path / name / "bundle"
+        make_bundle(bundles[name], spec, tmp_path / "dataset",
+                    tmp_path / name / "w.pt")
+        sentences = describe_bundle(bundles[name])["formula"]["sentences"]
+        assert sentences.count(told) == (name == "both"), sentences
+
+    # 記録のフォルダをそのまま渡すと, 学習と同じ設定で, 最後の写真を目標にする
+    whole = predict(bundles["both"], record)
+    assert set(whole["status"]) == {"ok"} and len(whole) == len(data.frame)
+
+    # 今の写真だけでは, 何の写真を足すかを伝える
+    shots = write_photos(tmp_path / "shots", 3, 0)
+    assert set(predict(bundles["now"], shots)["status"]) == {"ok"}
+    with pytest.raises(
+        ValueError, match=f"「{goal}」の列を足して.*動作を終えた姿の写真"
+    ):
+        predict(bundles["both"], shots)
+
+    # 目標の写真の場所の列を足すと計算でき, 記録の最後の行では差が 0 になる
+    names = [f"{number:02}.png" for number in range(3)]
+    pd.DataFrame({"file_name": names, goal: names[-1:] * 3}).to_csv(
+        shots / "metadata.csv", index=False
+    )
+    rows = predict(bundles["both"], shots)
+    assert set(rows["status"]) == {"ok"}
+    apart = np.abs(np.stack([*rows["output"]])).max(1)
+    assert apart[-1] < 1e-6 < apart[0]
+
+
 def test_kind_of_a_photo(tmp_path: Path) -> None:
     """
     写真ごとの種類の名前を番号にして使う式で, 学習に無い種類の写真だけを, 理由を伝え
