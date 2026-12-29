@@ -34,7 +34,8 @@ def number_checks(bundle: "Bundle", tensors: list) -> list[dict]:
 
     学習の行の番号が 1 つでも範囲を外れる式 (前の行を選ぶ「k - 1」で, 始めの行だけ
     最後の行を選ぶものなど) は, 書いたとおりの計算とみなして調べない. モデルの出力
-    から決まる番号, 写真などの値から決まる番号, 繰り返しの中で使う番号も調べない
+    から決まる番号, 写真などの値から決まる番号, 繰り返しの今の値から決まる番号も調
+    べない
 
     Parameters
     ----------
@@ -121,6 +122,9 @@ def number_places(model: Any) -> list[tuple]:
     """
     式の中で, 番号として使う所を集める関数
 
+    種類の名前から絵を作る式のように, 列が繰り返しの中だけに出てくることがあるので,
+    繰り返しの始めの値と次の値の式もたどる
+
     Parameters
     ----------
     model: Any
@@ -132,7 +136,7 @@ def number_places(model: Any) -> list[tuple]:
         番号の式, 選ばれる値か種類の数の式, [ ] の中の並びと何番目か (種類の数な
         ら None). 中で先に計算するものから順に並べる
     """
-    places, seen = [], set()
+    places, seen, loops, owners = [], set(), [], model.book.owners
 
     def visit(node: ast.AST) -> None:
         """
@@ -152,6 +156,10 @@ def number_places(model: Any) -> list[tuple]:
         ):
             seen.add(node.id)
             visit(model.book.rows[node.id])
+        if isinstance(node, ast.Name) and node.id in owners and (
+            owners[node.id] not in loops
+        ):
+            loops.append(owners[node.id])
         for child in ast.iter_child_nodes(node):
             visit(child)
         if isinstance(node, ast.Subscript):
@@ -169,6 +177,16 @@ def number_places(model: Any) -> list[tuple]:
             places.append((*node.args, None))
 
     visit(model.tree)
+    # 繰り返しの中で別の繰り返しを使えば, たどる間に loops に足される
+    for loop in loops:
+        count = len(places)
+        for tree in (*loop.starts.values(), *loop.nexts.values()):
+            visit(tree)
+        # 進める途中の値は, 外で見ると回数の軸が付き, 選べる数を取り違える
+        places[count:] = [
+            item for item in places[count:]
+            if used_names(model, item[1]).isdisjoint(owners)
+        ]
 
     return places
 
@@ -191,18 +209,39 @@ def is_direct(model: Any, tree: ast.expr, files: set[str]) -> bool:
     direct: bool
         表の列の入力を使い, モデル, 繰り返し, ファイルを使わなければ True
     """
-    book, names, rest = model.book, set(), [tree]
-    while rest:
-        # 途中の量は, その行の式もたどる
-        found = {node.id for node in ast.walk(rest.pop())
-                 if isinstance(node, ast.Name)} - names
-        names |= found
-        rest += [book.rows[name] for name in found if name in book.rows]
+    book, names = model.book, used_names(model, tree)
     direct = bool(names & {*model.input_names}) and names.isdisjoint(
         {*book.models, *book.outputs, *book.owners, *files}
     )
 
     return direct
+
+
+def used_names(model: Any, tree: ast.expr) -> set[str]:
+    """
+    式と, その中で使う途中の量の式に出てくる名前を集める関数
+
+    Parameters
+    ----------
+    model: Any
+        式でつないだモデル
+    tree: ast.expr
+        式の構文木
+
+    Returns
+    ----------
+    names: set[str]
+        名前
+    """
+    rows, names, rest = model.book.rows, set(), [tree]
+    while rest:
+        # 途中の量は, その行の式もたどる
+        found = {node.id for node in ast.walk(rest.pop())
+                 if isinstance(node, ast.Name)} - names
+        names |= found
+        rest += [rows[name] for name in found if name in rows]
+
+    return names
 
 
 def axis_of(items: list, order: int, ndim: int) -> int:

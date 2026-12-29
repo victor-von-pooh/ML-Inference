@@ -25,7 +25,7 @@ ROOM = {
 
 def floor_bundle(
     root: Path, formula: str, floors: Optional[np.ndarray] = None,
-    steps: Sequence[dict] = ()
+    steps: Sequence[dict] = (), **more: Any
 ) -> tuple[Path, torch.nn.Module]:
     """
     部屋の広さと階から値を求める式の推論パッケージを作る関数
@@ -40,6 +40,8 @@ def floor_bundle(
         40 部屋の階 (省くと 3 から 7)
     steps: Sequence[dict] = ()
         前処理の手順
+    **more: Any
+        定義に足す項目 (途中の量や繰り返しなど)
 
     Returns
     ----------
@@ -58,7 +60,7 @@ def floor_bundle(
         "format_version": 1, "steps": [*steps],
         "split": {"method": "random", "valid": 0.25, "seed": 0},
     }, root / "dataset")
-    spec = formula_spec(formula, [2, 1], ROOM, HEAT)
+    spec = formula_spec(formula, [2, 1], ROOM, HEAT, **more)
     model = save_formula(root, spec)
     make_bundle(root / "bundle", spec, root / "dataset", root / "w.pt")
 
@@ -235,6 +237,82 @@ def test_unknown_kinds(tmp_path: Path, columns: dict) -> None:
         "列「floor」の値が、学習のデータに無い種類か、空です。"
     ] * 2
     assert result.iloc[[0, 3, 4], -1].tolist() == pytest.approx([2, 4, 6])
+
+
+@pytest.mark.parametrize("start, following, values", [
+    ("x * arange(3)[k]", "r + x", {}),
+    ("x * 0", "r + x * 種類 / 3", {"種類": "arange(3)[k]"}),
+], ids=["start", "next"])
+def test_unknown_kinds_in_steps(
+    tmp_path: Path, start: str, following: str, values: dict
+) -> None:
+    """
+    種類の名前の列が繰り返しの中だけに出てくる式でも, 学習に無い種類と空の行だけを
+    理由付きで飛ばし, ほかの行を計算することを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        作業のディレクトリ
+    start: str
+        繰り返しの始めの値の式
+    following: str
+        繰り返しの次の値の式
+    values: dict
+        途中の量の式
+
+    Returns
+    ----------
+    None
+    """
+    place, _ = floor_bundle(
+        tmp_path, "r[-1]", np.array(["red", "blue", "green", "blue"] * 10),
+        [{"op": "label_encode", "columns": ["floor"]}], values=values,
+        loops={"3 回": {"steps": 3, "state": {
+            "r": {"start": start, "next": following}
+        }}}
+    )
+    assert load_bundle(place).info["model"]["numbers"] == [
+        {"formula": "k", "size": 3}
+    ]
+    result = predict(place, pd.DataFrame({
+        "area": [2.0] * 5, "floor": ["blue", "purple", None, "green", "red"]
+    }))
+    assert result["reason"].tolist() == [
+        "", *["列「floor」の値が、学習のデータに無い種類か、空です。"] * 2, "", ""
+    ]
+    added = 0 if values else 6
+    assert result.iloc[[0, 3, 4], -1].tolist() == pytest.approx(
+        [added, added + 2, added + 4]
+    )
+
+
+def test_numbers_of_moving_values(tmp_path: Path) -> None:
+    """
+    繰り返しの中で, 進める途中の値から番号で選ぶ所は調べず, 選べる番号の行を飛ばさ
+    ないことを確かめる関数. 外から見ると先頭に回数の軸が付き, 選べる数が違う
+
+    Parameters
+    ----------
+    tmp_path: Path
+        作業のディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    # 表は 12 個で, 外から見ると先頭は 8 (始めと 7 回). 学習の階は 7 まで
+    place, _ = floor_bundle(
+        tmp_path, "r[-1]", loops={"7 回": {"steps": 7, "state": {
+            "table": {"start": "arange(12) * 1.0", "next": "table"},
+            "r": {"start": "x * 0", "next": "r + x * table[k]"}
+        }}}
+    )
+    assert "numbers" not in load_bundle(place).info["model"]
+    result = predict(place, pd.DataFrame({"area": [1.0, 2.0],
+                                          "floor": [3.0, 9.0]}))
+    assert result["status"].tolist() == ["ok", "ok"]
+    assert result.iloc[:, -1].tolist() == pytest.approx([21, 126])
 
 
 @pytest.mark.parametrize("formula", [
