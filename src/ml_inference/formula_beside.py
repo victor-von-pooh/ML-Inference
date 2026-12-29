@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 from unicodedata import normalize
 
 import numpy as np
+import pandas as pd
 import torch
 from ml_eda import Data, Dataset, load_data
 
@@ -721,6 +722,56 @@ def partner_data(bundle: "Bundle", data: Data) -> Data:
     )
 
     return given
+
+
+def side_sentence(bundle: "Bundle", prediction: pd.DataFrame) -> str:
+    """
+    件の名前が, 計算に使っていないファイルのものであることを伝える文を返す関数
+
+    組の相手だけを使う式でも, 表の列も使うときなどは, 件の名前が 1 つ目の側のファイル
+    になる. 答えを見る人は, 名前のファイルの答えだと受け取ってしまう
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    prediction: pd.DataFrame
+        predict() の返した予測の表
+
+    Returns
+    ----------
+    sentence: str
+        画面に出す文 (件のファイルも使う式か, 件の名前が使ったファイルのものなら空)
+    """
+    partners = used_partners(bundle)
+    columns = [item["column"] for item in partners]
+    if not partners or not {"path", *columns} <= {*prediction.columns}:
+        return ""
+    rows = prediction[prediction["status"] == "ok"]
+    if rows.empty or any(
+        (rows[column] == rows["path"]).all() for column in columns
+    ):
+        return ""
+
+    # 種類の違う相手を一緒に使う式では, 画像や音声とは言えない
+    words = {KIND_WORDS.get(item["kind"], "ファイル") for item in partners}
+    word = "ファイル" if len(words) > 1 else words.pop()
+    records = named_pairs(bundle)
+    sides = {item["column"]: item["place"] for item in records}
+    places = "と".join(f"「{column}」" for column in columns)
+    if {*columns} <= {*sides}:
+        used = "と".join(f"「{sides[column]}」" for column in columns)
+        sentence = (
+            f"件の名前は「{records[0]['main']}」のファイルです。計算に使った{word}は"
+            f"{used}で、場所は結果の表の{places}の列にあります。"
+        )
+    else:
+        sentence = (
+            f"件の名前のファイルは、計算に使っていません。計算に使った{word}の場所は、"
+            f"結果の表の{places}の列にあります。"
+        )
+
+    return sentence
 
 
 def kept_loader(loader: Optional[Callable], kept: list[int]) -> Optional[

@@ -16,7 +16,7 @@ from test_audio import write_wave
 from test_formulas import RESIZE, close, formula_spec, layer, save_formula
 from test_materials import joined_spec
 
-from ml_inference import describe_bundle, make_bundle, predict
+from ml_inference import describe_bundle, infer, make_bundle, predict
 
 # 学習に使う組の数と, 新しいファイルの数
 COUNT, FRESH = 12, 3
@@ -611,3 +611,71 @@ def test_table_rows_name_the_main_side(tmp_path: Path) -> None:
     given = torch.tensor(angles[:, None], dtype=torch.float32)
     assert close(np.stack([*rows["output"]]), model,
                  partner_values(bundle, folders[1], after[:FRESH]), given)
+
+
+@pytest.mark.parametrize("kinds, formula, names, told", [
+    # 表の列も使うと, 件の名前が使わない側になる
+    (("photo", "photo"), "E(one) * angle", ("one",),
+     "件の名前は「before」のファイルです。計算に使った画像は「after」で、場所は結果"
+     "の表の「after」の列にあります。"),
+    (("sound", "sound"), "E(one) * angle", ("one",),
+     "件の名前は「before」のファイルです。計算に使った音声は「after」で、場所は結果"
+     "の表の「after」の列にあります。"),
+    (("photo", "grid"), "E(one)", ("one",),
+     "件の名前のファイルは、計算に使っていません。計算に使った配列の場所は、結果の表の"
+     "「after」の列にあります。"),
+    # 名前が使った側になる式, 両方を使う式, 名前の側だけを使う式
+    (("photo", "photo"), "E(one)", ("one",), None),
+    (("photo", "photo"), "(E(main) + D(one)) * angle", ("main", "one"),
+     None),
+    (("photo", "photo"), "E(main) * angle", ("main",), None),
+])
+def test_name_of_the_unused_side_is_told(
+    tmp_path: Path, kinds: tuple[str, str], formula: str,
+    names: tuple[str, ...], told: Optional[str]
+) -> None:
+    """
+    件の名前が, 計算に使っていないファイルのものになる結果にだけ, そのことを伝える文が
+    付く
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    kinds: tuple[str, str]
+        件にする側と相手の, ファイルの種類
+    formula: str
+        式 (angle は表の列)
+    names: tuple[str, ...]
+        式の入力の名前 (main は件のファイル)
+    told: Optional[str]
+        結果に付く文 (付かないなら None)
+
+    Returns
+    ----------
+    None
+    """
+    folder = tmp_path / "pairs"
+    before = write_side(folder, "before", what=kinds[0])
+    write_side(folder, "after", what=kinds[1], seed=1)
+    pd.DataFrame({
+        "file_name": before, "角度": np.linspace(0.1, 0.9, COUNT)
+    }).to_csv(folder / "metadata.csv", index=False)
+    data = load_data(folder, loader=(
+        "audio_folder" if kinds[0] == "sound" else "image_folder"
+    ), **({} if kinds[1] == "grid" else {"folders": "pair"}))
+    angle = {"angle": {"shape": [2, 1], "dtype": "float32",
+                       "source": "columns.角度"}}
+    bundle, _ = partner_bundle(tmp_path, data, formula, {
+        "materials": [ANGLES], "inputs": angle
+    } if "angle" in formula else None, names)
+
+    result = infer(bundle, folder)
+    assert set(result["frame"]["status"]) == {"ok"}
+    found = [one for one in result["sentences"] if "件の名前" in one]
+    assert found == ([] if told is None else [told])
+    if told is not None:
+        assert [*result["frame"]["path"]] == before
+
+    # 範囲を外れたことを伝える文とは分ける
+    assert not {*found} & {*(result.get("outside_sentences") or [])}
