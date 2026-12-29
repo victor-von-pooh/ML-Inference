@@ -7,6 +7,7 @@
 """
 import ast
 import datetime as dt
+import gc
 import json
 import shutil
 from itertools import islice
@@ -257,6 +258,8 @@ def make_language_bundle(
         )
         if kept is not None and len(kept) < len(state):
             torch.save({key: state[key] for key in kept}, weights)
+        # 確かめるときに同じ重みのモデルをもう 1 つ読むので, 写しを先に手放す
+        del state
         dump_spec(spec_dict, writing / "model_spec.yaml")
         if layers:
             language["lora"] = LORA_FILE
@@ -839,6 +842,9 @@ def compared_texts(
     rows = list(islice(written, CHECKED_TEXTS))
     if not rows:
         return None
+
+    # 学習に使い終わったメモリを返してから, もう 1 つのモデルを載せる
+    free_memory(device)
     if device.type == "cpu":
         count, same, reason = same_texts(bundle, rows[:CPU_TEXTS], "cpu")
         return {"device": "cpu", "count": count, "same": same, "cpu": None,
@@ -978,11 +984,37 @@ def write_rows(
         if progress is not None:
             progress(len(rows), len(rows))
     network.to("cpu")
+    free_memory(device)
     columns = {"prediction": [item.text for item in written],
                CUT: [item.cut for item in written]}
     keep = np.array([not reason for reason in reasons], dtype=bool)
 
     return columns, keep, reasons
+
+
+def free_memory(device: Union[str, torch.device]) -> None:
+    """
+    使い終わった GPU のメモリを, OS に返す関数
+
+    PyTorch は, 使い終わったメモリを次に使うために持ち続ける. 返さないと, 学習の
+    後に推論パッケージを作る所で, 学習の間よりも多くのメモリが要る
+
+    Parameters
+    ----------
+    device: Union[str, torch.device]
+        使っていた機器 (cpu なら何もしない)
+
+    Returns
+    ----------
+    None
+    """
+    kind = torch.device(device).type
+    if kind == "cpu":
+        return
+    gc.collect()
+    holder = {"cuda": torch.cuda, "mps": torch.mps}.get(kind)
+    if holder is not None:
+        holder.empty_cache()
 
 
 def language_of_bundle(bundle: Bundle) -> dict:

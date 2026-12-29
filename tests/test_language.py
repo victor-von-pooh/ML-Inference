@@ -6,7 +6,7 @@ import json
 import shutil
 from pathlib import Path
 from typing import Any, Optional
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pandas as pd
 import pytest
@@ -24,7 +24,7 @@ from ml_inference import (
 )
 from ml_inference.bundle import make_bundle
 from ml_inference.language import (
-    CUT, LoraLayer, check_notes, compared_texts, number_text
+    CUT, LoraLayer, check_notes, compared_texts, free_memory, number_text
 )
 
 transformers = pytest.importorskip("transformers")
@@ -785,8 +785,8 @@ def test_devices_compared(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    GPU で学習したモデルは, 学習と同じ機器と CPU の両方で比べ, 数えた結果を注意に
-    書くことを確かめる関数
+    GPU で学習したモデルは, 使い終わったメモリを返してから, 学習と同じ機器と CPU
+    の両方で比べ, 数えた結果を注意に書くことを確かめる関数
 
     Parameters
     ----------
@@ -805,18 +805,79 @@ def test_devices_compared(
     ----------
     None
     """
-    same = Mock(side_effect=[learned_at, at_cpu])
-    monkeypatch.setattr("ml_inference.language.same_texts", same)
+    calls = Mock()
+    same = calls.same_texts
+    same.side_effect = [learned_at, at_cpu]
+    for name in ("same_texts", "free_memory"):
+        monkeypatch.setattr(f"ml_inference.language.{name}",
+                            getattr(calls, name))
     found = compared_texts(Mock(), [{"text": "a", "reply": "b"}] * 9,
                            torch.device("mps"))
-    assert [(len(call.args[1]), call.args[2])
-            for call in same.call_args_list] == [(8, "mps"), (2, "cpu")]
+    assert calls.mock_calls[0] == call.free_memory(torch.device("mps"))
+    assert [(len(one.args[1]), one.args[2])
+            for one in same.call_args_list] == [(8, "mps"), (2, "cpu")]
     assert found is not None and found["device"] == "mps"
     assert (found["count"], found["same"],
             *found["cpu"].values()) == check
     told = check_notes(found)
     assert len(told) == len(notes)
     assert all(words in text for words, text in zip(notes, told))
+
+
+@pytest.mark.parametrize(("device", "freed"), [
+    ("cpu", []), ("mps", ["mps"]), (torch.device("cuda", 0), ["cuda"])
+])
+def test_gpu_memory_is_freed(
+    device: Any, freed: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    使っていた GPU のメモリだけを返すことを確かめる関数
+
+    Parameters
+    ----------
+    device: Any
+        使っていた機器
+    freed: list[str]
+        メモリを返す機器の種類
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    emptied = {name: Mock() for name in ("cuda", "mps")}
+    for name, empty in emptied.items():
+        monkeypatch.setattr(getattr(torch, name), "empty_cache", empty)
+    free_memory(device)
+    assert [name for name, empty in emptied.items() if empty.called] == freed
+
+
+def test_memory_is_freed_after_writing(
+    tmp_path: Path, words: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    文を書かせ終わると, 使った機器のメモリを返すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    words: dict
+        モデルの定義
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    bundled(tmp_path / "bundle", words, learned(words))
+    freed = Mock()
+    monkeypatch.setattr("ml_inference.language.free_memory", freed)
+    predict(tmp_path / "bundle", pd.DataFrame({COLUMN: TEXTS[:1]}),
+            device="cpu")
+    freed.assert_called_once_with("cpu")
 
 
 def test_fewer_words(tmp_path: Path, words: dict) -> None:
