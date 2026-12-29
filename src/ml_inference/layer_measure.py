@@ -9,6 +9,7 @@
 が分からないので, 同じ形で重みが乱数のモデルと, 中身を見ない答えも一緒に測る
 """
 import hashlib
+import re
 from pathlib import Path
 from typing import Any, Callable, Optional, Sequence, Union
 
@@ -61,6 +62,10 @@ def read_items(
     if isinstance(source, Data):
         found = (evaluation_rows(source), source)
         return found
+    if not isinstance(source, (str, Path)):
+        raise ValueError(
+            "評価のデータには、ファイルかフォルダの場所を渡してください。"
+        )
     path = Path(source).expanduser()
     if not path.exists():
         raise ValueError(f"{path} がありません。")
@@ -292,7 +297,8 @@ def measure_layers(
     device: str = "cpu"
         使うデバイス
     progress: Optional[Callable[[int, int], None]] = None
-        終わった手間の数と全ての手間の数を受け取る関数
+        終わった手間の数と全ての手間の数を受け取る関数. 前の半分は特徴の計算 (終
+        わった件数), 後の半分は読み取り器の当てはめ (終わった層の割合)
 
     Returns
     ----------
@@ -305,9 +311,11 @@ def measure_layers(
         - blind: 中身を見ずに, 答えの平均か割合を答えたときの values
         - items: 測った件ごとの id, groups, at. values と同じ順
         - left_out: 測らなかった件の数. failed (読めなかった件), unlabeled (答
-          えの無い件), learned (どの重みの学習に使ったかは分からないので 0)
+          えの無い件. 中身は読まない), learned (どの重みの学習に使ったかは分か
+          らないので 0)
         - over_limit: 上限を超えたので使わなかった件の数
-        - reasons: 読めなかった理由から件の数
+        - reasons: 読めなかった理由から件の数 (多い順. 数とファイルの名前だけが
+          違う理由は, 始めの件の文にまとめる)
         - unit, data_version: measure_bundle と同じ
         - model: 測ったモデルの name と revision
         - classes: 答えの種類の名前 (数なら None)
@@ -330,6 +338,12 @@ def measure_layers(
     if not isinstance(name, str) or not name.strip():
         raise ValueError("公開のモデルの名前 (name) を書いてください。")
 
+    if limit < 1 or batch_size < 1:
+        raise ValueError(
+            "測る件数の上限 (limit) と 1 回に渡す件数 (batch_size) は、1 以上"
+            "にしてください。"
+        )
+
     # 評価のデータと, 読み取る答え
     rows, data = read_items(source, dict(options or {}))
     keys = item_keys(rows, id_column, group_column, time_column)
@@ -345,10 +359,17 @@ def measure_layers(
 
     # 層ごとの特徴
     public = PublicModel(name, data.kind, str(model.get("revision") or "main"))
+    count = len(places)
+
+    def tell(done: int) -> None:
+        if progress is not None:
+            progress(done, 2 * count)
+
     found = public_layers(public, data, places, untrained, seed, batch_size,
-                          device, progress)
+                          device, lambda done, _: tell(done))
     result = probed(found, places, keys, owners, truth, classes, names,
-                    chosen, target)
+                    chosen, target,
+                    lambda share: tell(count + int(count * share)))
     result.update({
         "left_out": {"failed": sum(map(bool, found.reasons)),
                      "unlabeled": int((~known).sum()), "learned": 0},
@@ -364,7 +385,7 @@ def probed(
     found: LayerValues, places: np.ndarray, keys: list[dict],
     owners: list[Optional[str]], truth: np.ndarray,
     classes: Optional[list[str]], names: list[str], positive: Optional[str],
-    target: str
+    target: str, progress: Callable[[float], None]
 ) -> dict:
     """
     集めた層ごとの特徴から答えを読み取り, 1 件ごとの数にする関数
@@ -389,6 +410,8 @@ def probed(
         陽性のクラス
     target: str
         読み取る答えの列
+    progress: Callable[[float], None]
+        当てはめの終わった層の割合を受け取る関数
 
     Returns
     ----------
@@ -411,7 +434,10 @@ def probed(
     numbers = fold_numbers(groups, ids, None if classes is None else part)
     count = None if classes is None else len(classes)
 
+    whole, done = len(found.trained) + len(found.untrained), 0
+
     def measured_side(side: dict[str, np.ndarray]) -> list[dict]:
+        nonlocal done
         entries = []
         for name, features in side.items():
             read = read_out(features[fine], part, numbers, count)
@@ -420,11 +446,10 @@ def probed(
                 "strengths": read.strengths,
                 "values": scored(read.guesses, part, names, classes, positive)
             })
+            done += 1
+            progress(done / whole)
         return entries
 
-    reasons: dict[str, int] = {}
-    for reason in filter(None, found.reasons):
-        reasons[reason] = reasons.get(reason, 0) + 1
     result = {
         "layers": measured_side(found.trained),
         "untrained": measured_side(found.untrained) or None,
@@ -432,10 +457,35 @@ def probed(
             blind_guesses(part, numbers, count), part, names, classes, positive
         )},
         "items": [keys[place] for place in kept],
-        "reasons": reasons, "classes": classes,
+        "reasons": counted_reasons(found.reasons), "classes": classes,
     }
 
     return result
+
+
+def counted_reasons(reasons: Sequence[str]) -> dict[str, int]:
+    """
+    読めなかった理由ごとの件の数を返す関数
+
+    Parameters
+    ----------
+    reasons: Sequence[str]
+        件ごとの理由 (読めた件は空の文字)
+
+    Returns
+    ----------
+    counts: dict[str, int]
+        理由から件の数 (多い順). 長さなどの数とファイルの名前だけが違う理由は,
+        始めの件の文にまとめる
+    """
+    kinds: dict[str, list] = {}
+    for reason in filter(None, reasons):
+        key = re.sub(r"[^\s(（]+\.[A-Za-z0-9]{2,5}\b|[\d,.]*\d", "#", reason)
+        kind = kinds.setdefault(key, [reason, 0])
+        kind[1] += 1
+    counts = dict(sorted(kinds.values(), key=lambda kind: -kind[1]))
+
+    return counts
 
 
 def layer_items(result: dict, entry: dict) -> list[dict]:

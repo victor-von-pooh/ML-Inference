@@ -1,11 +1,14 @@
 # 層の値などの, 1 件ごとの値の並びから答えを読み取る簡単な読み取り器
+from typing import Optional
+
 import numpy as np
 import pytest
 import torch
 
+from ml_inference import probes
 from ml_inference.probes import (
-    blind_guesses, fit_classes, fit_values, fold_numbers, joined_groups,
-    read_out, scaling
+    SLOPE, STRENGTHS, Splits, blind_guesses, fit_classes, fit_values,
+    fold_numbers, joined_groups, read_out, scaling, strength_losses
 )
 
 
@@ -146,7 +149,7 @@ def test_classes_reach_the_bottom() -> None:
     rng = np.random.default_rng(0)
     x = torch.from_numpy(rng.normal(size=(90, 4)))
     y = torch.from_numpy(rng.choice([0, 1, 3], 90))
-    weight, bias = fit_classes(x, y, 5, (1.0, 0.1))[-1]
+    weight, bias = fit_classes(x, y, 5, 0.1, fit_classes(x, y, 5, 1.0))
     assert bias[[2, 4]].tolist() == [-torch.inf] * 2
     known = [0, 1, 3]
     share = torch.softmax(x @ weight[:, known] + bias[known], dim=1)
@@ -219,9 +222,132 @@ def test_reads_what_is_there(classes: int) -> None:
         assert np.allclose(found.guesses.sum(axis=1), 1)
 
 
-def test_measured_fold_is_not_seen() -> None:
+@pytest.mark.parametrize("classes", [None, 3])
+def test_measured_fold_is_not_seen(classes: Optional[int]) -> None:
     """
-    測る組の答えを変えても, その組の当てた答えは 1 つも変わらないことを確かめる関数
+    測る組の答えを変えても, その組の当てた答えは 1 つも変わらず, 測る組の 1 件の特
+    徴を変えても, ほかの件の答えは変わらないことを確かめる関数
+
+    Parameters
+    ----------
+    classes: Optional[int]
+        クラスの数 (値なら None)
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(0)
+    x, truth = rng.normal(size=(60, 8)), rng.normal(size=60)
+    if classes is not None:
+        truth = rng.integers(0, classes, 60)
+    numbers = fold_numbers(np.arange(60), names_of(60))
+    before = read_out(x, truth, numbers, classes).guesses
+    blind = blind_guesses(truth, numbers, classes)
+    changed = np.where(numbers == 2, (
+        truth + 100 if classes is None else (truth + 1) % classes
+    ), truth)
+    after = read_out(x, changed, numbers, classes).guesses
+    inside = numbers == 2
+    assert np.array_equal(before[inside], after[inside])
+    assert not np.allclose(before[~inside], after[~inside])
+    assert np.array_equal(
+        blind[inside], blind_guesses(changed, numbers, classes)[inside]
+    )
+
+    # 大きさをそろえる数も, 測る組の特徴を見ずに決める
+    moved = x.copy()
+    place = np.flatnonzero(inside)[0]
+    moved[place] += 50
+    after = read_out(moved, truth, numbers, classes).guesses
+    others = inside & (np.arange(60) != place)
+    assert np.array_equal(before[others], after[others])
+
+
+@pytest.mark.parametrize("classes", [None, 3])
+def test_strength_is_chosen(classes: Optional[int]) -> None:
+    """
+    雑音では強く, 情報のはっきりした特徴では弱く保つ強さを選び, 強さを 1 つに決め
+    ておいたときの最も良い数に近くなることを確かめる関数
+
+    Parameters
+    ----------
+    classes: Optional[int]
+        クラスの数 (値なら None)
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(1)
+    hidden = rng.normal(size=(200, 3))
+    truth = hidden[:, 0] if classes is None else hidden.argmax(axis=1)
+    numbers = fold_numbers(np.arange(200), names_of(200))
+    clear = hidden @ rng.normal(size=(3, 30)) + rng.normal(
+        size=(200, 30)
+    ) * 0.05
+
+    def wrong(guesses: np.ndarray) -> float:
+        if classes is None:
+            return float(np.square(guesses - truth).mean())
+        return float(-np.log(guesses[np.arange(200), truth]).mean())
+
+    noise = read_out(rng.normal(size=(200, 30)), truth, numbers, classes)
+    found = read_out(clear, truth, numbers, classes)
+    assert min(noise.strengths) > max(found.strengths)
+    fixed = [wrong(read_out(clear, truth, numbers, classes, (one,)).guesses)
+             for one in (100.0, 1.0, 0.01, 0.0001)]
+    assert wrong(found.guesses) < 2 * min(fixed)
+    assert wrong(found.guesses) < 0.5 * max(fixed)
+
+
+def test_folds_choose_their_own_strength(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    組によって良い強さが違うときも, 途中で終えずに組ごとに選び, 選んだ強さの式を
+    最後まで当てはめることを確かめる関数
+
+    Parameters
+    ----------
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(3)
+    hidden = rng.normal(size=(60, 10))
+    truth = hidden[:, :2].argmax(axis=1)
+    x = hidden @ rng.normal(size=(10, 16)) + rng.normal(size=(60, 16)) * 0.1
+    numbers = fold_numbers(np.arange(60), names_of(60), truth)
+    found = read_out(x, truth, numbers, 2)
+
+    # 強さを 1 つずつ, 始めから細かく当てはめて選んだもの
+    monkeypatch.setattr(probes, "ROUGH", SLOPE)
+    splits = Splits(torch.from_numpy(x), torch.from_numpy(truth), numbers)
+    whole = np.concatenate([
+        strength_losses(splits, 2, (one,)) for one in STRENGTHS
+    ], axis=1)
+    wanted = [STRENGTHS[place] for place in whole.argmin(axis=1)]
+    assert min(wanted) < 0.1 * max(wanted)
+    assert found.strengths == wanted
+
+    # 答えも, 選んだ強さで始めから細かく当てはめた式と同じ確率
+    for fold, strength in enumerate(wanted):
+        inside, y, ruler = splits.rest({fold})
+        weight, bias = fit_classes(inside, y, 2, strength, None, SLOPE)
+        guesses = (splits.scaled(fold, ruler) @ weight + bias).softmax(dim=1)
+        assert np.allclose(
+            found.guesses[numbers == fold], guesses.numpy(), atol=1e-3
+        )
+
+
+def test_one_strange_item_does_not_decide() -> None:
+    """
+    ほかの件でほぼ一定の特徴が 1 件だけ大きく外れても, その 1 件の答えが桁違いに外
+    れないことを確かめる関数
 
     Parameters
     ----------
@@ -232,18 +358,12 @@ def test_measured_fold_is_not_seen() -> None:
     None
     """
     rng = np.random.default_rng(0)
-    x, truth = rng.normal(size=(60, 8)), rng.normal(size=60)
-    numbers = fold_numbers(np.arange(60), names_of(60))
-    before = read_out(x, truth, numbers).guesses
-    blind = blind_guesses(truth, numbers)
-    changed = np.where(numbers == 2, truth + 100, truth)
-    after = read_out(x, changed, numbers).guesses
-    inside = numbers == 2
-    assert np.array_equal(before[inside], after[inside])
-    assert not np.allclose(before[~inside], after[~inside])
-    assert np.array_equal(
-        blind[inside], blind_guesses(changed, numbers)[inside]
-    )
+    x, truth = rng.normal(size=(100, 5)), rng.normal(size=100)
+    x[:, 0] = 1 + rng.normal(size=100) * 1e-4
+    x[7, 0] = 1000
+    numbers = fold_numbers(np.arange(100), names_of(100))
+    found = read_out(x, truth, numbers).guesses
+    assert np.abs(found).max() < 5 * np.abs(truth).max()
 
 
 def test_same_person_is_not_a_clue() -> None:

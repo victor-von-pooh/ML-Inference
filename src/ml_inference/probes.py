@@ -24,8 +24,11 @@ FOLDS = 5
 # 当てはめ過ぎないように, 当てはめに使う件の中で選ぶ
 STRENGTHS = (100.0, 10.0, 1.0, 0.1, 0.01, 0.001, 0.0001)
 
-# クラスの読み取り器の当てはめを繰り返す回数の上限
+# クラスの読み取り器の当てはめを繰り返す回数の上限と, 終える傾きの大きさ. 強さを
+# 選ぶときは, 選ぶ強さが変わらない範囲で粗く終える (時間が 3 分の 1 ほどになる)
 STEPS = 200
+SLOPE = 1e-7
+ROUGH = 1e-4
 
 # 確率の下限 (正解の確率が 0 でも, 強さを選ぶ数を無限大にしないため)
 SMALLEST = 1e-12
@@ -83,8 +86,8 @@ def fold_numbers(
     """
     まとまりを分けずに, 件を組に分ける関数
 
-    件の並びと乱数には依らず, 名前だけで決まる. どのモデルを測っても同じ組にな
-    るので, 同じ条件で比べられる
+    件の並びと乱数には依らず, 渡した件の名前とまとまりとクラスだけで決まる. 読め
+    ない件がモデルで違えば, 組も変わる
 
     Parameters
     ----------
@@ -194,10 +197,12 @@ def fit_values(
 
 
 def fit_classes(
-    x: torch.Tensor, y: torch.Tensor, count: int, strengths: Sequence[float]
-) -> list[tuple[torch.Tensor, torch.Tensor]]:
+    x: torch.Tensor, y: torch.Tensor, count: int, strength: float,
+    start: Optional[tuple[torch.Tensor, torch.Tensor]] = None,
+    slope: float = SLOPE
+) -> tuple[torch.Tensor, torch.Tensor]:
     """
-    クラスを読み取る線形の式 (ロジスティック回帰) を, 強さごとに当てはめる関数
+    クラスを読み取る線形の式 (ロジスティック回帰) を当てはめる関数
 
     Parameters
     ----------
@@ -207,46 +212,49 @@ def fit_classes(
         正解のクラスの番号 (件数,)
     count: int
         クラスの数
-    strengths: Sequence[float]
-        重みを小さく保つ強さ (強い順. 前の答えから始めると速い)
+    strength: float
+        重みを小さく保つ強さ
+    start: Optional[tuple[torch.Tensor, torch.Tensor]] = None
+        同じ件に, 1 つ強い強さで当てはめた式. ここから始めると速い
+    slope: float = SLOPE
+        当てはめを終える傾きの大きさ
 
     Returns
     ----------
-    fitted: list[tuple[torch.Tensor, torch.Tensor]]
-        強さごとの, 重み (特徴, クラスの数) と切片 (クラスの数,). 当てはめる件
-        に無いクラスの切片は, 確率が 0 になる -inf
+    fitted: tuple[torch.Tensor, torch.Tensor]
+        重み (特徴, クラスの数) と切片 (クラスの数,). 当てはめる件に無いクラス
+        の切片は, 確率が 0 になる -inf
     """
     # 当てはめる件にあるクラスだけで解く (無いクラスの切片はどこまでも下がり,
     # 収束しないため). 始まりは, 中身を見ずにクラスの割合を答える式
     known, labels = torch.unique(y, return_inverse=True)
-    shares = torch.bincount(labels).to(x.dtype) / len(labels)
-    weight = torch.zeros(x.shape[1], len(known), dtype=x.dtype)
-    bias = shares.log()
+    if start is None:
+        weight = torch.zeros(x.shape[1], len(known), dtype=x.dtype)
+        bias = (torch.bincount(labels).to(x.dtype) / len(labels)).log()
+    else:
+        weight, bias = start[0][:, known], start[1][known]
+    weight = weight.clone().requires_grad_(True)
+    bias = bias.clone().requires_grad_(True)
     loss = nn.CrossEntropyLoss()
-    fitted = []
-    for strength in strengths:
-        weight = weight.clone().requires_grad_(True)
-        bias = bias.clone().requires_grad_(True)
-        optimizer = optim.LBFGS(
-            [weight, bias], max_iter=STEPS, tolerance_grad=1e-6,
-            tolerance_change=1e-10, line_search_fn="strong_wolfe"
+    optimizer = optim.LBFGS(
+        [weight, bias], max_iter=STEPS, tolerance_grad=slope,
+        tolerance_change=slope * 1e-4, line_search_fn="strong_wolfe"
+    )
+
+    def closure() -> torch.Tensor:
+        optimizer.zero_grad()
+        total = loss(x @ weight + bias, labels) + (
+            strength / 2 * weight.square().sum()
         )
+        total.backward()
+        return total
 
-        def closure() -> torch.Tensor:
-            optimizer.zero_grad()
-            total = loss(x @ weight + bias, labels) + (
-                strength / 2 * weight.square().sum()
-            )
-            total.backward()
-            return total
-
-        optimizer.step(closure)
-        weight, bias = weight.detach(), bias.detach()
-        whole = torch.zeros(x.shape[1], count, dtype=x.dtype)
-        whole[:, known] = weight
-        ends = torch.full((count,), -torch.inf, dtype=x.dtype)
-        ends[known] = bias
-        fitted.append((whole, ends))
+    optimizer.step(closure)
+    whole = torch.zeros(x.shape[1], count, dtype=x.dtype)
+    whole[:, known] = weight.detach()
+    ends = torch.full((count,), -torch.inf, dtype=x.dtype)
+    ends[known] = bias.detach()
+    fitted = (whole, ends)
 
     return fitted
 
@@ -309,6 +317,128 @@ def losses(
     return total
 
 
+class Splits:
+    def __init__(self, x: torch.Tensor, y: torch.Tensor, numbers: np.ndarray):
+        # 特徴, 正解, 組ごとの件の位置を保存
+        self.x = x
+        self.y = y
+        self.folds = [torch.from_numpy(np.flatnonzero(numbers == fold))
+                      for fold in np.unique(numbers)]
+
+    def rest(self, left_out: set[int]) -> tuple[
+        torch.Tensor, torch.Tensor, tuple
+    ]:
+        """
+        外した組の残りの件を, 大きさをそろえて返す関数
+
+        Parameters
+        ----------
+        left_out: set[int]
+            外す組の番号
+
+        Returns
+        ----------
+        found: tuple[torch.Tensor, torch.Tensor, tuple]
+            大きさをそろえた特徴, 正解, 外した組にも同じそろえ方をするための数
+        """
+        # 外した組の件は, 大きさをそろえる数を決めるときも見ない
+        rows = torch.cat([places for fold, places in enumerate(self.folds)
+                          if fold not in left_out])
+        center, factor = scaling(self.x[rows])
+        inside = (self.x[rows] - center) * factor
+        low, high = inside.min(dim=0).values, inside.max(dim=0).values
+        found = (inside, self.y[rows], (center, factor, low, high))
+
+        return found
+
+    def scaled(self, fold: int, ruler: tuple) -> torch.Tensor:
+        """
+        外した組の特徴を, 残りの件と同じ数でそろえる関数
+
+        Parameters
+        ----------
+        fold: int
+            組の番号
+        ruler: tuple
+            rest の返した, そろえるための数
+
+        Returns
+        ----------
+        part: torch.Tensor
+            組の件の特徴
+        """
+        # 残りの件でほぼ一定の特徴が 1 件だけ大きく外れると, その 1 件で層の数が
+        # 決まってしまう. 残りの件の値の幅の 1 つ分外までに収める
+        center, factor, low, high = ruler
+        part = (self.x[self.folds[fold]] - center) * factor
+        width = high - low
+        part = part.clamp(min=low - width, max=high + width)
+
+        return part
+
+
+def strength_losses(
+    splits: Splits, classes: Optional[int], strengths: Sequence[float]
+) -> np.ndarray:
+    """
+    組ごとに, その組を見ずに, 強さの候補の外れの大きさを求める関数
+
+    2 つの組を外して当てはめ, 片方の組を測るための強さを, もう片方で選ぶ
+
+    Parameters
+    ----------
+    splits: Splits
+        組に分けた件
+    classes: Optional[int]
+        クラスの数 (値なら None)
+    strengths: Sequence[float]
+        強さの候補 (強い順)
+
+    Returns
+    ----------
+    totals: np.ndarray
+        (組の数, 候補の数) の外れの大きさ. 調べなかった候補は無限大
+    """
+    count = len(splits.folds)
+    pairs = [(first, second) for first in range(count)
+             for second in range(first + 1, count)]
+    totals = np.full((count, len(strengths)), np.inf)
+    if classes is None:
+        totals[:] = 0
+        for first, second in pairs:
+            inside, y, ruler = splits.rest({first, second})
+            fitted = fit_values(inside, y, strengths)
+            for fold, other in ((first, second), (second, first)):
+                part = splits.scaled(other, ruler)
+                totals[fold] += [
+                    losses(answers(part, one, None),
+                           splits.y[splits.folds[other]], None)
+                    for one in fitted
+                ]
+        return totals
+
+    # 弱い強さほど時間が掛かるので, 強い順に全ての組で試し, どの組でも前の強さより
+    # 良くならなければ終える
+    before: dict[tuple[int, int], tuple] = {}
+    for place, strength in enumerate(strengths):
+        totals[:, place] = 0
+        for first, second in pairs:
+            inside, y, ruler = splits.rest({first, second})
+            fitted = fit_classes(inside.float(), y, classes, strength,
+                                 before.get((first, second)), ROUGH)
+            before[first, second] = fitted
+            for fold, other in ((first, second), (second, first)):
+                part = splits.scaled(other, ruler).float()
+                totals[fold, place] += losses(
+                    answers(part, fitted, classes),
+                    splits.y[splits.folds[other]], classes
+                )
+        if place and (totals[:, :place + 1].argmin(axis=1) < place).all():
+            break
+
+    return totals
+
+
 def read_out(
     features: np.ndarray, truth: np.ndarray, numbers: np.ndarray,
     classes: Optional[int] = None, strengths: Sequence[float] = STRENGTHS
@@ -340,42 +470,25 @@ def read_out(
     y = torch.from_numpy(np.asarray(
         truth, dtype=np.float64 if classes is None else np.int64
     ))
-    folds = [torch.from_numpy(np.flatnonzero(numbers == fold))
-             for fold in np.unique(numbers)]
-
-    def fit(left_out: set[int], chosen: Sequence[float]) -> tuple:
-        # 外した組の件は, 大きさをそろえる数を決めるときも見ない
-        rows = torch.cat([places for fold, places in enumerate(folds)
-                          if fold not in left_out])
-        center, factor = scaling(x[rows])
-        inside = (x[rows] - center) * factor
-        fitted = fit_values(inside, y[rows], chosen) if classes is None else (
-            fit_classes(inside, y[rows], classes, chosen)
-        )
-        return center, factor, fitted
-
-    # 2 つの組を外して当てはめ, 片方の組を測るための強さを, もう片方で選ぶ
-    count = len(folds)
-    totals = np.zeros((count, len(strengths)))
-    for first in range(count):
-        for second in range(first + 1, count):
-            center, factor, fitted = fit({first, second}, strengths)
-            for fold, other in ((first, second), (second, first)):
-                part = (x[folds[other]] - center) * factor
-                totals[fold] += [
-                    losses(answers(part, one, classes), y[folds[other]],
-                           classes) for one in fitted
-                ]
+    splits = Splits(x, y, numbers)
+    totals = strength_losses(splits, classes, strengths)
 
     # 選んだ強さで, 測る組だけを外して当てはめる
     guesses = torch.zeros((len(x), classes or 1), dtype=x.dtype)
     picked = []
-    for fold in range(count):
+    for fold, places in enumerate(splits.folds):
         best = int(np.argmin(totals[fold]))
-        center, factor, fitted = fit({fold}, strengths[:best + 1])
-        guesses[folds[fold]] = answers(
-            (x[folds[fold]] - center) * factor, fitted[-1], classes
-        )
+        inside, known, ruler = splits.rest({fold})
+        if classes is None:
+            fitted = fit_values(inside, known, strengths[best:best + 1])[0]
+        else:
+            fitted = None
+            for place in range(best + 1):
+                fitted = fit_classes(
+                    inside, known, classes, strengths[place], fitted,
+                    SLOPE if place == best else ROUGH
+                )
+        guesses[places] = answers(splits.scaled(fold, ruler), fitted, classes)
         picked.append(float(strengths[best]))
     found = ReadOut(
         guesses[:, 0].numpy() if classes is None else guesses.numpy(), picked

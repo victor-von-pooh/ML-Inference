@@ -11,15 +11,18 @@ import torch
 from ml_eda import load_data
 from ml_modelcontrol import LayerError, get_unit
 
-from ml_inference import layer_items, measure_layers
-from ml_inference.layers import PublicModel
+from ml_inference import layer_items, layer_measure, layers, measure_layers
+from ml_inference.evaluation import evaluation_rows
+from ml_inference.layers import (
+    NOT_FINITE, PublicModel, public_layers, unread_reason
+)
 
 transformers = pytest.importorskip("transformers")
 
 RATE = 8000
 
 
-def save_sound_model(folder: Path) -> Path:
+def save_sound_model(folder: Path, width: int = 16) -> Path:
     """
     小さな音のモデルを保存する関数
 
@@ -27,6 +30,8 @@ def save_sound_model(folder: Path) -> Path:
     ----------
     folder: Path
         保存先のディレクトリ
+    width: int = 16
+        特徴の数
 
     Returns
     ----------
@@ -35,8 +40,8 @@ def save_sound_model(folder: Path) -> Path:
     """
     torch.manual_seed(0)
     transformers.HubertModel(transformers.HubertConfig(
-        hidden_size=16, num_hidden_layers=2, num_attention_heads=2,
-        intermediate_size=16, conv_dim=(16, 16), conv_stride=(5, 4),
+        hidden_size=width, num_hidden_layers=2, num_attention_heads=2,
+        intermediate_size=16, conv_dim=(16, width), conv_stride=(5, 4),
         conv_kernel=(10, 8), num_feat_extract_layers=2,
         num_conv_pos_embeddings=4, num_conv_pos_embedding_groups=2
     )).save_pretrained(folder)
@@ -139,7 +144,10 @@ def test_sounds_are_measured(tmp_path: Path) -> None:
     assert result["unit"] == "件"
     assert result["left_out"] == {"failed": 0, "unlabeled": 0, "learned": 0}
     assert result["over_limit"] == 0 and result["reasons"] == {}
-    assert told[-1] == (40, 40)
+    assert told[-1] == (80, 80) and (40, 80) in told
+    assert [done for done, _ in told] == sorted(done for done, _ in told)
+    assert result["model"] == {"name": str(model), "revision": "main"}
+    assert result["data_version"] == evaluation_rows(sounds).version
     assert [item["id"] for item in result["items"]] == [
         f"{number:03d}.wav" for number in range(40)
     ]
@@ -167,15 +175,19 @@ def test_sounds_are_measured(tmp_path: Path) -> None:
     assert again == result
 
 
-def test_values_are_measured(tmp_path: Path) -> None:
+def test_values_are_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """
-    数の答えは mae と rmse で測り, 元の単位の誤差を返すことと, 答えの無い件を数え
-    て外すことを確かめる関数
+    数の答えは mae と rmse で測り, 元の単位の誤差を返すこと, 答えの無い件を数えて
+    外すこと, モデルの版と時刻の列を使うことを確かめる関数
 
     Parameters
     ----------
     tmp_path: Path
         pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
 
     Returns
     ----------
@@ -185,9 +197,22 @@ def test_values_are_measured(tmp_path: Path) -> None:
     sounds = write_sounds(tmp_path / "sounds")
     table = pd.read_csv(sounds / "metadata.csv")
     table.loc[[4, 9], "pitch"] = np.nan
+    table["day"] = pd.date_range("2024-01-01", periods=40).astype(str)
     table.to_csv(sounds / "metadata.csv", index=False)
-    result = measure_layers({"name": str(model)}, sounds, "pitch",
-                            ["mae", "rmse"], untrained=False)
+    asked: list = []
+    original = layers.build_model
+
+    def noting(spec: dict, **more: Any) -> Any:
+        asked.append(spec["nodes"]["features"]["params"]["revision"])
+        return original(spec, **more)
+
+    monkeypatch.setattr(layers, "build_model", noting)
+    result = measure_layers(
+        {"name": str(model), "revision": "v2"}, sounds, "pitch",
+        ["mae", "rmse"], untrained=False, time_column="day"
+    )
+    assert set(asked) == {"v2"} and result["model"]["revision"] == "v2"
+    assert "2024-01-03" in str(result["items"][2]["at"])
     assert result["untrained"] is None and result["classes"] is None
     assert result["left_out"]["unlabeled"] == 2
     assert len(result["items"]) == 38
@@ -211,8 +236,6 @@ def test_numbers_match_unit(tmp_path: Path) -> None:
     ----------
     None
     """
-    from ml_inference.layers import public_layers
-
     folder = save_sound_model(tmp_path / "model")
     data = load_data(write_sounds(tmp_path / "sounds", 6, 2 * RATE))
     model = PublicModel(str(folder), "audio")
@@ -258,6 +281,7 @@ def test_broken_items_are_left_out(tmp_path: Path) -> None:
                             id_column="path", untrained=False)
     assert result["left_out"]["failed"] == 2
     assert sum(result["reasons"].values()) == 2
+    assert all(reason.endswith("。") for reason in result["reasons"])
     names = [item["id"] for item in result["items"]]
     assert len(names) == 38 and not {"001.wav", "002.wav"} & set(names)
 
@@ -339,7 +363,8 @@ def test_same_sound_stays_together(tmp_path: Path) -> None:
     ----------
     None
     """
-    model = save_sound_model(tmp_path / "model")
+    # 特徴が多いほど, 中身を覚えて当てやすい
+    model = save_sound_model(tmp_path / "model", 128)
     folder = tmp_path / "noise"
     folder.mkdir()
     rng = np.random.default_rng(0)
@@ -358,7 +383,7 @@ def test_same_sound_stays_together(tmp_path: Path) -> None:
     pd.DataFrame(rows).to_csv(folder / "metadata.csv", index=False)
     result = measure_layers({"name": str(model)}, folder, "side", "accuracy",
                             untrained=False)
-    assert all(mean_score(entry, "accuracy") < 0.75
+    assert all(mean_score(entry, "accuracy") < 0.65
                for entry in result["layers"])
 
 
@@ -396,6 +421,9 @@ def test_limit_does_not_depend_on_order(tmp_path: Path) -> None:
     ({"target": "path"}, "全ての件で違います"),
     ({"group_column": "same"}, "まとまりで数えて 1 個しか無い"),
     ({"model": {}}, "公開のモデルの名前"),
+    ({"limit": 0}, "1 以上"),
+    ({"source": pd.DataFrame({"tone": ["a"]})}, "場所を渡してください"),
+    ({}, "公開のモデル .* を使えません"),
     ({"source": "table.csv"}, "画像、音声、文のデータだけ")
 ])
 def test_wrong_requests_stop(
@@ -425,7 +453,7 @@ def test_wrong_requests_stop(
         "model": {"name": str(tmp_path / "missing")}, "source": sounds,
         "target": "tone", "metrics": "accuracy", **change
     }
-    if given["source"] == "table.csv":
+    if isinstance(given["source"], str):
         given["source"] = tmp_path / "table.csv"
     with pytest.raises(ValueError, match=words):
         measure_layers(**given)
@@ -457,3 +485,383 @@ def test_models_without_layers_stop(
     monkeypatch.setattr("ml_inference.layers.layer_features", refuse)
     with pytest.raises(LayerError, match="途中の層"):
         measure_layers({"name": str(model)}, sounds, "tone", "accuracy")
+
+
+def test_people_stay_together(tmp_path: Path) -> None:
+    """
+    まとまりの列を選ぶと, 人の声の違いから人ごとの答えを当てられないことと, 答え
+    の空の件を, どの種類にも数えずに外すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    model = save_sound_model(tmp_path / "model", 64)
+    folder = tmp_path / "people"
+    folder.mkdir()
+    rng = np.random.default_rng(0)
+    rows = []
+    for person in range(24):
+        voice = rng.normal(size=1600)
+        for number in range(4):
+            name = f"{person:02d}-{number}.wav"
+            sound = voice + rng.normal(size=1600) * 0.05
+            with wave.open(str(folder / name), "wb") as file:
+                file.setnchannels(1)
+                file.setsampwidth(2)
+                file.setframerate(RATE)
+                file.writeframes((sound * 6000).astype("<i2").tobytes())
+            rows.append({"file_name": name, "person": f"p{person}",
+                         "side": ["x", "y"][person % 2]})
+    table = pd.DataFrame(rows)
+    table.loc[[1, 6], "side"] = None
+    table.to_csv(folder / "metadata.csv", index=False)
+    scores = []
+    for group in (None, "person"):
+        result = measure_layers(
+            {"name": str(model)}, folder, "side", "accuracy",
+            group_column=group, untrained=False, id_column="path"
+        )
+        assert result["classes"] == ["x", "y"]
+        assert result["left_out"]["unlabeled"] == 2
+        assert len(result["items"]) == 94
+        scores.append(mean_score(result["layers"][0], "accuracy"))
+    assert scores[0] > 0.9 and scores[1] < 0.75
+
+
+def test_different_lengths_do_not_pile_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    長さが全て違う音でも, 読んだ中身をためずに計算し, 一緒に渡せるときと同じ値に
+    なることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    folder = save_sound_model(tmp_path / "model")
+    sounds = tmp_path / "sounds"
+    sounds.mkdir()
+    rng = np.random.default_rng(0)
+    for number in range(30):
+        with wave.open(str(sounds / f"{number:02d}.wav"), "wb") as file:
+            file.setnchannels(1)
+            file.setsampwidth(2)
+            file.setframerate(RATE)
+            file.writeframes((
+                rng.normal(size=800 + 8 * number) * 6000
+            ).astype("<i2").tobytes())
+    data = load_data(sounds)
+    model = PublicModel(str(folder), "audio")
+    waiting, most = 0, 0
+    prepare = model.prepare
+
+    def counted(item: Any) -> np.ndarray:
+        nonlocal waiting, most
+        waiting += 1
+        most = max(most, waiting)
+        return prepare(item)
+
+    def told(done: int, count: int) -> None:
+        nonlocal waiting
+        waiting = read - done if (read := len(seen)) else 0
+
+    seen: list[int] = []
+    load = type(data).load_item
+    monkeypatch.setattr(type(data), "load_item", lambda self, place: (
+        seen.append(place), load(self, place)
+    )[1])
+    monkeypatch.setattr(model, "prepare", counted)
+    found = public_layers(model, data, list(range(30)), False, batch_size=2,
+                          progress=told)
+    assert most <= 8 and found.reasons == [""] * 30
+    alone = public_layers(model, data, list(range(30)), False, batch_size=1)
+    assert np.allclose(found.trained["2"], alone.trained["2"], atol=1e-5)
+
+    # 件数が少なくても, 1 件が大きければ待たない
+    monkeypatch.setattr("ml_inference.layers.WAITING_VALUES", 1000)
+    waiting, most = 0, 0
+    seen.clear()
+    public_layers(model, data, list(range(30)), False, batch_size=30,
+                  progress=told)
+    assert most <= 2
+
+
+def test_texts_are_cut_to_the_model(tmp_path: Path) -> None:
+    """
+    番号に直す手順に長さの上限が無くても, モデルが 1 度に読める長さで切って測り,
+    長い文だけが外れないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    words = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]", "red", "blue",
+             "one", "two", "six"]
+    (tmp_path / "vocab.txt").write_text("\n".join(words), encoding="utf-8")
+    folder = tmp_path / "words"
+    transformers.BertTokenizer(
+        str(tmp_path / "vocab.txt")
+    ).save_pretrained(folder)
+    transformers.BertModel(transformers.BertConfig(
+        hidden_size=16, num_hidden_layers=1, num_attention_heads=2,
+        intermediate_size=16, vocab_size=len(words),
+        max_position_embeddings=8
+    )).save_pretrained(folder)
+    rng = np.random.default_rng(0)
+    pd.DataFrame({
+        "body": [*(" ".join([words[5 + number % 2],
+                             *rng.choice(words[5:], number)])
+                   for number in range(20)), "  "],
+        "color": [*(words[5 + number % 2] for number in range(20)), "red"]
+    }).to_csv(tmp_path / "texts.csv", index=False)
+    result = measure_layers({"name": str(folder)}, tmp_path / "texts.csv",
+                            "color", "accuracy", {"text_column": "body"},
+                            untrained=False)
+    assert result["left_out"]["failed"] == 1 and len(result["items"]) == 20
+    assert ["空です" in reason for reason in result["reasons"]] == [True]
+
+
+def test_wrong_kinds_are_told(tmp_path: Path) -> None:
+    """
+    データに合わない種類のモデルを, 日本語の理由を添えて断ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    sound = save_sound_model(tmp_path / "sound")
+    text = tmp_path / "text"
+    transformers.BertModel(transformers.BertConfig(
+        hidden_size=16, num_hidden_layers=1, num_attention_heads=2,
+        intermediate_size=16, vocab_size=8, max_position_embeddings=8
+    )).save_pretrained(text)
+    for name, kind in ((text, "audio"), (sound, "text"), (sound, "image"),
+                       (tmp_path / "none", "image")):
+        with pytest.raises(ValueError, match="[ぁ-ん].*。$") as raised:
+            PublicModel(str(name), kind).build()
+        assert "部品を作れません" not in str(raised.value)
+
+
+def test_reasons_are_joined(tmp_path: Path) -> None:
+    """
+    長さだけが違う同じ理由をまとめ, 壊れたファイルの場所を理由に入れず, 読めた件が
+    無ければ全体を断ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    model = save_sound_model(tmp_path / "model")
+    sounds = write_sounds(tmp_path / "sounds")
+    for number in range(6):
+        with wave.open(str(sounds / f"{number:03d}.wav"), "wb") as file:
+            file.setnchannels(1)
+            file.setsampwidth(2)
+            file.setframerate(RATE)
+            file.writeframes(b"\1\0" * (3 + number))
+    for name in ("038.wav", "039.wav"):
+        (sounds / name).write_bytes(b"RIFF....WAVEjunk")
+    told: list = []
+    result = measure_layers(
+        {"name": str(model)}, sounds, "tone", "accuracy", untrained=False,
+        batch_size=1, progress=lambda done, whole: told.append((done, whole))
+    )
+    assert list(result["reasons"].values()) == [6, 2]
+    assert "欄がありません" in list(result["reasons"])[1]
+
+    # 英語の理由は, 日本語に言い直す
+    told_in = unread_reason(ValueError("cannot identify image file"))
+    assert "壊れているか、読めない形式" in told_in and "image" not in told_in
+    assert str(tmp_path / "sounds") not in "".join(result["reasons"])
+    assert (40, 80) in told
+
+    # 読めた件が足りない場合と, 1 つも無い場合
+    for first, words in ((15, "まとまりで数えて 9 個"),
+                         (0, "読めた件が 1 つもありません")):
+        for path in sorted(sounds.glob("*.wav"))[first:]:
+            path.write_bytes(b"RIFF....WAVEjunk")
+        with pytest.raises(ValueError, match=words):
+            measure_layers({"name": str(model)}, sounds, "tone", "accuracy")
+
+
+def test_rare_answers_are_in_every_fold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    少ない答えの件も, 測るときの全ての組に分かれることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    model = save_sound_model(tmp_path / "model")
+    sounds = write_sounds(tmp_path / "sounds")
+    table = pd.read_csv(sounds / "metadata.csv")
+    table["tone"] = ["rare" if number < 5 else "usual"
+                     for number in range(40)]
+    table.to_csv(sounds / "metadata.csv", index=False)
+    made: list = []
+    original = layer_measure.fold_numbers
+
+    def noting(*args: Any) -> np.ndarray:
+        made.append(original(*args))
+        return made[-1]
+
+    monkeypatch.setattr(layer_measure, "fold_numbers", noting)
+    measure_layers({"name": str(model)}, sounds, "tone", "accuracy",
+                   untrained=False)
+    assert sorted(made[-1][:5]) == [0, 1, 2, 3, 4]
+
+
+def test_untrained_model_is_random(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    比べるための乱数の重みが, 配布の重みと違い, 種だけで決まることと, 数でない値
+    の出た件を外すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    model = PublicModel(str(save_sound_model(tmp_path / "model")), "audio")
+    before = torch.get_rng_state()
+    trained, first, again, other = (
+        torch.cat([value.flatten() for value in
+                   model.build(pretrained, seed).parameters()])
+        for pretrained, seed in ((True, 0), (False, 1), (False, 1), (False, 2))
+    )
+    assert torch.equal(first, again) and torch.equal(
+        before, torch.get_rng_state()
+    )
+    assert not torch.allclose(first, other)
+    assert not torch.allclose(first, trained)
+
+    # 比べる側の特徴は, 乱数の重みで計算したもの
+    data = load_data(write_sounds(tmp_path / "sounds", 4))
+    found = public_layers(model, data, [0, 3], True, seed=1)
+    assert list(found.untrained) == list(found.trained)
+    assert not np.allclose(found.untrained["2"], found.trained["2"])
+
+    # 1 件だけ, 途中の値が数でない
+    compute = layers.layer_features
+
+    def broken(module: Any, batch: torch.Tensor) -> dict:
+        found = compute(module, batch)
+        found[1][0, 0] = torch.inf
+        return found
+
+    monkeypatch.setattr(layers, "layer_features", broken)
+    found = public_layers(model, data, [0, 3], False, batch_size=2)
+    assert sorted(found.reasons) == ["", NOT_FINITE]
+
+
+def test_failed_batch_is_split(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    一緒に計算した件のうち 1 件だけが計算できないとき, ほかの件は測ることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    model = PublicModel(str(save_sound_model(tmp_path / "model")), "audio")
+    data = load_data(write_sounds(tmp_path / "sounds", 6))
+    bad = torch.from_numpy(model.prepare(data.load_item(4)))
+    compute = layers.layer_features
+
+    def picky(module: Any, batch: torch.Tensor) -> dict:
+        if any(torch.equal(row, bad) for row in batch):
+            raise RuntimeError("この音は計算できません。")
+        return compute(module, batch)
+
+    monkeypatch.setattr(layers, "layer_features", picky)
+    found = public_layers(model, data, list(range(6)), False, batch_size=6)
+    assert [bool(reason) for reason in found.reasons] == [
+        False, False, False, False, True, False
+    ]
+
+
+def test_sound_and_image_are_read_whole(tmp_path: Path) -> None:
+    """
+    2 チャンネルの音は平均し, 画像は 0 から 1 の (色, 高さ, 幅) にして渡すことを確
+    かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    image = pytest.importorskip("PIL.Image")
+    model = PublicModel(str(save_sound_model(tmp_path / "model")), "audio")
+    both = np.stack([np.linspace(-0.5, 0.5, 800), np.zeros(800)], axis=1)
+    sound = model.prepare({
+        "samples": both.astype(np.float32), "sample_rate": RATE
+    })
+    assert np.allclose(sound, both[:, 0] / 2, atol=1e-6)
+
+    picture = np.zeros((4, 6, 3), dtype=np.uint8)
+    picture[1, 2] = (255, 51, 0)
+    (tmp_path / "photos").mkdir()
+    image.fromarray(picture).save(tmp_path / "photos" / "a.png")
+    array = PublicModel("unused", "image").prepare(
+        load_data(tmp_path / "photos").load_item(0)
+    )
+    assert array.shape == (3, 4, 6)
+    assert np.allclose(array[:, 1, 2], [1, 0.2, 0]) and array.sum() < 1.3
