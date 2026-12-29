@@ -24,6 +24,7 @@ from ml_inference.conclude import check_rules, plain
 from ml_inference.formula_columns import column_values, is_columns
 from ml_inference.formula_draws import is_draws
 from ml_inference.formula_files import taken_files
+from ml_inference.formula_numbers import number_checks
 from ml_inference.formula_points import COLUMN, is_points, sample_points
 from ml_inference.formula_sounds import add_sounds, kept_sound
 from ml_inference.formula_takes import (
@@ -3490,6 +3491,12 @@ def make_bundle(
                 mixes_items(bundle, samples)
             )
             info["model"]["whole"] = whole
+            if bundle.from_columns and not whole:
+                # 番号が選べる範囲に無い行は, 計算する前に外す
+                numbers = number_checks(
+                    bundle, sample_tensors(bundle, full, None)
+                )
+                info["model"].update({"numbers": numbers} if numbers else {})
             info["notes"] += [whole_note(spec_dict)] if whole else []
         (writing / "inference.yaml").write_text(
             yaml.safe_dump(info, allow_unicode=True, sort_keys=False),
@@ -4524,7 +4531,8 @@ def output_fields(
 
 
 def split_sources(
-    bundle: Bundle, dataset: Dataset, split: str, start: int, stop: int
+    bundle: Bundle, dataset: Dataset, split: str, start: int,
+    stop: Optional[int]
 ) -> dict:
     """
     前処理を済ませた分割の一部を, 中身の出どころごとの配列にする関数
@@ -4539,8 +4547,8 @@ def split_sources(
         分割の名前
     start: int
         最初の行
-    stop: int
-        最後の行の次
+    stop: Optional[int]
+        最後の行の次 (None なら終わりの行まで)
 
     Returns
     ----------
@@ -4661,7 +4669,9 @@ def check_sample(bundle: Bundle, dataset: Dataset) -> None:
     sample_inference(bundle, sample_tensors(bundle, dataset))
 
 
-def sample_tensors(bundle: Bundle, dataset: Dataset) -> list:
+def sample_tensors(
+    bundle: Bundle, dataset: Dataset, rows: Optional[int] = SAMPLE_ROWS
+) -> list:
     """
     データセットの学習用の見本を, モデルの入力の順のテンソルにする関数
 
@@ -4671,11 +4681,13 @@ def sample_tensors(bundle: Bundle, dataset: Dataset) -> list:
         作っている推論パッケージ
     dataset: Dataset
         分割の表を持つデータセット
+    rows: Optional[int] = SAMPLE_ROWS
+        始めから何件を使うか (None なら学習用の全ての件)
 
     Returns
     ----------
     tensors: list
-        最初の数件の入力
+        入力
     """
     # 予測の関数はこのモジュールを読むので, 使うときに読み込む
     from ml_inference.predict import shape_inputs
@@ -4684,7 +4696,7 @@ def sample_tensors(bundle: Bundle, dataset: Dataset) -> list:
     split = "train" if "train" in dataset.frames else next(
         iter(dataset.frames)
     )
-    sources = split_sources(bundle, dataset, split, 0, SAMPLE_ROWS)
+    sources = split_sources(bundle, dataset, split, 0, rows)
     tensors = shape_inputs(bundle, sources)
 
     return tensors

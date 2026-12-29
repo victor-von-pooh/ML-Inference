@@ -30,6 +30,7 @@ from ml_inference.formula_columns import (
 from ml_inference.formula_files import (
     MIXED_NOTES, TakenFile, taken_files
 )
+from ml_inference.formula_numbers import number_reasons
 from ml_inference.formula_points import COLUMN, read_points, with_outside
 from ml_inference.formula_sounds import (
     heard_rate, kept_sound, rate_gap, sound_columns
@@ -1186,7 +1187,7 @@ def formula_values(
     if data.source.get(PREPROCESSED) is True:
         check_preprocessed(bundle, data)
         values, reasons = column_values(bundle, data.frame)
-        return values, reasons
+        return values, number_reasons(bundle, values, reasons)
     part, _ = used_only(bundle, data.frame)
     frame, failed = transformed(part, data)
     values, reasons = column_values(part, frame)
@@ -1197,7 +1198,7 @@ def formula_values(
     reasons = neighbor_reasons(part.dataset, data.frame,
                                bool(data.source.get(SHAPED)), reasons)
 
-    return values, reasons
+    return values, number_reasons(bundle, values, reasons)
 
 
 def transformed(
