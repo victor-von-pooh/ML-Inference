@@ -12,6 +12,8 @@ import pandas as pd
 import pytest
 import torch
 import yaml
+from conftest import linear_spec, save_weights
+from ml_eda import load_dataset
 from ml_modelcontrol import build_model
 from torch import nn
 
@@ -20,6 +22,7 @@ from ml_inference import (
     make_language_bundle, measure_bundle, predict, read_formula_bundles,
     read_result, write_result
 )
+from ml_inference.bundle import make_bundle
 from ml_inference.language import (
     CUT, LoraLayer, check_notes, compared_texts, number_text
 )
@@ -500,6 +503,84 @@ def test_reply_cut(tmp_path: Path, words: dict) -> None:
     assert list(result["frame"][CUT]) == [True, True]
     assert any("2 件の文は、長さの上限の 1 トークン" in line
                for line in result["sentences"])
+
+
+@pytest.mark.parametrize("last", [0, 1, 3])
+def test_stopped_writing(last: int, tmp_path: Path, words: dict) -> None:
+    """
+    1 件を書くたびに件数を知らせ, 止めると, 残りの行を飛ばして書けた分を返すこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    last: int
+        この件数を書いたら止める
+    tmp_path: Path
+        一時ディレクトリ
+    words: dict
+        モデルの定義
+
+    Returns
+    ----------
+    None
+    """
+    bundled(tmp_path / "bundle", words, learned(words))
+    asks = pd.DataFrame({COLUMN: [TEXTS[0], "", TEXTS[1], "good lamp"]})
+    whole = infer(tmp_path / "bundle", asks)
+    calls: list[tuple[int, int]] = []
+
+    def note(count: int, total: int) -> bool:
+        calls.append((count, total))
+        return count < last
+
+    result = infer(tmp_path / "bundle", asks, progress=note)
+
+    # 空の行は, 書く件数に入れない
+    assert calls == [(count, 3) for count in range(last + 1)]
+    frame, rows = result["frame"], [0, 2, 3]
+    assert frame["reason"][1] == whole["frame"]["reason"][1]
+    for row in rows[:last]:
+        assert frame["prediction"][row] == whole["frame"]["prediction"][row]
+    for row in rows[last:]:
+        assert frame["status"][row] == "skipped"
+        assert frame["reason"][row] == "途中で止めたので、書いていません。"
+        assert frame["prediction"][row] is None
+
+    # 渡した件数と, 書けた件数の両方が残る
+    assert result["summary"] == {
+        "rows": 4, "predicted": last, "skipped": 4 - last
+    }
+    assert result["sentences"][0].startswith(f"4 件のうち {last} 件を推論")
+    told = [line for line in result["sentences"] if "途中で止めた" in line]
+    assert told == ([] if last == 3 else [
+        f"途中で止めたので、残りの {3 - last} 件は書いていません。"
+    ])
+    assert "途中で止めた" not in "".join(whole["sentences"])
+
+
+def test_progress_refused(tmp_path: Path, regression_dataset: Path) -> None:
+    """
+    言語モデルでない推論パッケージには, 進みを受け取る関数を渡せないことを確かめ
+    る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    regression_dataset: Path
+        表のデータセット
+
+    Returns
+    ----------
+    None
+    """
+    width = load_dataset(regression_dataset).tensors("train")[0].shape[1]
+    spec = linear_spec(width, 1)
+    make_bundle(tmp_path / "bundle", spec, regression_dataset,
+                save_weights(spec, tmp_path / "w.pt"))
+    for run in (infer, predict):
+        with pytest.raises(ValueError, match="言語モデルの推論パッケージだけ"):
+            run(tmp_path / "bundle", pd.DataFrame(), progress=print)
 
 
 @pytest.mark.parametrize("value, reason", [

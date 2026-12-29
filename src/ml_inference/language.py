@@ -11,7 +11,9 @@ import json
 import shutil
 from itertools import islice
 from pathlib import Path
-from typing import Any, Iterable, Mapping, NamedTuple, Optional, Union
+from typing import (
+    Any, Callable, Iterable, Mapping, NamedTuple, Optional, Union
+)
 
 import numpy as np
 import pandas as pd
@@ -71,6 +73,12 @@ NO_TALKS = (
 )
 NO_ROOM = (
     "文が長すぎます。モデルが受け取れる長さに届いているので、続きを書けません。"
+)
+STOPPED = "途中で止めたので、書いていません。"
+
+# 進みを受け取れない推論パッケージに, 進みを受け取る関数を渡したときの文
+NOT_COUNTED = (
+    "進みを受け取る関数 (progress) は、言語モデルの推論パッケージだけに渡せます。"
 )
 
 
@@ -925,7 +933,8 @@ def check_notes(check: Optional[Mapping[str, Any]]) -> list[str]:
 
 
 def write_rows(
-    bundle: Bundle, values: pd.Series, device: str
+    bundle: Bundle, values: pd.Series, device: str,
+    progress: Optional[Callable[[int, int], Any]] = None
 ) -> tuple[dict, np.ndarray, list[str]]:
     """
     行ごとに, 続きの文を書かせる関数
@@ -938,6 +947,9 @@ def write_rows(
         文か発言の並びの列
     device: str
         使うデバイス
+    progress: Optional[Callable[[int, int], Any]] = None
+        書き始める前と 1 件を書き終えるたびに, 書き終えた件数と, 書く行の件数
+        を渡して呼ぶ関数. False を返すと, 残りの行を飛ばす
 
     Returns
     ----------
@@ -954,8 +966,17 @@ def write_rows(
     found = [number_text(tokenizer, language, value) for value in values]
     reasons = [reason or (NO_ROOM if room(model, ids) < 1 else "")
                for ids, reason in found]
-    written = [write_text(bundle, model, ids)
-               for (ids, _), reason in zip(found, reasons) if not reason]
+    rows = [row for row, reason in enumerate(reasons) if not reason]
+    written: list[WrittenText] = []
+    for count, row in enumerate(rows):
+        if progress is not None and progress(count, len(rows)) is False:
+            for left in rows[count:]:
+                reasons[left] = STOPPED
+            break
+        written.append(write_text(bundle, model, found[row][0]))
+    else:
+        if progress is not None:
+            progress(len(rows), len(rows))
     network.to("cpu")
     columns = {"prediction": [item.text for item in written],
                CUT: [item.cut for item in written]}
@@ -1002,7 +1023,7 @@ def language_of_bundle(bundle: Bundle) -> dict:
 
 def language_sentences(bundle: Bundle, prediction: pd.DataFrame) -> list[str]:
     """
-    結果に添える, 途中で切れた文があるかの文を返す関数
+    結果に添える, 途中で止めたかと, 途中で切れた文があるかの文を返す関数
 
     Parameters
     ----------
@@ -1014,11 +1035,15 @@ def language_sentences(bundle: Bundle, prediction: pd.DataFrame) -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        画面の文 (切れた文が無ければ空)
+        画面の文 (止めておらず, 切れた文も無ければ空)
     """
+    left = int((prediction["reason"] == STOPPED).sum())
+    sentences = [
+        f"途中で止めたので、残りの {left:,} 件は書いていません。"
+    ] if left else []
     count = sum(value is True for value in prediction[CUT])
     limit = bundle.info["language"]["new_tokens"]
-    sentences = [
+    sentences += [
         f"{count:,} 件の文は、長さの上限の {limit:,} トークンに届いたので、途中"
         f"で切れています。その行は、表の {CUT} の列が True です。"
     ] if count else []
