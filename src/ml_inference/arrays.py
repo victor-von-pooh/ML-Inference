@@ -119,6 +119,58 @@ def taken_shape(side: dict) -> tuple:
     return shape
 
 
+def raw_shape(side: dict) -> tuple:
+    """
+    配列の説明から, 1 件を元のファイルから受け取る形を返す関数
+
+    Parameters
+    ----------
+    side: dict
+        dataset.yaml の arrays の input か target (shape は (チャンネル,
+        空間...), channel_axis は元の並びでのチャンネルの軸)
+
+    Returns
+    ----------
+    shape: tuple
+        元の軸の並びの形 (前処理で格子を粗くした配列では, 粗くする前の形)
+    """
+    # チャンネルの長さを元の位置に
+    channels, *space = taken_shape(side)
+    axis = side["channel_axis"]
+    shape = tuple(space) if axis is None else (
+        (channels, *space) if axis == 0 else (*space, channels)
+    )
+
+    return shape
+
+
+def matching_side(info: dict, output: dict) -> dict:
+    """
+    答えと同じ形の, 学習の正解か入力の配列の説明を返す関数
+
+    Parameters
+    ----------
+    info: dict
+        dataset.yaml の中身
+    output: dict
+        数値の配列の出力の欄 (target_shape)
+
+    Returns
+    ----------
+    side: dict
+        dataset.yaml の arrays の target か input (どちらとも形が違えば空)
+    """
+    # 式の答えは, 正解でなく入力と同じ形のこともある
+    arrays = info.get("arrays")
+    arrays = arrays if isinstance(arrays, dict) else {}
+    side = next((
+        side for side in (arrays.get("target"), arrays.get("input"))
+        if side and tuple(side["shape"]) == tuple(output["target_shape"])
+    ), {})
+
+    return side
+
+
 def coarse_sentence(info: dict, output: dict) -> Optional[str]:
     """
     学習で格子を粗くしたので, 答えも粗い格子で出ることを述べる文を返す関数
@@ -135,13 +187,7 @@ def coarse_sentence(info: dict, output: dict) -> Optional[str]:
     sentence: Optional[str]
         文 (答えと同じ形の配列が, 粗くしたものでなければ None)
     """
-    # 式の答えは, 正解でなく入力と同じ形のこともある
-    arrays = info.get("arrays")
-    arrays = arrays if isinstance(arrays, dict) else {}
-    side = next((
-        side for side in (arrays.get("target"), arrays.get("input"))
-        if side and tuple(side["shape"]) == tuple(output["target_shape"])
-    ), {})
+    side = matching_side(info, output)
     coarsened = side.get("coarsened")
     if coarsened is None:
         return None

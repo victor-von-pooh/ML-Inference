@@ -259,7 +259,8 @@ def infer(
         copied_rows (自分の値が残した行と違う行の数) も. 音声の推論パッケージでは, output_rate (出力の音声の
         サンプリング周波数) も. 式で求めた音のうち, 1 件のファイルに別々の
         音が入るものは, output_tracks (音の数) も. 数値の配列の推論パッケージで
-        は, output_array (書き出す配列の channel_axis, channels, target_shape.
+        は, output_array (書き出す配列の channel_axis, channels, target_shape. 長さ
+        の違う件をそろえて学習したときの target_shape は, そろえた長さ.
         複素数の配列なら dtype も) も. 1 つの .npy に並べた時刻ごとに分けて読ん
         だデータでは, output_runs (計算ごとの name, steps (時刻の数), empty (答
         えの無い時刻の数)) も. 録音を区間に分けて求めた音では, output_runs は録音ごと

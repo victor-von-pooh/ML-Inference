@@ -32,6 +32,7 @@ from ml_inference.scores import text_errors
 from ml_inference.segments import segment_error
 from ml_inference.sentences import inner
 from ml_inference.texts import target_tokenizer_step, truth_texts
+from ml_inference.uneven import same_part
 from ml_inference.value_truth import (
     VALUE_FORMS, absent_value, value_errors
 )
@@ -686,8 +687,8 @@ def array_scores(
                     "ください。"
                 )
                 return found
-            target = on_learned_grid(bundle, target)
             estimate = output_first(array, output)
+            target = same_part(on_learned_grid(bundle, target), estimate)
             for by_channel, part in zip(kinds, parts):
                 part.append(array_errors(estimate[None], target[None],
                                          by_channel))
