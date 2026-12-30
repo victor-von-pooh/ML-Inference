@@ -429,6 +429,37 @@ def repeated_codes(
     return codes
 
 
+def item_codes(bundle: Bundle, table: ReadTable) -> list[np.ndarray]:
+    """
+    番号などが違っても, 文か, モデルに渡す 1 件の中身が同じ行に, 同じ番号を付け
+    る関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    table: ReadTable
+        読んだ表
+
+    Returns
+    ----------
+    codes: list[np.ndarray]
+        決まりごとの, 行の番号 (数の列だけの表なら空)
+    """
+    # 文は, 書き方の違いと, 前処理をかけると同じになる文も同じとみなす
+    codes = []
+    if table.data.kind == "text":
+        words = table.rows.words(table.data.roles["text"])
+        codes.append(key_codes([loose_key(value) for value in words]))
+    if "items" in table.inputs:
+        codes.append(key_codes([
+            item_digest(item)
+            for item in material_rows(bundle.dataset.info, table.inputs)
+        ]))
+
+    return codes
+
+
 def same_rows(
     bundle: Bundle, table: ReadTable, options: dict
 ) -> list[np.ndarray]:
@@ -452,17 +483,8 @@ def same_rows(
     # 日付, 数, 文字の書き方をそろえると同じ行
     rows = table.rows
     names = content_columns(bundle, rows, options)
-    codes = [loose_codes(exact_rows(rows, names), names)]
-
-    # 文は, 書き方の違いと, 前処理をかけると同じになる文も同じとみなす
-    if table.data.kind == "text":
-        words = rows.words(table.data.roles["text"])
-        codes.append(key_codes([loose_key(value) for value in words]))
-    if "items" in table.inputs:
-        codes.append(key_codes([
-            item_digest(item)
-            for item in material_rows(bundle.dataset.info, table.inputs)
-        ]))
+    codes = [loose_codes(exact_rows(rows, names), names),
+             *item_codes(bundle, table)]
 
     # 同じ人や同じ店. 前処理で表記をそろえてから分けた場合があるので, 書き方
     # の違いは同じまとまりとみなす. 空の値は 1 つのまとまり
@@ -542,6 +564,30 @@ def side_places(
     return places
 
 
+def csv_options(options: dict) -> dict:
+    """
+    CSV に書き直した表を読む設定を返す関数
+
+    Parameters
+    ----------
+    options: dict
+        元の表の読み込みの設定
+
+    Returns
+    ----------
+    changed: dict
+        列の役割と作り方だけを残し, 元の形式だけの設定 (シートなど) を
+        打ち消した設定
+    """
+    changed = {
+        **{key: None for key in options}, "header": "infer",
+        **{key: options[key] for key in KEPT_OPTIONS if key in options},
+        "encoding": "utf-8", "sep": ","
+    }
+
+    return changed
+
+
 def as_csv(
     table: ReadTable, options: dict, path: Path
 ) -> tuple[ReadTable, dict]:
@@ -568,15 +614,10 @@ def as_csv(
     NotSetAside
         CSV に書くと値が変わる列がある場合
     """
-    # 元の形式だけの設定 (シートなど) は外す
     names = [name for name in table.rows.frame.columns
              if name not in derived_names(options)]
     table.rows.frame[names].to_csv(path, index=False, encoding="utf-8")
-    changed = {
-        **{key: None for key in options}, "header": "infer",
-        **{key: options[key] for key in KEPT_OPTIONS if key in options},
-        "encoding": "utf-8", "sep": ","
-    }
+    changed = csv_options(options)
     rows = table_rows(path, changed)
 
     # 「NA」のような文字は空の値として読まれる. 001 のような文字は, 書いて

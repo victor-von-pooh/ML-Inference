@@ -15,7 +15,7 @@ from typing import Any, Optional, Sequence, Union
 
 import numpy as np
 import pandas as pd
-from ml_eda import row_digests
+from ml_eda import Data, row_digests
 
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.class_labels import (
@@ -188,6 +188,29 @@ def read_new(
     return table, merged
 
 
+def unmarked_table(rows: EvaluationRows, data: Data) -> ReadTable:
+    """
+    推論パッケージに依らずに読んだ表を, 学習に使った行の無い表として返す関数
+
+    Parameters
+    ----------
+    rows: EvaluationRows
+        ファイルに書かれた順の表
+    data: Data
+        同じ表を読んだデータ
+
+    Returns
+    ----------
+    table: ReadTable
+        表 (モデルに渡す値は無い)
+    """
+    none = np.zeros(len(rows.frame), dtype=bool)
+    table = ReadTable(rows, data, rows.frame, {}, np.arange(len(none)), ~none,
+                      none, True, 0)
+
+    return table
+
+
 def read_evaluation(path: Path, options: dict) -> ReadTable:
     """
     評価の CSV を, 推論パッケージに依らずに読む関数
@@ -214,10 +237,7 @@ def read_evaluation(path: Path, options: dict) -> ReadTable:
     data = table_data(path, options)
     if data.source.get("loader") != "csv":
         raise NotSetAside(NOT_PLAIN)
-    rows = table_rows(path, options, data)
-    none = np.zeros(len(rows.frame), dtype=bool)
-    table = ReadTable(rows, data, rows.frame, {}, np.arange(len(none)), ~none,
-                      none, True, 0)
+    table = unmarked_table(table_rows(path, options, data), data)
 
     return table
 
