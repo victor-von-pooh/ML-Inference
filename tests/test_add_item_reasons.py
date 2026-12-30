@@ -9,8 +9,8 @@ import pytest
 
 from ml_inference.add_item_reasons import (
     BIASED, CAUSES, KEPT_NOTES, NOTHING, REMAINDERS, UNUSABLE, ItemFindings,
-    cause_notes, counted_causes, first_twins, kept_notes, key_example,
-    refused_items, value_text
+    cause_notes, column_counts, counted_causes, first_twins, kept_notes,
+    key_example, refused_items, value_text
 )
 from ml_inference.add_rules import LEFT_OUT
 
@@ -239,3 +239,44 @@ def test_every_reason_has_its_sentences() -> None:
         assert cause.kind in LEFT_OUT and "。" not in cause.label
         assert cause.advice.endswith("。")
         assert not cause.note or cause.note.endswith("。")
+
+
+def test_columns_are_counted_one_by_one() -> None:
+    """
+    列の値のために外した件を, どちらのモデルの分も列ごとに数え, ほかの理由で外した
+    件は数えず, 列が多ければ初めの 5 つだけを書くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    found = [findings("1 つ目", causes={"columns": marked(0, 1, 5)}),
+             findings("2 つ目", causes={"columns": marked(1, 2)})]
+    found[0].columns = {("高さ", "空の"): marked(0, 1, 5),
+                        ("高さ", "数でない"): marked(5)}
+    found[1].columns = {("高さ", "空の"): marked(1, 2),
+                        ("説明", "空の"): marked(1)}
+    left_out = left(failed=marked(0, 1, 2, 3), learned=marked(5))
+    counted = counted_causes(found, left_out)
+    told = ("列ごとの数は、「高さ」が空の件が 3 件、「説明」が空の件が 1 件"
+            "です。")
+    assert column_counts(found, counted) == told
+    columns, unread = CAUSES["columns"], CAUSES["unread"]
+    assert cause_notes(found, counted) == [
+        columns.note.format(3, "1 つ目の columns 0") + told + columns.advice,
+        unread.note.format(1, "d") + unread.advice
+    ]
+    assert refused_items(marked(), left_out, counted, found) == (
+        f"{UNUSABLE.format(4)}外すのは、多い順に、{columns.label}件が 3 件、"
+        f"{unread.label}件が 1 件です。{told}{columns.advice}"
+    )
+    assert column_counts(found, {"unread": marked(3)}) == ""
+
+    found[1].columns = {(f"列{number}", "空の"): marked(1)
+                        for number in range(6)}
+    text = column_counts(found[1:], counted)
+    assert "「列4」が空の件が 1 件などです。" in text and "列5" not in text
