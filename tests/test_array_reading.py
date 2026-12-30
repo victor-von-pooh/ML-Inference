@@ -337,12 +337,13 @@ def test_input_left_by_target(tmp_path: Path) -> None:
         for first, other in zip(known, result["frame"]["output"]):
             assert other == pytest.approx(first, rel=1e-4, abs=1e-4)
 
-    # 正解の名前が分からないものと, 件数の違う格子を添えたもの
+    # 正解の名前が分からないものと, 件数の違う配列を添えたもの. 1 件の形と同じ
+    # 形の配列は ML-EDA が座標とみなして入力の候補から外すので, 違う形にする
+    other = make_items(SHAPE[0] + 1, 4, SHAPE[1:])
     for arrays, names in (
         ({"temp": inputs, "truth": targets}, "temp、truth"),
-        ({"temp": inputs, "grid": make_items(6, 4, (5,))}, "temp、grid"),
-        ({"temp": inputs, "y": targets, "grid": make_items(6, 4, (5,))},
-         "temp、grid"),
+        ({"temp": inputs, "other": other}, "temp、other"),
+        ({"temp": inputs, "y": targets, "other": other}, "temp、other"),
     ):
         fresh = save_npz(tmp_path / "new.npz", **arrays)
         with pytest.raises(ValueError, match=(
