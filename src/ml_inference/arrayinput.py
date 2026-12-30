@@ -21,8 +21,11 @@ from ml_inference.array_sets import (
     learned_names, main_name, name_parts, needed_names, placed_options,
     set_names, set_options
 )
-from ml_inference.arrays import channel_first, raw_axes, taken_shape
+from ml_inference.arrays import (
+    channel_first, raw_axes, raw_shape, taken_shape
+)
 from ml_inference.sentences import inner
+from ml_inference.uneven import LENGTH_OPTIONS, fitted_side, same_lengths
 
 # ML-EDA の読み込みの名前 (1 つのファイルに全ての件, 1 件 1 ファイル)
 FILE_LOADER, FOLDER_LOADER = "array_file", "array_folder"
@@ -45,29 +48,37 @@ USUAL_NAMES = {"input": "x", "target": "y"}
 CHOOSE_INPUT = "「入力の配列」で、ある配列 ("
 
 
-def raw_shape(side: dict) -> tuple:
+def evened(shape: tuple, side: dict) -> tuple:
     """
-    配列の説明から, 1 件を元のファイルから受け取る形を返す関数
+    長さをそろえて学習した軸の長さを, 学習の長さに替えた形を返す関数
+
+    学習と長さの違う件を並べたファイルでも, 件の軸を見分けられるようにするため
 
     Parameters
     ----------
+    shape: tuple
+        ファイルの配列の形
     side: dict
-        dataset.yaml の arrays の input か target (shape は (チャンネル,
-        空間...), channel_axis は元の並びでのチャンネルの軸)
+        学習の配列の説明 (arrays の input)
 
     Returns
     ----------
-    shape: tuple
-        元の軸の並びの形 (前処理で格子を粗くした配列では, 粗くする前の形)
+    even: tuple
+        替えた形 (長さをそろえていない学習では, 渡した形)
     """
-    # チャンネルの長さを元の位置に
-    channels, *space = taken_shape(side)
-    axis = side["channel_axis"]
-    shape = tuple(space) if axis is None else (
-        (channels, *space) if axis == 0 else (*space, channels)
-    )
+    fitted = fitted_side(side)
+    if not fitted:
+        return shape
 
-    return shape
+    # 足りない軸や多い軸は, 先頭の軸とみなす. 長さ 1 の軸は 1 件に足した軸のこと
+    # もあるので, 替えない
+    raw, axis = raw_shape(side), fitted["axis"]
+    place = axis + len(shape) - len(raw)
+    if place < 0 or shape[place] == 1:
+        return shape
+    even = (*shape[:place], raw[axis], *shape[place + 1:])
+
+    return even
 
 
 def is_single(shape: tuple, side: dict) -> bool:
@@ -90,7 +101,7 @@ def is_single(shape: tuple, side: dict) -> bool:
     # 1 チャンネルの件は, 長さ 1 の軸を足しても省いても同じ 1 件. 値が
     # 1 つの件は, 軸の無い 1 つの数にもなる
     space = raw_shape({**side, "channel_axis": None})
-    raw = raw_shape(side)
+    raw, shape = raw_shape(side), evened(shape, side)
     items = {raw}
     if side["shape"][0] == 1:
         items |= {space, (1, *space), (*space, 1)}
@@ -143,7 +154,7 @@ def holds_frames(
     # 長さ 1 の軸は, 1 件に足した軸のこともあるので, 時刻とはみなさない
     raw = raw_shape(side)
     framed = None
-    if shape[1:] == raw and shape[0] > 1:
+    if evened(shape, side)[1:] == raw and shape[0] > 1:
         framed = True
     elif len(shape) <= len(raw):
         framed = False
@@ -479,6 +490,11 @@ def read_arrays(
     given |= sets | placed_options(path, info, options, framed)
     if given.get("folders") == STACKED_SETS["folders"]:
         given.pop(FRAMES_OPTION, None)
+        framed = True
+    if framed or loader == FILE_LOADER:
+        # 並べたファイルの件はどれも同じ長さなので, 読んだ後でそろえる
+        for name in LENGTH_OPTIONS:
+            given.pop(name, None)
     switched = switched and not sets
     needed = needed_names(info, columns, options)
     try:
@@ -507,7 +523,7 @@ def read_arrays(
     lacking = absent_names(data.source, needed)
     if lacking:
         raise ValueError(lacking_advice(path, info, needed, lacking))
-    data = same_axes(data, side)
+    data = same_axes(same_lengths(data, info), side)
 
     return data
 
@@ -529,15 +545,20 @@ def shape_advice(data: Data, side: dict) -> str:
         元の軸の並びの形で書いた直し方
     """
     # 1 件 1 ファイルなら, 件の軸は無い
-    raw = raw_shape(side)
-    if data.source.get("loader") == FOLDER_LOADER:
+    raw, fitted = raw_shape(side), fitted_side(side)
+    single = data.source.get("loader") == FOLDER_LOADER
+    free = "" if not fitted else (
+        f"{fitted['axis'] + (1 if single else 2)} 番目の軸の長さは、学習と違ってい"
+        "てもかまいません。"
+    )
+    if single:
         advice = (f"1 件の .npy を、学習と同じ {raw} の形で保存し直してくださ"
                   "い。1 回の計算の時刻をまとめて渡すなら、時刻を先頭の軸に並べ"
-                  f"た (時刻の数, {', '.join(map(str, raw))}) の形です。")
+                  f"た (時刻の数, {', '.join(map(str, raw))}) の形です。{free}")
         return advice
     sizes = ", ".join(map(str, raw))
     advice = (f"学習と同じ形の件を先頭の軸に並べた (件数, {sizes}) の配列で"
-              f"保存し直してください。1 件だけなら (1, {sizes}) です。")
+              f"保存し直してください。1 件だけなら (1, {sizes}) です。{free}")
 
     return advice
 

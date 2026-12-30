@@ -101,6 +101,7 @@ from ml_inference.texts import (
     ctc_collapse, ids_to_text, target_texts, target_tokenizer_step,
     text_vocabulary
 )
+from ml_inference.uneven import same_lengths, tell_cut, trim_answers
 from ml_inference.uplift import predict_uplift, uplift_of_bundle
 from ml_inference.weights import weight_licenses
 from ml_inference.written import (
@@ -445,8 +446,9 @@ def load_source(
     # 読んだデータと表はそのまま (文は文の列を持つ表)
     kind = bundle.kind
     if isinstance(source, Data) and source.kind == kind == "array":
-        # 画面で読んだデータも, チャンネルの軸は学習のときにそろえる
-        data = same_axes(source, bundle.dataset.info["arrays"]["input"])
+        # 画面で読んだデータも, 件の長さとチャンネルの軸は学習のときにそろえる
+        info = bundle.dataset.info
+        data = same_axes(same_lengths(source, info), info["arrays"]["input"])
         return data
     if isinstance(source, Data):
         data = partner_data(bundle, source)
@@ -3239,7 +3241,8 @@ def predict(
         label, score (区間の無い件と予測しなかった件も, 区間の列が空の
         1 行で残る). 音声の推論パッケージは元の列と status, reason, output
         (1 件ごとの波形), seconds. 数値の配列の output は元の単位と元の軸の
-        並び. グラフを 1 枚ずつ使う式は, 答えの並ぶ表 (頂点, 辺, グラフのど
+        並び (長さの違う件をそろえて学習したときは, 埋めた所への答えを除くので, 件ご
+        とに長さが違う). グラフを 1 枚ずつ使う式は, 答えの並ぶ表 (頂点, 辺, グラフのど
         れか) の行の順のまま. 言語モデルの prediction は書いた文で, 長さの
         上限で書き終えたかの cut も並べる)
 
@@ -3358,10 +3361,17 @@ def predict(
     # 予測できる行だけ推論し, 元の列に予測の列を並べる
     keep = np.array([not r for r in reasons], dtype=bool)
     columns = infer_kept(bundle, sources, keep, reasons, batch_size, device)
+    heard = []
+    if bundle.form == "array":
+        columns["output"], heard = trim_answers(
+            bundle, data, columns["output"], keep
+        )
     result = attach_columns(bundle, data.frame, columns, keep, reasons)
-    partial, heard = tell_heard(bundle, data, keep)
-    if heard:
-        result["reason"] = [a or b for a, b in zip(reasons, partial)]
+    for tell in (tell_heard, tell_cut):
+        partial, told_parts = tell(bundle, data, keep)
+        if told_parts:
+            result["reason"] += partial
+            heard = [*told_parts, *heard]
     told: dict = {}
     marks = []
     if files:
