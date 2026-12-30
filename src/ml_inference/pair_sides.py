@@ -5,7 +5,6 @@
 並べたフォルダになるので, 次の問題のデータとしても, 評価のデータとしても, 元の
 フォルダと同じように読める. 件の選び方は表と同じ (side_rules.py)
 """
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -13,13 +12,14 @@ from typing import Optional
 import numpy as np
 
 from ml_inference.bundle import Bundle
-from ml_inference.folder_sides import CHANGED, EDITED, SAME_NAMES, place_file
+from ml_inference.folder_sides import CHANGED, EDITED, place_file
+from ml_inference.learned import item_digest
 from ml_inference.mask_pairs import (
     GROUP, IMAGES, MASKS, MaskPairs, compared_mark, mask_names, pair_folders,
     pair_options, read_pair, read_pairs, recorded_suffix, stem_of, used_marks
 )
 from ml_inference.ready import IMAGE_LOADER
-from ml_inference.row_links import key_codes, loose_codes
+from ml_inference.row_links import distinct_codes, loose_codes
 from ml_inference.side_rules import (
     NotSetAside, check_free, picked_places, side_names
 )
@@ -57,6 +57,10 @@ class PairStates:
     counted: np.ndarray
     # 件ごとの, 正解に背景のほかのクラスの画素があるか
     shown: np.ndarray
+    # 件ごとの, 正解にある領域の値 (領域が無ければ空)
+    values: list[list[int]]
+    # 件ごとの, 正解の領域の指紋 (領域が無いか, 値が 1 種類だけなら None)
+    masks: list[Optional[bytes]]
     # 学習か検証に使った画像の記録のうち, フォルダに見つからないものの数
     missing: int
 
@@ -140,7 +144,7 @@ def read_states(bundle: Bundle, pairs: MaskPairs) -> PairStates:
     shown_values = list(mask_names(bundle))
     total = len(pairs.places)
     learned, counted, shown = np.zeros((3, total), dtype=bool)
-    pixels, marks = [], set()
+    pixels, values, masks, marks = [], [], [], set()
     for index in range(total):
         item = read_pair(bundle, pairs, index)
         mark = compared_mark(bundle, pairs, item, index)
@@ -148,12 +152,65 @@ def read_states(bundle: Bundle, pairs: MaskPairs) -> PairStates:
         marks.add(mark)
         learned[index] = mark in used
         counted[index] = not item.reason and item.truth is not None
-        shown[index] = item.truth is not None and bool(
-            np.isin(item.truth, shown_values).any()
-        )
-    states = PairStates(pixels, learned, counted, shown, len(used - marks))
+        values.append([] if item.truth is None
+                      else np.unique(item.truth).tolist())
+        masks.append(item_digest(item.truth) if len(values[-1]) > 1 else None)
+        shown[index] = bool(np.isin(values[-1], shown_values).any())
+    states = PairStates(pixels, learned, counted, shown, values, masks,
+                        len(used - marks))
 
     return states
+
+
+def has_groups(pairs: MaskPairs) -> bool:
+    """
+    まとまりの分かる画像が 1 枚でもあるかを返す関数
+
+    Parameters
+    ----------
+    pairs: MaskPairs
+        画像と領域の組
+
+    Returns
+    ----------
+    found: bool
+        まとまりを渡されていて, どれかの画像に当たるか
+    """
+    frame = pairs.rows.frame
+    found = GROUP in frame.columns and bool(frame[GROUP].notna().any())
+
+    return found
+
+
+def check_groups(pairs: MaskPairs, data: str = "") -> None:
+    """
+    領域のある全ての画像の, まとまりが分かるかを確かめる関数
+
+    Parameters
+    ----------
+    pairs: MaskPairs
+        まとまりを渡された, 画像と領域の組
+    data: str = ""
+        例外の文に書く, データの呼び方
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        まとまりの分からない画像がある場合
+    """
+    frame = pairs.rows.frame
+    lost = frame["id"][frame["mask"].notna() & frame[GROUP].isna()]
+    if len(lost):
+        start = f"{data}に、" if data else ""
+        raise ValueError(
+            f"{start}まとまり (options の groups) の分からない画像が "
+            f"{len(lost):,} 枚あります (例: {lost.iloc[0]})。領域のある画像の"
+            "全てに、まとまりの名前を付けてください。"
+        )
 
 
 def pair_places(
@@ -188,27 +245,60 @@ def pair_places(
     check_free(states.learned, "件")
 
     # 名前や形式や大きさが違っても, 前処理をかけると同じ画素になる画像
-    codes = [key_codes([f"件 {index}" if digest is None else digest
-                        for index, digest in enumerate(states.pixels)])]
+    codes = [distinct_codes(states.pixels)]
     grouped = is_grouped(bundle)
     if grouped:
-        frame = pairs.rows.frame
-        if GROUP not in frame.columns or frame[GROUP].isna().all():
+        if not has_groups(pairs):
             raise NotSetAside(NO_GROUPS)
-        lost = frame["id"][frame["mask"].notna() & frame[GROUP].isna()]
-        if len(lost):
-            raise ValueError(
-                f"まとまり (options の groups) の分からない画像が {len(lost):,}"
-                f" 枚あります (例: {lost.iloc[0]})。領域のある画像の全てに、"
-                "まとまりの名前を付けてください。"
-            )
-        codes.append(loose_codes(frame, [GROUP]))
+        check_groups(pairs)
+        codes.append(loose_codes(pairs.rows.frame, [GROUP]))
     places = picked_places(states.learned, states.counted, codes, [], [],
                            "件", grouped)
     if not (states.shown & states.counted)[places["evaluation"]].any():
         raise NotSetAside(ONLY_BACKGROUND)
 
     return places
+
+
+def place_pair(
+    pairs: MaskPairs, target: Path, index: int, suffix: str
+) -> None:
+    """
+    1 件の画像と領域を, images と masks に置く関数
+
+    Parameters
+    ----------
+    pairs: MaskPairs
+        画像と領域の組 (元のファイルは変えない)
+    target: Path
+        images と masks を並べたフォルダ
+    index: int
+        件の位置
+    suffix: str
+        place_pairs の suffix
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    NotSetAside
+        置いた後に組にできなくなる名前か, 同じ名前になるファイルがある場合
+    OSError
+        書けない場合
+    """
+    frame = pairs.rows.frame
+    name, mask = frame["path"].iloc[index], pairs.mask_path(index)
+    place_file(pairs.image_path(index), target / IMAGES / name)
+    if mask is None:
+        return
+    stem = frame["id"].iloc[index]
+    if stem_of(f"{stem}{mask.suffix}", suffix) != stem:
+        raise NotSetAside(SUFFIX_NAMES.format(name=stem, suffix=suffix))
+    place_file(mask, (target / MASKS / name).with_name(
+        f"{stem}{mask.suffix}"
+    ))
 
 
 def place_pairs(
@@ -244,18 +334,8 @@ def place_pairs(
     """
     for name in (IMAGES, MASKS):
         (target / name).mkdir(parents=True)
-    frame = pairs.rows.frame
     for index in picked:
-        name, mask = frame["path"].iloc[index], pairs.mask_path(index)
-        place_file(pairs.image_path(index), target / IMAGES / name)
-        if mask is None:
-            continue
-        stem = frame["id"].iloc[index]
-        if stem_of(f"{stem}{mask.suffix}", suffix) != stem:
-            raise NotSetAside(SUFFIX_NAMES.format(name=stem, suffix=suffix))
-        place_file(mask, (target / MASKS / name).with_name(
-            f"{stem}{mask.suffix}"
-        ))
+        place_pair(pairs, target, index, suffix)
 
 
 def check_pairs(

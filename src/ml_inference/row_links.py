@@ -104,6 +104,27 @@ def key_codes(keys: Sequence[Any]) -> np.ndarray:
     return codes
 
 
+def distinct_codes(keys: Sequence[Any]) -> np.ndarray:
+    """
+    同じ値に同じ番号を付け, 分からない値はどれとも違う番号にする関数
+
+    Parameters
+    ----------
+    keys: Sequence[Any]
+        値の並び (分からなければ None)
+
+    Returns
+    ----------
+    codes: np.ndarray
+        値ごとの番号
+    """
+    codes = key_codes(keys)
+    lost = np.array([key is None for key in keys], dtype=bool)
+    codes[lost] = len(codes) + np.flatnonzero(lost)
+
+    return codes
+
+
 def near_rows(marks: np.ndarray, codes: list[np.ndarray]) -> np.ndarray:
     """
     印の付いた行と, どれかの番号が同じ行を返す関数

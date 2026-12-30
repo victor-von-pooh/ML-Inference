@@ -5,7 +5,7 @@
 """
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -46,6 +46,33 @@ NOT_TABLE = (
 
 class NotSetAside(Exception):
     """評価に使う分を取り分けられない理由"""
+
+
+def check_outside(place: Path, roots: Sequence[Path]) -> None:
+    """
+    書き出す場所が, 元のデータのフォルダの外にあるかを確かめる関数
+
+    Parameters
+    ----------
+    place: Path
+        書き出す場所 (リンクをたどった絶対パス)
+    roots: Sequence[Path]
+        中に書き出してはいけないフォルダ
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        どれかのフォルダの中の場合
+    """
+    if any(place.is_relative_to(root.resolve()) for root in roots):
+        raise ValueError(
+            "元のデータのフォルダの中には書き出せません。別の場所を選んで"
+            "ください。"
+        )
 
 
 def uses_other_rows(bundle: Bundle) -> bool:
