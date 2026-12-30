@@ -128,8 +128,8 @@ def known_columns(dataset: Dataset) -> set[str]:
     ----------
     names: set[str]
         列の名前. ファイルのデータでは, 一緒に置いた表の列 (ロボットの実演の記録
-        では, 状態や操作の列) と, 前処理の手順に書いてある列 (読み込みが付ける,
-        ファイルの大きさや指紋の列など)
+        では, 状態や操作の列, 配列では, 一緒に入れた 1 件に 1 つの値の列) と, 前処
+        理の手順に書いてある列 (読み込みが付ける, ファイルの大きさや指紋の列など)
     """
     source = dataset.info.get("source") or {}
     if dataset.info.get("kind", "table") in TABLE_KINDS:
@@ -138,8 +138,8 @@ def known_columns(dataset: Dataset) -> set[str]:
     names = {str(name) for name in (
         source.get("metadata") or {}
     ).get("columns") or []}
-    if source.get("demonstrations"):
-        # 実演の記録の列は, ファイルと一緒に置いた表のものではない
+    if source.get("demonstrations") or source.get("array_kinds"):
+        # 実演の記録と配列の値の列は, ファイルと一緒に置いた表のものではない
         written = dataset.info.get("written") or {}
         names |= {str(name) for name in written.get("columns") or {}}
     for step in dataset.recipe.get("steps") or []:

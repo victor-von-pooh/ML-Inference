@@ -28,7 +28,8 @@ from ml_inference.calibrate import apply_calibration
 from ml_inference.file_order import ORDER_TOLD, check_file_order, order_note
 from ml_inference.formula_beside import (
     FOLDER_LOADERS, FOLDERS_OPTION, alone_options, check_kind, column_key,
-    given_columns, goal_words, near_failed, near_sources, needed_materials,
+    given_columns, goal_words, is_value_place, near_failed, near_sources,
+    needed_materials,
     pair_advice, pair_kind, partner_data, partner_loader, read_columns,
     reads_other_pairs, reads_partner_first, require_columns, table_place,
     used_learned, with_pair_cells
@@ -402,7 +403,11 @@ def read_source(
     # 学習のときに文字だった列を, 書いてある文字に戻してから, レシピの表を整え
     # る手順をかける
     data = load_source(bundle, source, options)
-    if placed and lost_words(bundle, data):
+    valued = placed and bundle.from_beside and (
+        bundle.kind in TABLE_KINDS and is_filed(bundle.dataset.info)
+        and is_value_place(Path(source).expanduser())
+    )
+    if placed and not valued and lost_words(bundle, data):
         merged = {**(recorded.get("options") or {}), **(options or {})}
         path = Path(source).expanduser()
         if bundle.from_beside and is_filed(bundle.dataset.info) and (
@@ -489,7 +494,7 @@ def load_source(
     if bundle.from_beside and kind in TABLE_KINDS and is_filed(
         bundle.dataset.info
     ):
-        data = read_columns(path, options)
+        data = read_columns(bundle, path, options)
         return data
     if path.is_dir() and kind in TABLE_KINDS and (
         not recorded.get("demonstrations")
