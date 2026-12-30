@@ -1216,6 +1216,36 @@ def test_failed_fetch_needs_kept_weights(
     assert asked == ["someone/tiny"] and told == [True] * ready
 
 
+def test_only_named_weights_are_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    設定で重みのファイルの名前を決めてあれば, 決まった名前の重みだけが手元にあって
+    も, 組み立てに進まないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        属性の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    hub = pytest.importorskip("huggingface_hub")
+    folder = save_sound_model(tmp_path / "model")
+    monkeypatch.setattr(hub, "model_info", lambda *_, **__: 1 / 0)
+    monkeypatch.setattr(hub, "try_to_load_from_cache",
+                        lambda *_, **__: str(folder / "config.json"))
+    layers.fetch_files("someone/tiny", "main")
+    with pytest.raises(ValueError, match="someone/tiny の重みを、配布元"):
+        layers.fetch_files("someone/tiny", "main", "custom.safetensors")
+    (folder / "model.safetensors").rename(folder / "custom.safetensors")
+    layers.fetch_files("someone/tiny", "main", "custom.safetensors")
+
+
 @pytest.mark.parametrize("kind, words", [
     ("gated", "HF_TOKEN"), ("offline", "HF_HUB_OFFLINE"),
     ("away", "接続"), ("broken", "ディスクの空き")
@@ -1396,6 +1426,50 @@ def test_unusable_models_are_refused_before_fetching(
     assert told == ([] if kind == "table" else [True])
     assert places == ([] if kind == "table" else ["meta"])
     assert torch.empty(1).device.type == "cpu"
+
+
+@pytest.mark.parametrize("rate, kept", [
+    (RATE, RATE), (float(RATE), RATE), (0, None), (-RATE, None),
+    (8000.5, None), (None, None), ("8 kHz", None), ([RATE], None),
+    (float("nan"), None)
+])
+def test_unusable_rate_is_refused_before_fetching(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rate: Any,
+    kept: Optional[int]
+) -> None:
+    """
+    音の周波数の設定が 1 以上の整数でないモデルは, 大きな重みを取らずに, その理由
+    を伝えて断ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が用意する一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        関数の差し替え
+    rate: Any
+        設定に書いてある周波数
+    kept: Optional[int]
+        読み取った周波数 (断るなら None)
+
+    Returns
+    ----------
+    None
+    """
+    folder = save_sound_model(tmp_path / "model")
+    path = folder / "preprocessor_config.json"
+    path.write_text(json.dumps({
+        **json.loads(path.read_text()), "sampling_rate": rate
+    }))
+    fetched: list = []
+    monkeypatch.setattr(layers, "fetch_files",
+                        lambda *given: fetched.append(given))
+    if kept is not None:
+        assert PublicModel(str(folder), "audio").rate == kept
+        return
+    with pytest.raises(ValueError, match="の周波数が 1 以上の整数では"):
+        PublicModel(str(folder), "audio")
+    assert not fetched
 
 
 def test_failed_batch_is_split(

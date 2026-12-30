@@ -420,7 +420,8 @@ def measure_layers(
         - unit, data_version: measure_bundle と同じ
         - model: 測ったモデル. 公開のモデルなら渡したデータの種類 kind (audio,
           image, text) と name と revision と, 読んだ重みの配布元での変更の番号
-          commit (保存した場所から読んだら None), 推論パッケージなら bundle
+          commit (保存した場所から読んだら None) と, 音声のモデルが受け取る 1 秒
+          あたりの点の数 rate (音声でなければ None), 推論パッケージなら bundle
           (場所) と fixed (組み立てるたびに同じ重みを読むので, untrained でも重み
           の半分以上が乱数にならない部品の名前)
         - classes: 答えの種類の名前 (数なら None)

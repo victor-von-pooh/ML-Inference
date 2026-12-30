@@ -272,6 +272,11 @@ class PublicModel:
             problem = None
         except Exception as error:
             problem = error
+        if self.rate is not None and self.rate < 1:
+            raise ValueError(
+                f"公開のモデル {name} の、{SETTING_NAMES[kind]}の周波数が 1 以"
+                "上の整数ではないので、使えません。別のモデルを選んでください。"
+            )
         if problem is None:
             fetch_files(name, revision, self.named)
         if ready is not None:
@@ -310,9 +315,12 @@ class PublicModel:
         if self.kind == "image":
             library.AutoImageProcessor.from_pretrained(self.name, **options)
         elif self.kind == "audio":
-            self.rate = int(library.AutoFeatureExtractor.from_pretrained(
+            # 1 以上の整数でない周波数は, 使えない印として 0 にする
+            rate = library.AutoFeatureExtractor.from_pretrained(
                 self.name, **options
-            ).sampling_rate)
+            ).sampling_rate
+            usable = isinstance(rate, (int, float)) and rate % 1 == 0
+            self.rate = max(int(rate), 0) if usable else 0
         else:
             self.tokenizer = library.AutoTokenizer.from_pretrained(
                 self.name, **options
