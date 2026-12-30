@@ -10,19 +10,23 @@ from ml_eda import load_data
 from test_formula_partners import partner_bundle
 
 from ml_inference import describe_bundle, load_bundle, predict
-from ml_inference.array_sets import held_names
-from ml_inference.arrayinput import missing_target
+from ml_inference.array_sets import held_names, lacking_advice
+from ml_inference.arrayinput import READS_PACKS, missing_target
 from ml_inference.predict import read_source
 
 # 学習に使う件の数と, 新しい件の数
 COUNT, FRESH = 12, 3
 
 # 1 つずつの配列を置く場所. npz は全ての種類を 1 つのファイルに入れ, stacked は種類
-# ごとに 1 つのファイル (force.npy) に全ての件を入れる
+# ごとに 1 つのファイル (force.npy) に全ての件を入れ, packs は計算ごとに 1 つの .npz
+# に入れる (読めない ML-EDA では確かめない)
 PLACES = {
     "folder": "{kind}/{index:03}.npy", "runs": "run_{index:03}/{kind}.npy",
     "name": "{index:03}_{kind}.npy"
 }
+
+# 置き方の全て
+WAYS = ("npz", "stacked", *PLACES, *(["packs"] if READS_PACKS else []))
 
 # 学習のときの読み込みの設定
 NAMES = {"input": "force", "target": "moved"}
@@ -43,7 +47,7 @@ def write_sets(
     root: Path
         置くフォルダ
     way: str
-        置き方 (npz か stacked か PLACES の名前)
+        置き方 (WAYS のどれか)
     kinds: tuple[str, ...]
         置く種類 (同じ種類と種なら, 置き方が違っても同じ値)
     count: int = FRESH
@@ -66,6 +70,10 @@ def write_sets(
         place = root / "sets.npz"
         np.savez(place, **values)
         return place
+    for index in range(count if way == "packs" else 0):
+        np.savez(root / f"run_{index:03}.npz", **{
+            kind: items[index] for kind, items in values.items()
+        })
     for kind, items in values.items():
         if way == "stacked":
             np.save(root / f"{kind}.npy", items)
@@ -120,7 +128,7 @@ def sets_bundle(
     return bundle
 
 
-@pytest.mark.parametrize("trained", ["npz", "stacked", *PLACES])
+@pytest.mark.parametrize("trained", WAYS)
 def test_same_values_in_every_layout(tmp_path: Path, trained: str) -> None:
     """
     どの置き方で学習しても, どの置き方の新しいデータでも, 同じ件の数と同じ値になる.
@@ -141,7 +149,7 @@ def test_same_values_in_every_layout(tmp_path: Path, trained: str) -> None:
     used = ("force", "shape", "heat")
     known = predict(bundle, write_sets(tmp_path / "known", trained, used))
     assert [*known["status"]] == ["ok"] * FRESH
-    for way in ("npz", "stacked", *PLACES):
+    for way in WAYS:
         for extra in ((), ("moved",), ("memo",), ("moved", "memo")):
             place = tmp_path / "-".join((way, *extra))
             rows = predict(bundle, write_sets(place, way, (*used, *extra)))
@@ -186,6 +194,73 @@ def test_way_chosen_for_training(
     if fresh != "npz":
         with pytest.raises(ValueError):
             predict(bundle, place, options={"folders": folders})
+
+
+@pytest.mark.skipif(not READS_PACKS, reason="1 件の .npz を読めない ML-EDA")
+@pytest.mark.parametrize("trained", WAYS)
+def test_npz_of_one_run(tmp_path: Path, trained: str) -> None:
+    """
+    計算 1 回の配列を入れた .npz は, どの置き方で学習していても 1 件として読む. 使う
+    配列が無い .npz のフォルダでは, .npz への足し方を伝える
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    trained: str
+        学習のときの置き方
+
+    Returns
+    ----------
+    None
+    """
+    bundle = sets_bundle(tmp_path, trained)
+    used = ("force", "shape", "heat")
+    known = predict(bundle, write_sets(tmp_path / "known", trained, used))
+    place = write_sets(tmp_path / "runs", "packs", (*used, "moved"))
+    [output] = predict(bundle, place / "run_001.npz")["output"]
+    assert np.allclose(output, known["output"].iloc[1], atol=1e-6)
+
+    place = write_sets(tmp_path / "lost", "packs", ("force", "heat"))
+    for spot in (place, place / "run_001.npz"):
+        with pytest.raises(ValueError) as found:
+            predict(bundle, spot)
+        text = str(found.value)
+        assert f"{spot.name} に、この推論パッケージが使う配列 shape が" in text
+        assert "のフォルダに" not in text
+
+
+def test_advice_for_single_values(tmp_path: Path) -> None:
+    """
+    配列のはずの名前に 1 つの値か文字が入っている .npz では, 数値でないとは言わず, 違
+    いに合った直し方を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    info = {"source": {"paired_arrays": [
+        {"main": "force", "place": "shape", "column": "shape",
+         "shape": [8, 8]}
+    ]}}
+    pack = tmp_path / "run_000.npz"
+    single = "学習のときの (8, 8) の配列と違います。"
+    broken = "数値の配列として読めません (型 <U5)。"
+    for value, one, many in (
+        (np.array(3.0), f" 1 つだけの値で、{single}",
+         f" 1 件に 1 つの値で、{single}"),
+        (np.array("steel"), broken, broken)
+    ):
+        np.savez(pack, force=np.ones((8, 8)), shape=value)
+        for place, told in ((pack, f"shape は{one}"),
+                            (tmp_path, f"run_000.npz/shape は{many}")):
+            advice = lacking_advice(place, info, ["force", "shape"], ["shape"])
+            assert advice.startswith(told), advice
 
 
 @pytest.mark.parametrize("trained", ["npz", "stacked", "folder"])

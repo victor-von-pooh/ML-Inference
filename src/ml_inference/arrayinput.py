@@ -8,6 +8,7 @@
 1 件に何種類かの配列を使う推論パッケージでは, 学習のときの配列の名前で組にする
 """
 from dataclasses import replace
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -16,8 +17,8 @@ from ml_eda import Data, detect, load_data
 
 from ml_inference.array_sets import (
     FOLDER_SETS, FRAMES_OPTION, SPLIT_WAYS, STACKED_SETS, absent_names,
-    held_names, lacking_advice, learned_names, main_name, name_parts,
-    needed_names, placed_options, set_names, set_options
+    held_names, item_shape, lacking_advice, learned_names, main_name,
+    name_parts, needed_names, placed_options, set_names, set_options
 )
 from ml_inference.arrays import channel_first, raw_axes, taken_shape
 from ml_inference.sentences import inner
@@ -27,6 +28,10 @@ FILE_LOADER, FOLDER_LOADER = "array_file", "array_folder"
 
 # 配列のファイルの拡張子
 ARRAY_SUFFIXES = (".npz", ".npy")
+
+# 1 件を 1 つの .npz に入れたデータを読める ML-EDA か (前のバージョンでは, 1 つの
+# .npz をいつも, 全ての件を並べたファイルとして読む)
+READS_PACKS = find_spec("ml_eda.npzfiles") is not None
 
 # 置き方ごとに意味が変わる読み込みの設定 (ファイルでは配列の名前, フォルダ
 # では正解の場所の列)
@@ -104,7 +109,7 @@ def holds_frames(
     path: Path, side: dict, name: Optional[str] = None
 ) -> Optional[bool]:
     """
-    フォルダの .npy が, 1 回の計算の全ての時刻を並べたものかを, 形から決める関数
+    フォルダの配列が, 1 回の計算の全ての時刻を並べたものかを, 形から決める関数
 
     学習と違う置き方でも読めるように, 学習のときの設定より先に見る. 今の時刻だけ
     を 1 件ずつ渡すことも, 計算の全ての時刻をまとめて渡すこともできる
@@ -112,11 +117,11 @@ def holds_frames(
     Parameters
     ----------
     path: Path
-        .npy か, .npy を入れたフォルダ
+        .npy か 1 件を入れた .npz か, それらを入れたフォルダ
     side: dict
         学習の入力の配列の説明 (arrays の input)
     name: Optional[str] = None
-        入力の配列の名前 (何種類かの配列が混ざるフォルダで, 形を見るファイル)
+        入力の配列の名前 (何種類かの配列が混ざるフォルダか .npz で, 形を見るもの)
 
     Returns
     ----------
@@ -126,13 +131,12 @@ def holds_frames(
     """
     files = [path] if path.is_file() else sorted(
         place for place in path.rglob("*.npy") if place.is_file()
-    )
+    ) or sorted(path.rglob("*.npz"))
     files = [place for place in files if path.is_dir() and (
         name in name_parts(place, path)
     )] or files
-    try:
-        shape = np.load(files[0], mmap_mode="r", allow_pickle=False).shape
-    except (IndexError, ValueError, OSError, EOFError):
+    shape = file_shape(files[0], name or side.get("name")) if files else None
+    if shape is None:
         return None
 
     # 長さ 1 の軸は, 1 件に足した軸のこともあるので, 時刻とはみなさない
@@ -146,7 +150,36 @@ def holds_frames(
     return framed
 
 
-def array_loader(path: Path, side: dict, framed: bool = False) -> str:
+def file_shape(path: Path, name: Optional[str]) -> Optional[tuple]:
+    """
+    ファイルの中の入力の配列の形を, 中身を読まずに返す関数
+
+    Parameters
+    ----------
+    path: Path
+        .npy か .npz のファイル
+    name: Optional[str]
+        入力の配列の名前 (.npz の中から選ぶ)
+
+    Returns
+    ----------
+    shape: Optional[tuple]
+        形 (読めないか, .npz のどの配列か決まらなければ None)
+    """
+    if path.suffix.lower() == ".npz":
+        shape = item_shape(path, name)
+        return shape
+    try:
+        shape = np.load(path, mmap_mode="r", allow_pickle=False).shape
+    except (ValueError, OSError, EOFError):
+        shape = None
+
+    return shape
+
+
+def array_loader(
+    path: Path, side: dict, framed: bool = False, name: Optional[str] = None
+) -> str:
     """
     渡した場所を読む, 数値の配列の読み込みの名前を返す関数
 
@@ -157,26 +190,25 @@ def array_loader(path: Path, side: dict, framed: bool = False) -> str:
     side: dict
         学習の入力の配列の説明 (arrays の input)
     framed: bool = False
-        1 回の計算の時刻を並べた .npy で学習したか
+        1 回の計算の時刻を並べた配列で学習したか
+    name: Optional[str] = None
+        入力の配列の名前 (None なら, 学習のときの入力の名前)
 
     Returns
     ----------
     loader: str
-        フォルダと, 1 件だけの .npy と, 1 回の計算の .npy は array_folder, 他は
-        array_file
+        フォルダと, 1 件だけの .npy か .npz と, 1 回の計算の .npy か .npz は
+        array_folder, 他は array_file
     """
-    # .npy は頭の形だけで見分ける. 読めないファイルの理由は読み込みが出す
+    # 頭の形だけで見分ける. 読めないファイルの理由は読み込みが出す
     if path.is_dir():
         return FOLDER_LOADER
-    if path.suffix.lower() != ".npy":
+    if path.suffix.lower() == ".npz" and not READS_PACKS:
         return FILE_LOADER
-    try:
-        shape = np.load(path, mmap_mode="r", allow_pickle=False).shape
-    except (ValueError, OSError, EOFError):
-        return FILE_LOADER
-    loader = FOLDER_LOADER if framed or is_single(shape, side) else (
-        FILE_LOADER
-    )
+    shape = file_shape(path, name or side.get("name"))
+    loader = FOLDER_LOADER if shape is not None and (
+        framed or is_single(shape, side)
+    ) else FILE_LOADER
 
     return loader
 
@@ -428,7 +460,8 @@ def read_arrays(
     side = info["arrays"]["input"]
     recorded = info.get("source") or {}
     kept = recorded.get("options") or {}
-    loader = array_loader(path, side, bool(kept.get(FRAMES_OPTION)))
+    loader = array_loader(path, side, bool(kept.get(FRAMES_OPTION)),
+                          main_name(info, options))
     switched = loader != recorded.get("loader")
     given = {
         name: value for name, value in kept.items()
