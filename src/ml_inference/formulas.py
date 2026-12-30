@@ -78,6 +78,11 @@ SAME_VALUE_STEPS = ("align_array", "coarsen_array")
 # 件どうしで計算する式かを確かめる件数と, 同じとみなす差の割合
 CHECKED_ITEMS, CLOSE = 4, 1e-4
 
+# 1 件の答えから取り出す形の種類ごとの軸の数 (立体の表面, 平面の形の輪郭) と, 比べ
+# る記号
+SHAPE_AXES = {"surface": 3, "outline": 2}
+RELATIONS = ("==", "<=", ">=", "<", ">")
+
 # 答えに効かない座標かを確かめるときに計算する点の数の上限と, 途中の値の数の上限 (1
 # 点の一番大きい途中の値の数 × 点の数). 点ごとに画像や立体を作る式では, 32 点を一度
 # に計算するとメモリが足りなくなる. 32 x 32 の画像を作るモデルは 32 点のまま, 24 x
@@ -1693,6 +1698,42 @@ def compared_truth(bundle: "Bundle") -> Optional[dict]:
     return truth
 
 
+def shape_hint(spec: dict) -> Optional[dict]:
+    """
+    1 件の答えから, 立体の STL か平面の形の DXF (図面) を作るときの書き方を返す関数
+
+    Parameters
+    ----------
+    spec: dict
+        式の定義
+
+    Returns
+    ----------
+    hint: Optional[dict]
+        ML-Found が定義の ui に残した, form (surface か outline), relation (比べ
+        る記号), cell (x, y, z の順の 1 マスの大きさ). 形を取り出す式でないか, 読め
+        ない書き方か, 答えの形と合わなければ None
+    """
+    hints = spec.get("ui")
+    hint = hints.get("shape") if isinstance(hints, dict) else None
+    if not isinstance(hint, dict):
+        return None
+    cell, count = hint.get("cell"), SHAPE_AXES.get(str(hint.get("form")))
+    shape = [*value_item(spec)[0]]
+    if count and len(shape) == count + 1 and shape[0] == 1:
+        # チャンネルの軸
+        shape = shape[1:]
+    if not isinstance(cell, list) or not len(cell) == count == len(shape):
+        return None
+    if hint.get("relation") not in RELATIONS or not all(
+        isinstance(width, (int, float)) and width > 0 for width in cell
+    ):
+        return None
+    hint = {name: hint[name] for name in ("form", "relation", "cell")}
+
+    return hint
+
+
 def formula_sentences(bundle: "Bundle") -> list[str]:
     """
     結果に添える, 答えの意味と読み方の文を返す関数
@@ -1809,20 +1850,22 @@ def formula_of_bundle(bundle: "Bundle") -> dict:
         name (求める値の名前), formula (使う人が書いた式), whole (渡した件を一
         度に計算するか), seed (乱数の種. 引かない式なら None), sentences (結果
         に添える文). 1 件の答えが範囲全体の図になる式だけ, axes (value_axes の
-        図の軸) も. 座標の式だけ, points (points_of の座標の説明) も. 表の行ごと
-        の値を渡す式だけ, tables (told_tables の表の説明) も. 測ったデータを渡す
-        式だけ, takes_of の takes と sample も. 測った値を音や画像のファイルで渡
-        す式だけ, takes (files_of の説明) も. 渡したデータに正解の配列があれば比べ
-        る式だけ, truth (compared_truth の記録) も
+        図の軸) も. 1 件の答えから立体や図面のファイルを作れる式だけ, shape
+        (shape_hint の書き方) も. 座標の式だけ, points (points_of の座標の説明)
+        も. 表の行ごとの値を渡す式だけ, tables (told_tables の表の説明) も. 測っ
+        たデータを渡す式だけ, takes_of の takes と sample も. 測った値を音や画像
+        のファイルで渡す式だけ, takes (files_of の説明) も. 渡したデータに正解の
+        配列があれば比べる式だけ, truth (compared_truth の記録) も
     """
     model, axes = bundle.info["model"], value_axes(bundle.spec)
-    truth = compared_truth(bundle)
+    shape, truth = shape_hint(bundle.spec), compared_truth(bundle)
     formula = {
         "name": formula_name(bundle.spec),
         "formula": written_formula(bundle.spec),
         "whole": is_whole(model), "seed": model.get("seed"),
         "sentences": formula_sentences(bundle),
         **({"axes": axes} if axes else {}),
+        **({"shape": shape} if shape else {}),
         **({"points": points_of(bundle)} if bundle.from_points else {}),
         **(takes_of(bundle) if bundle.from_takes else {}),
         **({TABLES: told_tables(bundle)} if bundle.from_tables else {}),
