@@ -16,13 +16,14 @@ import torch
 from ml_eda import export_capture_clouds
 from ml_eda.synthetic import write_shape_captures
 from ml_modelcontrol import build_model
+from test_add_folder_items import told
 from test_folder_sides import recipe_of, trained, write_folder
 from test_items_bundle import cloud_spec
 from test_mask_pairs import SPLIT, color_bundle, write_pair, write_scenes
 from test_pair_sides import contents, copy_pair, split_names, stems
 
 from ml_inference import (
-    ModelDataError, add_evaluation_items, add_folder_items, add_pair_items,
+    ModelDataError, add_evaluation_items, add_item_reasons, add_pair_items,
     add_rules, make_bundle, measure_bundle, set_aside_rows
 )
 from ml_inference.learned import LEARNED_FILE
@@ -284,7 +285,12 @@ def test_same_images_and_same_names(tmp_path: Path) -> None:
     result = added(case, new)
     assert result["left_out"] == {**NONE, "learned": 2, "repeated": 3,
                                   "undecided": 2}
-    assert result["notes"] == [add_folder_items.SAME_NAMES.format(2)]
+    first, held = f"別/{stems(case.rest)[1]}", stems(case.evaluation)[1]
+    example = min((
+        Path(first).name, f"足すデータの images/{first}.png と、学習に渡したデー"
+        f"タ (写真_rest) の images/{Path(first).name}.png"
+    ), (held, f"足すデータの images/{held}.png と、今の評価の images/{held}.png"))
+    assert result["notes"] == [told("stems", 2, example[1])]
     assert new_stems(case, result) == {
         "写し", *(f"写真{number}" for number in range(50, 56))
     }
@@ -293,8 +299,101 @@ def test_same_images_and_same_names(tmp_path: Path) -> None:
     for number, name in enumerate(stems(case.rest)[2:9]):
         write_pair(new, name, BOX, BOX, number=90 + number)
     result = added(case, new, "biased")
-    assert "半分より多く" in result["reason"]
+    assert result["reason"].startswith(add_item_reasons.BIASED)
+    assert "名前が同じで中身の違う画像がある件が 9 件です。" in (
+        result["reason"]
+    )
     assert result["left_out"]["undecided"] == 9
+
+
+def test_same_masks_under_other_names(tmp_path: Path) -> None:
+    """
+    前からある 1 件だけが持つ領域と同じ領域の組は, 画像と名前が違っても足さず,
+    背景だけの領域と, 前からある 2 枚の画像が持つ領域は手がかりにしないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    case = prepared(tmp_path)
+    rest, held = Path(case.rest["path"]), Path(case.evaluation["path"])
+    new = write_scenes(tmp_path / "new", 4, start=50)
+    boxes = [(0, 0, 3, 3), (0, 0, 4, 4), (0, 0, 5, 5), (0, 0, 6, 6)]
+
+    # 残りに 1 件, 評価に 1 件, 両方に同じ画像, 残りに 2 件ある領域と, 背景だけ
+    write_pair(rest, "残り", BOX, boxes[0], number=60)
+    write_pair(held, "評価", BOX, boxes[1], number=61)
+    for root, name in ((rest, "両方"), (held, "写し")):
+        write_pair(root, name, BOX, boxes[2], number=62)
+    for number in (63, 64):
+        write_pair(rest, f"共通{number}", BOX, boxes[3], number=number)
+    write_pair(rest, "背景", BOX, None, number=65)
+
+    # 足すデータの 2 件が同じ領域でも, どちらも外す
+    for name, box, number in (
+        ("い", boxes[0], 70), ("ろ", boxes[0], 71), ("は", boxes[1], 72),
+        ("に", boxes[2], 73), ("ほ", boxes[3], 74), ("へ", None, 75),
+        ("と", (0, 0, 7, 7), 76), ("ち", (0, 0, 7, 7), 77)
+    ):
+        write_pair(new, name, BOX, box, number=number)
+    result = added(case, new)
+    assert result["left_out"] == {**NONE, "undecided": 4}
+    assert new_stems(case, result) == {
+        *"ほへとち", *(f"写真{number}" for number in range(50, 54))
+    }
+    assert result["notes"] == [told("masks", 4, (
+        "足すデータの images/い.png と、学習に渡したデータ (写真_rest) の "
+        "images/残り.png"
+    ))]
+
+    # 半分を超えれば, 多い理由と直し方を書いて断る
+    for number in range(80, 86):
+        write_pair(new, f"明るさ{number}", BOX, boxes[0], number=number)
+    result = added(case, new, "biased")
+    cause = add_item_reasons.CAUSES["masks"]
+    assert result["reason"] == (
+        f"{add_item_reasons.BIASED}外すのは、{cause.label}件が 10 件です。"
+        f"{cause.advice}"
+    )
+
+
+def test_pairs_in_deep_folders(tmp_path: Path) -> None:
+    """
+    深い所のフォルダにある画像と領域と, フォルダの外を指すリンクを, 使わなかった
+    ファイルとして数えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    case = prepared(tmp_path)
+    new = write_scenes(tmp_path / "new", 3, start=50)
+    write_pair(new, "人/2024/写真60", BOX, BOX, number=60)
+    write_pair(new, "人/写真61", BOX, BOX, number=61)
+    result = added(case, new)
+    assert result["given"] == result["added"] == 4
+    assert result["notes"] == [
+        add_pair_items.UNPAIRED.format(2, "images/人/2024/写真60.png")
+    ]
+
+    # 名前が同じ画像と領域は 1 つに数える
+    write_pair(tmp_path / "外", "外", BOX, BOX, number=62)
+    for place in ("images/別.png", "masks/別.png", "masks/外.png"):
+        (new / place).symlink_to(tmp_path / "外" / "masks/外.png")
+    assert added(case, new, "links")["notes"] == [
+        add_pair_items.UNPAIRED.format(4, "images/別.png")
+    ]
 
 
 def test_groups_are_kept_apart(tmp_path: Path) -> None:
@@ -376,6 +475,9 @@ def test_groups_not_used_in_training(tmp_path: Path) -> None:
     result = added(case, new, "keys", options={"groups": named},
                    key_columns="group")
     assert result["left_out"] == {**NONE, "grouped": 1, "undecided": 1}
+    assert result["notes"] == [
+        told("keys", 1, "images/写真52.png のまとまりが空")
+    ]
     with pytest.raises(ValueError, match="まとまり.*が、足すデータにありま"):
         added(case, new, "lost")
     with pytest.raises(ValueError, match="表す列 \\(person\\) がありません"):
@@ -424,11 +526,14 @@ def test_pairs_that_cannot_be_measured(tmp_path: Path) -> None:
         write_pair(root, name, BOX, BOX)
         (root / f"images/{name}.png").write_bytes(b"known")
     write_pair(rest, "あとから", BOX, BOX, value=2, number=63)
-    write_pair(new, "写真52", BOX, BOX, value=2, number=64)
+    write_pair(new, "写真52", BOX, (1, 1, 6, 6), value=2, number=64)
     result = added(case, new)
     assert result["left_out"] == {**NONE, "rest": 1, "unlabeled": 1,
                                   "failed": 1}
-    assert result["notes"] == [add_pair_items.UNPAIRED.format(1)]
+    assert result["notes"] == [
+        told("unread", 1, "images/写真50.png"),
+        add_pair_items.UNPAIRED.format(1, "masks/画像なし.png")
+    ]
     assert new_stems(case, result) == {"写真51", "写真52", "写真53",
                                        "背景だけ"}
 

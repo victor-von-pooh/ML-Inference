@@ -20,12 +20,12 @@ from ml_eda import export_dataset, load_data, load_dataset
 from ml_modelcontrol import build_model
 from test_folder_sides import (
     SPLIT, items_in, recipe_of, snapshot, trained, used_files, write_folder,
-    write_image
+    write_image, write_sound
 )
 
 from ml_inference import (
-    ModelDataError, add_evaluation_items, add_folder_items, add_rules,
-    folder_sides, make_bundle, measure_bundle, set_aside_rows
+    ModelDataError, add_evaluation_items, add_folder_items, add_item_reasons,
+    add_rules, folder_sides, make_bundle, measure_bundle, set_aside_rows
 )
 from ml_inference.learned import LEARNED_FILE
 
@@ -34,6 +34,10 @@ Image = pytest.importorskip("PIL.Image")
 
 # 足さなかった件が無いときの数
 NONE = dict.fromkeys(add_rules.LEFT_OUT, 0)
+
+# 前からある件の, 文での呼び方の始まり
+REST = "学習に渡したデータ (写真.v1_rest) の "
+HELD = "今の評価の "
 
 # 人ごとに分ける分割
 BY_PERSON = {**SPLIT, "method": "group", "column": "person", "test": 0.4}
@@ -161,6 +165,30 @@ def added(case: Case, name: str, path: Path, **given: Any) -> dict:
     ]
 
     return result
+
+
+def told(name: str, count: int, example: str) -> str:
+    """
+    足さなかった理由を知らせる文を返す関数
+
+    Parameters
+    ----------
+    name: str
+        add_item_reasons.CAUSES の名前
+    count: int
+        件の数
+    example: str
+        例の文
+
+    Returns
+    ----------
+    text: str
+        例と直し方の入った文
+    """
+    cause = add_item_reasons.CAUSES[name]
+    text = cause.note.format(count, example) + cause.advice
+
+    return text
 
 
 def new_places(case: Case, result: dict) -> set[str]:
@@ -297,7 +325,10 @@ def test_every_model_is_compared(tmp_path: Path) -> None:
             **NONE, "learned": learned, "rest": 11 - learned, "undecided": 1
         }
         assert result["added"] == 28
-        assert result["notes"] == [add_folder_items.SAME_NAMES.format(1)]
+        assert result["notes"] == [told("names", 1, (
+            "足すデータの 明るい/明るい52.png と、学習に渡したデータ (joined) の "
+            "明るい/明るい52.png"
+        ))]
     assert added(case, "alone", tmp_path / "new")["added"] == 40
 
 
@@ -355,7 +386,10 @@ def test_same_names_with_other_contents(tmp_path: Path) -> None:
     result = added(case, "more", new)
     assert result["left_out"] == {**NONE, "undecided": 2}
     assert result["added"] == 4
-    assert result["notes"] == [add_folder_items.SAME_NAMES.format(2)]
+    assert result["notes"] == [told("names", 2, "と、".join([
+        f"足すデータの {min(places)} ",
+        f"{REST if min(places) == places[0] else HELD}{min(places)}"
+    ]))]
 
     # 形式が変わっても, 大文字と小文字だけが違っても同じ名前. クラスが違えば別
     write_image(Path(case.rest["path"]) / "明るい/Cover.png", True, 95)
@@ -373,8 +407,141 @@ def test_same_names_with_other_contents(tmp_path: Path) -> None:
     result = added(case, "biased", new)
     assert "半分より多く" in result["reason"]
     count = result["left_out"]["undecided"]
+    cause = add_item_reasons.CAUSES["names"]
     assert count > 5
-    assert result["notes"] == [add_folder_items.SAME_NAMES.format(count)]
+    assert result["reason"] == (
+        f"{add_item_reasons.BIASED}外すのは、{cause.label}件が {count} 件です。"
+        f"{cause.advice}"
+    )
+    note, = result["notes"]
+    assert note.startswith(f"{count} 件は、") and note.endswith(cause.advice)
+
+
+def test_same_names_in_other_folders(tmp_path: Path) -> None:
+    """
+    前からある別の場所の件と名前だけが同じ件は, 月ごとのフォルダの連番かもしれ
+    ないので足し, 数と例を知らせることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    case = prepared(tmp_path, "classes")
+    new = tmp_path / "new"
+    write_folder(new, "classes", count=2, start=50)
+    places = [next(iter(items_in(side["path"])))
+              for side in (case.rest, case.evaluation)]
+    for number, place in enumerate(places):
+        # 1 枚目は下のフォルダに JPEG で, 2 枚目は別のクラスに置く
+        folder, name = place.split("/")
+        write_image(new / (
+            f"{folder}/2024/{name.replace('.png', '.JPG')}" if not number
+            else f"{'暗い' if folder == '明るい' else '明るい'}/{name}"
+        ), True, 90 + number)
+    moved = sorted(set(items_in(new)) - {
+        f"{name}/{name}{number}.png" for name in ("明るい", "暗い")
+        for number in (50, 51)
+    })
+    result = added(case, "more", new)
+    assert result["added"] == 6 and result["left_out"] == NONE
+    known = {Path(place).stem: f"{data}{place}"
+             for data, place in zip((REST, HELD), places)}
+    assert result["notes"] == [add_item_reasons.NAMESAKES.format(
+        2, f"足すデータの {moved[0]} と、{known[Path(moved[0]).stem]}"
+    )]
+
+    # 足さなかった件と, 何も書かなかったときは知らせない
+    (new / moved[0]).write_bytes(b"broken")
+    result = added(case, "broken", new)
+    other, lost = result["notes"]
+    assert other.startswith("足した件のうち 1 件は、")
+    assert lost == told("unread", 1, moved[0])
+    write_folder(new, "classes", count=0)
+    for place in list(items_in(case.rest["path"]))[1:10]:
+        write_image(new / place, True, 70 + int(place[-6:-4]))
+    result = added(case, "biased", new)
+    assert result["evaluation"] is None
+    assert not any("足した件" in note for note in result["notes"])
+
+
+def test_sounds_in_deep_folders(tmp_path: Path) -> None:
+    """
+    読み込みが探す深さより深い所にある音声も, 使わなかったファイルとして数える
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    case, new = prepared(tmp_path, "sounds"), tmp_path / "new"
+    write_folder(new, "sounds", count=3, start=50)
+    for number, name in enumerate(("a.wav", "b.WAV", ".c.wav", "d.txt")):
+        write_sound(new / "明るい/2024" / name, True, 60 + number)
+    write_sound(new / "明るい/.隠し/e.wav", True, 70)
+
+    # フォルダの中を指すリンクを通して読んだ音声は, 使ったファイル
+    (new / "元/実").mkdir(parents=True)
+    (new / "暗い").rename(new / "元/実/暗い")
+    (new / "暗い").symlink_to(new / "元/実/暗い")
+    result = added(case, "more", new)
+    assert result["given"] == result["added"] == 6
+    assert result["notes"] == [
+        add_folder_items.UNLISTED.format(2, "明るい/2024/a.wav")
+    ]
+
+
+def test_folders_behind_links(tmp_path: Path) -> None:
+    """
+    クラスのフォルダごと外を指すリンクなら, 読まずに外し, そのフォルダの名前を
+    知らせることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    case, new = prepared(tmp_path, "classes"), tmp_path / "new"
+    write_folder(new, "classes", count=3, start=50)
+    (new / "暗い").rename(tmp_path / "外")
+    (new / "暗い").symlink_to(tmp_path / "外")
+    result = added(case, "more", new)
+    assert result["left_out"] == {**NONE, "failed": 3}
+    assert result["notes"] == [told(
+        "links", 3, "フォルダ 暗い がリンクで、その中の 暗い/暗い50.png"
+    )]
+
+    # リンクの中にもリンクがあれば, 初めのフォルダ
+    (tmp_path / "奥").mkdir()
+    (tmp_path / "外/暗い50.png").rename(tmp_path / "奥/暗い50.png")
+    (tmp_path / "外/2024").symlink_to(tmp_path / "奥")
+    assert added(case, "nested", new)["notes"] == [told(
+        "links", 3, "フォルダ 暗い がリンクで、その中の 暗い/2024/暗い50.png"
+    )]
+
+    # 理由が 2 つ以上なら, 多い順に並べ, 1 つ目の直し方を書く
+    (new / "明るい/明るい50.png").write_bytes(b"broken")
+    result = added(case, "refused", new)
+    links, unread = (add_item_reasons.CAUSES[name]
+                     for name in ("links", "unread"))
+    assert result["reason"] == (
+        f"{add_item_reasons.BIASED}外すのは、多い順に、{links.label}件が 3 件、"
+        f"{unread.label}件が 1 件です。{links.advice}"
+    )
+    assert len(result["notes"]) == 2
 
 
 def test_one_class_and_spelling_of_folders(tmp_path: Path) -> None:
@@ -588,6 +755,9 @@ def test_key_columns_of_the_label_table(tmp_path: Path) -> None:
     assert added(case, "all", new)["added"] == 8
     result = added(case, "more", new, key_columns=["person"])
     assert result["left_out"] == {**NONE, "grouped": 1, "undecided": 1}
+    assert result["notes"] == [told(
+        "keys", 1, f"files/{table['path'][1]} の列 person が空"
+    )]
     assert new_places(case, result) == {
         f"files/{name}" for name in table["path"][2:]
     }
@@ -674,6 +844,11 @@ def test_numbers_of_people_in_other_forms(
     case, new = numbered_people(tmp_path, layout, known, held, fresh)
     result = added(case, "more", new, key_columns=["person"])
     assert result["left_out"] == {**NONE, **left_out}
+
+    # どの理由で外れたかを, 列の名前と値の例を付けて知らせる
+    assert result["notes"] == ([
+        told("keys", 1, f"files/明るい50.png の列 person が「{fresh[0]}」")
+    ] if "undecided" in left_out else [])
 
 
 @pytest.mark.parametrize("layout", ["csv", "metadata"])
@@ -772,7 +947,9 @@ def test_files_without_a_label(tmp_path: Path) -> None:
     table.drop(index=[0, 5]).to_csv(new / "labels.csv", index=False)
     result = added(case, "more", new)
     assert result["given"] == result["added"] == 3
-    assert result["notes"] == [add_folder_items.UNLISTED.format(3)]
+    assert result["notes"] == [
+        add_folder_items.UNLISTED.format(3, "files/明るい50.png")
+    ]
 
 
 def test_columns_of_other_types(tmp_path: Path) -> None:
@@ -1093,6 +1270,8 @@ def test_items_that_cannot_be_measured(tmp_path: Path) -> None:
                                   "failed": 3}
     assert new_places(case, result) == {*table["file_name"][5:],
                                         *more["file_name"]}
+    assert result["notes"] == [told("links", 1, table["file_name"][4]),
+                               told("unread", 2, table["file_name"][2])]
 
 
 def test_renamed_classes_follow_the_evaluation(tmp_path: Path) -> None:
@@ -1184,7 +1363,9 @@ def test_duplicates_of_the_steps(tmp_path: Path) -> None:
     assert result["left_out"] == {**NONE, "grouped": 3, "repeated": 3,
                                   "undecided": 1}
     assert new_places(case, result) == {table["file_name"][2]}
-    assert result["notes"] == []
+    assert result["notes"] == [told(
+        "steps", 1, f"{table['file_name'][4]} の列 age が「不明」"
+    )]
 
     # 前からある件に手順をかけられなければ, 重複する件を見分けられない
     raw = (rest / "metadata.csv").read_text(encoding="utf-8")
@@ -1334,7 +1515,7 @@ def test_reasons_are_told_for_adding() -> None:
         assert told.endswith("評価に件を足せません。")
 
     # もう件を足せない理由の文なら, そのまま
-    for text in (add_folder_items.NOTHING, add_folder_items.BIASED,
+    for text in (add_item_reasons.NOTHING, add_item_reasons.BIASED,
                  add_folder_items.MOVED):
         assert add_rules.added_reason(text, data) == text
 
@@ -1375,7 +1556,7 @@ def test_places_to_write(
     long = tmp_path / ("あ" * 84)
     long.mkdir()
     assert add_rules.added_name(long) == "あ" * 83 + "_added"
-    assert add_rules.added_name(Path(f"{long.name}.csv")) == (
+    assert add_rules.added_name(Path("あ" * 83 + ".csv")) == (
         "あ" * 81 + "_added.csv"
     )
 

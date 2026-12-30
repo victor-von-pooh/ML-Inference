@@ -13,13 +13,14 @@ from typing import Optional, Sequence
 import numpy as np
 import pandas as pd
 
-from ml_inference.add_folder_items import (
-    BIASED, NOTHING, UNUSABLE, found_notes, key_marks, name_codes, side_marks
+from ml_inference.add_folder_items import key_marks, name_codes, side_marks
+from ml_inference.add_item_reasons import (
+    ItemFindings, cause_notes, counted_causes, first_twins, key_example,
+    known_places, refused_items, twin_example
 )
 from ml_inference.add_rules import (
-    ADDED, EDITED, EVALUATION, ITEMS_END, Findings, Model, NotAdded,
-    added_name, check_keys, chosen_rows, merged_options, named_list, reading,
-    refused_reason
+    ADDED, EDITED, EVALUATION, ITEMS_END, Model, NotAdded, added_name,
+    check_keys, chosen_rows, merged_options, named_list, reading
 )
 from ml_inference.mask_pairs import (
     GROUP, MaskPairs, read_pairs, recorded_suffix, stem_of
@@ -29,7 +30,7 @@ from ml_inference.pair_sides import (
     place_pairs, read_states
 )
 from ml_inference.ready import IMAGE_LOADER
-from ml_inference.row_links import distinct_codes, near_rows
+from ml_inference.row_links import distinct_codes
 from ml_inference.side_rules import NotSetAside
 
 # 件を足せない理由の文
@@ -49,8 +50,10 @@ CHANGED = (
 
 # 足した結果に添える知らせの文
 UNPAIRED = (
-    "足すデータに、画像の見つからない領域か、フォルダの外を指すファイルが {:,} 個"
-    "あるので、使っていません。"
+    "足すデータに、組にならないので使わなかったファイルが {:,} 個あります (例: "
+    "{})。画像の見つからない領域、フォルダの外を指すリンク、深い所のフォルダにある"
+    "ファイルは使いません。使うなら、画像と同じ名前の領域を、images と masks の"
+    "すぐ下に置いて、足し直してください。"
 )
 
 
@@ -127,9 +130,46 @@ def check_grouped(
     check_keys(keys, [], data)
 
 
+def mask_twins(
+    masks: Sequence[Optional[bytes]], images: np.ndarray, start: int
+) -> np.ndarray:
+    """
+    足す件ごとに, 領域が全く同じ, 前からある件を探す関数
+
+    画像を保存し直して名前を変えても, 領域は同じまま残る. 前からある 2 枚以上の
+    画像が持つ領域は, 決まった場所だけを塗ったものなどで, 同じ画像の手がかりに
+    ならない. 足すデータの中では, 同じ領域の件が何件あっても全て見つけたとみなす.
+    1 枚の画像から明るさだけを変えて何枚も作った写しと, 違う画像とを見分けられない
+
+    Parameters
+    ----------
+    masks: Sequence[Optional[bytes]]
+        前からある件と足す件の, PairStates の masks
+    images: np.ndarray
+        同じ件の, 画像の中身の番号
+    start: int
+        足す件の始まりの位置
+
+    Returns
+    ----------
+    twins: np.ndarray
+        足す件ごとの, 前からある件の位置 (無ければ -1)
+    """
+    codes = distinct_codes(masks)
+    counts = pd.Series(images[:start]).groupby(codes[:start]).transform(
+        "nunique"
+    )
+
+    # 番号は 0 からなので, -1 はどの件とも同じにならない
+    codes[:start][counts.to_numpy() > 1] = -1
+    twins = first_twins(codes, start)
+
+    return twins
+
+
 def compare_pairs(
     model: Model, before: MaskPairs, pairs: MaskPairs, keys: Sequence[str]
-) -> tuple[Findings, list[PairStates]]:
+) -> tuple[ItemFindings, list[PairStates]]:
     """
     足すデータの組を, 1 つのモデルの学習に渡したデータと今の評価に照らす関数
 
@@ -147,7 +187,7 @@ def compare_pairs(
 
     Returns
     ----------
-    found: tuple[Findings, list[PairStates]]
+    found: tuple[ItemFindings, list[PairStates]]
         件ごとの, 足さない理由と, 学習に渡したデータ, 今の評価, 足すデータの
         件ごとの状態
 
@@ -188,21 +228,39 @@ def compare_pairs(
         distinct_codes([image for one in parts for image, _ in one.contents]),
         distinct_codes([digest for one in states for digest in one.pixels])
     ]
-    links, unsure = key_marks(
-        pd.DataFrame(columns, index=range(len(learned))), start
-    )
+    columns = pd.DataFrame(columns, index=range(len(learned)))
+    links, unsure = key_marks(columns, start)
     marks = side_marks(model, learned, sizes, contents, links)
 
     # 組は拡張子とフォルダを除いた名前で決まるので, 名前だけを比べる
-    alike = near_rows(np.arange(len(learned)) < start, [name_codes([
+    alike = first_twins(name_codes([
         name for one in parts for name in one.rows.frame["id"]
-    ])])
-    marks["undecided"] = unsure | alike
+    ]), start)
+    drawn = mask_twins([mask for one in states for mask in one.masks],
+                       contents[1], start)
+    nothing = np.zeros(len(learned), dtype=bool)
+    causes = {
+        "stems": alike >= 0, "masks": drawn >= 0,
+        "keys": np.any([*unsure.values(), nothing], axis=0)[start:]
+    }
     marks = {name: items[start:] for name, items in marks.items()}
+    marks["undecided"] = np.any(list(causes.values()), axis=0)
     marks["unlabeled"] = pairs.rows.frame["mask"].isna().to_numpy()
     marks["failed"] = ~states[2].counted
-    findings = Findings(marks, [codes[start:] for codes in contents],
-                        alike[start:])
+
+    # 文に書く例
+    images = [[f"{one.folders[0].name}/{path}"
+               for path in one.rows.frame["path"]] for one in parts]
+    known = known_places(model, *images[:2])
+    findings = ItemFindings(
+        marks, [codes[start:] for codes in contents], places=images[2],
+        causes=causes, namesakes=nothing[start:], examples={
+            "stems": twin_example(images[2], known, alike),
+            "masks": twin_example(images[2], known, drawn),
+            "keys": key_example(images[2], columns, unsure, start,
+                                "まとまり")
+        }
+    )
 
     return findings, states
 
@@ -377,8 +435,12 @@ def add_pairs(
     chosen, left_out = chosen_rows(found, len(pairs.places))
     result["left_out"] = {name: int(items.sum())
                           for name, items in left_out.items()}
-    result["notes"] = found_notes(found, left_out, UNPAIRED, pairs.unused)
-    reason = refused_reason(chosen, left_out, (NOTHING, UNUSABLE, BIASED))
+    counted = counted_causes(found, left_out)
+    result["notes"] = cause_notes(found, counted)
+    if pairs.spare:
+        result["notes"].append(UNPAIRED.format(len(pairs.spare),
+                                               pairs.spare[0]))
+    reason = refused_items(chosen, left_out, counted)
     if reason is not None:
         raise NotSetAside(reason)
     kept = np.flatnonzero(chosen)

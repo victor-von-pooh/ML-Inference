@@ -37,6 +37,9 @@ KNOWN = ("learned", "rest", "grouped", "repeated")
 # 書いた CSV かフォルダの名前の終わり
 ENDING = "_added"
 
+# 理由の文に例として出す値の長さの上限 (秒より細かい時刻と時差まで入る長さ)
+SHOWN = 32
+
 # 理由の文での, 渡されたデータの呼び方. 学習に渡したデータはモデルごとにあるので,
 # ファイルかフォルダの名前を添える (何番目のモデルかは書かない. 1 つのモデル
 # だけを渡しても, 同じ文になるようにするため)
@@ -205,9 +208,6 @@ class Findings:
     marks: dict[str, np.ndarray]
     # 足すデータの中で中身が同じ行の番号 (決まりごと)
     codes: list[np.ndarray]
-    # 足すデータの行ごとの, 前からある行を書き直したものか, 前からあるファイルを
-    # 保存し直したものかもしれないか
-    alike: np.ndarray
     # クラスを予測するモデルの, 目的変数の名前から行ごとの正解の名前
     labels: dict[str, np.ndarray] = field(default_factory=dict)
     # 目的変数の名前から, 今の評価とモデルの答えにあるクラス

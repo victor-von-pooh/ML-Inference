@@ -5,9 +5,10 @@
 る. ラベルの表と metadata.csv があれば, 足す件の行を後ろに書く. 学習に使った件は,
 名前や形式が違っても中身で見分ける. 画質を落として保存し直したファイルは中身では
 見分けられないので, 学習に渡したデータか今の評価に同じ場所と名前のファイルがあれば
-足さない. 件の選び方は表と同じ (add_rules.py)
+足さず, 別の場所に同じ名前のファイルがあれば足して知らせる. 件の選び方は表と同じ
+(add_rules.py). 足さない理由の文は add_item_reasons.py
 """
-import contextlib
+import os
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
@@ -16,11 +17,16 @@ from typing import Optional, Sequence
 
 import numpy as np
 import pandas as pd
+from ml_eda import LOADERS
 
+from ml_inference.add_item_reasons import (
+    ItemFindings, cause_notes, counted_causes, first_twins, key_example,
+    known_places, namesake_notes, refused_items, twin_example, value_text
+)
 from ml_inference.add_rules import (
-    ADDED, EDITED, EVALUATION, ITEMS_END, Findings, Model, NotAdded,
-    added_name, check_keys, check_lacking, chosen_rows, merged_options,
-    named_list, reading, refused_reason
+    ADDED, EDITED, EVALUATION, ITEMS_END, Model, NotAdded, added_name,
+    check_keys, check_lacking, chosen_rows, merged_options, named_list,
+    reading
 )
 from ml_inference.bundle import Bundle
 from ml_inference.class_labels import (
@@ -29,8 +35,8 @@ from ml_inference.class_labels import (
 from ml_inference.evaluation import EvaluationRows, evaluation_rows
 from ml_inference.folder_sides import (
     LABEL, NO_RECORD, UNSTEPPED, ReadFolder, check_values, file_keys,
-    place_file, place_files, place_key, read_folder, read_texts, same_file,
-    used_tables
+    is_unread_link, place_file, place_files, place_key, read_folder,
+    read_texts, same_file, used_tables
 )
 from ml_inference.learned import read_learned
 from ml_inference.predict import load_source
@@ -54,22 +60,6 @@ HELD = (
     "今の評価に、{}で学習したモデルが学習に使った件があります。評価に使う件を"
     "取り分け直してください。"
 )
-NOTHING = (
-    "足せる件がありません。足すデータのどの件も、学習に渡したデータか今の評価に"
-    "もうあるか、学習に渡したデータに同じ人や物の件があります。"
-)
-UNUSABLE = (
-    "足せる件がありません。足すデータのうち、学習に渡したデータにも今の評価にも"
-    "見つからない件は {:,} 件ありますが、どれも次のどれかに当てはまるので足せま"
-    "せん。正解が無い、予測できない、人や物の番号が無いか、書き方が違って同じ"
-    "番号かもしれない、もうあるファイルと同じ名前で中身が違う、重複を落とす前の"
-    "前処理をかけられない、正解の名前がモデルによって違う。"
-)
-BIASED = (
-    "足すデータのうち、学習に渡したデータにも今の評価にも見つからない件の、半分"
-    "より多くを外すことになります。残りの件だけを足すと評価が偏るおそれがあるの"
-    f"で、{ITEMS_END}正解、ファイルの名前、人や物の番号を確かめてください。"
-)
 NO_GROUPS = (
     "{place}で学習した推論パッケージは、同じ人や同じ場所などのまとまりごとに"
     "分けて学習しています。まとまりの列 {group} が{data}に無く、学習に使った"
@@ -87,14 +77,11 @@ LEARNED = (
 )
 
 # 足した結果に添える知らせの文
-SAME_NAMES = (
-    "{:,} 件は、学習に渡したデータか今の評価に、同じ場所と名前で中身の違う"
-    "ファイルがあります。保存し直したものかもしれないので、足していません。別の"
-    "ものなら、ファイルの名前を変えてから足してください。"
-)
 UNLISTED = (
-    "足すデータに、ラベルの表に行が無いか、ラベルが空のファイルが {:,} 個ある"
-    "ので、使っていません。"
+    "足すデータに、件にならないので使わなかったファイルが {:,} 個あります (例: "
+    "{})。ラベルの表に行が無いか、ラベルが空か、深い所のフォルダにあるファイルは"
+    "使いません。使うなら、ラベルを書くか、今の評価と同じ深さのフォルダに置いて、"
+    "足し直してください。"
 )
 
 # 置き方が今の評価と違うときの文
@@ -369,9 +356,69 @@ def name_codes(names: Iterable[str]) -> np.ndarray:
     return codes
 
 
+def unread_files(folder: ReadFolder) -> list[str]:
+    """
+    フォルダにあるのに, 件として読まなかった画像か音声の場所を返す関数
+
+    読み込みが探す深さより深い所にあるファイルは, 読んだデータからは分からない
+
+    Parameters
+    ----------
+    folder: ReadFolder
+        読んだフォルダ
+
+    Returns
+    ----------
+    places: list[str]
+        フォルダからの場所 (名前の順. 隠しファイルと, フォルダへのリンクの中は
+        調べない)
+    """
+    root, read = folder.root, set(folder.paths)
+    extensions = LOADERS[folder.data.source["loader"]].extensions
+    left = []
+    for place, folders, names in os.walk(root):
+        folders[:] = [name for name in folders if not name.startswith(".")]
+        paths = [Path(place, name).relative_to(root).as_posix()
+                 for name in names if not name.startswith(".")
+                 and Path(name).suffix.lower() in extensions]
+        left += [path for path in paths if path not in read]
+
+    # フォルダの中を指すリンクを通して読んだファイルは, 場所の名前が違う
+    real = {os.path.realpath(root / path) for path in read} if left else set()
+    places = sorted(path for path in left if (root / path).is_file()
+                    and os.path.realpath(root / path) not in real)
+
+    return places
+
+
+def link_example(folder: ReadFolder, index: int) -> str:
+    """
+    フォルダの外を指すリンクの件を, 例の文にする関数
+
+    Parameters
+    ----------
+    folder: ReadFolder
+        読んだフォルダ
+    index: int
+        件の位置
+
+    Returns
+    ----------
+    text: str
+        件の場所 (途中のフォルダがリンクなら, そのフォルダも)
+    """
+    text = folder.paths[index]
+    parents = [parent for parent in PurePosixPath(text).parents
+               if (folder.root / parent).is_symlink() and parent.name]
+    if parents:
+        text = f"フォルダ {parents[-1]} がリンクで、その中の {text}"
+
+    return text
+
+
 def key_marks(
     columns: pd.DataFrame, start: int
-) -> tuple[list[np.ndarray], np.ndarray]:
+) -> tuple[list[np.ndarray], dict[str, np.ndarray]]:
     """
     同じ人や物の件に同じ番号を付け, 誰の件かを言い切れない件も返す関数
 
@@ -385,15 +432,14 @@ def key_marks(
 
     Returns
     ----------
-    found: tuple[list[np.ndarray], np.ndarray]
-        列ごとの件の番号 (値が空の件は, どの件とも違う番号) と, 足す件のうち,
-        どれかの列の値が空か, 前からある値と同じ番号かを言い切れない件
+    found: tuple[list[np.ndarray], dict[str, np.ndarray]]
+        列ごとの件の番号 (値が空の件は, どの件とも違う番号) と, 列の名前から,
+        足す件のうち, 値が空か, 前からある値と同じ番号かを言い切れない件
     """
-    codes, unsure = [], np.zeros(len(columns), dtype=bool)
+    codes, unsure = [], {}
     for name in columns:
-        plain, lost = key_column(columns[name], start)
+        plain, unsure[name] = key_column(columns[name], start)
         codes.append(distinct_codes(plain))
-        unsure |= lost
 
     return codes, unsure
 
@@ -450,38 +496,6 @@ def side_marks(
     }
 
     return marks
-
-
-def found_notes(
-    found: Sequence[Findings], left_out: dict[str, np.ndarray], unused: str,
-    count: int
-) -> list[str]:
-    """
-    足した結果に添える知らせの文を作る関数
-
-    Parameters
-    ----------
-    found: Sequence[Findings]
-        モデルごとの結果
-    left_out: dict[str, np.ndarray]
-        chosen_rows の結果
-    unused: str
-        件にならないファイルを知らせる文 ({} に数が入る)
-    count: int
-        足すデータの, 件にならないので使わなかったファイルの数
-
-    Returns
-    ----------
-    notes: list[str]
-        文 (無ければ空)
-    """
-    alike = np.any([findings.alike for findings in found], axis=0)
-    alike &= left_out["undecided"]
-    notes = [text.format(number) for text, number in (
-        (SAME_NAMES, int(alike.sum())), (unused, count)
-    ) if number]
-
-    return notes
 
 
 def column_names(
@@ -591,6 +605,92 @@ def item_answers(
     return labels, classes
 
 
+def step_codes(
+    bundle: Bundle, frame: pd.DataFrame
+) -> tuple[list[np.ndarray], list[np.ndarray], np.ndarray]:
+    """
+    前処理が重複とみなす件の番号と, 重複として落とす件を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    frame: pd.DataFrame
+        件の表 (行の名前は問わない)
+
+    Returns
+    ----------
+    found: tuple[list[np.ndarray], list[np.ndarray], np.ndarray]
+        deduplicated_codes の 2 通りの番号と, repeated_marks の真偽値
+
+    Raises
+    ----------
+    ValueError
+        重複を落とす前の前処理をかけられない場合
+    """
+    steps, targets = bundle.dataset.recipe.get("steps", []), bundle.targets
+    frame = frame.reset_index(drop=True)
+    codes = deduplicated_codes(frame, steps, targets, targets)
+
+    return *codes, repeated_marks(bundle, frame)
+
+
+def is_stepped(bundle: Bundle, frame: pd.DataFrame) -> bool:
+    """
+    重複を落とす前の前処理をかけられる件かを返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    frame: pd.DataFrame
+        1 件の表
+
+    Returns
+    ----------
+    ready: bool
+        かけられるか
+    """
+    try:
+        step_codes(bundle, frame)
+    except ValueError:
+        return False
+
+    return True
+
+
+def step_example(
+    bundle: Bundle, frame: pd.DataFrame, place: str, index: int
+) -> str:
+    """
+    重複を落とす前の前処理をかけられない件を, 原因の列と値も入れて例の文にする
+    関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    frame: pd.DataFrame
+        前からある件と足す件の表
+    place: str
+        件の場所
+    index: int
+        件の表の中の位置
+
+    Returns
+    ----------
+    text: str
+        場所と列と値 (1 つの列に決まらなければ, 場所だけ)
+    """
+    # 前からある件の値に替えるとかけられるようになる列が, 原因の列
+    item = frame.iloc[[index]]
+    for name in frame.columns:
+        if is_stepped(bundle, item.assign(**{name: [frame[name].iloc[0]]})):
+            return value_text(place, f"列 {name} ", item[name].iloc[0])
+
+    return place
+
+
 def step_marks(
     bundle: Bundle, frame: pd.DataFrame, start: int
 ) -> tuple[list[np.ndarray], list[np.ndarray], np.ndarray, np.ndarray]:
@@ -618,28 +718,16 @@ def step_marks(
     NotSetAside
         前からある件に, 前処理をかけられない場合
     """
-    steps, targets = bundle.dataset.recipe.get("steps", []), bundle.targets
-
-    def codes_of(places: Sequence[int]) -> tuple:
-        part = frame.iloc[places].reset_index(drop=True)
-        return (*deduplicated_codes(part, steps, targets, targets),
-                repeated_marks(bundle, part))
-
-    def is_ready(place: int) -> bool:
-        with contextlib.suppress(ValueError):
-            codes_of([place])
-            return True
-        return False
-
     # 1 件でもかけられないと, 全ての件にかけられないので, その件を除いてかけ直す
     places, count = list(range(len(frame))), len(frame)
     try:
         try:
-            found = codes_of(places)
+            found = step_codes(bundle, frame)
         except ValueError:
             places = [place for place in places
-                      if place < start or is_ready(place)]
-            found = codes_of(places)
+                      if place < start
+                      or is_stepped(bundle, frame.iloc[[place]])]
+            found = step_codes(bundle, frame.iloc[places])
     except ValueError as error:
         raise NotSetAside(UNSTEPPED) from error
 
@@ -724,7 +812,7 @@ def check_group(
 def compare_items(
     model: Model, before: ReadFolder, folder: ReadFolder, added: AddedFolder,
     keys: Sequence[str]
-) -> Findings:
+) -> ItemFindings:
     """
     足すデータの件を, 1 つのモデルの学習に渡したデータと今の評価に照らす関数
 
@@ -743,7 +831,7 @@ def compare_items(
 
     Returns
     ----------
-    findings: Findings
+    findings: ItemFindings
         件ごとの, 足さない理由と正解
 
     Raises
@@ -766,9 +854,10 @@ def compare_items(
                        added.rows.frame], ignore_index=True)
 
     # 同じ人や物の件
-    links, unsure = key_marks(pd.DataFrame({name: pd.concat([
+    columns = pd.DataFrame({name: pd.concat([
         column_texts(part, table, name) for part, table in zip(parts, tables)
-    ], ignore_index=True) for name in names}, index=frame.index), start)
+    ], ignore_index=True) for name in names}, index=frame.index)
+    links, unsure = key_marks(columns, start)
     learned = np.concatenate([part.learned for part in parts])
 
     # 前処理が重複とみなす件
@@ -781,21 +870,48 @@ def compare_items(
     marks = side_marks(model, learned, sizes, contents, links, repeats, wide)
     marks["repeated"] = marks["repeated"] | repeated
 
-    # 中身は違うのに, もうあるファイルと同じ名前の件
-    alike = near_rows(np.arange(len(frame)) < start, [name_codes([
-        *trained.paths, *before.paths, *added.paths
-    ])])
-    marks["undecided"] = unsure | alike | lost
+    # 中身は違うのに, もうあるファイルと, 場所と名前か, 名前だけが同じ件. 月ごと
+    # のフォルダの連番も同じ名前になるので, 名前だけなら足して知らせる
+    paths = [*trained.paths, *before.paths, *added.paths]
+    alike = first_twins(name_codes(paths), start)
+    named = first_twins(name_codes(
+        [PurePosixPath(path).name for path in paths]
+    ), start)
+    failed = np.array([digest is None for digest in folder.digests],
+                      dtype=bool)
+    causes = {
+        "names": alike >= 0, "steps": lost[start:],
+        "keys": np.any([*unsure.values(), np.zeros(len(frame), dtype=bool)],
+                       axis=0)[start:],
+        "links": np.array([
+            unread and is_unread_link(folder, index)
+            for index, unread in enumerate(failed)
+        ], dtype=bool)
+    }
     marks = {name: items[start:] for name, items in marks.items()}
+    marks["undecided"] = causes["names"] | causes["steps"] | causes["keys"]
     labels, classes = item_answers(bundle, before.rows, added)
     marks["unlabeled"] = ~labeled_rows(bundle, added.rows)
     for values in labels.values():
         marks["unlabeled"] |= np.array([value is None for value in values],
                                        dtype=bool)
-    marks["failed"] = np.array([digest is None for digest in folder.digests],
-                               dtype=bool)
-    findings = Findings(marks, [codes[start:] for codes in contents],
-                        alike[start:], labels, classes)
+    marks["failed"] = failed
+
+    # 文に書く例
+    places, known = folder.paths, known_places(model, trained.paths,
+                                               before.paths)
+    examples = {
+        "names": twin_example(places, known, alike),
+        "namesakes": twin_example(places, known, named),
+        "keys": key_example(places, columns, unsure, start),
+        "steps": lambda index: step_example(bundle, frame, places[index],
+                                            start + index),
+        "links": lambda index: link_example(folder, index)
+    }
+    findings = ItemFindings(
+        marks, [codes[start:] for codes in contents], labels, classes,
+        places=places, causes=causes, namesakes=named >= 0, examples=examples
+    )
 
     return findings
 
@@ -1014,12 +1130,14 @@ def add_folders(
     chosen, left_out = chosen_rows(found, len(folder.paths))
     result["left_out"] = {name: int(items.sum())
                           for name, items in left_out.items()}
-    listed = folder.data.source.get("label_table") or {}
-    result["notes"] = found_notes(found, left_out, UNLISTED,
-                                  listed.get("unlisted", 0))
-    reason = refused_reason(chosen, left_out, (NOTHING, UNUSABLE, BIASED))
+    counted, unread = counted_causes(found, left_out), unread_files(folder)
+    result["notes"] = cause_notes(found, counted)
+    if unread:
+        result["notes"].append(UNLISTED.format(len(unread), unread[0]))
+    reason = refused_items(chosen, left_out, counted)
     if reason is not None:
         raise NotSetAside(reason)
+    result["notes"] = [*namesake_notes(found, chosen), *result["notes"]]
     kept = np.flatnonzero(chosen)
     labels = {name: values for findings in found
               for name, values in findings.labels.items()}

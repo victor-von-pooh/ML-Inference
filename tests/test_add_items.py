@@ -2218,8 +2218,9 @@ def test_notes_of_two_models() -> None:
 
     # 3 と 4 の行は, もう片方のモデルが学習に使った行
     first = add_items.RowFindings(
-        {}, [], marked(0, 3), before=None, inputs={}, renewed=marked(0, 3),
-        doubtful=marked(), crowd=None, clear=1.0, notes={"x": "1 つ目。"}
+        {}, [], before=None, inputs={}, alike=marked(0, 3),
+        renewed=marked(0, 3), doubtful=marked(), crowd=None, clear=1.0,
+        notes={"x": "1 つ目。"}
     )
     second = replace(
         first, alike=marked(1, 4), renewed=marked(), doubtful=marked(3, 5),

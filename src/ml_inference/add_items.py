@@ -25,8 +25,8 @@ import pandas as pd
 from ml_inference.add_folder_items import add_folders
 from ml_inference.add_pair_items import add_pairs, reading_pairs
 from ml_inference.add_rules import (
-    ADDED, EDITED, END, EVALUATION, KNOWN, LEFT_OUT, REASONS, Findings, Model,
-    added_name, check_keys, check_lacking, chosen_rows, merged_options,
+    ADDED, EDITED, END, EVALUATION, KNOWN, LEFT_OUT, REASONS, SHOWN, Findings,
+    Model, added_name, check_keys, check_lacking, chosen_rows, merged_options,
     named_list, reading, refused_reason, trained_place
 )
 from ml_inference.bundle import Bundle, load_bundle
@@ -70,9 +70,6 @@ BOOLEANS = {"true", "false"}
 
 # 値の中の数
 FIGURE = re.compile(r"[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?")
-
-# 理由の文に例として出す値の長さの上限 (秒より細かい時刻と時差まで入る長さ)
-SHOWN = 32
 
 # 理由の文での, 途中の表と書いた評価の呼び方
 JOINED = "{}、今の評価、足すデータをつないだ表"
@@ -217,7 +214,9 @@ class RowFindings(Findings):
     before: ReadTable
     # 足すデータの行の, モデルに渡す値 (読めない行は 0)
     inputs: dict[str, np.ndarray]
-    # alike のうち, 使う人の選んだ番号だけが前からある行と違うか
+    # 足すデータの行ごとの, 前からある行を書き直したものかもしれないか
+    alike: np.ndarray
+    # そのうち, 使う人の選んだ番号だけが前からある行と違うか
     renewed: np.ndarray
     # 前からある行と似ていても, 使う人の選んだ番号が新しいので外さない行か
     doubtful: np.ndarray
@@ -1099,8 +1098,8 @@ def compare_rows(
         inputs[name] = inputs[name][start:]
     findings = RowFindings(
         {name: marked[start:] for name, marked in marks.items()},
-        [codes[start:] for codes in (*whole, *others)], alike[start:],
-        before=before, inputs=inputs, renewed=renewed[start:],
+        [codes[start:] for codes in (*whole, *others)], before=before,
+        inputs=inputs, alike=alike[start:], renewed=renewed[start:],
         doubtful=doubtful[start:], crowd=crowd, clear=clear,
         notes={**notes, **joined.notes}
     )
@@ -1787,7 +1786,8 @@ def add_evaluation_items(
           落ちていて同じ番号かを決められない行と, 正解の名前がモデルによって
           違う行. フォルダと組では, ほとんど同じ行と番号だけが違う行の代わり
           に, 学習に渡したデータか今の評価に, 同じ場所と名前で中身の違うファイ
-          ルがある件と, 重複を落とす前の前処理をかけられない件), unlabeled
+          ルがある件, 前からある 1 件だけが持つ領域と同じ領域の組と, 重複を
+          落とす前の前処理をかけられない件), unlabeled
           (正解の無い行), failed (どれかのモデルが予測できない行. モデルが使う
           数, 日付, 真偽値の列に, 前からある値と同じようには読めない値のある
           行も)
@@ -1801,14 +1801,16 @@ def add_evaluation_items(
           key_columns の番号が新しいので足した, 前からある行とほとんど同じ行,
           書き直された行を見分けにくいデータであること, 足した行のために値の
           種類の変わる使わない列. 列の名前と値の例を付ける. フォルダと組では,
-          同じ名前で中身が違うので足さなかった件と, 件にならないので使わなかっ
-          たファイル
+          undecided と failed の件の, 細かい理由ごとの数と例と直し方, 足した
+          件のうち, 前からある別の場所の件と名前が同じもの (中身は違うが, 保存
+          し直したものなら外す) と, 件にならないので使わなかったファイル
         - reason: 書けない理由の文 (書けたら None). 学習に使った行を 1 つでも
           見分けられないとき, 今の評価に学習に使った行があるとき, 足せる行が
           無いとき, 学習に渡したデータにも今の評価にも無い行のうち undecided,
           unlabeled, failed が半分を超えて残りが偏りうるときは書かない (前から
           ある行の書き直しかもしれない行は, 半分に数えない. フォルダと組の,
-          同じ名前で中身の違う件は数える)
+          同じ名前で中身の違う件は数える). フォルダと組では, 外す理由を多い順
+          に並べ, 1 つ目の直し方を書く
         - reason_model: reason が 1 つのモデルと, その学習に渡したデータのこと
           なら, models の何番目か (0 から). ほかの理由か, 書けたら None
 
@@ -1837,11 +1839,13 @@ def add_evaluation_items(
         並びに置く (識別子を省いて測ると, 名前の順の位置なので, 前の件の位置は
         ずれる. id_column に path か, 組では id を選ぶと変わらない). 同じ件か
         は, ファイルか, 前処理をかけた後の中身で見分け, 表の列の値では見分け
-        ない. 画質を落として別の名前で保存し直したファイルは見分けられない.
-        ファイルはハードリンクで置き, できない場所ではコピーする. ラベルの表と
+        ない. 形式か画質を変えて別の名前で保存し直したファイルは見分けられず,
+        名前が同じで場所が違えば, 足して notes で知らせる. ファイルはハードリン
+        クで置き, できない場所ではコピーする. ハードリンクのファイルは元と同じ
+        実体なので, 書いた評価のファイルを書き換えると元も変わる. ラベルの表と
         metadata.csv は, 足す件の行を後ろに書き, 全体を UTF-8 にする. ラベルの
-        表に行が無いかラベルが空の画像と, 画像の無い領域は, 件ではないので
-        given に数えない
+        表に行が無いかラベルが空の画像, 画像の無い領域と, 読み込みが探す深さ
+        より深い所にあるファイルは, 件ではないので given に数えない
 
     Raises
     ----------

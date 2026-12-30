@@ -86,6 +86,9 @@ class MaskPairs:
     # 使わなかった画像と領域の数 (画像の無い領域と, フォルダの外を指すリンク.
     # 名前が同じものは 1 つに数える)
     unused: int
+    # その場所と, 探す深さより深いフォルダにあるファイルの場所 (フォルダの名前
+    # から)
+    spare: list[str]
 
     def image_path(self, index: int) -> Path:
         """
@@ -307,7 +310,9 @@ def pair_folders(source: Any, options: dict) -> tuple[Path, Path]:
     return images, masks
 
 
-def listed_images(folder: Path) -> tuple[Data, dict[str, int], list[str]]:
+def listed_images(
+    folder: Path
+) -> tuple[Data, dict[str, int], list[str], list[str]]:
     """
     フォルダの画像のファイルを, 学習用の書き出しと同じ範囲で並べる関数
 
@@ -318,9 +323,9 @@ def listed_images(folder: Path) -> tuple[Data, dict[str, int], list[str]]:
 
     Returns
     ----------
-    listed: tuple[Data, dict[str, int], list[str]]
+    listed: tuple[Data, dict[str, int], list[str], list[str]]
         ML-EDA で読んだデータ, フォルダからの場所からデータの中の位置への
-        辞書, フォルダの外を指すリンクの場所
+        辞書, フォルダの外を指すリンクの場所, 探す深さより深い画像の場所
 
     Raises
     ----------
@@ -333,16 +338,16 @@ def listed_images(folder: Path) -> tuple[Data, dict[str, int], list[str]]:
     outside = ~frame["error"].map(is_blank) if "error" in frame.columns else (
         pd.Series(False, index=frame.index)
     )
-    inside, links = {}, []
+    inside, links, deep = {}, [], []
     for place, (path, linked) in enumerate(zip(frame["path"], outside)):
         if path.count("/") >= PAIR_LEVELS:
-            continue
-        if linked:
+            deep.append(path)
+        elif linked:
             links.append(path)
         else:
             inside[path] = place
 
-    return data, inside, links
+    return data, inside, links, deep
 
 
 def stem_of(path: str, suffix: str) -> str:
@@ -486,8 +491,8 @@ def read_pairs(
     given = pair_options(options)
     folders = pair_folders(source, given)
     suffix = recorded_suffix(bundle, given)
-    data, inside, links = listed_images(folders[0])
-    _, mask_places, mask_links = listed_images(folders[1])
+    data, inside, links, deep = listed_images(folders[0])
+    _, mask_places, mask_links, mask_deep = listed_images(folders[1])
     images = by_stem(inside, "画像")
     masks = by_stem(mask_places, "領域", suffix)
     if not images.keys() & masks.keys():
@@ -518,13 +523,20 @@ def read_pairs(
     version = hashlib.sha256(
         json.dumps(written, ensure_ascii=False).encode("utf-8")
     ).hexdigest()
-    apart = {stem_of(path, "") for path in links} | masks.keys() | {
-        stem_of(path, suffix) for path in mask_links
+    apart = {
+        **{stem_of(path, suffix): f"{folders[1].name}/{path}"
+           for path in (*mask_links, *masks.values())},
+        **{stem_of(path, ""): f"{folders[0].name}/{path}" for path in links}
     }
+    spare = [apart[stem] for stem in sorted(apart.keys() - images.keys())]
     pairs = MaskPairs(
         EvaluationRows(frame, "件", version), data,
         [inside[path] for path in frame["path"]], folders, contents,
-        len(apart - images.keys())
+        len(spare), [*spare, *(
+            f"{folder.name}/{path}"
+            for folder, paths in zip(folders, (deep, mask_deep))
+            for path in paths
+        )]
     )
 
     return pairs

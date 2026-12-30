@@ -13,6 +13,7 @@ import numpy as np
 
 from ml_inference.bundle import Bundle
 from ml_inference.folder_sides import CHANGED, EDITED, place_file
+from ml_inference.learned import item_digest
 from ml_inference.mask_pairs import (
     GROUP, IMAGES, MASKS, MaskPairs, compared_mark, mask_names, pair_folders,
     pair_options, read_pair, read_pairs, recorded_suffix, stem_of, used_marks
@@ -58,6 +59,8 @@ class PairStates:
     shown: np.ndarray
     # 件ごとの, 正解にある領域の値 (領域が無ければ空)
     values: list[list[int]]
+    # 件ごとの, 正解の領域の指紋 (領域が無いか, 値が 1 種類だけなら None)
+    masks: list[Optional[bytes]]
     # 学習か検証に使った画像の記録のうち, フォルダに見つからないものの数
     missing: int
 
@@ -141,7 +144,7 @@ def read_states(bundle: Bundle, pairs: MaskPairs) -> PairStates:
     shown_values = list(mask_names(bundle))
     total = len(pairs.places)
     learned, counted, shown = np.zeros((3, total), dtype=bool)
-    pixels, values, marks = [], [], set()
+    pixels, values, masks, marks = [], [], [], set()
     for index in range(total):
         item = read_pair(bundle, pairs, index)
         mark = compared_mark(bundle, pairs, item, index)
@@ -151,8 +154,9 @@ def read_states(bundle: Bundle, pairs: MaskPairs) -> PairStates:
         counted[index] = not item.reason and item.truth is not None
         values.append([] if item.truth is None
                       else np.unique(item.truth).tolist())
+        masks.append(item_digest(item.truth) if len(values[-1]) > 1 else None)
         shown[index] = bool(np.isin(values[-1], shown_values).any())
-    states = PairStates(pixels, learned, counted, shown, values,
+    states = PairStates(pixels, learned, counted, shown, values, masks,
                         len(used - marks))
 
     return states
