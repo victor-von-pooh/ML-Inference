@@ -302,3 +302,11 @@ def test_pointclouds(tmp_path: Path) -> None:
     result = predict(tmp_path / "bundle", fresh)
     assert list(result["status"]) == ["ok", "ok"]
     assert set(result["prediction"]) <= {"flat", "ball"}
+
+    # 写真を渡すと, 要る種類を伝えて止まる
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    Image.new("RGB", (8, 8)).save(photos / "a.png")
+    for given in (photos, photos / "a.png"):
+        with pytest.raises(ValueError, match="^この推論パッケージが使うのは点群です"):
+            predict(tmp_path / "bundle", given)

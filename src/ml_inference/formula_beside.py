@@ -49,11 +49,12 @@ USED_KEY = "used_only"
 
 # 1 件の中身の呼び方
 KIND_WORDS = {"image": "画像", "audio": "音声", "array": "配列",
-              "text": "文", "pointcloud": "点の集まり"}
+              "text": "文", "pointcloud": "点群"}
 
 # 種類の違う組を作れる種類から, フォルダを読む読み込みの名前と, 例に書く拡張子
-FOLDER_LOADERS = {"image": "image_folder", "audio": "audio_folder"}
-TAILS = {"image": ".png", "audio": ".wav"}
+FOLDER_LOADERS = {"image": "image_folder", "audio": "audio_folder",
+                  "pointcloud": "pointcloud"}
+TAILS = {"image": ".png", "audio": ".wav", "pointcloud": ".ply"}
 
 
 def beside_inputs(spec: dict, dataset: Dataset) -> dict[str, dict]:
@@ -772,7 +773,7 @@ def mixed_advice(layout: str, needs: list[tuple[str, str]]) -> str:
 
 def check_kind(bundle: "Bundle", data: Data) -> None:
     """
-    画像を使う推論パッケージに音声を渡したときなどに, 要る種類を伝えて止める関数
+    画像を使う推論パッケージに音声や点群を渡したときなどに, 要る種類を伝えて止める関数
 
     Parameters
     ----------
@@ -788,13 +789,13 @@ def check_kind(bundle: "Bundle", data: Data) -> None:
     Raises
     ----------
     ValueError
-        渡したファイルの種類が, 画像と音声で食い違う場合
+        渡したファイルの種類 (画像, 音声, 点群) が, 使うものと食い違う場合
     """
     partners = used_partners(bundle)
     wanted = {item["kind"] for item in partners} or {bundle.kind}
     held = {item["column"] for item in partners} & {*data.frame.columns}
-    if held or data.kind in wanted or (
-        {data.kind, *wanted} != {*FOLDER_LOADERS}
+    if held or data.kind in wanted or len(wanted) > 1 or (
+        not {data.kind, *wanted} <= {*FOLDER_LOADERS}
     ):
         return
     used, given = KIND_WORDS[wanted.pop()], KIND_WORDS[data.kind]
