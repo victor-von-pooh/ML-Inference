@@ -604,3 +604,29 @@ def test_truth_is_asked_by_name(
     text = missing_target(place, info, {})
     assert text.startswith("渡したデータに正解の配列「moved」が見つからないので")
     assert fix in text
+
+
+def test_truth_of_two_kinds_is_asked_by_name(tmp_path: Path) -> None:
+    """
+    入力と正解の 2 種類だけを組にして学習したときも, 正解の配列を同じ置き方で置くよ
+    うに伝える. metadata.csv は無いので, その列の話にしない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    bundle = load_bundle(sets_bundle(
+        tmp_path, "folder", formula="E(main)", kinds=("force", "moved")
+    ))
+    info = {**bundle.dataset.info, "arrays": {
+        **bundle.dataset.info["arrays"], "target": {"name": "moved"}
+    }}
+    place = write_sets(tmp_path / "fresh", "folder", ("force",))
+    text = missing_target(place, info, {})
+    assert "入力の配列と同じ置き方で、正解の配列を moved という名前で置く" in text
+    assert "metadata.csv" not in text
