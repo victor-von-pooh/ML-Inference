@@ -322,6 +322,13 @@ def test_missing_places_are_told(tmp_path: Path, steps: list) -> None:
     assert ("1 件の点群には、位置が数でない点があります。その点の答えは、空 (NaN) に"
             "してあります。") in result["sentences"]
 
+    # 空の答えのある件も, 残りの点の値は範囲に入る
+    answers = np.concatenate([*rows["output"][:2]])
+    [ranges] = result["summary"]["ranges"]
+    assert ranges["min"] == pytest.approx(np.nanmin(answers))
+    assert ranges["max"] == pytest.approx(np.nanmax(answers))
+    assert not any("nan" in text for text in result["sentences"])
+
 
 def test_other_orders_are_kept(tmp_path: Path) -> None:
     """

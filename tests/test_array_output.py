@@ -1105,3 +1105,78 @@ def test_conclude_array_single() -> None:
     ]
     none = conclude_array(frame.iloc[1:].reset_index(drop=True), single)
     assert none["summary"]["ranges"] == [] and len(none["sentences"]) == 1
+
+
+def ranges_of(
+    arrays: list[np.ndarray], **output: object
+) -> tuple[list[dict], list[str]]:
+    """
+    推論した件の配列から, 結論の値の範囲と文を求める関数
+
+    Parameters
+    ----------
+    arrays: list[np.ndarray]
+        1 件ごとの出力
+    **output: object
+        出力の欄 (書かなければ, チャンネルの無い 1 つの値)
+
+    Returns
+    ----------
+    found: tuple[list[dict], list[str]]
+        summary の ranges と sentences
+    """
+    frame = pd.DataFrame({
+        "status": ["ok"] * len(arrays), "reason": [""] * len(arrays),
+        "output": pd.Series(arrays, dtype=object)
+    })
+    concluded = conclude_array(frame, {
+        "channel_axis": None, "channels": ["y"], "target_shape": [1, 3, 1],
+        **output
+    })
+    found = concluded["summary"]["ranges"], concluded["sentences"]
+
+    return found
+
+
+@pytest.mark.parametrize("empty", (0, 1, 2))
+def test_range_skips_empty_values(empty: int) -> None:
+    """
+    空 (NaN) か無限大の値のある件が, 先頭でも途中でも終わりでも, その件の残りの値も含
+    めて, 数である値だけで範囲を求めるか. 点の数は件ごとに違ってよい
+    """
+    arrays = [np.array([[0.5], [1.0], [2.0]]), np.array([[0.0], [3.0]])]
+    arrays.insert(empty, np.array([[-7.0], [np.nan], [9.0], [np.inf]]))
+    ranges, sentences = ranges_of(arrays)
+    assert ranges == [{"name": None, "min": -7.0, "max": 9.0}]
+    assert sentences[-1] == "予測の値の範囲は -7 から 9。"
+
+
+def test_range_without_numbers_is_not_told() -> None:
+    """
+    全ての値が空なら, 範囲の文を出さないか. 空だけの件があっても, ほかの件の範囲は出
+    すか
+    """
+    lost = np.full((3, 1), np.nan)
+    ranges, sentences = ranges_of([lost, lost])
+    assert ranges == [] and len(sentences) == 1
+    ranges, _ = ranges_of([lost, np.array([[1.0], [2.0]])])
+    assert ranges == [{"name": None, "min": 1.0, "max": 2.0}]
+
+
+def test_channel_ranges_skip_empty_values() -> None:
+    """
+    チャンネルごとの範囲でも, 数である値だけを使い, 空だけのチャンネルは除くか. 複素
+    数では大きさの範囲になるか
+    """
+    first = np.array([[np.nan, 1.0], [5.0, np.nan], [np.nan, np.nan]])
+    second = np.array([[-2.0, 4.0], [np.nan, 6.0], [np.nan, np.nan]])
+    ranges, sentences = ranges_of(
+        [first, second], channel_axis=0, channels=["u", "v", "w"],
+        target_shape=[3, 2]
+    )
+    assert ranges == [{"name": "u", "min": -2.0, "max": 4.0},
+                      {"name": "v", "min": 5.0, "max": 6.0}]
+    assert "u が -2 から 4" in sentences[-1] and "w" not in sentences[-1]
+    wave = np.array([[3 + 4j], [complex(np.nan, 0)], [1j]])
+    ranges, _ = ranges_of([wave], dtype="complex64")
+    assert ranges == [{"name": None, "min": 1.0, "max": 5.0}]
