@@ -1,6 +1,6 @@
 """
-書き方を変えて書き出し直した行を, add_evaluation_items が同じ行と見分けるか,
-見分けられないと断るかのテスト
+書き方を変えて書き出し直した行を, add_evaluation_items が足さず, 新しい行は書き方
+が変わっても足すことのテスト
 """
 import csv
 import io
@@ -8,7 +8,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
-import numpy as np
 import pandas as pd
 import pytest
 from test_add_items import (
@@ -18,6 +17,8 @@ from test_add_items import (
 from test_set_aside import (
     SIGN, bundle_from, dropping, ids_in, signed_rows, write_lines
 )
+
+from ml_inference import add_items
 
 # 作る値の番号を, 値にする関数
 Maker = Callable[[int], str]
@@ -144,12 +145,10 @@ def day_time(place: int, form: str = "%Y-%m-%d %H:%M:%S") -> str:
 MIXED: dict[str, tuple[Maker, Change]] = {
     "date": (lambda place: day_time(place, "%Y-%m-%d"),
              lambda text: text.replace("-", "/")),
-    "day_first": (lambda place: day_time(place, "%d/%m/%Y"),
-                  lambda text: text.lstrip("0").replace("/0", "/")),
     "comma": (day_number, lambda text: f"{int(text):,}"),
     "decimal": (day_number, lambda text: f"{text}.0"),
-    "yen": (lambda place: f"{day_number(place)}円",
-            lambda text: f"{int(text[:-1]):,} 円"),
+    "midnight": (lambda place: day_time(place, "%Y-%m-%d"),
+                 lambda text: f"{text} 00:00:00")
 }
 
 
@@ -192,40 +191,10 @@ def test_values_among_words_are_compared(tmp_path: Path, name: str) -> None:
     check_measures(case, result["evaluation"])
 
 
-def test_units_that_are_dropped(tmp_path: Path) -> None:
-    """
-    1021 円の円が全て落ちたように, 同じ値かを決められない書き方は, 列の名前と
-    値の例を付けて断ることを確かめる関数
-
-    Parameters
-    ----------
-    tmp_path: Path
-        一時ディレクトリ
-
-    Returns
-    ----------
-    None
-    """
-    case = day_case(tmp_path, lambda place: (
-        "無料" if place % 10 < 3 else f"{day_number(place)}円"
-    ))
-    source = write_lines(tmp_path / "new.csv", HEADER, [
-        *changed_lines(case.rest, lambda text: text.rstrip("円"), 2),
-        *(new_line(place, day="無料") for place in range(9))
-    ])
-    with pytest.raises(ValueError) as caught:
-        added(case, "more", source)
-    known = next(row[2] for row in csv.reader(lines_of(case.rest))
-                 if row[2] != "無料")
-    text = str(caught.value)
-    assert f"列「day」の値 (例: {known[:-1]}) は" in text
-    assert f"(例: {known})" in text and "(data_rest.csv)" in text
-
-
 def test_units_that_are_written_at_times(tmp_path: Path) -> None:
     """
-    円の付いた数と付かない数がどちらも前からある列では, 円が落ちただけかもしれ
-    ない行だけを, 言い切れない行として外すことを確かめる関数
+    円の付いた数と付かない数がどちらも前からある列でも, 円が落ちた行だけを, 言い
+    切れない行として外すことを確かめる関数
 
     Parameters
     ----------
@@ -244,76 +213,49 @@ def test_units_that_are_written_at_times(tmp_path: Path) -> None:
             if "円" in line]
     source = write_lines(tmp_path / "new.csv", HEADER, [
         rest[0], *(line.replace("円", "") for line in (*rest[1:4], held[0])),
-        *(new_line(place, day=day_number(place)) for place in range(9))
+        *(new_line(place, day=day_number(300 + place)) for place in range(9))
     ])
     result = added(case, "more", source)
     assert result["left_out"] == {**NONE, "learned": 1, "undecided": 4}
     check_measures(case, result["evaluation"])
 
 
-def test_values_in_notes(tmp_path: Path) -> None:
-    """
-    数がたまに書いてあるだけのメモの列では, 初めての書き方があっても列の全てを
-    断らず, 書き直しただけかもしれない行だけを外すことを確かめる関数
-
-    Parameters
-    ----------
-    tmp_path: Path
-        一時ディレクトリ
-
-    Returns
-    ----------
-    None
-    """
-    case = day_case(tmp_path, lambda place: (
-        f"{place}個" if place % 10 < 3 else f"相談 {place}"
-    ))
-    line = next(line for line in changed_lines(case.rest, str, 2)
-                if "個" in line)
-    source = write_lines(tmp_path / "new.csv", HEADER, [
-        line.replace("個", ""),
-        *(new_line(place, day=str(place)) for place in range(4))
-    ])
-    result = added(case, "more", source)
-    assert result["left_out"] == {**NONE, "undecided": 1}
-    assert result["added"] == 4
-
-
 ZONED = "%Y-%m-%dT%H:%M:%S+09:00"
-MOMENTS: dict[str, tuple[str, str, str]] = {
-    "zone_dropped": (ZONED, "%Y-%m-%d %H:%M:%S", "時差の付いた日時"),
-    "zone_added": ("%Y-%m-%d %H:%M:%S", ZONED, "時差の付いた日時"),
-    "second_dropped": ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M",
-                       "秒が、学習に渡したデータ"),
-    "second_zeroed": ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M:00",
-                      "秒が、学習に渡したデータ"),
-    "second_added": ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S",
-                     "秒が、足すデータ"),
-    "minute_dropped": ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:00",
-                       "分が、学習に渡したデータ"),
-    "time_dropped": ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d",
-                     "時刻が、学習に渡したデータ"),
-    "time_added": ("%Y-%m-%d", "%Y-%m-%d %H:%M", "時刻が、足すデータ"),
-    "day_first": ("%m/%d/%Y", "%d/%m/%Y", "月から書いた日付"),
-    "month_first": ("%d/%m/%Y", "%m/%d/%Y", "月から書いた日付"),
+FORMS: dict[str, tuple[str, str]] = {
+    "zone_dropped": (ZONED, "%Y-%m-%d %H:%M:%S"),
+    "zone_added": ("%Y-%m-%d %H:%M:%S", ZONED),
+    "second_dropped": ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"),
+    "second_zeroed": ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M:00"),
+    "second_added": ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S"),
+    "minute_dropped": ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:00"),
+    "time_dropped": ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d"),
+    "time_added": ("%Y-%m-%d", "%Y-%m-%d %H:%M"),
+    "day_first": ("%m/%d/%Y", "%d/%m/%Y"),
+    "month_first": ("%d/%m/%Y", "%m/%d/%Y"),
+    "era": ("%Y-%m-%d", "令和8年%m月%d日"),
+    "month_name": ("%Y-%m-%d", "%d-%b-%y"),
+    "serial": ("%Y-%m-%d", "46%j"),
+    "yen_dropped": ("1%j%S円", "1%j%S"),
+    "class_as_date": ("%j年%M組", "%M月%j日"),
+    "emptied": ("%Y-%m-%d", "")
 }
 
 
 @pytest.mark.parametrize("words", [False, True])
-@pytest.mark.parametrize("name", MOMENTS)
-def test_moments_that_changed_are_refused(
+@pytest.mark.parametrize("name", FORMS)
+def test_other_forms_are_not_added(
     tmp_path: Path, name: str, words: bool
 ) -> None:
     """
-    時差, 時刻, 秒が片方の側にだけあるか, 月と日の順が違えば, 日付の列でも
-    「不明」の混ざった列でも, 列の名前を付けて断ることを確かめる関数
+    時差, 秒, 単位, 暦など, 書き方のどこが変わっても, 前からある行は 1 つも足さ
+    ず, 新しい行は断らずに足すことを, 「不明」の混ざった列と合わせて確かめる関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
     name: str
-        MOMENTS の名前
+        FORMS の名前
     words: bool
         「不明」を混ぜるか
 
@@ -321,55 +263,49 @@ def test_moments_that_changed_are_refused(
     ----------
     None
     """
-    before, after, reason = MOMENTS[name]
+    before, after = FORMS[name]
 
     def day(place: int, form: str) -> str:
         return "不明" if words and place % 10 < 3 else day_time(place, form)
 
     case = day_case(tmp_path, lambda place: day(place, before))
     rows = [line.split(",") for line in table_lines()]
+    fresh = [new_line(place, day=day(200 + place, after))
+             for place in range(9)]
     source = write_lines(tmp_path / "new.csv", HEADER, [
         *(",".join([*row[:2], day(place, after), *row[3:]])
-          for place, row in enumerate(rows)),
-        *(new_line(place, day=day(200 + place, after)) for place in range(9))
+          for place, row in enumerate(rows)), *fresh
     ])
-    with pytest.raises(ValueError, match=f"列「day」.*{reason}") as caught:
-        added(case, "more", source)
-    assert "(data_rest.csv)" in str(caught.value)
+    result = added(case, "more", source)
+    assert result["added"] == 9 and sum(result["left_out"].values()) == 120
+    assert ids_in(result["evaluation"])[-9:] == [
+        line.split(",")[0] for line in fresh
+    ]
 
 
-SAME_MOMENTS: dict[str, tuple[str, Change]] = {
-    "utc": (ZONED, lambda text: pd.Timestamp(text).tz_convert("UTC").strftime(
-        "%Y-%m-%dT%H:%M:%SZ")),
-    "zero_seconds": ("%Y-%m-%d %H:%M:00", lambda text: text[:-3]),
-    "seconds_written": ("%Y-%m-%d %H:%M", lambda text: f"{text}:00"),
-    "midnight": ("%Y-%m-%d", lambda text: f"{text} 00:00:00"),
-}
-
-
-@pytest.mark.parametrize("name", SAME_MOMENTS)
-def test_same_moments_are_found(tmp_path: Path, name: str) -> None:
+def test_same_moments_are_found(tmp_path: Path) -> None:
     """
-    世界時に正しく直した日時と, 0 の秒や時刻を省いた日時は, 同じ行と見分ける
-    ことを確かめる関数
+    世界時に正しく直した日時は, 同じ行と見分けることを確かめる関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
-    name: str
-        SAME_MOMENTS の名前
 
     Returns
     ----------
     None
     """
-    form, change = SAME_MOMENTS[name]
-    case = day_case(tmp_path, lambda place: day_time(place, form))
+    def change(text: str) -> str:
+        return pd.Timestamp(text).tz_convert("UTC").strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+
+    case = day_case(tmp_path, lambda place: day_time(place, ZONED))
     source = write_lines(tmp_path / "new.csv", HEADER, [
         *changed_lines(case.rest, change, 2),
         *changed_lines(case.evaluation, change, 2),
-        *(new_line(place, day=change(day_time(200 + place, form)))
+        *(new_line(place, day=change(day_time(200 + place, ZONED)))
           for place in range(9))
     ])
     result = added(case, "more", source)
@@ -379,8 +315,8 @@ def test_same_moments_are_found(tmp_path: Path, name: str) -> None:
 
 def test_zones_of_parquet(tmp_path: Path) -> None:
     """
-    Parquet の時差の付いた日時の列を, 時差の無い日時の評価に足そうとすると断る
-    ことを確かめる関数
+    Parquet の時差の付いた日時の列でも, 時差の無い日時の表にある行は足さないこと
+    を確かめる関数
 
     Parameters
     ----------
@@ -400,8 +336,8 @@ def test_zones_of_parquet(tmp_path: Path) -> None:
     }
     frame["day"] = frame["day"].dt.tz_localize("Asia/Tokyo")
     frame.to_parquet(tmp_path / "zoned.parquet")
-    with pytest.raises(ValueError, match="列「day」.*時差の付いた日時"):
-        added(case, "zoned", tmp_path / "zoned.parquet")
+    result = added(case, "zoned", tmp_path / "zoned.parquet")
+    assert result["left_out"] == {**NONE, "undecided": 84}
 
 
 def number_case(root: Path, start: int, step: int) -> Case:
@@ -572,8 +508,9 @@ def test_marks_that_look_the_same(tmp_path: Path, name: str) -> None:
 
 def test_number_of_a_row_in_the_evaluation(tmp_path: Path) -> None:
     """
-    番号の列を key_columns に渡すと, 学習に渡したデータにある番号の行は外し, 今の
-    評価にある番号の行は, ほかの値が違えば足すことを確かめる関数
+    番号の列を key_columns に渡すと, 学習に渡したデータにある番号の行と, 今の評価
+    の行を書き直しただけの行は外し, 新しい番号の行は, ほかの列が前からある行と
+    同じでも足すことを確かめる関数
 
     Parameters
     ----------
@@ -585,12 +522,25 @@ def test_number_of_a_row_in_the_evaluation(tmp_path: Path) -> None:
     None
     """
     case = prepared(tmp_path)
-    taught, held = ids_in(case.rest)[0], ids_in(case.evaluation)[0]
+    taught = ids_in(case.rest)[0]
+    first, second = lines_of(case.evaluation)[:2]
+    alike = [f"{950 + place}{line[line.index(','):]}"
+             for place, line in enumerate(lines_of(case.rest)[:8])]
     source = write_lines(tmp_path / "new.csv", HEADER, [
-        new_line(0, id=taught), new_line(1, id=held), new_line(2),
-        lines_of(case.evaluation)[1]
+        new_line(0, id=taught), new_line(1), second,
+        first.replace("2026-", "2027-"), *alike
     ])
     result = added(case, "more", source, key_columns=["id"])
-    assert result["left_out"] == {**NONE, "grouped": 1, "repeated": 1}
-    assert ids_in(result["evaluation"])[-2:] == [held, "902"]
-    assert np.sum(np.array(ids_in(result["evaluation"])) == held) == 2
+    assert result["left_out"] == {
+        **NONE, "grouped": 1, "repeated": 1, "undecided": 1
+    }
+    assert lines_of(result["evaluation"])[-9:] == [new_line(1), *alike]
+
+    # 番号の列を渡さなければ, 番号だけを書き直した行と見分けられない. 前からある
+    # 行と番号だけが同じ行も, 番号の偶然の一致はまれなので外す
+    plain = added(case, "plain", source)
+    assert plain["left_out"]["undecided"] == 10
+    assert plain["notes"] == [
+        add_items.ALIKE.format(10) + add_items.WITH_KEYS
+    ]
+    assert result["notes"] == [add_items.ALIKE.format(1)]

@@ -5,19 +5,17 @@
 は, 比べるモデルのどれか 1 つでも学習に使った行を入れてはいけない. 元の行の指紋
 だけで見分けると, 日付の書き方だけが違う行や, 同じ人の別の行を見落とす. そこで,
 モデルの学習に渡したデータ (取り分けた残り), 今の評価, 足すデータを 1 つの表に
-つないで読み, 書き方をそろえてから照らす. 今の評価のファイルは変えず, 今の行の
-後ろに足した行を並べた新しいファイルを書く (行の位置が件の識別子なので, 今の行
-の識別子は変わらない)
+つないで読み, 同じ行か, 書き直された同じ行かもしれないか (rewritten.py) を見る.
+今の評価のファイルは変えず, 今の行の後ろに足した行を並べた新しいファイルを書く
+(行の位置が件の識別子なので, 今の行の識別子は変わらない)
 """
 import contextlib
 import csv
 import os
 import re
-import shutil
 import tempfile
 from collections.abc import Iterator
-from dataclasses import dataclass, field
-from itertools import accumulate
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional, Sequence, Union
 
@@ -25,20 +23,21 @@ import numpy as np
 import pandas as pd
 
 from ml_inference.bundle import Bundle, load_bundle
-from ml_inference.cell_forms import (
-    BOOLEANS, Cell, alike_cells, dated_cell, lost_part, read_cell,
-    rough_values, turned_days, unsure_digits
-)
 from ml_inference.class_labels import (
     class_names, label_names, matched_names, number_name, rewriting_steps
 )
 from ml_inference.csv_rows import CsvRows, quoted
 from ml_inference.evaluation import (
-    YEAR_FIRST, EvaluationRows, exact_rows, is_dated, table_data, table_rows,
-    time_name
+    EvaluationRows, exact_rows, is_dated, table_data, table_rows
 )
 from ml_inference.learned import read_learned_columns
-from ml_inference.row_links import linked_rows, loose_codes, near_rows
+from ml_inference.predict import unused_columns
+from ml_inference.rewritten import (
+    key_column, new_keys, rewritten_rows, strange_form, value_codes
+)
+from ml_inference.row_links import (
+    key_codes, linked_rows, loose_codes, near_rows
+)
 from ml_inference.set_aside import (
     KEPT_OPTIONS, NO_ROWS, NOT_PLAIN, NOT_TABLE, OTHER_ROWS, TABLE_FILES,
     TIME_ORDER, UNSTEPPED, UNSURE, WITH_PHOTOS, NotSetAside, ReadTable,
@@ -65,6 +64,15 @@ KNOWN = ("learned", "rest", "grouped", "repeated")
 
 # 書いた CSV の名前の終わり
 ENDING = "_added"
+
+# 1 つの列を書き直しただけの行を見分けられる割合の, 使う人に知らせる線
+CLEAR = 0.9
+
+# 真偽値の列に書いてある文字 (小文字にしたもの)
+BOOLEANS = {"true", "false"}
+
+# 値の中の数
+FIGURE = re.compile(r"[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?")
 
 # 理由の文に例として出す値の長さの上限 (秒より細かい時刻と時差まで入る長さ)
 SHOWN = 32
@@ -139,13 +147,24 @@ NOTHING = (
 UNUSABLE = (
     "足せる行がありません。足すデータのうち、学習に渡したデータにも今の評価にも"
     "見つからない行は {:,} 行ありますが、どれも次のどれかに当てはまるので足せま"
-    "せん。正解が無い、予測に使う値が無い、人や物の番号が無い、番号の桁が落ちて"
-    "いる、値の書き方が違って同じ行かもしれない、正解の名前がモデルによって違う。"
+    "せん。正解が無い、予測に使う値が無いか読めない、人や物の番号が無いか、書き方"
+    "が違って同じ番号かもしれない、もうある行とほとんど同じ、正解の名前がモデルに"
+    "よって違う。"
 )
 BIASED = (
     "足すデータのうち、学習に渡したデータにも今の評価にも見つからない行の、半分"
     "より多くを外すことになります。残りの行だけを足すと評価が偏るおそれがあるの"
     f"で、{END}正解の列、予測に使う列、番号の列の値を確かめてください。"
+)
+UNPREPARED = (
+    "{}に、学習のときの前処理をかけられません ({})。学習のときと同じ列と値がある"
+    "かを確かめてください。"
+)
+UNLOADED = "{}で学習した推論パッケージを読めません ({})。"
+NO_BUNDLE = "推論パッケージ {} がありません。"
+MIXED = (
+    "列「{}」の今までの値 (例: {}) は、足すデータの値 (例: {}) と合わせると、学習"
+    "のときと同じようには読めなくなります。書き方をそろえてから足してください。"
 )
 UNWRITTEN = (
     "今の評価のファイルの区切り文字では書けない値が足すデータにあるので、"
@@ -155,6 +174,34 @@ CHANGED = "行を足すと、今の評価の行が違う値として読まれる
 LEARNED = (
     "行を足した評価に、{}で学習したモデルが学習に使った行が見つかりました。"
     "学習に使った行が評価に混ざりうるので、" + END
+)
+
+# 足した結果に添える知らせの文. 「今までの値」は, 学習に渡したデータと今の評価の値
+UNREAD = (
+    "列「{}」に、今までの値 (例: {}) と同じようには読めない値 (例: {}) があるの"
+    "で、その {:,} 行は足していません。足すには、書き方をそろえてください。"
+)
+STRANGE = (
+    "列「{}」の値の書き方が、今まで ({}) と足すデータ ({}) で違います。モデルが"
+    "値を読み違えるおそれがあるので、確かめてください。"
+)
+EXAMPLE = "例: {}"
+EMPTY = "空"
+RETYPED = (
+    "モデルが使わない列 ({}) は、足した行の値と合わせると、今の評価の行の値も、"
+    "数から文字のように違う種類の値として読まれます。"
+)
+ALIKE = (
+    "{:,} 行は、学習に渡したデータか今の評価の行とほとんど同じで、その行の値を"
+    "書き直したものかもしれないので、足していません。"
+)
+BLURRED = (
+    "違う行どうしの値がよく似たデータなので、学習に使った行の値を書き直した行が"
+    "足すデータにあっても、見つけられずに足すことがあります。"
+)
+WITH_KEYS = (
+    "会員番号のように、同じ人や物を表す列があれば、選んで足し直してください。"
+    "番号で新しい行かどうかが分かります。"
 )
 
 
@@ -236,19 +283,9 @@ class AddedRows:
 
 
 @dataclass
-class Compared:
-    # 列の名前から, 書き方をそろえた値 (日付の列と, 数や日付に言葉が混ざった列)
-    plain: dict[str, pd.Series] = field(default_factory=dict)
-    # 書き方の種類が違うだけの同じ値かもしれない組のある列の名前から, 種類を除い
-    # た値 value と種類 form
-    rough: dict[str, pd.DataFrame] = field(default_factory=dict)
-    # 列の名前から, 桁が落ちていて同じ番号かを言い切れない行
-    unsure: dict[str, np.ndarray] = field(default_factory=dict)
-
-
-@dataclass
 class JoinedTable:
-    # 学習に渡したデータ, 今の評価, 足すデータの順につないだ表
+    # 学習に渡したデータ, 今の評価, 足すデータの順につないだ表 (モデルの使う列に
+    # 読めない値のある, 足すデータの行は除く)
     table: ReadTable
     # その読み込みの設定
     options: dict
@@ -256,8 +293,22 @@ class JoinedTable:
     learned: np.ndarray
     # 学習に渡したデータにもある列の名前
     shared: list[str]
-    # 同じ行かを比べる値
-    compared: Compared
+    # 除いた行も入れて, 同じ順につないだ, 書いてある文字の表
+    texts: pd.DataFrame
+    # table の行ごとの, texts での位置
+    places: np.ndarray
+    # 読めない値のある列の名前から, 知らせる文
+    notes: dict[str, str]
+
+
+@dataclass
+class KeyMarks:
+    # 同じ人や物を表す列ごとの, 行の番号
+    links: list[np.ndarray]
+    # 行ごとの, 誰の行かを言い切れないか
+    unsure: np.ndarray
+    # 行ごとの, 使う人の選んだ番号から, 前に無い人や物の行と分かるか
+    fresh: np.ndarray
 
 
 @dataclass
@@ -268,8 +319,15 @@ class Findings:
     codes: list[np.ndarray]
     # 足す前の評価を, モデルで読んだ表
     before: ReadTable
-    # 足すデータの行の, モデルに渡す値
+    # 足すデータの行の, モデルに渡す値 (読めない行は 0)
     inputs: dict[str, np.ndarray]
+    # 足すデータの行ごとの, 前からある行を書き直したものかもしれないか
+    alike: np.ndarray
+    # 1 つの列を書き直しただけの行を見分けられる割合 (使う人の選んだ番号の列で
+    # 見分けるなら None)
+    clear: Optional[float]
+    # 列の名前から, 知らせる文
+    notes: dict[str, str]
     # クラスを予測するモデルの, 目的変数の名前から行ごとの正解の名前
     labels: dict[str, np.ndarray] = field(default_factory=dict)
     # 目的変数の名前から, 今の評価とモデルの答えにあるクラス
@@ -321,7 +379,8 @@ def added_reason(text: str, data: str) -> str:
 
 @contextlib.contextmanager
 def reading(
-    data: str, name: Optional[str] = None, position: Optional[int] = None
+    data: str, name: Optional[str] = None, position: Optional[int] = None,
+    steps: bool = False, failed: str = UNPREPARED
 ) -> Iterator[None]:
     """
     中で止まった理由を, どのデータのことかが分かるように直す関数
@@ -334,6 +393,11 @@ def reading(
         呼び方に入れたファイルの名前 (元の文にもあれば除く)
     position: Optional[int] = None
         1 つのモデルの学習に渡したデータなら, models の何番目か (0 から)
+    steps: bool = False
+        position が無くても, 中でモデルの前処理をかけるか. 自作の手順はどの
+        例外も起こしうるので, ValueError でなくても, 読めない場合とみなす
+    failed: str = UNPREPARED
+        ValueError でない例外を知らせる文 ({} は, データの呼び方と例外)
 
     Yields
     ----------
@@ -344,7 +408,8 @@ def reading(
     NotAdded
         中で止まった場合 (理由は added_reason の文)
     ModelDataError
-        position があり, 中でデータを読めない場合. 元の例外を __cause__ に持つ
+        position があり, 中でどれかの例外が起きた場合. 元の例外を __cause__ に
+        持つ
     ValueError
         position が無く, 中でデータを読めない場合. どちらの文も, 評価のデータ
         と書いてあれば呼び方を直し, ほかの文は変えない (画面のアプリが, 文から
@@ -362,6 +427,13 @@ def reading(
         if text == str(error):
             raise
         raise ValueError(text) from error.__cause__
+    except Exception as error:
+        text = failed.format(data, f"{type(error).__name__}: {error}")
+        if position is not None:
+            raise ModelDataError(text, position) from error
+        if not steps or isinstance(error, (OSError, MemoryError)):
+            raise
+        raise ValueError(text) from error
 
 
 def as_texts(
@@ -611,19 +683,73 @@ def check_needed(
     check_keys(keys, trained, model.place)
 
 
+def used_columns(bundle: Bundle, names: Sequence[str]) -> list[str]:
+    """
+    モデルが予測に使う列の名前を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    names: Sequence[str]
+        データにある列の名前
+
+    Returns
+    ----------
+    used: list[str]
+        names のうち, 目的変数を除いた使う列 (どれを使うかが分からなければ,
+        目的変数のほかの全て)
+    """
+    unused = unused_columns(bundle, list(names))
+    text = bundle.dataset.info.get("text_column")
+    if unused is None and text in names:
+        return [text]
+    apart = {*(unused or []), *bundle.targets}
+    used = [name for name in names if name not in apart]
+
+    return used
+
+
+def joined_texts(
+    tables: Sequence[pd.DataFrame], options: dict
+) -> pd.DataFrame:
+    """
+    書いてある文字の表を, 1 つにつなぐ関数
+
+    Parameters
+    ----------
+    tables: Sequence[pd.DataFrame]
+        つなぐ順の表 (列は最後の表に合わせる)
+    options: dict
+        読み込みの設定
+
+    Returns
+    ----------
+    texts: pd.DataFrame
+        条件から作った列を除いた表 (無い列の値は空)
+    """
+    names = [name for name in tables[-1].columns
+             if name not in derived_names(options)]
+    texts = pd.concat([table.reindex(columns=names) for table in tables],
+                      ignore_index=True)
+
+    return texts
+
+
 def write_joined(
-    model: Model, tables: Sequence[pd.DataFrame], path: Path
+    model: Model, texts: pd.DataFrame, held: np.ndarray, path: Path
 ) -> dict:
     """
-    学習に渡したデータ, 今の評価, 足すデータを 1 つの CSV につないで書く関数
+    つないだ文字の表を, 学習のときと同じように読める CSV に書く関数
 
     Parameters
     ----------
     model: Model
         比べるモデル
-    tables: Sequence[pd.DataFrame]
-        つなぐ順の, 書いてある文字の表 (2 つ目が今の評価. 列は最後の表に
-        合わせる)
+    texts: pd.DataFrame
+        joined_texts の表
+    held: np.ndarray
+        行ごとの, 今の評価の行か
     path: Path
         書く場所
 
@@ -633,21 +759,18 @@ def write_joined(
         読み込みの設定
     """
     bundle, options = model.bundle, csv_options(model.options)
-    names = [name for name in tables[-1].columns
-             if name not in derived_names(options)]
-    parts = [table.reindex(columns=names) for table in tables]
 
     # 前処理で名前を変えたクラスは, 今の評価では変えた後の名前になっている.
     # 元の値と混ぜると列の型が変わるので, 学習に渡したデータの値で埋める
     # (今の評価の正解は, 行を照らすときには使わない)
     if bundle.form == "class" and rewriting_steps(bundle):
-        for name in set(bundle.targets) & set(names):
-            known = parts[0][name].dropna()
-            parts[1][name] = known.iloc[0] if len(known) else None
-    joined = pd.concat(parts, ignore_index=True)
+        texts = texts.copy()
+        for name in set(bundle.targets) & set(texts.columns):
+            known = texts[name][:held.argmax()].dropna()
+            texts.loc[held, name] = known.iloc[0] if len(known) else None
 
     # 改行や引用符を含む値も, 1 行のまま読めるように全て囲む
-    joined.to_csv(path, index=False, encoding="utf-8", quoting=csv.QUOTE_ALL)
+    texts.to_csv(path, index=False, encoding="utf-8", quoting=csv.QUOTE_ALL)
 
     # 列の名前の行を書いたので, 位置で選んだ列も名前で選ぶ
     if derived_specs(options):
@@ -657,293 +780,37 @@ def write_joined(
     return options
 
 
-def date_shape(text: str) -> str:
+def number_shape(text: str) -> str:
     """
-    日付の書き方の形を返す関数
+    数の書き方の形を返す関数
 
     Parameters
     ----------
     text: str
-        日付の文字
+        数の列に書いてある文字
 
     Returns
     ----------
     shape: str
-        年から書いた日付は全て同じ形. ほかは, 4 桁の数を Y, 他の数を 9, 月の
-        名前などを a にした文字 (月と日の順は, 形だけでは決まらない)
+        数を 9 に置き替えた文字 (1,200 円 は 9 円, 1.5e3 は 9)
     """
-    if YEAR_FIRST.match(text):
-        return "Y"
-    shape = re.sub(r"[^\W\d_]+", "a", text.strip())
-    shape = re.sub(r"\d+", lambda found: (
-        "Y" if len(found.group()) == 4 else "9"
-    ), shape)
+    shape = "9" if number_name(text) is not None else (
+        FIGURE.sub("9", text.strip())
+    )
 
     return shape
 
 
-def unreadable(name: str, value: Any, what: str) -> ValueError:
-    """
-    列に読めない値があることを知らせる例外を作る関数
-
-    Parameters
-    ----------
-    name: str
-        列の名前
-    value: Any
-        読めない値
-    what: str
-        読もうとした種類の名前
-
-    Returns
-    ----------
-    error: ValueError
-        例外
-    """
-    error = ValueError(
-        f"列「{name}」に、{what}として読めない値 (例: {str(value)[:SHOWN]}) が"
-        "あります。直してから足してください。"
-    )
-
-    return error
-
-
-def read_dates(
-    name: str, column: pd.Series, known: pd.Series, fresh: pd.Series,
-    place: str = "学習に渡したデータ"
-) -> pd.Series:
-    """
-    日付の列の書き方をそろえ, 足す行の日付を取り違えずに読めるかを確かめる
-    関数
-
-    Parameters
-    ----------
-    name: str
-        列の名前
-    column: pd.Series
-        つないだ表の列
-    known: pd.Series
-        学習に渡したデータと今の評価に書いてある文字 (空の値は除く)
-    fresh: pd.Series
-        足す行だけに書いてある文字 (空の値は除く)
-    place: str = "学習に渡したデータ"
-        学習に渡したデータの, 理由の文での呼び方
-
-    Returns
-    ----------
-    dates: pd.Series
-        書き方をそろえた列
-
-    Raises
-    ----------
-    ValueError
-        日付として読めない値がある場合と, 日付の書き方が違う場合
-    """
-    times = read_times(column)
-    lost = fresh[times[fresh.index].isna()]
-    if len(lost):
-        raise unreadable(name, lost.iloc[0], "日付")
-
-    # 1/5/2025 は 1 月 5 日とも 5 月 1 日とも読めるので, 書き方の違う日付から
-    # は同じ日かを決められない
-    shapes = {date_shape(text) for text in known.unique()}
-    odd = [text for text in fresh.unique() if date_shape(text) not in shapes]
-    if odd:
-        raise ValueError(
-            f"列「{name}」の日付の書き方 (例: {odd[0][:SHOWN]}) が、{place}や"
-            "今の評価と違うので、同じ日付かを決められません。書き方をそろえて"
-            "から足してください。"
-        )
-    dates = pd.Series([
-        value if pd.isna(time) else time_name(time)
-        for value, time in zip(column, times)
-    ], dtype=object)
-
-    return dates
-
-
-def column_cells(
-    texts: pd.Series, dates: Optional[pd.Series]
-) -> dict[str, Cell]:
-    """
-    列の欄のうち, 数, 日付, 真偽値の欄を読む関数
-
-    Parameters
-    ----------
-    texts: pd.Series
-        つないだ表の列に書いてある文字
-    dates: Optional[pd.Series]
-        日付の列なら, 書き方をそろえた列
-
-    Returns
-    ----------
-    cells: dict[str, Cell]
-        書いてある文字から, 読んだ値 (どれでもない文字は無い)
-    """
-    # 同じ文字は 1 回だけ読む. 日付の列で文字が変わった値は, 日付として読めた値
-    values = texts if dates is None else dates
-    pairs = {text: value for text, value in zip(texts, values)
-             if isinstance(text, str)}
-    cells = {
-        text: read_cell(text) if value == text else (
-            dated_cell(text, pd.Timestamp(value))
-        ) for text, value in pairs.items()
-    }
-    cells = {text: cell for text, cell in cells.items() if cell is not None}
-
-    return cells
-
-
-def check_moments(
-    name: str, known: Sequence[str], fresh: Sequence[str],
-    cells: dict[str, Cell], place: str
-) -> None:
-    """
-    時差, 月と日の順, 時刻の細かさが, 前からある日時と足す日時で違わないかを
-    確かめる関数
-
-    どれも違う日時として読まれるので, 学習に使った行と同じ行を見落とす
-
-    Parameters
-    ----------
-    name: str
-        列の名前
-    known: Sequence[str]
-        学習に渡したデータと今の評価の, 違う文字
-    fresh: Sequence[str]
-        足す行だけにある, 違う文字
-    cells: dict[str, Cell]
-        column_cells の結果
-    place: str
-        学習に渡したデータの, 理由の文での呼び方
-
-    Returns
-    ----------
-    None
-
-    Raises
-    ----------
-    ValueError
-        違う場合
-    """
-    old, new = (
-        {text: cells[text] for text in texts if text in cells and (
-            cells[text].days or cells[text].clock
-        )} for texts in (known, fresh)
-    )
-    if not old or not new:
-        return
-    zones = {cell.zoned: text for text, cell in (*old.items(), *new.items())
-             if cell.clock}
-    if len(zones) > 1 and any(cell.clock for cell in new.values()):
-        raise ValueError(
-            f"列「{name}」に、時差の付いた日時 (例: {zones[True][:SHOWN]}) と、"
-            f"付いていない日時 (例: {zones[False][:SHOWN]}) があるので、同じ日時"
-            f"かを決められません。{place}や今の評価と同じ書き方にそろえてから"
-            "足してください。"
-        )
-    turned = turned_days(old, new)
-    if turned is not None:
-        raise ValueError(
-            f"列「{name}」に、月から書いた日付 (例: {turned[0][:SHOWN]}) と、日"
-            f"から書いた日付 (例: {turned[1][:SHOWN]}) があるので、同じ日付かを"
-            f"決められません。{place}や今の評価と同じ書き方にそろえてから足して"
-            "ください。"
-        )
-
-    # 日付がたまに書いてあるだけのメモの列では, 時刻の細かさはそろわない
-    if len(old) < len(known) / 2:
-        return
-    lost = lost_part(list(old.values()), list(new.values()))
-    if lost is None:
-        return
-    part, lacking = lost
-    shown = [f"{place}と今の評価 (例: {next(iter(old))[:SHOWN]}) ",
-             f"足すデータ (例: {next(iter(new))[:SHOWN]}) "]
-    have, lack = shown if lacking else shown[::-1]
-    raise ValueError(
-        f"列「{name}」の{part}が、{have}にはあり、{lack}には 1 つも無いので、"
-        f"同じ日時かを決められません。{part}の有無をそろえて書き出し直してから"
-        "足してください。"
-    )
-
-
-def compare_words(
-    name: str, texts: pd.Series, known: pd.Series, fresh: pd.Series,
-    dates: Optional[pd.Series], place: str
-) -> tuple[Optional[pd.Series], Optional[pd.DataFrame]]:
-    """
-    日付の列か, 数や日付に「不明」などが混ざった列の値を, 書き方の違いを除いて
-    比べられるようにする関数
-
-    Parameters
-    ----------
-    name: str
-        列の名前
-    texts: pd.Series
-        つないだ表の列に書いてある文字
-    known: pd.Series
-        学習に渡したデータと今の評価に書いてある文字 (空の値は除く)
-    fresh: pd.Series
-        足す行だけに書いてある文字 (空の値は除く)
-    dates: Optional[pd.Series]
-        日付の列なら, 書き方をそろえた列
-    place: str
-        学習に渡したデータの, 理由の文での呼び方
-
-    Returns
-    ----------
-    found: tuple[Optional[pd.Series], Optional[pd.DataFrame]]
-        書き方をそろえた列 (数も日付も無い列なら None) と, Compared の rough の
-        表 (同じ値かもしれない組が無ければ None)
-
-    Raises
-    ----------
-    ValueError
-        書き方が違って, 同じ値かを決められない値がある場合
-    """
-    cells = column_cells(texts, dates)
-    if not cells:
-        return dates, None
-    sides = known.unique(), fresh.unique()
-    check_moments(name, *sides, cells, place)
-    pair, mixed = alike_cells(*sides, cells)
-
-    # 数や日付がたまに書いてあるだけのメモの列では, 列の全てを断らずに, ほかの
-    # 列も同じ行だけを外す
-    often = sum(text in cells for text in sides[0]) >= len(sides[0]) / 2
-    if pair is not None and often:
-        raise ValueError(
-            f"列「{name}」の値 (例: {pair[0][:SHOWN]}) は、{place}や今の評価にある"
-            f"値 (例: {pair[1][:SHOWN]}) と書き方が違うだけの同じ値かもしれず、"
-            "同じ行かを決められません。書き方をそろえてから足してください。"
-        )
-    plain = dates if dates is not None else pd.Series([
-        cells[text].key if text in cells else (
-            None if is_blank(text) else text
-        ) for text in texts
-    ], dtype=object)
-    if pair is None and not mixed:
-        return plain, None
-    values = rough_values(cells)
-    rough = pd.DataFrame({
-        "value": [values.get(text, value)
-                  for text, value in zip(texts, plain)],
-        "form": [cells[text].form if text in cells else "" for text in texts]
-    }, dtype=object)
-
-    return plain, rough
-
-
-def check_cells(
+def unread_rows(
     rows: EvaluationRows, tables: Sequence[EvaluationRows],
-    names: Sequence[str], place: str
-) -> Compared:
+    names: Sequence[str]
+) -> dict[str, np.ndarray]:
     """
-    足す行の数, 真偽値, 日付が, つないだ表でも同じ種類の値として読めるかを
-    確かめ, 同じ行かを比べる値を作る関数
+    つないだ表では, 数, 真偽値, 日付の値を前からある表と同じように読めない列と,
+    そこに読めない値のある行を返す関数
 
-    読めない値を黙って空の値にすると, 学習に使った行と同じ行を見落とす
+    読めない値が 1 つでもあると, 列の全てが文字になることがある. 空の値や文字と
+    してモデルに渡すと, 予測が変わる
 
     Parameters
     ----------
@@ -952,68 +819,47 @@ def check_cells(
     tables: Sequence[EvaluationRows]
         学習に渡したデータと今の評価
     names: Sequence[str]
-        確かめる列の名前
-    place: str
-        学習に渡したデータの, 理由の文での呼び方
+        モデルが使う列の名前
 
     Returns
     ----------
-    compared: Compared
-        比べる値
-
-    Raises
-    ----------
-    ValueError
-        読めない値がある場合と, 書き方が違って同じ値かを決められない場合
+    unread: dict[str, np.ndarray]
+        列の名前から, 足す行のうち読めない値のある行の真偽値 (どの値のせいかが
+        分からなければ, 全て False)
     """
-    ends = list(accumulate(len(table.frame) for table in tables))
-    count = ends[-1]
-    compared = Compared()
+    count = sum(len(table.frame) for table in tables)
+    unread = {}
     for name in names:
         texts, column = rows.texts[name], rows.frame[name]
-        known, more = texts[:count].dropna(), texts[count:].dropna()
-        if known.empty or more.empty:
-            continue
-        fresh = more[~more.isin(set(known))]
-        unsure = unsure_digits([
-            texts[start:end].dropna().unique()
-            for start, end in zip([0, *ends], ends)
-        ], more.unique())
-        if unsure:
-            compared.unsure[name] = texts.isin(unsure).to_numpy(dtype=bool)
-
-        # 数の列 (「不明」があると, 列の全てが文字になる. ¥1,200 のように単位
-        # の付いた数が混ざると, どちらかの書き方の値が空の値として読まれる)
+        known, fresh = texts[:count].dropna(), texts[count:]
         before = pd.concat([
             table.frame[name] if name in table.frame.columns
             else pd.Series(np.nan, index=table.frame.index)
             for table in tables
         ], ignore_index=True)
+        if known.empty or fresh.isna().all():
+            continue
+        whole = True
         if is_number(before):
-            numbers = column if is_number(column) else (
-                pd.to_numeric(texts, errors="coerce")
-            )
-            lost = fresh[numbers[fresh.index].isna()]
-            if len(lost) or not is_number(column) or (
-                numbers[:count].isna() & before.notna()
-            ).any():
-                raise unreadable(name, [*lost, *more][0], "数")
+            whole = is_number(column) and not (
+                column[:count].isna() & before.notna()
+            ).any()
+            lost = fresh.notna() & (column[count:].isna() | (not whole))
+            if lost.any():
+                # (1,200) のように, 前から空の値として読まれる書き方もある
+                shapes = set(map(number_shape, known.unique()))
+                lost[lost] = ~fresh[lost].map(number_shape).isin(shapes)
+        elif set(known.str.lower()) <= BOOLEANS:
+            lost = ~fresh.str.lower().isin(BOOLEANS)
+        elif is_dated(column[:count]):
+            lost = read_times(column)[count:].isna()
+        else:
             continue
-        if set(known.str.lower()) <= set(BOOLEANS):
-            lost = fresh[~fresh.str.lower().isin(BOOLEANS)]
-            if len(lost):
-                raise unreadable(name, lost.iloc[0], "真偽値")
-            continue
-        dates = read_dates(name, column, known, fresh, place) if (
-            is_dated(column[:count])
-        ) else None
-        plain, rough = compare_words(name, texts, known, fresh, dates, place)
-        if plain is not None:
-            compared.plain[name] = plain
-        if rough is not None:
-            compared.rough[name] = rough
+        lost &= fresh.notna() & ~fresh.isin(set(known))
+        if lost.any() or not whole:
+            unread[name] = lost.to_numpy(dtype=bool)
 
-    return compared
+    return unread
 
 
 def join_tables(
@@ -1051,43 +897,83 @@ def join_tables(
     ModelDataError
         学習に渡したデータを読めないか, 要る列が無い場合
     ValueError
-        読めない値がある場合と, 書き方が違って同じ値かを決められない場合
+        足すデータの値と合わせると, モデルの使う列を前と同じようには読めない場合
     """
     with reading(model.place, model.path.name, model.position):
         trained = read_trained(model, work)
         check_needed(model, evaluation, trained.rows, keys)
-    path = work / "joined.csv"
-    options = write_joined(
-        model, [trained.rows.texts, evaluation.texts, added.cells], path
+    texts = joined_texts(
+        [trained.rows.texts, evaluation.texts, added.cells], model.options
     )
-
-    # モデルで読む前に, 足すデータの値を列の名前を付けて確かめる (正解の列は,
-    # 読めない値を正解の無い行として数える)
+    start = len(trained.order) + len(evaluation.frame)
+    places, path = np.arange(len(texts)), work / "joined.csv"
     whole = JOINED.format(model.place.rstrip())
-    with reading(whole, path.name):
-        rows = table_rows(path, {**options, "derive": None})
-        if rows.texts.empty or len(rows.frame) != (
-            len(trained.order) + len(evaluation.frame) + len(added.cells)
-        ):
-            raise NotSetAside(NOT_PLAIN)
-    compared = check_cells(rows, [trained.rows, evaluation], [
-        name for name in rows.frame.columns
-        if name not in model.bundle.targets
-    ], model.place)
-    with reading(whole, path.name):
+    notes: dict[str, str] = {}
+
+    # モデルで読む前に, 使う列に読めない値のある行を除く
+    for again in (False, True):
+        options = write_joined(
+            model, texts.iloc[places],
+            (places >= len(trained.order)) & (places < start), path
+        )
+        with reading(whole, path.name):
+            rows = table_rows(path, {**options, "derive": None})
+            if rows.texts.empty or len(rows.frame) != len(places):
+                raise NotSetAside(NOT_PLAIN)
+        unread = unread_rows(rows, [trained.rows, evaluation], used_columns(
+            model.bundle, texts.columns
+        ))
+        for name, lost in unread.items():
+            shown = texts[name][start:]
+            shown = shown[places[start:][lost]] if lost.any() else (
+                shown.dropna()
+            )
+            known = texts[name][:start].dropna()
+            examples = [str(values.iloc[0])[:SHOWN]
+                        for values in (known, shown)]
+            if again or not lost.any():
+                raise ValueError(MIXED.format(name, *examples))
+            notes[name] = UNREAD.format(name, *examples, int(lost.sum()))
+        if not unread:
+            break
+        lost = np.any(list(unread.values()), axis=0)
+        places = np.delete(places, start + np.flatnonzero(lost))
+    with reading(whole, path.name, steps=True):
         table = read_table(model.bundle, path, options)
     joined = JoinedTable(
         table, options, trained.learned,
-        [name for name in rows.frame.columns
-         if name in trained.rows.frame.columns], compared
+        [name for name in texts.columns
+         if name in trained.rows.frame.columns], texts, places, notes
     )
 
     return joined
 
 
-def row_codes(joined: JoinedTable, names: Sequence[str]) -> np.ndarray:
+def spread_codes(joined: JoinedTable, numbers: np.ndarray) -> np.ndarray:
     """
-    選んだ列の値が, 書き方の違いを除いて同じ行に, 同じ番号を付ける関数
+    読んだ行の番号を, 読めない値のために除いた行も入れた並びにする関数
+
+    Parameters
+    ----------
+    joined: JoinedTable
+        つないだ表
+    numbers: np.ndarray
+        joined.table の行ごとの番号
+
+    Returns
+    ----------
+    codes: np.ndarray
+        joined.texts の行ごとの番号 (除いた行は, どの行とも違う番号)
+    """
+    codes = numbers.max(initial=0) + 1 + np.arange(len(joined.texts))
+    codes[joined.places] = numbers
+
+    return codes
+
+
+def read_codes(joined: JoinedTable, names: Sequence[str]) -> np.ndarray:
+    """
+    読んだ値が, 書き方の違いを除いて同じ行に, 同じ番号を付ける関数
 
     Parameters
     ----------
@@ -1099,112 +985,136 @@ def row_codes(joined: JoinedTable, names: Sequence[str]) -> np.ndarray:
     Returns
     ----------
     codes: np.ndarray
-        行ごとの番号
+        spread_codes の番号
     """
-    codes = loose_codes(compared_values(joined, names), names)
+    codes = spread_codes(joined, loose_codes(
+        exact_rows(joined.table.rows, names), names
+    ))
 
     return codes
 
 
-def compared_values(joined: JoinedTable, names: Sequence[str]) -> pd.DataFrame:
-    """
-    選んだ列の, 同じ行かを比べる値の表を返す関数
-
-    Parameters
-    ----------
-    joined: JoinedTable
-        つないだ表
-    names: Sequence[str]
-        比べる列の名前
-
-    Returns
-    ----------
-    frame: pd.DataFrame
-        書き方をそろえた値の表
-    """
-    frame = exact_rows(joined.table.rows, names)
-    for name in names:
-        if name in joined.compared.plain:
-            frame[name] = joined.compared.plain[name]
-
-    return frame
-
-
-def alike_rows(
-    joined: JoinedTable, names: Sequence[str], marked: np.ndarray
-) -> np.ndarray:
-    """
-    印の付いた行を, 書き方の種類を変えて書き直しただけかもしれない行を返す関数
-
-    1021 と 1021 円のどちらの書き方も前からある列では, 1021 が 1021 円を書き直し
-    たものかを決められない
-
-    Parameters
-    ----------
-    joined: JoinedTable
-        つないだ表
-    names: Sequence[str]
-        比べる列の名前
-    marked: np.ndarray
-        行ごとの, 印が付いているか
-
-    Returns
-    ----------
-    alike: np.ndarray
-        行ごとの真偽値
-    """
-    rough = joined.compared.rough
-    chosen = [name for name in names if name in rough]
-    if not chosen:
-        return np.zeros(len(marked), dtype=bool)
-    frame = compared_values(joined, names)
-    for name in chosen:
-        frame[name] = rough[name]["value"]
-    values = loose_codes(frame, names)
-    kinds = pd.DataFrame(dict(enumerate(
-        [pd.Series(values), *(rough[name]["form"] for name in chosen)]
-    )))
-    forms = loose_codes(kinds, list(kinds.columns))
-
-    # 種類を除くと同じ行のほうが, 種類も同じ行より多ければ, 種類の違う行がある
-    alike = np.bincount(values, weights=marked)[values] > (
-        np.bincount(forms, weights=marked)[forms]
-    )
-
-    return alike
-
-
 def key_marks(
-    joined: JoinedTable, names: Sequence[str]
-) -> tuple[list[np.ndarray], np.ndarray]:
+    joined: JoinedTable, keys: Sequence[str], group: Optional[str], start: int
+) -> KeyMarks:
     """
-    同じ人や物の行に同じ番号を付け, 誰の行かが分からない行も返す関数
+    同じ人や物の行に同じ番号を付け, 誰の行かを言い切れない行と, 新しい人や物の
+    行も見分ける関数
 
     Parameters
     ----------
     joined: JoinedTable
         つないだ表
-    names: Sequence[str]
+    keys: Sequence[str]
         同じ人や物を表す列の名前
+    group: Optional[str]
+        まとまりで分けて学習したモデルの, まとまりの列の名前
+    start: int
+        足す行の始まりの位置
 
     Returns
     ----------
-    found: tuple[list[np.ndarray], np.ndarray]
-        列ごとの行の番号 (値が空の行は, どの行とも違う番号) と, どれかの列の
-        値が空の行
+    marks: KeyMarks
+        結果
     """
-    count = len(joined.table.order)
-    codes, unknown = [], np.zeros(count, dtype=bool)
-    for name in names:
-        blank = np.array([
-            is_blank(value) for value in joined.table.rows.frame[name]
-        ], dtype=bool)
-        numbers = row_codes(joined, [name])
-        numbers[blank] = count + np.flatnonzero(blank)
-        codes.append(numbers)
-        unknown |= blank
+    count = len(joined.texts)
+    marks = KeyMarks([], np.zeros(count, dtype=bool),
+                     np.zeros(count, dtype=bool))
+    names = [*keys, *([group] if group is not None else [])]
+    for name in dict.fromkeys(names):
+        plain, unsure = key_column(joined.texts[name], start)
+        blank = pd.isna(plain)
+        for numbers in (key_codes(plain), read_codes(joined, [name])):
+            # 値が空の行は, どの行とも違う番号にする
+            numbers[blank] = numbers.max(initial=0) + 1 + np.arange(
+                blank.sum()
+            )
+            marks.links.append(numbers)
+        marks.unsure |= unsure
+        if name in keys:
+            # まとまりの列は, 店の名前のように書き直されることもあるので, 使う
+            # 人が選んだ列だけを信じる
+            marks.fresh |= new_keys(plain, start)
 
-    return codes, unknown
+    return marks
+
+
+def step_marks(
+    model: Model, joined: JoinedTable, start: int
+) -> tuple[list[np.ndarray], list[np.ndarray], np.ndarray]:
+    """
+    前処理が重複とみなす行に同じ番号を付け, 重複として落とす行も返す関数
+
+    Parameters
+    ----------
+    model: Model
+        比べるモデル
+    joined: JoinedTable
+        つないだ表
+    start: int
+        足す行の始まりの位置
+
+    Returns
+    ----------
+    found: tuple[list[np.ndarray], list[np.ndarray], np.ndarray]
+        repeated_codes の 2 通りの番号と, dropped_rows の真偽値
+
+    Raises
+    ----------
+    NotSetAside
+        前からある行に, 前処理をかけられない場合
+    """
+    # 前処理をかけられない足す行があると, 全ての行にかけられない. その行は予測
+    # できない行として外すので, 除いてかけ直す
+    try:
+        return part_marks(model, joined, np.arange(len(joined.places)))
+    except NotSetAside:
+        return part_marks(model, joined, np.flatnonzero(
+            joined.table.ready | (joined.places < start)
+        ))
+
+
+def part_marks(
+    model: Model, joined: JoinedTable, chosen: np.ndarray
+) -> tuple[list[np.ndarray], list[np.ndarray], np.ndarray]:
+    """
+    つないだ表の一部の行だけで, step_marks の結果を求める関数
+
+    Parameters
+    ----------
+    model: Model
+        比べるモデル
+    joined: JoinedTable
+        つないだ表
+    chosen: np.ndarray
+        使う行の, joined.table での位置 (小さい順)
+
+    Returns
+    ----------
+    found: tuple[list[np.ndarray], list[np.ndarray], np.ndarray]
+        step_marks の結果 (ほかの行は, どの行とも重複しない)
+
+    Raises
+    ----------
+    NotSetAside
+        前処理をかけられない行がある場合
+    """
+    table = joined.table
+    order = np.sort(table.order[chosen])
+    part = replace(
+        table, values=table.values.iloc[chosen].reset_index(drop=True),
+        data=replace(table.data, frame=table.data.frame.iloc[order]),
+        order=np.searchsorted(order, table.order[chosen])
+    )
+    inner = replace(joined, places=joined.places[chosen])
+    repeats, wide = (
+        [spread_codes(inner, numbers) for numbers in codes]
+        for codes in repeated_codes(model.bundle, part, joined.options)
+    )
+    dropped = np.zeros(len(joined.texts), dtype=bool)
+    dropped[inner.places] = dropped_rows(model.bundle, part)
+
+    return repeats, wide, dropped
 
 
 def answer_names(
@@ -1227,8 +1137,9 @@ def answer_names(
     Returns
     ----------
     found: tuple[dict[str, np.ndarray], dict[str, set]]
-        目的変数の名前から, 足す行ごとの正解の名前 (決められない行は None) と,
-        今の評価とモデルの答えにあるクラス (クラスを予測しなければ空の辞書)
+        目的変数の名前から, 読めた足す行ごとの正解の名前 (決められない行は
+        None) と, 今の評価とモデルの答えにあるクラス (クラスを予測しなければ
+        空の辞書)
 
     Raises
     ----------
@@ -1241,7 +1152,15 @@ def answer_names(
     if bundle.form != "class":
         return labels, classes
     known = class_names(bundle)
-    written = written_labels(bundle, rows, joined.options)
+
+    # 数と比べて分ける手順は, 「不明」が 1 つでもあると列の全てにかけられない
+    frame = rows.frame.copy()
+    for spec in rewriting_steps(bundle):
+        if spec["op"] == "condition":
+            for name in bundle.targets:
+                frame[name] = frame[name].mask(not_numbers(frame[name], spec))
+    written = written_labels(bundle, replace(rows, frame=frame),
+                             joined.options)
     for name in bundle.targets:
         values = pd.Series(written[name]) if name in written else (
             rows.written(name)
@@ -1252,6 +1171,48 @@ def answer_names(
         )} - {None}
 
     return labels, classes
+
+
+def form_notes(
+    joined: JoinedTable, names: Sequence[str], start: int, fresh: np.ndarray
+) -> dict[str, str]:
+    """
+    足す行の値のほとんどが, 前からある行に無い形の列を知らせる文を作る関数
+
+    Parameters
+    ----------
+    joined: JoinedTable
+        つないだ表
+    names: Sequence[str]
+        モデルが使う列の名前
+    start: int
+        足す行の始まりの位置
+    fresh: np.ndarray
+        joined.texts の行ごとの, 見る足す行か
+
+    Returns
+    ----------
+    notes: dict[str, str]
+        列の名前から文
+    """
+    notes = {}
+    rows = np.flatnonzero(fresh[joined.places])
+    for name in names:
+        # 数として読めた列の形は, 空かどうかだけが違う
+        texts = joined.table.rows.texts[name]
+        kinds = texts.where(texts.isna(), "9") if is_number(
+            joined.table.rows.frame[name]
+        ) else texts
+        pair = strange_form(kinds, start, rows)
+        if pair is not None:
+            old, new = (
+                EMPTY if is_blank(texts[place]) else (
+                    EXAMPLE.format(str(texts[place])[:SHOWN])
+                ) for place in pair
+            )
+            notes[name] = STRANGE.format(name, old, new)
+
+    return notes
 
 
 def compare_rows(
@@ -1288,57 +1249,72 @@ def compare_rows(
         今の評価に学習に使った行がある場合と, 重複した行を落とす前の前処理を
         かけられない場合
     """
-    bundle, table, options = model.bundle, joined.table, joined.options
+    bundle, table, texts = model.bundle, joined.table, joined.texts
     first = len(joined.learned)
     start = first + len(evaluation.order)
-    place = np.arange(len(table.order))
+    place = np.arange(len(texts))
     trained, held = place < first, (place >= first) & (place < start)
-    learned = table.learned.copy()
+    learned, ready, blank = np.zeros((3, len(texts)), dtype=bool)
+    learned[joined.places] = table.learned
     learned[:first] |= joined.learned
+    ready[joined.places] = table.ready
+    blank[joined.places] = ~labeled_rows(bundle, table.rows)
 
     # 中身が同じ行. 学習に渡したデータとは, 両方にある列だけで比べる
-    names = [name for name in table.rows.frame.columns
-             if name not in {*apart, *derived_names(options)}]
-    whole = row_codes(joined, names)
+    names = [name for name in texts.columns if name not in apart]
     shared = [name for name in names if name in joined.shared]
-    others = item_codes(bundle, table)
-    contents = [whole if shared == names else row_codes(joined, shared),
-                *others]
-    used = near_rows(learned, contents)
-    if before.learned.any() or used[held].any():
+    others = [spread_codes(joined, numbers)
+              for numbers in item_codes(bundle, table)]
+    whole = [read_codes(joined, names)]
+    contents = [
+        whole[0] if shared == names else read_codes(joined, shared), *others
+    ]
+    if before.learned.any() or near_rows(learned, contents)[held].any():
         raise NotSetAside(HELD.format(model.place))
+
+    # 足す行は, モデルの使う列に読めない値があっても, 書いてある文字で比べる
+    values = pd.DataFrame({name: value_codes(texts[name]) for name in texts})
+    whole.append(loose_codes(values, names))
+    contents.append(loose_codes(values, shared))
 
     # 同じ人や物の行と, 前処理が重複とみなす行. 同じ中身の行からまとまりへと
     # つながる行も, 学習に使った行と分けて置けない
-    group = group_name(bundle)
-    links, unknown = key_marks(joined, [
-        *keys, *([group] if group is not None and group not in keys else [])
-    ])
-    repeats, wide = repeated_codes(bundle, table, options)
+    people = key_marks(joined, keys, group_name(bundle), start)
+    repeats, wide, dropped = step_marks(model, joined, start)
     sided = trained | learned
     marks = {
-        "learned": used, "rest": near_rows(sided, contents),
-        "grouped": linked_rows(sided, [*contents, *links, *repeats])
+        "learned": near_rows(learned, contents),
+        "rest": near_rows(sided, contents),
+        "grouped": linked_rows(sided, [*contents, *people.links, *repeats])
         | near_rows(sided, wide),
-        "repeated": near_rows(held, [whole, *others, *repeats, *wide])
-        | dropped_rows(bundle, table),
-        "undecided": unknown, "failed": ~table.ready
+        "repeated": near_rows(held, [*whole, *others, *repeats, *wide])
+        | dropped,
+        "undecided": people.unsure, "unlabeled": blank, "failed": ~ready
     }
 
-    # 桁の落ちた番号と, 種類の違う書き方の値は, 同じ値かを言い切れない
-    unsure = joined.compared.unsure
-    for doubtful in (
-        *(unsure[name] for name in names if name in unsure),
-        alike_rows(joined, shared, sided), alike_rows(joined, names, held),
-        *(alike_rows(joined, [name], sided) for name in {*keys, group}
-          if name is not None)
-    ):
-        marks["undecided"] = marks["undecided"] | doubtful
-    marks = {name: rows[start:] for name, rows in marks.items()}
-    marks["unlabeled"] = ~labeled_rows(bundle, table.rows)[start:]
+    # ほかの行は, 前からある行と似すぎていないかを見る. 番号で新しい人や物と
+    # 分かる行は, 似ていても違う行
+    known = np.any([marks[name] for name in KNOWN], axis=0)
+    rows = ~(known | people.unsure | people.fresh) & (place >= start)
+    alike = np.zeros(len(texts), dtype=bool)
+    alike[rows], clear = rewritten_rows(
+        values[joined.shared].to_numpy()[:start],
+        values[joined.shared].to_numpy()[rows],
+        np.array([name in apart for name in joined.shared], dtype=bool)
+    )
+    marks["undecided"] = marks["undecided"] | alike
+    inputs = {}
+    for name, array in table.inputs.items():
+        inputs[name] = np.zeros((len(texts), *array.shape[1:]), array.dtype)
+        inputs[name][joined.places] = array
+        inputs[name] = inputs[name][start:]
     findings = Findings(
-        marks, [codes[start:] for codes in (whole, *others)], before,
-        {name: array[start:] for name, array in table.inputs.items()}
+        {name: marked[start:] for name, marked in marks.items()},
+        [codes[start:] for codes in (*whole, *others)], before, inputs,
+        alike[start:], None if keys else clear, {
+            **form_notes(joined, used_columns(bundle, texts.columns), start,
+                         ~known & (place >= start)), **joined.notes
+        }
     )
 
     return findings
@@ -1380,27 +1356,30 @@ def compare_model(
     ModelDataError
         学習に渡したデータを読めないか, 要る列が無い場合
     ValueError
-        読めない値がある場合, 書き方が違って同じ値かを決められない場合と, 正解
-        のクラスを見分けられない場合
+        足すデータの値と合わせると, モデルの使う列を前と同じようには読めない場合
+        と, 正解のクラスを見分けられない場合
     """
     # 足すデータの値を確かめるところは, 1 つのモデルのデータのことではない
     with reading(model.place, model.path.name, model.position):
         check_bundle(model.bundle, model.path)
     with tempfile.TemporaryDirectory() as work:
         joined = join_tables(model, evaluation.rows, added, keys, Path(work))
-    with reading(EVALUATION):
+    with reading(EVALUATION, steps=True):
         before = read_table(model.bundle, path,
                             merged_options(model.bundle, options))
     with reading(model.place, model.path.name, model.position):
         findings = compare_rows(model, evaluation, joined, before, apart, keys)
 
     # 正解の名前を決められない行は, 正解の無い行として数える
-    findings.labels, findings.classes = answer_names(
-        model, joined, evaluation.rows,
-        len(joined.learned) + len(evaluation.order)
+    start = len(joined.learned) + len(evaluation.order)
+    labels, findings.classes = answer_names(
+        model, joined, evaluation.rows, start
     )
-    for values in findings.labels.values():
-        findings.marks["unlabeled"] |= np.array([
+    read = joined.places[start:] - start
+    for name, values in labels.items():
+        findings.labels[name] = np.full(len(added.cells), None, dtype=object)
+        findings.labels[name][read] = values
+        findings.marks["unlabeled"][read] |= np.array([
             value is None for value in values
         ], dtype=bool)
 
@@ -1548,7 +1527,7 @@ def chosen_rows(
 
 
 def refused_reason(
-    kept: np.ndarray, left_out: dict[str, np.ndarray]
+    kept: np.ndarray, left_out: dict[str, np.ndarray], alike: np.ndarray
 ) -> Optional[str]:
     """
     選んだ行を足さない理由の文を返す関数
@@ -1559,6 +1538,8 @@ def refused_reason(
         行ごとの, 足すか
     left_out: dict[str, np.ndarray]
         chosen_rows の結果
+    alike: np.ndarray
+        行ごとの, 前からある行を書き直したものかもしれないか
 
     Returns
     ----------
@@ -1566,16 +1547,53 @@ def refused_reason(
         文 (足してよければ None)
     """
     # もう評価にある行と学習の側の行を除いた候補のうち, 外した行の割合を見る
-    lost = sum(int(rows.sum()) for name, rows in left_out.items()
-               if name not in KNOWN)
+    lost = np.any([rows for name, rows in left_out.items()
+                   if name not in KNOWN], axis=0)
     count = int(kept.sum())
     reason = None
     if not count:
-        reason = UNUSABLE.format(lost) if lost else NOTHING
-    elif lost > count:
+        reason = UNUSABLE.format(int(lost.sum())) if lost.any() else NOTHING
+    elif (lost & ~alike).sum() > count:
+        # 前の行も入った表を足せば, 書き直された行は多くなるので数えない
         reason = BIASED
 
     return reason
+
+
+def found_notes(
+    found: Sequence[Findings], alike: np.ndarray, keyed: bool
+) -> list[str]:
+    """
+    足した結果に添える知らせの文を作る関数
+
+    Parameters
+    ----------
+    found: Sequence[Findings]
+        モデルごとの結果
+    alike: np.ndarray
+        前からある行を書き直したものかもしれないので, 足さなかった行の真偽値
+    keyed: bool
+        同じ人や物を表す列を渡されたか
+
+    Returns
+    ----------
+    notes: list[str]
+        文 (無ければ空)
+    """
+    shown: dict[str, str] = {}
+    for findings in found:
+        for name, text in findings.notes.items():
+            shown.setdefault(name, text)
+    notes = list(shown.values())
+    blurred = any(findings.clear is not None and findings.clear < CLEAR
+                  for findings in found)
+    advice = "" if keyed else WITH_KEYS
+    if alike.any():
+        notes.append(ALIKE.format(int(alike.sum())) + advice)
+    if blurred:
+        notes.append(BLURRED + ("" if alike.any() else advice))
+
+    return notes
 
 
 def line_end(rows: CsvRows) -> str:
@@ -1662,8 +1680,8 @@ def longer_file(
 
 def check_longer(
     path: Path, options: dict, evaluation: EvaluationRows,
-    cells: pd.DataFrame
-) -> None:
+    cells: pd.DataFrame, needed: set[str]
+) -> list[str]:
     """
     書いた CSV を読み直し, 今の評価の行が値も並びも変わらずに全て残り, その
     後ろに選んだ行だけがあることを確かめる関数
@@ -1678,10 +1696,14 @@ def check_longer(
         今の評価
     cells: pd.DataFrame
         足した行の文字
+    needed: set[str]
+        比べるモデルのどれかが使う列と, 目的変数の名前
 
     Returns
     ----------
-    None
+    changed: list[str]
+        ほかの列のうち, 今の評価の行の値が, 数や真偽値から, 書いてあるとおり
+        の文字に変わって読まれる列
 
     Raises
     ----------
@@ -1704,14 +1726,18 @@ def check_longer(
         raise NotSetAside(NOT_PLAIN)
 
     # 読んだ値 (足した行の値で列の型が変わると, 桁の多い番号などが変わる)
-    lost = [
+    changed = [
         name for name in evaluation.frame.columns if not np.array_equal(
             label_names(evaluation.written(name)),
             label_names(rows.written(name)[:count])
         )
     ]
+    lost = [name for name in changed
+            if name in needed or is_number(rows.frame[name])]
     if lost:
         raise NotSetAside(CHANGED.format(f"列 ({named_list(lost)}) がある"))
+
+    return changed
 
 
 def check_model(
@@ -1744,7 +1770,7 @@ def check_model(
     NotSetAside
         学習に使った行がある場合と, モデルに渡す値が変わる場合
     """
-    with reading(LONGER):
+    with reading(LONGER, steps=True):
         after = read_table(model.bundle, path,
                            merged_options(model.bundle, options))
     with reading(model.place, position=model.position):
@@ -1812,8 +1838,8 @@ def add_rows(
     keys: Sequence[str]
         同じ人や物を表す列の名前
     result: dict
-        add_evaluation_items の値 (before, given, left_out, unused_columns を
-        書き込む)
+        add_evaluation_items の値 (before, given, left_out, unused_columns,
+        notes を書き込む)
 
     Returns
     ----------
@@ -1850,7 +1876,10 @@ def add_rows(
     kept, left_out = chosen_rows(found, count)
     result["left_out"] = {name: int(rows.sum())
                           for name, rows in left_out.items()}
-    reason = refused_reason(kept, left_out)
+    alike = np.any([findings.alike for findings in found], axis=0)
+    result["notes"] = found_notes(found, alike & left_out["undecided"],
+                                  bool(keys))
+    reason = refused_reason(kept, left_out, alike)
     if reason is not None:
         raise NotSetAside(reason)
 
@@ -1867,8 +1896,13 @@ def add_rows(
                                    cells)
     target = directory / added_name(evaluation)
     target.write_bytes(raw)
+    needed = {*apart, *(
+        name for model in models for name in used_columns(model.bundle, names)
+    )}
     with reading(LONGER):
-        check_longer(target, changed, table.rows, cells)
+        retyped = check_longer(target, changed, table.rows, cells, needed)
+    if retyped:
+        result["notes"].append(RETYPED.format(named_list(retyped)))
     for model, findings in zip(models, found):
         check_model(model, target, changed, findings, kept)
     side = {"path": target.name, "rows": len(table.order) + len(cells),
@@ -1895,7 +1929,7 @@ def check_given(model: dict, path: Path) -> None:
     Raises
     ----------
     ValueError
-        どちらかを渡していない場合と, データが無い場合
+        どちらかを渡していない場合と, どちらかが無い場合
     """
     lacking = [what for key, what in (
         ("bundle", "推論パッケージ (bundle)"),
@@ -1906,6 +1940,11 @@ def check_given(model: dict, path: Path) -> None:
             f"{'と、'.join(lacking)} の無いモデルがあります。比べるどのモデルに"
             "も、推論パッケージと、学習に渡したデータの場所を渡してください。"
         )
+    bundle = model["bundle"]
+    if not isinstance(bundle, Bundle) and not (
+        Path(bundle).expanduser() / "inference.yaml"
+    ).is_file():
+        raise ValueError(NO_BUNDLE.format(bundle))
     if not path.exists():
         raise ValueError(f"{path} がありません。")
 
@@ -1928,7 +1967,8 @@ def read_models(models: Sequence[dict]) -> list[Model]:
     Raises
     ----------
     ModelDataError
-        推論パッケージかデータを渡していない場合と, データが無い場合
+        推論パッケージかデータを渡していないか無い場合と, 推論パッケージを
+        読めない場合
     ValueError
         モデルが 1 つも無い場合
     """
@@ -1937,11 +1977,12 @@ def read_models(models: Sequence[dict]) -> list[Model]:
     found = []
     for position, model in enumerate(models):
         path = Path(model.get("path") or "").expanduser()
-        with reading(TRAINED.format(path.name), path.name, position):
+        with reading(TRAINED.format(path.name), path.name, position,
+                     failed=UNLOADED):
             check_given(model, path)
-        bundle = model["bundle"]
-        if not isinstance(bundle, Bundle):
-            bundle = load_bundle(bundle)
+            bundle = model["bundle"]
+            if not isinstance(bundle, Bundle):
+                bundle = load_bundle(bundle)
         options = merged_options(bundle, model.get("options") or {})
         found.append(Model(bundle, path, options, position))
 
@@ -1989,6 +2030,45 @@ def check_kinds(
         raise NotSetAside(NO_FOLDERS)
 
 
+@contextlib.contextmanager
+def written_folder(final: Path) -> Iterator[Path]:
+    """
+    ほかと名前の重ならないフォルダの中に書かせて, 書き終えたら移す関数
+
+    途中で止まれば, 書きかけも, 書くために作った親のフォルダも残さない
+
+    Parameters
+    ----------
+    final: Path
+        書き終えたディレクトリの場所
+
+    Yields
+    ----------
+    writing: Path
+        中に書くディレクトリ
+
+    Raises
+    ----------
+    OSError
+        書けない場合
+    """
+    made = [place for place in final.parents if not place.exists()]
+    try:
+        final.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(
+            prefix=".writing-", dir=final.parent
+        ) as work:
+            writing = Path(work) / final.name
+            writing.mkdir()
+            yield writing
+            writing.rename(final)
+    finally:
+        # 近い親から順に消す (書き終えていれば, 空でないので消さない)
+        for place in made:
+            with contextlib.suppress(OSError):
+                place.rmdir()
+
+
 def add_evaluation_items(
     evaluation: Union[str, Path], path: Union[str, Path],
     directory: Union[str, Path], models: Sequence[dict],
@@ -2028,9 +2108,10 @@ def add_evaluation_items(
     key_columns: Sequence[str] = ()
         会員番号のように, 同じ人や物を表す列の名前. どれか 1 つの列でも, 学習
         に渡したデータと同じ値の行は足さない. まとまりで分けて学習したモデル
-        のまとまりの列は, 書かなくても見る. 今の評価にある人や物の新しい行は,
-        どのモデルも学習していないので足す (番号が同じでも, ほかの列の値が違え
-        ば足す)
+        のまとまりの列は, 書かなくても見る. 番号が前からある値と同じ形で値
+        だけが違う行は, ほかの列が似ていても新しい人や物の行とみなす. 今の
+        評価にある人や物の行は, どのモデルも学習していないので, 今の評価の行と
+        ほとんど同じでなければ足す
 
     Returns
     ----------
@@ -2047,35 +2128,43 @@ def add_evaluation_items(
           いない行), grouped (同じ人や物の行か, 前処理が重複とみなす行が, 学習
           に渡したデータにある行), repeated (もう評価にあるか, 足すデータの中で
           重なる行. 前処理が重複とみなす行も), undecided (学習に使っていない
-          と言い切れない行. 人や物の番号が空の行, どちらかの側で番号の桁が
-          落ちていて同じ番号かを決められない行, 1021 と 1021 円のように書き方
-          が違うだけの同じ行かもしれない行と, 正解の名前がモデルによって違う
-          行), unlabeled (正解の無い行), failed (どれかのモデルが予測できない
-          行)
+          と言い切れない行. 学習に渡したデータか今の評価の行と, 偶然では起きな
+          いほど多くの列の値が同じ行, 人や物の番号が空の行, 番号の数字だけが
+          同じか, 桁が落ちていて同じ番号かを決められない行と, 正解の名前が
+          モデルによって違う行), unlabeled (正解の無い行), failed (どれかの
+          モデルが予測できない行. モデルが使う数, 日付, 真偽値の列に, 前から
+          ある値と同じようには読めない値のある行も)
         - unused_columns: 今の評価に無いので使わなかった列の名前
         - unit: 数えた単位の名前 (表は行, フォルダは件)
+        - notes: 知らせる文の並び (無ければ空). 読めない値のために足さなかった
+          行, 値の書き方が前からある行と違う列 (足した行をモデルが読み違える
+          おそれがある), 前からある行の書き直しかもしれないので足さなかった
+          行, 書き直された行を見分けにくいデータであること, 足した行のために
+          値の種類の変わる使わない列. 列の名前と値の例を付ける
         - reason: 書けない理由の文 (書けたら None). 学習に使った行を 1 つでも
           見分けられないとき, 今の評価に学習に使った行があるとき, 足せる行が
           無いとき, 学習に渡したデータにも今の評価にも無い行のうち undecided,
-          unlabeled, failed が半分を超えて残りが偏りうるときは書かない
+          unlabeled, failed が半分を超えて残りが偏りうるときは書かない (前から
+          ある行の書き直しかもしれない行は, 半分に数えない)
         - reason_model: reason が 1 つのモデルと, その学習に渡したデータのこと
           なら, models の何番目か (0 から). ほかの理由か, 書けたら None
 
-        書き方の違う同じ値は, 数, 日付, 真偽値, 全角と半角, 大文字と小文字,
-        波線や横線や引用符の種類, 見えない文字の違いなら, 同じ値とみなす (書く
-        値は変えない). 次のように書き換えた行は, 学習に使った行と同じ行とは
-        見分けられずに足される
+        書き方の違う同じ値は, 数, 年から書いた日付, 真偽値, 全角と半角, 大文字
+        と小文字, 波線や横線や引用符の種類, 見えない文字の違いなら, 同じ値と
+        みなす (書く値は変えない). ほかの書き方の違いは読み分けず, 値が違う列
+        として, 残りの列が前からある行と偶然では起きないほど同じかで決める.
+        偶然の見込みは, 前からある行どうしで数える. 次の行は見分けられずに足さ
+        れる
 
-        - 桁を丸めた小数と, 別の単位に直した数
-        - 「山田 太郎」と「山田太郎」のように, 言葉の間の空白の有無が違う値
-        - 電話番号のように, 数字の間の横線の有無が違う値
-        - 空の欄を「なし」などの言葉にした値と, 別の言い方にした言葉
-        - 5/1/2026 のように月も日も 12 以下の日付だけで, 月と日の順が違う値
-        - 一部の行だけ, 秒などが 00 になった日時
-        - モデルが使わない番号の列まで書き換えた行
+        - どの列も値の種類の少ない表 (短いアンケートなど) と, 1 つの列のほかは
+          似た行の多い表で, その列を書き直した行. notes で知らせる
+        - 2 つ以上の列を書き直した行のうち, 数の少ないものと, 残りの列の値の
+          種類が少ないもの
+        - key_columns の番号を, 同じ形のまま振り直した行
 
-        同じ人や物を表す列があれば, その列の値が変わっていない行は key_columns
-        で外せる
+        逆に, 前からある行ではめったに無かった繰り返し (同じ客がまた来るなど)
+        が増えると, 新しい行でも undecided に数える. 同じ人や物を表す列を
+        key_columns に渡せば, 新しい番号の行は足せる
 
     Raises
     ----------
@@ -2084,16 +2173,15 @@ def add_evaluation_items(
     ModelDataError
         1 つのモデルの学習に渡したデータが原因の場合 (ValueError の 1 つ).
         position が models の何番目か (0 から). 推論パッケージかデータを渡して
-        いない場合, データが無いか読めない場合, データの種類が今の評価と違う
-        場合, 学習に使った列か key_columns の列が無い場合と, 学習に使った列が
-        今の評価に無い場合
+        いないか, 無いか, 読めない場合, 自作の前処理が止まった場合, データの
+        種類が今の評価と違う場合, 学習に使った列か key_columns の列が無い場合
+        と, 学習に使った列が今の評価に無い場合. 元の例外は __cause__ に持つ
     ValueError
         今の評価か足すデータが無いか読めない場合, モデルが 1 つも無い場合,
         足すデータの種類が今の評価と違う場合, 今の評価にある列が足すデータに
-        無い場合, key_columns の列が今の評価に無い場合, 数や日付として読めない
-        値がある場合, 正解に知らないクラスがある場合. 書き方が違って同じ値か
-        を決められない場合も (日付の書き方か月と日の順が違う, 時差が片方にだけ
-        ある, 時刻や秒が片方に 1 つも無い, 1021 と 1021 円のように単位が違う)
+        無い場合, key_columns の列が今の評価に無い場合, 足すデータの値と合わせ
+        ると, 前からある値を学習のときと同じようには読めなくなる場合, 正解に
+        知らないクラスがある場合
     OSError
         書けない場合
     """
@@ -2112,30 +2200,24 @@ def add_evaluation_items(
     result: dict[str, Any] = {
         "evaluation": None, "before": 0, "given": 0, "added": 0,
         "left_out": dict.fromkeys(LEFT_OUT, 0), "unused_columns": [],
-        "unit": "件" if evaluation.is_dir() else "行", "reason": None,
-        "reason_model": None
+        "unit": "件" if evaluation.is_dir() else "行", "notes": [],
+        "reason": None, "reason_model": None
     }
 
-    # 途中の失敗で書きかけを残さないように, 別の名前で書いてから移す
-    writing = final.with_name(f".{final.name}.writing")
-    if writing.exists():
-        shutil.rmtree(writing)
     try:
         # フォルダと, 画像と領域の組の書き方は, ここで種類ごとに分ける
         check_kinds(evaluation, path, compared)
-        writing.mkdir(parents=True)
-        side = add_rows(
-            evaluation, path, writing, compared,
-            plain_options(evaluation_options or {}),
-            own_options(compared[0].bundle, options or {}), keys, result
-        )
-        writing.rename(final)
+
+        with written_folder(final) as writing:
+            side = add_rows(
+                evaluation, path, writing, compared,
+                plain_options(evaluation_options or {}),
+                own_options(compared[0].bundle, options or {}), keys, result
+            )
     except NotSetAside as error:
         result["reason"] = str(error)
         result["reason_model"] = getattr(error, "position", None)
         return result
-    finally:
-        shutil.rmtree(writing, ignore_errors=True)
     result["evaluation"] = {**side, "path": str(final / side["path"])}
     result["added"] = side["rows"] - result["before"]
 

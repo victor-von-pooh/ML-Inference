@@ -437,8 +437,8 @@ def test_other_writings_are_the_same_row(tmp_path: Path, name: str) -> None:
 
 def test_dates_from_the_day_are_compared(tmp_path: Path) -> None:
     """
-    年から書かない日付の列でも, 0 の有る無しだけが違う行を見つけ, 年から書いた
-    日付が混ざれば断ることを確かめる関数
+    年から書かない日付の列でも, 0 の有る無しだけが違う行を足さず, 新しい行は,
+    年から書いた日付が混ざっていても足すことを確かめる関数
 
     Parameters
     ----------
@@ -464,11 +464,13 @@ def test_dates_from_the_day_are_compared(tmp_path: Path) -> None:
         *(turned(line, True) for line in table_lines()), *fresh
     ])
     result = added(case, "more", source)
-    assert result["left_out"] == {**NONE, "learned": 84, "repeated": 36}
+    assert sum(result["left_out"].values()) == 120 and result["added"] == 9
+    assert ids_in(result["evaluation"])[36:] == [
+        line.split(",")[0] for line in fresh
+    ]
     check_measures(case, result["evaluation"])
     write_lines(source, HEADER, [*fresh, new_line(10)])
-    with pytest.raises(ValueError, match="「day」の日付の書き方 .*2026-05-06"):
-        added(case, "mixed", source)
+    assert added(case, "mixed", source)["added"] == 10
 
 
 def test_rows_of_the_same_person(tmp_path: Path) -> None:
@@ -503,10 +505,14 @@ def test_rows_of_the_same_person(tmp_path: Path) -> None:
     assert ids_in(result["evaluation"])[36:] == ["902", "903"]
     check_measures(case, result["evaluation"])
 
-    # 1 つの名前だけでも渡せる. 書かなければ, 人が同じかは見ない
+    # 1 つの名前だけでも渡せる. 書かなければ, 人が同じだけの行も足す (店も同じ
+    # 行は, 前からある同じ人の行がどれも店を変えているので外す)
     same = added(case, "same", source, key_columns="person")
     assert same["left_out"] == result["left_out"]
-    assert added(case, "all", source)["added"] == 5
+    write_lines(source, HEADER, [
+        new_line(0, person=min(taught), shop="店 z"), new_line(3)
+    ])
+    assert added(case, "all", source)["added"] == 2
     with pytest.raises(ValueError, match="同じ人や物を表す列 \\(member\\)"):
         added(case, "none", source, key_columns=["member"])
 
@@ -814,24 +820,17 @@ def test_models_trained_on_other_formats(tmp_path: Path, suffix: str) -> None:
         assert left_out["repeated"] == 36 and result["added"] == 8
 
 
-@pytest.mark.parametrize("change, reason", [
-    ({"x": "不明"}, "列「x」に、数として読めない値 \\(例: 不明\\)"),
-    ({"x": "¥0.5"}, "列「x」に、数として読めない値 \\(例: ¥0.5\\)"),
-    ({"day": "未定"}, "列「day」に、日付として読めない値 \\(例: 未定\\)"),
-    ({"day": "2026-13-40"}, "列「day」に、日付として読めない値"),
-    ({"day": "5/1/2026"}, "列「day」の日付の書き方 \\(例: 5/1/2026\\)"),
-    ({"day": "20260501"}, "列「day」の日付の書き方 \\(例: 20260501\\)"),
-    ({"y": "はい"}, "今の評価にもモデルにも無いクラス \\(はい\\)"),
-    ({"y": "1 個"}, "今の評価にもモデルにも無いクラス \\(1 個\\)"),
+@pytest.mark.parametrize("change", [
+    {"day": "未定"}, {"day": "2026-13-40"}, {"day": "5/1/2026"},
+    {"day": "20260501"}, {"day": ""}
 ])
 @pytest.mark.parametrize("many", [False, True])
-def test_unreadable_values_are_named(
-    tmp_path: Path, change: dict, reason: str, many: bool
+def test_values_that_no_model_uses(
+    tmp_path: Path, change: dict, many: bool
 ) -> None:
     """
-    数や日付として読めない値, 書き方の違う日付, 知らないクラスがあれば, 1 行
-    でも全ての行でも, 黙って空の値にせずに列と値を挙げて断ることを確かめる
-    関数
+    モデルが使わない列なら, 日付として読めない値や書き方の違う日付が 1 行でも全
+    ての行でも, 断らずに足すことを確かめる関数
 
     Parameters
     ----------
@@ -839,8 +838,6 @@ def test_unreadable_values_are_named(
         一時ディレクトリ
     change: dict
         値を変える列
-    reason: str
-        エラーの文
     many: bool
         今の行よりずっと多い行を, 全て変えるか
 
@@ -853,48 +850,35 @@ def test_unreadable_values_are_named(
         *(new_line(place, **(change if many else {}))
           for place in range(900 if many else 9)), new_line(950, **change)
     ])
-    with pytest.raises(ValueError, match=reason):
-        added(case, "more", source)
+    result = added(case, "more", source)
+    assert result["added"] == result["given"] and result["notes"] == []
 
 
-def test_units_are_not_read_as_blanks(tmp_path: Path) -> None:
+@pytest.mark.parametrize("answer", ["はい", "1 個"])
+def test_classes_that_nobody_knows(tmp_path: Path, answer: str) -> None:
     """
-    単位の付いた数の列に, 単位の無い数の行を足すと断り, 真偽値の列の 1 も断る
-    ことを確かめる関数
+    知らないクラスの行が 1 行でもあれば, クラスの名前を挙げて断ることを確かめる
+    関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
+    answer: str
+        クラスの名前
 
     Returns
     ----------
     None
     """
-    header = "id,price,member,x,y"
-    recipe = {**RECIPE, "steps": dropping("id", "price", "member")}
-    case = prepared(tmp_path, [
-        f'{number},"¥{1000 + place:,}",{place % 3 == 0},{x},{int(x > 0)}'
-        for place, (number, x) in enumerate(signed_rows())
-    ], header, recipe)
-    fine = [f'9{place},"¥2,{place}00",TRUE,{place + 0.5},1'
-            for place in range(5)]
-    source = write_lines(tmp_path / "new.csv", header, fine)
-    result = added(case, "more", source)
-    assert result["added"] == 5
-    check_measures(case, result["evaluation"])
-    for count in (1, 400):
-        # 単位の無い数のほうが多いと, 前からある行の値が空の値になる
-        write_lines(source, header, [
-            *(fine if count == 1 else []),
-            *(f"{800 + place},{1000 + place},True,{place + 0.25},1"
-              for place in range(count))
-        ])
-        with pytest.raises(ValueError, match="列「price」に、数として"):
-            added(case, "units", source)
-    write_lines(source, header, [*fine, '99,"¥2,000",1,0.5,1'])
-    with pytest.raises(ValueError, match="列「member」に、真偽値として"):
-        added(case, "bools", source)
+    case = prepared(tmp_path)
+    source = write_lines(tmp_path / "new.csv", HEADER, [
+        *map(new_line, range(9)), new_line(950, y=answer)
+    ])
+    with pytest.raises(ValueError, match=(
+        f"今の評価にもモデルにも無いクラス \\({answer}\\)"
+    )):
+        added(case, "more", source)
 
 
 def test_known_words_and_blanks(tmp_path: Path) -> None:
@@ -1017,7 +1001,7 @@ def test_derived_target_and_shapes(
     new = write_lines(tmp_path / "new.csv",
                       "701,1.5,120" if bare else "id,x,amount", [
                           *(["701,1.5,120"] if not bare else []),
-                          "702,-1.5,30", f"703,{signed_rows()[0][1]},99",
+                          "702,-1.5,30", "703,0.5,99",
                           "704,2.5,"
                       ])
     result = added(case, "more", new, options=given)
@@ -1026,7 +1010,7 @@ def test_derived_target_and_shapes(
         f"{line.replace('メモ', '').format(number, x, amount)},{name}"
         for number, x, amount, name in (
             (701, 1.5, 120, '"大, きい"'), (702, -1.5, 30, "小"),
-            (703, signed_rows()[0][1], 99, "小")
+            (703, 0.5, 99, "小")
         )
     ]
     check_measures(case, result["evaluation"])
@@ -1151,7 +1135,7 @@ def test_long_numbers_are_told_apart(tmp_path: Path, suffix: str) -> None:
     ], header, recipe)
     new = write_lines(tmp_path / "new.csv", header, [
         *(f"{start + place * 2 + 1},{x},{int(x > 0)}"
-          for place, (_, x) in enumerate(signed_rows()[:20])),
+          for place, (_, x) in enumerate(signed_rows(80)[60:])),
     ])
     if suffix == "parquet":
         new = tmp_path / "new.parquet"
@@ -1304,10 +1288,8 @@ def test_time_sorted_table_is_added_in_file_order(tmp_path: Path) -> None:
 
 def test_rows_that_cannot_be_found(tmp_path: Path) -> None:
     """
-    モデルが使わない番号の列まで書き換えた行と, 小数を丸めた行は, 学習に使った
-    行と見分けられずに足されることを確かめる関数
-
-    使う列だけで作った指紋と照らせるようになれば, 番号を書き換えた行は外れる
+    1 行だけの書き直しは, 1 つの列だけなら見つけ, 多くの列が変わっていれば見分
+    けられずに足すことを確かめる関数
 
     Parameters
     ----------
@@ -1319,17 +1301,21 @@ def test_rows_that_cannot_be_found(tmp_path: Path) -> None:
     None
     """
     case = prepared(tmp_path)
-    number, *cells = lines_of(case.rest)[0].split(",")
     other = lines_of(case.rest)[1].split(",")
     other[4] = f"{float(other[4]):.2f}"
     source = write_lines(tmp_path / "new.csv", HEADER, [
-        ",".join(["999", *cells]), ",".join(other), new_line(0)
+        ",".join(other), new_line(0)
     ])
-    assert added(case, "more", source)["added"] == 3
+    assert added(case, "one", source)["left_out"] == {
+        **NONE, "undecided": 1
+    }
+    other[0], other[2], other[3] = "", "", ""
+    write_lines(source, HEADER, [",".join(other), new_line(0)])
+    assert added(case, "more", source)["added"] == 2
 
     # 同じ人を表す列があれば外せる
     result = added(case, "keyed", source, key_columns=["person"])
-    assert result["left_out"] == {**NONE, "grouped": 2}
+    assert result["left_out"] == {**NONE, "grouped": 1}
 
 
 def test_most_rows_left_out(tmp_path: Path) -> None:
@@ -1561,11 +1547,11 @@ def test_answers_changed_by_two_steps(tmp_path: Path) -> None:
         ]
     })
     source = write_lines(tmp_path / "new.csv", header,
-                         ["901,0.5,70", "902,-0.5,-20", "903,0.25,"])
+                         ["901,9.5,71.3", "902,-9.5,-21.3", "903,9.25,"])
     result = added(case, "more", source)
     assert result["left_out"] == {**NONE, "unlabeled": 1}
     assert lines_of(result["evaluation"])[-2:] == [
-        "901,0.5,高い", "902,-0.5,低い"
+        "901,9.5,高い", "902,-9.5,低い"
     ]
     check_measures(case, result["evaluation"])
 
@@ -1672,6 +1658,8 @@ def test_failure_leaves_nothing(
     write = Path.write_bytes
 
     def half(path: Path, raw: bytes) -> int:
+        # ほかのディスクからは移せないので, 書き出し先の隣に書く
+        assert tmp_path in path.parents
         write(path, raw[:len(raw) // 2])
         raise OSError(28, "No space left on device")
 
@@ -1695,15 +1683,33 @@ def test_failure_leaves_nothing(
         assert not (tmp_path / "more").exists()
         assert not list(tmp_path.glob(".*"))
 
-    # 強制的に止まって残った書きかけがあっても書ける
-    left = tmp_path / ".more.writing"
-    left.mkdir()
-    (left / "data_evaluation_added.csv").write_text("途中", encoding="utf-8")
+    # 書きかけに使いそうな名前の, 使う人のフォルダには触らない
+    mine = [tmp_path / name for name in (".more.writing", ".writing-more")]
+    for folder in mine:
+        folder.mkdir()
+        write_lines(folder / "memo.csv", "a", ["1"])
+    files = snapshot(tmp_path)
     result = add_evaluation_items(
         case.evaluation["path"], source, tmp_path / "more", case.models(),
         case.evaluation["options"]
     )
-    assert result["added"] == 5 and not left.exists()
+    after = snapshot(tmp_path)
+    assert result["added"] == 5
+    assert set(after) - set(files) == {Path(result["evaluation"]["path"])}
+    assert {path: after[path] for path in files} == files
+    assert sorted(tmp_path.glob(".*")) == sorted(mine)
+
+    # 書いたフォルダは, ふつうに作ったフォルダと同じく読める. 親のフォルダが無
+    # ければ作る
+    (tmp_path / "plain").mkdir()
+    assert (tmp_path / "more").stat().st_mode == (
+        tmp_path / "plain"
+    ).stat().st_mode
+    deep = add_evaluation_items(
+        case.evaluation["path"], source, tmp_path / "a" / "b" / "more",
+        case.models(), case.evaluation["options"]
+    )
+    assert deep["added"] == 5 and len(list(tmp_path.glob("a/b/*"))) == 1
 
 
 def test_written_file_is_checked(
@@ -1765,7 +1771,7 @@ def test_written_file_is_checked(
 
     def ready(bundle: Any, path: Path, options: dict) -> Any:
         table = read(bundle, path, options)
-        return table if Path(path).parent.name != ".g.writing" else (
+        return table if Path(path).parent.name != "g" else (
             replace(table, ready=np.ones_like(table.ready))
         )
 
@@ -1987,8 +1993,8 @@ def test_data_that_fails_apart_from_models(tmp_path: Path) -> None:
     assert "空です" in str(error.__cause__)
     assert "今の評価にある列 (x) が" in str(error_of(write_lines(
         tmp_path / "lost.csv", HEADER.replace("x", "z"), fresh)))
-    assert "列「x」に、数として読めない値 (例: 多い)" in str(error_of(
-        write_lines(tmp_path / "word.csv", HEADER, [new_line(0, x="多い")])))
+    assert "無いクラス (多い)" in str(error_of(write_lines(
+        tmp_path / "word.csv", HEADER, [new_line(0, y="多い")])))
     assert str(error_of(source, key_columns=["member"])) == (
         "同じ人や物を表す列 (member) が、今の評価にありません。"
     )
