@@ -26,6 +26,8 @@ from ml_inference import (
     folder_sides, load_bundle, make_bundle, measure_answers, measure_bundle,
     set_aside_rows
 )
+from ml_inference.evaluation import EvaluationRows
+from ml_inference.side_rules import NotSetAside
 
 # 画像の読み書き (任意の依存. 無い環境では画像のテストを飛ばす)
 Image = pytest.importorskip("PIL.Image")
@@ -1012,6 +1014,57 @@ def test_folders_not_set_aside(tmp_path: Path) -> None:
     result = set_aside_rows(other, source, tmp_path / "aside")
     assert "画像か音声のファイルを集めたフォルダだけ" in result["reason"]
     assert not list(tmp_path.glob("*aside*"))
+
+
+@pytest.mark.parametrize("edited", [None, "folder_split", "age"])
+def test_only_made_split_column_may_be_lost(
+    tmp_path: Path, edited: Optional[str]
+) -> None:
+    """
+    フォルダの名前から付いた分割の列だけは無くなってもよく, 表に元からある同じ
+    名前の列か, ほかの列の値が変われば断ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    edited: Optional[str]
+        値を変える列の名前
+
+    Returns
+    ----------
+    None
+    """
+    source, part = tmp_path / "音", tmp_path / "抜き出し"
+    rows = []
+    for number in range(12):
+        place = f"{'train' if number % 3 else 'test'}/{number:02}.wav"
+        write_sound(source / place, number % 2 == 0, number)
+        rows.append((place, f"音{number % 2}", f"組{number % 4}", number))
+    table = pd.DataFrame(
+        rows, columns=["file_name", "label", "folder_split", "age"]
+    )
+    table.to_csv(source / "metadata.csv", index=False)
+    data = load_data(source)
+    made = data.source["folder_split"]["column"]
+    assert made != "folder_split" and made in data.frame.columns
+
+    # train の件だけを抜き出したフォルダ
+    shutil.copytree(source / "train", part / "train")
+    kept = table[table["file_name"].str.startswith("train/")].copy()
+    if edited is not None:
+        kept.loc[1, edited] = table.loc[2, edited]
+    kept.to_csv(part / "metadata.csv", index=False)
+    again = load_data(part)
+    assert made not in again.frame.columns
+    rows = EvaluationRows(folder_sides.named_frame(data.frame), "件")
+    folder = folder_sides.ReadFolder(data, rows, [], [], [], np.array([]), 0)
+    picked = np.flatnonzero(data.frame["path"].str.startswith("train/"))
+    if edited is None:
+        folder_sides.check_values(folder, again, picked, ())
+        return
+    with pytest.raises(NotSetAside, match="元のフォルダと違う値"):
+        folder_sides.check_values(folder, again, picked, ())
 
 
 def test_written_folders_are_checked(

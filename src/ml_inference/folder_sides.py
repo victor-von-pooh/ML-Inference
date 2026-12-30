@@ -1011,9 +1011,14 @@ def check_values(
     after = named_frame(again.frame)
     if before["path"].tolist() != after["path"].tolist():
         raise NotSetAside(CHANGED)
+
+    # 学習用とテスト用に分けたフォルダの名前の列は, 分割が 1 つだけになると無くな
+    # る. 場所が同じなら, フォルダの名前も同じ
+    divided = {(data.source.get("folder_split") or {}).get("column")
+               for data in (folder.data, again)}
     lost = []
     for name in before.columns.union(after.columns, sort=False):
-        if name in apart or name == "digest":
+        if name in apart or name == "digest" or name in divided:
             continue
 
         # 空の値だけが残った列は, 読み込みが落とすことがある

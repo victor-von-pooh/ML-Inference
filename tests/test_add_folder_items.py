@@ -294,6 +294,48 @@ def test_items_are_added_in_the_same_layout(
     )
 
 
+@pytest.mark.parametrize("layout", ["classes", "sounds"])
+@pytest.mark.parametrize("tests, folders", [
+    (1, {"train"}), (10, {"train", "test"})
+])
+def test_items_of_one_split_folder(
+    tmp_path: Path, layout: str, tests: int, folders: set[str]
+) -> None:
+    """
+    学習用とテスト用に分けたフォルダでは, 評価や足す件が片方のフォルダだけでも,
+    評価を取り分けて件を足せることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    layout: str
+        train と test の中の置き方
+    tests: int
+        クラスごとの, test に置く件の数
+    folders: set[str]
+        取り分けた評価に入るフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    data = tmp_path / "写真"
+    write_folder(data / "test", layout, count=tests)
+    write_folder(data / "train", layout, count=20 - tests, start=tests)
+    bundle = trained(tmp_path, "first", data, recipe_of(layout), steps=1)
+    result = set_aside_rows(bundle, data, tmp_path / "aside")
+    assert result["reason"] is None
+    places = items_in(result["evaluation"]["path"])
+    assert {place.split("/")[0] for place in places} == folders
+    case = Case(tmp_path, [bundle], result["evaluation"], result["rest"])
+    for name in ("train", "test"):
+        write_folder(tmp_path / f"{name}だけ" / name, layout, count=2,
+                     start=40)
+        more = added(case, name, tmp_path / f"{name}だけ")
+        assert more["added"] == 4
+
+
 def test_every_model_is_compared(tmp_path: Path) -> None:
     """
     2 つ目のモデルだけが学習に使った件, 学習に渡したフォルダにあるだけの件と,
