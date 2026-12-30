@@ -632,6 +632,32 @@ def conclude_audio(prediction: pd.DataFrame) -> dict:
     return conclusion
 
 
+def number_range(arrays: list[np.ndarray]) -> Optional[tuple[float, float]]:
+    """
+    配列の並びの, 数である値だけの最小と最大を求める関数
+
+    点群の全ての点に答える推論では, 位置が数でない点の答えだけが空 (NaN) になる
+
+    Parameters
+    ----------
+    arrays: list[np.ndarray]
+        1 件ごとの配列 (形は件ごとに違ってよい)
+
+    Returns
+    ----------
+    ends: Optional[tuple[float, float]]
+        最小と最大 (数である値が 1 つも無ければ None)
+    """
+    held = [array[np.isfinite(array)] for array in arrays]
+    known = [(float(values.min()), float(values.max()))
+             for values in held if values.size]
+    if not known:
+        return None
+    ends = min(low for low, _ in known), max(high for _, high in known)
+
+    return ends
+
+
 def conclude_array(prediction: pd.DataFrame, output: dict) -> dict:
     """
     数値の配列の予測から, 件数と値の範囲を結論にする関数
@@ -650,7 +676,8 @@ def conclude_array(prediction: pd.DataFrame, output: dict) -> dict:
         frame (decision を足した表. 推論した行は空, しなかった行は予測
         なし), summary (rows, predicted, skipped, ranges (チャンネルごとの
         name, min, max. チャンネルが多いか 1 つなら, 全体の 1 つで name は
-        None. 推論した件が無ければ空. 複素数の配列は大きさ (絶対値) の範囲)),
+        None. 数でない値は数えず, 数である値が無いチャンネルは除く. 推論した件
+        が無ければ空. 複素数の配列は大きさ (絶対値) の範囲)),
         sentences, rules (空)
     """
     # conclude_outputs と同じ数え方の件数と, 推論した件の値の範囲
@@ -665,12 +692,14 @@ def conclude_array(prediction: pd.DataFrame, output: dict) -> dict:
         what = "予測の値の大きさ (絶対値) "
     names = output["channels"]
     apart = by_channels(names)
-    ranges: list[dict[str, Any]] = [
-        {"name": name,
-         "min": min(float(array[place].min()) for array in arrays),
-         "max": max(float(array[place].max()) for array in arrays)}
+    found = {
+        name: number_range([array[place] for array in arrays])
         for place, name in (enumerate(names) if apart else [(..., None)])
-    ] if arrays else []
+    }
+    ranges: list[dict[str, Any]] = [
+        {"name": name, "min": ends[0], "max": ends[1]}
+        for name, ends in found.items() if ends is not None
+    ]
     conclusion["summary"]["ranges"] = ranges
     if ranges:
         parts = "、".join(
