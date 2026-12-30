@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import torch
+import yaml
 from ml_eda import export_dataset, load_data, load_dataset
 from test_formulas import formula_spec, layer, save_formula
 
@@ -243,6 +244,33 @@ def test_given_values_follow_the_points(tmp_path: Path) -> None:
         assert np.allclose(value, expected, atol=1e-5)
 
 
+@pytest.mark.parametrize("columns", [None, ["fx", "fy", "fz"]])
+def test_lacking_values_are_told(
+    tmp_path: Path, columns: Optional[list[str]]
+) -> None:
+    """
+    入力に使う点ごとの値が無いデータでは, 何をどこに入れるかを, 学習の置き方に合わせ
+    て伝える
+    """
+    bundle, _ = shape_bundle(
+        tmp_path, "S(cat(points, force, dim=2))", model=pointed(6),
+        given=("force",)
+    )
+    if columns is not None:
+        file = bundle / "dataset/dataset.yaml"
+        info = yaml.safe_load(file.read_text(encoding="utf-8"))
+        [item] = [item for item in info["source"]["paired_arrays"]
+                  if item["name"] == "force"]
+        item["columns_inside"] = columns
+        file.write_text(yaml.safe_dump(info, allow_unicode=True), "utf-8")
+    write_shapes(tmp_path / "fresh", [20], (), seed=3)
+    way = "点の数, 3" if columns is None else (
+        "点群のファイルに、学習と同じ fx、fy、fz の列を入れてください。"
+    )
+    with pytest.raises(ValueError, match=f"点ごとの値「force」も使.*{way}"):
+        predict(bundle, tmp_path / "fresh")
+
+
 def test_kinds_are_whole_numbers(tmp_path: Path) -> None:
     """
     点ごとに種類を 1 つ選ぶ式でも, 全ての点に番号が付く
@@ -269,7 +297,6 @@ def test_three_values_are_not_places(tmp_path: Path) -> None:
     [value] = predict(bundle, tmp_path / "fresh")["output"]
     assert np.allclose(value, whole_answer(trained, points), atol=1e-5)
 
-    yaml = pytest.importorskip("yaml")
     info = yaml.safe_load(file.read_text(encoding="utf-8"))
     info["output"] = {"form": "point_cloud", "shape": [EVEN, 3]}
     file.write_text(yaml.safe_dump(info, allow_unicode=True),

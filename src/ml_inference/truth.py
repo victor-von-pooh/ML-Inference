@@ -16,7 +16,7 @@ from typing import Any, Callable, Optional, Union
 import numpy as np
 import pandas as pd
 from ml_eda import (
-    SEGMENTS_COLUMN, align_target_array, align_target_audio
+    SEGMENTS_COLUMN, Data, align_target_array, align_target_audio
 )
 
 from ml_inference.arrayinput import missing_target, raw_shape
@@ -26,7 +26,9 @@ from ml_inference.arrays import (
 )
 from ml_inference.audio import si_sdr
 from ml_inference.bundle import Bundle, load_bundle
-from ml_inference.formulas import compared_truth
+from ml_inference.formulas import compared_truth, paired_truth
+from ml_inference.paired_scores import paired_scores
+from ml_inference.point_answers import EVERY_POINT
 from ml_inference.predict import OK, is_split, read_source
 from ml_inference.scores import text_errors
 from ml_inference.segments import segment_error
@@ -65,6 +67,9 @@ LOADED_TRUTHS = {
     "audio": ("正解の音声", "音声のフォルダ"),
     "array": ("正解の配列", "配列のファイルかフォルダ"),
 }
+
+# 件と組にした配列と比べる値の, 正解と渡すデータの呼び方
+PAIRED_TRUTH = ("正解の値", "正解の値も入れたフォルダ")
 
 # 正解と比べる手順の無いときの, 手順の呼び方 (出力の形ごと)
 STEP_NAMES = {
@@ -236,6 +241,28 @@ def truth_step(bundle: Bundle) -> tuple[Optional[dict], Optional[str]]:
     return found
 
 
+def paired_of(bundle: Bundle) -> Optional[dict]:
+    """
+    件と組にした配列と比べる推論パッケージなら, 比べた配列の記録を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+
+    Returns
+    ----------
+    truth: Optional[dict]
+        paired_truth の記録 (式の推論パッケージでないか, データセットの正解とも比べて
+        いれば None)
+    """
+    truth = paired_truth(bundle) if bundle.from_formula and (
+        compared_truth(bundle) is None
+    ) else None
+
+    return truth
+
+
 def truth_column(bundle: Bundle, prediction: pd.DataFrame) -> Optional[str]:
     """
     予測の表から, 正解を読む列の名前を返す関数
@@ -251,13 +278,15 @@ def truth_column(bundle: Bundle, prediction: pd.DataFrame) -> Optional[str]:
     ----------
     column: Optional[str]
         文, 音声, 数値の配列は目的変数の列 (音声と数値の配列は正解の場所),
-        区間は区間の表から読み込みが作る列, 式で求めた 1 件に 1 つの数は学習で
-        比べた列 (予測の列と同じ名前で「(入力)」が付いた列を先に探す. 無ければ
-        None)
+        区間は区間の表から読み込みが作る列, 式で求めた 1 件に 1 つの数と, 件と組
+        にした配列と比べる値は学習で比べた列 (予測の列と同じ名前で「(入力)」が付い
+        た列を先に探す. 無ければ None)
     """
     # 区間の列は予測の segments と重なるので, 予測の表では「(入力)」付き
+    paired = paired_of(bundle)
     name = SEGMENTS_COLUMN if bundle.form == "segments" else (
-        compared_truth(bundle)["column"] if bundle.form in VALUE_FORMS
+        paired["column"] if paired is not None
+        else compared_truth(bundle)["column"] if bundle.form in VALUE_FORMS
         else bundle.dataset.target
     )
     if name is None:
@@ -402,6 +431,55 @@ def truth_segments(
     return segments
 
 
+def truth_data(
+    bundle: Bundle, source: Any, options: Optional[dict], what: str,
+    place: str
+) -> Data:
+    """
+    推論に渡したデータを, 正解を読むために読み直す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    source: Any
+        推論に渡したデータ (ファイルかフォルダの場所か ML-EDA で読んだ
+        データ)
+    options: Optional[dict]
+        読み込みの設定 (推論に渡したもの)
+    what: str
+        理由の文に出す, 正解の呼び方
+    place: str
+        理由の文に出す, 渡すデータの呼び方
+
+    Returns
+    ----------
+    data: Data
+        読み込んだデータ
+
+    Raises
+    ----------
+    ValueError
+        渡したデータから正解を読めない場合 (理由の文をそのまま truth_metric
+        の理由にする)
+    """
+    # 正解は, 推論に渡したデータの場所から読み込みと同じ読み方で (書き出した
+    # データセットの分割と表には場所が無い)
+    if source is None:
+        raise ValueError(
+            f"{what}を読むには推論に渡したデータが要るので、正解と比べて"
+            "いません (truth_metric に source を渡してください)。"
+        )
+    if is_split(source) or isinstance(source, (dict, pd.DataFrame)):
+        raise ValueError(
+            f"{place}ではないデータを推論したので、{what}を読めず、正解と"
+            "比べていません。"
+        )
+    data = read_source(bundle, source, options)
+
+    return data
+
+
 def truth_loader(
     bundle: Bundle, source: Any, options: Optional[dict]
 ) -> Callable[[str], Any]:
@@ -430,20 +508,8 @@ def truth_loader(
         渡したデータから正解を読めない場合 (理由の文をそのまま truth_metric
         の理由にする)
     """
-    # 正解は, 推論に渡したデータの場所から読み込みと同じ読み方で (書き出した
-    # データセットの分割と表には場所が無い)
     what, place = LOADED_TRUTHS[bundle.form]
-    if source is None:
-        raise ValueError(
-            f"{what}を読むには推論に渡したデータが要るので、正解と比べて"
-            "いません (truth_metric に source を渡してください)。"
-        )
-    if is_split(source) or isinstance(source, (dict, pd.DataFrame)):
-        raise ValueError(
-            f"{place}ではないデータを推論したので、{what}を読めず、正解と"
-            "比べていません。"
-        )
-    loader = read_source(bundle, source, options).file_loader
+    loader = truth_data(bundle, source, options, what, place).file_loader
     if loader is None:
         raise ValueError(
             f"渡したデータから{what}を読めないので、正解と比べていません "
@@ -514,8 +580,9 @@ def no_column_reason(
         区間は区間の表が無いこと, 数値の配列は正解の配列が無いことと直し方,
         他は目的変数の列が無いことを述べた文
     """
-    if bundle.form in VALUE_FORMS:
-        reason = absent_value(compared_truth(bundle)["column"])
+    paired = paired_of(bundle)
+    if paired is not None or bundle.form in VALUE_FORMS:
+        reason = absent_value((paired or compared_truth(bundle))["column"])
         return reason
 
     # 数値の配列の列 target は読み込みが作る名前で, ユーザーは知らない
@@ -749,7 +816,10 @@ def on_learned_grid(bundle: Bundle, target: np.ndarray) -> np.ndarray:
     return aligned
 
 
-def array_summary(bundle: Bundle, found: list[dict], rows: np.ndarray) -> dict:
+def array_summary(
+    bundle: Bundle, found: list[dict], rows: np.ndarray,
+    names: Optional[list[str]] = None
+) -> dict:
     """
     1 件ごとの誤差から, truth_metric の数値の配列の項目を作る関数
 
@@ -761,6 +831,8 @@ def array_summary(bundle: Bundle, found: list[dict], rows: np.ndarray) -> dict:
         array_scores の結果 (全体と, あればチャンネルごと)
     rows: np.ndarray
         比べた件の, 予測の表での行の位置
+    names: Optional[list[str]] = None
+        チャンネルの名前 (省くと, 出力の欄のもの)
 
     Returns
     ----------
@@ -768,7 +840,7 @@ def array_summary(bundle: Bundle, found: list[dict], rows: np.ndarray) -> dict:
         values, channels, note, items (truth_metric の説明のとおり)
     """
     # 全ての件の値 (求められない値は None) と, 値の読み方の注意
-    channels = bundle.output_info["channels"]
+    channels = names or bundle.output_info["channels"]
     scale = bundle.info["model"].get("target_scale")
     notes = (
         spread_note(scale, channels), relative_l2_note(scale, channels),
@@ -871,11 +943,13 @@ def has_truth(bundle: Bundle) -> bool:
     compared: bool
         出力の形が TRUTH_METRICS にある, データセットから作った推論パッケージな
         ら True. 言葉を作るモデルは, 良い返事が 1 つとは限らないので False. 式
-        でつないだモデルは, 学習で正解とそのまま比べた値だけ True
-        (compared_truth)
+        でつないだモデルは, 学習で正解か, 件と組にした配列とそのまま比べた値だけ
+        True (compared_truth と paired_truth)
     """
     if bundle.from_formula:
-        fits = compared_truth(bundle) is not None
+        fits = compared_truth(bundle) is not None or (
+            paired_truth(bundle) is not None
+        )
     else:
         fits = not bundle.from_language and bundle.form not in VALUE_FORMS
     compared = fits and bundle.dataset is not None and (
@@ -953,7 +1027,9 @@ def truth_metric(
 
     # 件ごとに, 予測したか, 正解があるか, 学習に使った件か
     items = item_frame(bundle, prediction)
-    step, problem = truth_step(bundle)
+    # 件と組にした配列には, 正解の手順が無い
+    paired = paired_of(bundle)
+    step, problem = truth_step(bundle) if paired is None else (None, None)
     column = truth_column(bundle, prediction)
     ok = (items["status"] == OK).to_numpy()
     has = np.zeros(len(items), dtype=bool) if column is None else np.array(
@@ -995,7 +1071,21 @@ def truth_metric(
     # 学習のスクリプトと同じ比べ方の 1 件ごとの分子と分母 (読めない正解の
     # 区間と音声と配列は, 推論を止めずに理由だけ)
     picked = items[chosen]
-    if bundle.form == "array":
+    if paired is not None:
+        rows = np.flatnonzero(chosen)
+        try:
+            data = truth_data(bundle, source, options, *PAIRED_TRUTH)
+            scores, names = paired_scores(
+                bundle, picked, column, rows, paired, data,
+                bool(prediction.attrs.get(EVERY_POINT))
+            )
+        except ValueError as error:
+            metric["reason"] = str(error)
+            return metric
+        errors = scores[0]["rmse"] ** 2
+        totals = np.ones(len(errors))
+        metric.update(array_summary(bundle, scores, rows, names))
+    elif bundle.form == "array":
         scores = array_scores(bundle, picked, column, source, options)
         if isinstance(scores, str):
             metric["reason"] = scores
