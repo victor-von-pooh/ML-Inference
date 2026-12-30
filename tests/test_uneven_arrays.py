@@ -25,6 +25,10 @@ ROWS, TIMES, FRESH = 4, (6, 10, 8, 7, 9, 10, 8, 6), (5, 10, 17)
 # 学習でそろえた長さ
 LENGTH = 10
 
+# 同じ答えとみなす幅. 小数の丸めは, まとめて計算するか 1 件ずつ計算するかと, 計算す
+# る機器で変わる. 0 に近い答えでは割合だけで比べると細かすぎるので, 差でも見る
+CLOSE = {"rtol": 1e-4, "atol": 1e-4}
+
 
 def waves(
     times: tuple[int, ...], seed: int, last: bool = True, rows: int = ROWS
@@ -115,7 +119,7 @@ def test_answers_have_the_given_length(tmp_path: Path, last: bool) -> None:
     for item, answer in zip(items, frame["output"]):
         part = item[:, :LENGTH] if last else item[:LENGTH]
         np.testing.assert_allclose(
-            answer, expected(path, part, last), rtol=1e-4
+            answer, expected(path, part, last), **CLOSE
         )
     assert [*frame["length"]] == [*FRESH]
     assert [*frame["status"]] == ["ok"] * 3
@@ -174,7 +178,7 @@ def test_center_is_told(tmp_path: Path) -> None:
     [item] = waves((14,), 2)
     frame = predict(path, save_folder(tmp_path / "new", [item]))
     np.testing.assert_allclose(
-        frame["output"].iloc[0], expected(path, item[:, 3:11]), rtol=1e-4
+        frame["output"].iloc[0], expected(path, item[:, 3:11]), **CLOSE
     )
     assert "の長さは 14 ですが、真ん中の 8 だけから" in frame["reason"].iloc[0]
 
@@ -203,7 +207,7 @@ def test_filled_part_is_not_compared(tmp_path: Path) -> None:
     ) ** 2)) for item, target in zip(items, right)]
     assert found["rows"] == 3
     frame = infer(path, place)["frame"]
-    np.testing.assert_allclose(frame["rmse"], errors, rtol=1e-4)
+    np.testing.assert_allclose(frame["rmse"], errors, **CLOSE)
 
 
 @pytest.mark.parametrize("time", [5, 10, 17])
@@ -233,7 +237,7 @@ def test_stacked_items_are_fitted_too(tmp_path: Path, time: int) -> None:
     known = infer(path, save_folder(tmp_path / "known", items, right))
     pack = infer(path, save_npz(tmp_path / "new.npz", x=items, y=right))
     assert pack["truth_metric"]["value"] == pytest.approx(
-        known["truth_metric"]["value"], rel=1e-6
+        known["truth_metric"]["value"], rel=1e-4
     )
     for frame in (pack["frame"], *(predict(path, place) for place in (
         tmp_path / "many.npy", tmp_path / "one.npy", runs,
@@ -244,7 +248,7 @@ def test_stacked_items_are_fitted_too(tmp_path: Path, time: int) -> None:
             frame.itertuples(), known["frame"].itertuples()
         ):
             assert row.output.shape == (ROWS, min(time, LENGTH))
-            np.testing.assert_allclose(row.output, wanted.output, rtol=1e-6)
+            np.testing.assert_allclose(row.output, wanted.output, **CLOSE)
             assert row.reason == wanted.reason
             assert ("だけから" in row.reason) == (time > LENGTH)
 
@@ -470,7 +474,7 @@ def test_kinds_are_told_once(
         ) == 1
         np.testing.assert_allclose(
             np.stack([*result["frame"]["output"]]),
-            np.stack([*results[0]["frame"]["output"]]), rtol=1e-6
+            np.stack([*results[0]["frame"]["output"]]), **CLOSE
         )
 
 
