@@ -13,6 +13,7 @@ from ml_eda import export_dataset, load_data
 from test_formulas import close, formula_spec, layer, save_formula
 
 from ml_inference import describe_bundle, make_bundle, predict
+from ml_inference.value_files import read_value_files
 
 # 場の形と, 式の入力 (件数は仮の 2)
 FIELD = (4, 4)
@@ -23,8 +24,13 @@ MODELS = {
     "G": {"spec": layer((1,), FIELD), "inputs": ["angle"]},
 }
 
-# 学習と新しいデータの置き方
-WAYS = ["packed", "stacked", "folders", "runs", "packs"]
+# 学習と新しいデータの, 1 件ずつの置き方 (値の名前, 件の番号)
+PLACES = {
+    "folders": "{0}/{1}.npy", "named": "{0}/{0}_{1}.npy",
+    "runs": "run_{1}/{0}.npy", "numbered": "run_{1}/{0}_{1}.npy",
+    "flat": "{1}_{0}.npy"
+}
+WAYS = ["packed", "stacked", *PLACES, "packs"]
 
 
 def make_values(count: int, seed: int) -> dict[str, np.ndarray]:
@@ -78,9 +84,8 @@ def save(root: Path, way: str, values: dict[str, np.ndarray]) -> Path:
             np.save(root / f"{name}.npy", items)
             continue
         for index, item in enumerate(items):
-            place = root / (f"{name}/{index}.npy" if way == "folders"
-                            else f"run_{index}/{name}.npy")
             if way != "packs":
+                place = root / PLACES[way].format(name, index)
                 place.parent.mkdir(exist_ok=True)
                 np.save(place, item)
     if way == "packs":
@@ -158,7 +163,7 @@ def told_fields(rows: pd.DataFrame) -> np.ndarray:
     return fields
 
 
-@pytest.mark.parametrize("learned", WAYS)
+@pytest.mark.parametrize("learned", ["packed", "stacked", *PLACES])
 def test_values_alone_are_read(tmp_path: Path, learned: str) -> None:
     """
     どの置き方で学習しても, 新しい条件だけを, どの置き方の .npy と .npz でも渡せる.
@@ -177,10 +182,12 @@ def test_values_alone_are_read(tmp_path: Path, learned: str) -> None:
         assert np.allclose(rows["speed"], fresh["speed"])
 
         # 10 は 2 の後に並ぶ
-        names = [f"{'' if way == 'folders' else 'run_'}{index}"
-                 for index in range(12)]
+        alone = way in ("folders", "named", "flat")
+        names = [f"{'' if alone else 'run_'}{index}" for index in range(12)]
         assert ("件" in rows) == (way not in ("packed", "stacked"))
-        assert "件" not in rows or [*rows["件"]] == names
+        assert "件" not in rows or way == "numbered" or (
+            [*rows["件"]] == names
+        )
 
     # 全ての件を入れた 1 つの .npz は, フォルダごと渡してもよい
     (tmp_path / "one").mkdir()
@@ -215,6 +222,64 @@ def test_only_used_values_are_needed(tmp_path: Path) -> None:
     assert "欠損: angle" in rows["reason"][2]
 
 
+def test_other_files_are_not_items(tmp_path: Path) -> None:
+    """
+    OS が作る隠しファイルと, 値の名前を一部に含むだけのファイルは, 件に数えない
+    """
+    bundle, _ = field_bundle(tmp_path)
+    fresh = make_values(4, 5)
+    for way in ("stacked", "folders", "runs"):
+        place = save(tmp_path / way, way, fresh)
+        expected = told_fields(predict(bundle, place))
+        np.save(place / "speed_unit.npy", np.array(["m/s"]))
+        (place / "__MACOSX").mkdir()
+        (place / ".cache").mkdir()
+        for hidden in ("._speed.npy", "__MACOSX/._angle.npy",
+                       ".cache/speed.npy"):
+            (place / hidden).write_bytes(b"\0")
+        rows = predict(bundle, place)
+        assert len(rows) == 4 and set(rows["status"]) == {"ok"}
+        assert np.array_equal(told_fields(rows), expected)
+
+    # 最大の速さを, 速さとして読まない
+    place = save(tmp_path / "most", "stacked", {
+        "max_speed": fresh["speed"], "angle": fresh["angle"]
+    })
+    with pytest.raises(ValueError, match="この式が使う値 speed がありません。"):
+        predict(bundle, place)
+
+    # 件の名前に数字が無くても, どの値にも同じ名前があれば読む
+    names = {f"{item}_{name}": values[index] for name, values in fresh.items()
+             for index, item in enumerate("abcd")}
+    rows = predict(bundle, save(tmp_path / "letters", "stacked", names))
+    assert [*rows["件"]] == [*"abcd"]
+    assert np.allclose(rows["angle"], fresh["angle"])
+
+
+def test_one_value_as_one_file(tmp_path: Path) -> None:
+    """
+    条件が 1 つだけの式には, その名前の .npy を 1 つだけ渡せる. ほかの名前か, 値が足り
+    なければ, 何を渡せばよいかを伝える
+    """
+    bundle, model = field_bundle(tmp_path, "stacked", "F(speed)")
+    fresh = make_values(4, 5)
+    np.save(tmp_path / "speed.npy", fresh["speed"])
+    np.save(tmp_path / "new.npy", fresh["speed"])
+    rows = predict(bundle, tmp_path / "speed.npy")
+    assert close(told_fields(rows), model,
+                 torch.from_numpy(fresh["speed"][:, None]))
+    with pytest.raises(ValueError, match="speed.npy という名前で保存して"):
+        predict(bundle, tmp_path / "new.npy")
+
+    # 名前の無い列 (x0) を使う式では, 今までどおり行列を表として読む
+    assert read_value_files(tmp_path / "new.npy", {}, ["x0"]) is None
+
+    (tmp_path / "two").mkdir()
+    bundle, _ = field_bundle(tmp_path / "two")
+    with pytest.raises(ValueError, match="angle がありません。.*フォルダに入れるか"):
+        predict(bundle, tmp_path / "speed.npy")
+
+
 def test_column_missing_in_a_table_is_told(tmp_path: Path) -> None:
     """
     配列の値で学習しても, 表で渡したときに, 式が使う列が無いことを名前で伝える
@@ -233,7 +298,7 @@ def test_unfit_values_are_told(tmp_path: Path) -> None:
     fresh = make_values(4, 5)
     for name, values, message in (
         ("other", {"speed": fresh["speed"], "wind": fresh["angle"]},
-         "この式が使う値 angle がありません。学習に使ったデータと同じ名前"),
+         "この式が使う値 angle がありません。1 件に 1 つの値を、speed.npy、"),
         ("upper", {"speed": fresh["speed"], "Angle": fresh["angle"]},
          "Angle ならあります。angle という名前にしてください。"),
         ("count", {"speed": fresh["speed"], "angle": fresh["angle"][:3]},

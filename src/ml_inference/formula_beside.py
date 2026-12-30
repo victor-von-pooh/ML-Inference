@@ -399,9 +399,9 @@ def is_value_place(path: Path) -> bool:
     Returns
     ----------
     valued: bool
-        .npz のファイルか, 直下に metadata.csv の無いフォルダなら True
+        .npz か .npy のファイルか, 直下に metadata.csv の無いフォルダなら True
     """
-    valued = path.suffix.lower() == ".npz" if path.is_file() else (
+    valued = path.suffix.lower() in (".npy", ".npz") if path.is_file() else (
         path.is_dir() and not (path / BESIDE_TABLE).is_file()
     )
 
