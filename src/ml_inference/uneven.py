@@ -12,7 +12,7 @@ from typing import Any, Callable, Iterator, Optional
 
 import numpy as np
 import pandas as pd
-from ml_eda import Data, arrayprep
+from ml_eda import Data
 
 from ml_inference.arrays import (
     channel_first, matching_side, raw_axes, raw_shape
@@ -21,6 +21,9 @@ from ml_inference.bundle import Bundle
 
 # 配列の長さをそろえる, 読み込みの設定
 LENGTH_OPTIONS = ("item_length", "length_fill", "length_cut")
+
+# 短い件の埋め方 (ML-EDA の length_fill)
+FILLS = ("mean", "zero", "edge")
 
 # 残す位置の呼び方 (ML-EDA の length_cut)
 PLACES = {"start": "先頭", "center": "真ん中"}
@@ -82,6 +85,80 @@ def named_sides(
         yield item["column"], item
 
 
+def fit_length(item: np.ndarray, fitted: dict) -> np.ndarray:
+    """
+    1 件の配列の長さを, 学習のときと同じそろえ方で決まった長さにする関数
+
+    1 件 1 ファイルの配列で ML-EDA がすることと同じ. ML-EDA の公開の名前だけを使う決
+    まりのため, 写しを持つ. 同じ値で埋めることはテストで確かめる
+
+    Parameters
+    ----------
+    item: np.ndarray
+        元の軸の並びの 1 件 (小数か複素数)
+    fitted: dict
+        そろえ方
+
+    Returns
+    ----------
+    even: np.ndarray
+        長い件は切り, 短い件は後ろを, その件の平均 (item_mean) か, 0 か, 端の値で埋
+        めた配列
+
+    Raises
+    ----------
+    ValueError
+        知らない埋め方の場合 (違う値で埋めると, 学習と違う答えになる)
+    """
+    if fitted["fill"] not in FILLS:
+        raise ValueError(
+            f"短い件の埋め方「{fitted['fill']}」で学習した推論パッケージは、このバ"
+            "ージョンでは推論できません。ML-Inference を新しくしてください。"
+        )
+    axis, length = fitted["axis"], fitted["length"]
+    spare = item.shape[axis] - length
+    first = spare // 2 if spare > 0 and fitted["cut"] == "center" else 0
+    kept = item[(slice(None),) * axis + (slice(first, first + length),)]
+    if fitted["fill"] == "mean":
+        blank = np.repeat(item_mean(kept, axis), max(-spare, 0), axis)
+        even = np.concatenate([kept, blank], axis)
+    else:
+        widths = [(0, 0)] * item.ndim
+        widths[axis] = (0, max(-spare, 0))
+        even = np.pad(kept, widths, mode=(
+            "edge" if fitted["fill"] == "edge" else "constant"
+        ))
+
+    return even
+
+
+def item_mean(item: np.ndarray, axis: int) -> np.ndarray:
+    """
+    1 件の配列の平均を, ほかの軸の位置ごと (チャンネルごとなど) に返す関数
+
+    Parameters
+    ----------
+    item: np.ndarray
+        1 件の配列 (小数か複素数)
+    axis: int
+        平均する軸
+
+    Returns
+    ----------
+    mean: np.ndarray
+        axis の長さが 1 の, item と同じ型の平均. NaN と無限大は数えず, 数える値が無
+        い位置は 0
+    """
+    good = np.isfinite(item)
+    total = np.where(good, item, 0).sum(
+        axis, keepdims=True,
+        dtype=np.complex128 if np.iscomplexobj(item) else np.float64
+    )
+    mean = total / np.maximum(good.sum(axis, keepdims=True), 1)
+
+    return mean.astype(item.dtype)
+
+
 def even_item(
     item: np.ndarray, axis: Optional[int], side: dict
 ) -> np.ndarray:
@@ -102,10 +179,9 @@ def even_item(
     even: np.ndarray
         学習の軸で (チャンネル, 空間...) に並べた, 長さをそろえた 1 件
     """
-    # 切り方と埋め方は, 学習のデータを読む部品と同じ. メモリーの並びが違うと, 同じ値
-    # でもモデルの計算の丸めが変わる
+    # メモリーの並びが違うと, 同じ値でもモデルの計算の丸めが変わる
     even = np.ascontiguousarray(channel_first(
-        arrayprep.fit_length(raw_axes(item, axis), fitted_side(side)),
+        fit_length(raw_axes(item, axis), fitted_side(side)),
         side["channel_axis"]
     ))
 

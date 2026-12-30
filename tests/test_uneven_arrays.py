@@ -12,7 +12,7 @@ from ml_eda import load_data
 
 import test_array_reading
 from ml_inference import infer, load_bundle, predict, truth_metric
-from ml_inference.uneven import same_lengths
+from ml_inference.uneven import fit_length, same_lengths
 from test_array_reading import save_folder, save_npz, train_bundle
 from test_formula_partners import partner_bundle
 
@@ -171,6 +171,34 @@ def test_lengths_are_fitted_as_learned(
         ):
             assert given.shape == (ROWS, LENGTH - 1)
             np.testing.assert_array_equal(given, learned.item_loader(row))
+
+
+@pytest.mark.parametrize("fill", [*lengths.FILLS])
+def test_odd_values_are_filled_as_learned(fill: str) -> None:
+    """
+    値の無い位置か無限大のある件と, 複素数の件も, ML-EDA と同じ値で埋めることと, 知ら
+    ない埋め方では止まることを確認する関数
+
+    Parameters
+    ----------
+    fill: str
+        短い件の埋め方
+
+    Returns
+    ----------
+    None
+    """
+    fitted = {"axis": 1, "length": 5, "fill": fill, "cut": "start"}
+    for item in (
+        np.array([[1, 2, 6], [np.nan, 4, 8], [np.inf, 1, 1], [np.nan] * 3]),
+        np.array([[1 + 1j, 3 - 5j], [2j, 4]], dtype="complex64")
+    ):
+        even = fit_length(item, fitted)
+        known = arrayprep.fit_length(item, fitted)
+        assert even.dtype == known.dtype
+        np.testing.assert_array_equal(even, known)
+    with pytest.raises(ValueError, match="「median」で学習した"):
+        fit_length(item, {**fitted, "fill": "median"})
 
 
 def test_center_is_told(tmp_path: Path) -> None:
