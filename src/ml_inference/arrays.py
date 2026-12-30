@@ -7,9 +7,12 @@
 (ML-Quest の配列の出力の部品) が同じ関数で数える. 複素数の配列 (電波や光の
 波など) は複素数のまま扱い, 誤差は差の大きさ (絶対値) で数える
 """
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from ml_eda import Dataset
 
 # 誤差の名前 (どれも元の単位の配列から求め, 小さいほど正解に近い)
 ARRAY_METRICS = ("rmse", "mae", "relative_l2")
@@ -224,6 +227,28 @@ def complex_sides(info: dict) -> tuple[bool, bool]:
     sides = (is_complex(arrays.get("input")), is_complex(arrays.get("target")))
 
     return sides
+
+
+def point_materials(dataset: "Dataset") -> list[str]:
+    """
+    点群の点と同じ順に並ぶ値の材料の名前を返す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        データセット
+
+    Returns
+    ----------
+    names: list[str]
+        材料の名前 (点群のデータセットでなければ空)
+    """
+    materials = (dataset.recipe or {}).get("materials") or []
+    names = [item["name"] for item in materials
+             if item.get("align") and item.get("kind") == "array"
+             ] if dataset.info.get("kind") == "pointcloud" else []
+
+    return names
 
 
 def item_shape(info: dict, material: Optional[str] = None) -> Optional[tuple]:

@@ -21,7 +21,7 @@ from ml_inference.array_sets import set_advice
 from ml_inference.arrayinput import read_arrays, same_axes, shape_advice
 from ml_inference.arrays import (
     COMPLEX_DTYPE, complex_sides, is_complex, item_shape, original_axes,
-    shape_gap, taken_shape
+    point_materials, shape_gap, taken_shape
 )
 from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
@@ -81,6 +81,11 @@ from ml_inference.dropped import (
 from ml_inference.grouping import group_of_bundle, predict_group
 from ml_inference.language import (
     CUT, NOT_COUNTED, joined_texts, language_of_bundle, write_rows
+)
+from ml_inference.point_answers import (
+    ITEMS, NO_POINTS, POINTS_AT_ONCE, PointParts, first_points, is_same,
+    joined_inputs, placed_answers, point_count, point_values, split_points,
+    tell_points, turned_points
 )
 from ml_inference.price import predict_price, price_of_bundle
 from ml_inference.ranking import predict_rank, rank_of_bundle
@@ -1512,7 +1517,8 @@ def trained_channels(
 
 
 def items_of(
-    bundle: Bundle, data: Data, file: Optional[TakenFile] = None
+    bundle: Bundle, data: Data, file: Optional[TakenFile] = None,
+    count: Optional[int] = None
 ) -> tuple[Optional[np.ndarray], list[str]]:
     """
     1 件ずつ中身の手順をかけて並べ, 行ごとの問題を返す関数
@@ -1525,11 +1531,14 @@ def items_of(
         読み込んだデータ
     file: Optional[TakenFile] = None
         途中の名前に渡すファイルの読み方 (学習と同じデータを渡すなら None)
+    count: Optional[int] = None
+        点群の全ての点に答えるときの, 1 回に渡す点の数 (答えないなら None)
 
     Returns
     ----------
     items: Optional[np.ndarray]
-        (件数, ...) の配列 (読めなかった行は 0. 1 件も読めなければ None)
+        (件数, ...) の配列 (読めなかった行は 0. 1 件も読めなければ None. 点の数が
+        count と違う点群は, 1 回目に渡す点だけ)
     reasons: list[str]
         行ごとの予測できない理由 (予測できる行は空の文字)
 
@@ -1596,6 +1605,8 @@ def items_of(
             arrays.append(None)
             reasons.append(reason)
             continue
+        if count is not None and len(array) != count:
+            array = first_points(array, count)
         if shape is not None and array.shape != shape:
             arrays.append(None)
             reasons.append(misfit_reason(
@@ -1688,7 +1699,7 @@ def type_reason(complex_input: bool) -> str:
 
 def material_of(
     bundle: Bundle, data: Data, material: dict,
-    file: Optional[TakenFile] = None
+    file: Optional[TakenFile] = None, count: Optional[int] = None
 ) -> tuple[Optional[np.ndarray], list[str]]:
     """
     足した材料を 1 件ずつ読んで中身の手順をかけ, 行ごとの問題を返す関数
@@ -1703,11 +1714,14 @@ def material_of(
         データセットの説明の材料 (name, kind, column)
     file: Optional[TakenFile] = None
         途中の名前に渡すファイルの読み方 (学習と同じデータを渡すなら None)
+    count: Optional[int] = None
+        点群の全ての点に答えるときの, 1 回に渡す点の数 (答えないなら None)
 
     Returns
     ----------
     values: Optional[np.ndarray]
-        (件数, ...) の配列 (読めなかった行は 0. 1 件も読めなければ None)
+        (件数, ...) の配列 (読めなかった行は 0. 1 件も読めなければ None. 点の数が
+        count と違う値は, 1 回目に渡す点だけ)
     reasons: list[str]
         行ごとの予測できない理由 (予測できる行は空の文字)
 
@@ -1736,7 +1750,10 @@ def material_of(
     root = None if place is None else Path(place)
     if root is not None and root.is_file():
         root = root.parent
-    for value in data.frame[column]:
+
+    # 点ごとの値は, 点群の手順が選んだ点と同じ点のものを選ぶ
+    pointed = name in point_materials(bundle.dataset)
+    for index, value in enumerate(data.frame[column]):
         source = data.source
         # 渡された表 (DataFrame) は起点が無いが, 絶対パスはそのまま読める
         if material["kind"] == "image" and root is None and (
@@ -1753,6 +1770,11 @@ def material_of(
                     Dataset.transform_material, name=name, value=value,
                     source=source
                 ))
+            elif pointed:
+                array, reason = point_values(
+                    bundle.dataset, name, value, source, data.load_item(index),
+                    count
+                ), ""
             else:
                 array = bundle.dataset.transform_material(name, value, source)
                 reason = ""
@@ -3017,7 +3039,8 @@ DECODERS = {
 
 def read_inputs(
     bundle: Bundle, data: Data,
-    files: Optional[Mapping[Optional[str], TakenFile]] = None
+    files: Optional[Mapping[Optional[str], TakenFile]] = None,
+    count: Optional[int] = None
 ) -> tuple[dict, list[str], Optional[list[str]]]:
     """
     読んだデータに前処理をかけ, モデルに渡す中身と行ごとの状態を返す関数
@@ -3030,6 +3053,9 @@ def read_inputs(
         読み込んだデータ (表を整えた後)
     files: Optional[Mapping[Optional[str], TakenFile]] = None
         途中の名前に渡すファイルの読み方 (taken_files の結果. 省略すると作る)
+    count: Optional[int] = None
+        点群の全ての点に答えるときの, 1 回に渡す点の数 (point_count の結果. 点の数の
+        違う点群も, 1 回目に渡す点を並べる. 省略すると, 形の違う件として飛ばす)
 
     Returns
     ----------
@@ -3040,9 +3066,9 @@ def read_inputs(
     """
     # 出どころごとの中身と, 行ごとの問題
     files = taken_files(bundle) if files is None else files
-    count = len(data.frame)
+    total = len(data.frame)
     sources: dict = {}
-    reasons = [""] * count
+    reasons = [""] * total
     numbers: dict[str, np.ndarray] = {}
     failed: dict[str, list[str]] = {}
     plan = {item["source"] for item in bundle.input_plan().values()
@@ -3072,7 +3098,7 @@ def read_inputs(
             learned = learned_rows(known, data.frame, compared)
     for material in bundle.added_materials.values():
         values, found = material_of(
-            bundle, data, material, files.get(material["name"])
+            bundle, data, material, files.get(material["name"]), count
         )
         if values is not None:
             sources[material["name"]] = values
@@ -3090,7 +3116,7 @@ def read_inputs(
                 known, material_rows(bundle.dataset.info, sources), reasons
             )
     if "items" in plan:
-        items, found = items_of(bundle, data, files.get(None))
+        items, found = items_of(bundle, data, files.get(None), count)
         if items is not None:
             sources["items"] = items
         failed["items"] = found
@@ -3098,7 +3124,7 @@ def read_inputs(
         # 学習に使った件 (指紋を持つ推論パッケージだけ)
         known = read_learned(bundle.dataset.path)
         if known is not None and not bundle.from_beside:
-            learned = [""] * count if items is None else learned_splits(
+            learned = [""] * total if items is None else learned_splits(
                 known, material_rows(bundle.dataset.info, sources),
                 reasons if bundle.dataset.info.get("materials") else found
             )
@@ -3363,7 +3389,14 @@ def predict(
         )
     data = read_source(bundle, source, options)
     files = taken_files(bundle)
-    sources, reasons, learned = read_inputs(bundle, data, files)
+    count = None if files else point_count(bundle)
+    sources, reasons, learned = read_inputs(bundle, data, files, count)
+    if count is not None and not follows_points(
+        bundle, sources, reasons, count, device
+    ):
+        # 渡した点と並びの合わない答えは, 点に戻せない
+        count = None
+        sources, reasons, learned = read_inputs(bundle, data, files)
     apart = data.source.get(SPLIT_RECORD) or {}
     if apart and learned is not None:
         sound_names = ["items", *[
@@ -3377,13 +3410,21 @@ def predict(
 
     # 予測できる行だけ推論し, 元の列に予測の列を並べる
     keep = np.array([not r for r in reasons], dtype=bool)
-    columns = infer_kept(bundle, sources, keep, reasons, batch_size, device)
-    heard = []
-    if bundle.form == "array":
+    partial = [""] * len(keep)
+    heard: list[str] = []
+    if count is None:
+        columns = infer_kept(bundle, sources, keep, reasons, batch_size,
+                             device)
+    else:
+        columns, partial, heard = infer_points(
+            bundle, data, sources, keep, reasons, count, batch_size, device
+        )
+    if bundle.form == "array" and count is None:
         columns["output"], heard = trim_answers(
             bundle, data, columns["output"], keep
         )
     result = attach_columns(bundle, data.frame, columns, keep, reasons)
+    result["reason"] += partial
     for tell in (tell_heard, tell_cut):
         partial, told_parts = tell(bundle, data, keep)
         if told_parts:
@@ -3443,6 +3484,155 @@ def predict(
         note_copied(result, copied_lines(bundle, data))
 
     return result
+
+
+def follows_points(
+    bundle: Bundle, sources: dict, reasons: list[str], count: int,
+    device: str
+) -> bool:
+    """
+    答えが, 渡した点の順に並ぶかを, 点を入れ替えて計算して確かめる関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        点ごとの値で学習した式の推論パッケージ
+    sources: dict
+        出どころの名前から, 先頭の軸が件の配列
+    reasons: list[str]
+        行ごとの予測できない理由 (予測できる行は空の文字)
+    count: int
+        1 回に渡す点の数
+    device: str
+        使うデバイス
+
+    Returns
+    ----------
+    follows: bool
+        答えも同じように入れ替われば True (予測できる件が無くても True)
+    """
+    row = next((row for row, reason in enumerate(reasons) if not reason),
+               None)
+    if row is None:
+        return True
+    order = np.random.default_rng(0).permutation(count)
+    given = {name: np.asarray(values)[row:row + 1]
+             for name, values in sources.items()}
+    answer, turned = [
+        run_model(bundle, shape_inputs(bundle, held, 1), 1, device,
+                  count=1).reshape(count, -1)
+        for held in (given, turned_points(bundle, given, order))
+    ]
+    follows = is_same(answer[order], turned)
+
+    return follows
+
+
+def infer_points(
+    bundle: Bundle, data: Data, sources: dict, keep: np.ndarray,
+    reasons: list, count: int, batch_size: int, device: str
+) -> tuple[dict, list[str], list[str]]:
+    """
+    点群の全ての点を, 学習と同じ数ずつ順に渡し, 答えを渡した点の順に並べて返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        点ごとの値を求める式の推論パッケージ
+    data: Data
+        読み込んだデータ
+    sources: dict
+        出どころの名前から, 先頭の軸が件の配列
+    keep: np.ndarray
+        行ごとの予測するか (答えを出せない行を False に書き換える)
+    reasons: list
+        行ごとの予測しなかった理由 (答えを出せない行に理由を書き足す)
+    count: int
+        1 回に渡す点の数
+    batch_size: int
+        1 回に渡す組の数
+    device: str
+        使うデバイス
+
+    Returns
+    ----------
+    columns: dict
+        予測した行だけの output の列 (1 件は (渡した点の数, 値の数))
+    partial: list[str]
+        行ごとの, 答えの無い点のあることを伝える文
+    told: list[str]
+        結果に添える文
+    """
+    answers: dict[int, np.ndarray] = {}
+    sizes: dict[int, tuple[int, int]] = {}
+    held: list[PointParts] = []
+    chosen = np.flatnonzero(keep)
+    for row in chosen:
+        parts = split_points(bundle, data, int(row), count)
+        if len(parts.rows):
+            held.append(parts)
+            sizes[parts.row] = parts.total, len(parts.rows)
+        else:
+            keep[row], reasons[row] = False, NO_POINTS
+        if held and (row == chosen[-1] or POINTS_AT_ONCE <= sum(
+            parts.inputs[ITEMS].shape[0] * count for parts in held
+        )):
+            answers |= answer_parts(bundle, held, sources, keep, reasons,
+                                    batch_size, device)
+            held = []
+    columns = decode(bundle, empty_output(bundle)) if not answers else {
+        "output": [answers[row] for row in np.flatnonzero(keep)]
+    }
+    partial, told = tell_points(
+        {row: sizes[row] for row in answers}, count, len(keep)
+    )
+
+    return columns, partial, told
+
+
+def answer_parts(
+    bundle: Bundle, held: list[PointParts], sources: dict, keep: np.ndarray,
+    reasons: list, batch_size: int, device: str
+) -> dict[int, np.ndarray]:
+    """
+    何件かの点群の組をまとめて計算し, 件ごとの答えにする関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        点ごとの値を求める式の推論パッケージ
+    held: list[PointParts]
+        分けた点群 (1 つ以上)
+    sources: dict
+        出どころの名前から, 先頭の軸が件の配列
+    keep: np.ndarray
+        行ごとの予測するか (数でない答えのある行を False に書き換える)
+    reasons: list
+        行ごとの予測しなかった理由 (数でない答えのある行に理由を書き足す)
+    batch_size: int
+        1 回に渡す組の数
+    device: str
+        使うデバイス
+
+    Returns
+    ----------
+    answers: dict[int, np.ndarray]
+        件の番号から, 渡した点の順に並べた答え (数でない答えのある件は除く)
+    """
+    inputs, owners = joined_inputs(held, sources)
+    kept, found = np.ones(len(owners), dtype=bool), [""] * len(owners)
+    outputs = iter(infer_kept(bundle, inputs, kept, found, batch_size,
+                              device)["output"])
+    made: dict[int, list] = {parts.row: [] for parts in held}
+    for owner, ok, reason in zip(owners.tolist(), kept, found):
+        if ok:
+            made[owner].append(next(outputs))
+        else:
+            keep[owner], reasons[owner] = False, reason
+    answers = {parts.row: placed_answers(parts, made[parts.row])
+               for parts in held if keep[parts.row]}
+
+    return answers
 
 
 def infer_kept(
