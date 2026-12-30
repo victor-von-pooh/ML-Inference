@@ -15,7 +15,7 @@ import os
 import re
 import tempfile
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional, Sequence, Union
 
@@ -134,7 +134,15 @@ RETYPED = (
 MOVED = (
     "列 ({}) は、値の書き方か、空かどうかが今までと違います。2 つ以上の列が変わ"
     "っていると、学習に使った行が足すデータにあっても、見つけられずに足すことが"
-    "あります。書き方を今までとそろえて、足し直してください。"
+    "あります。"
+)
+FILLED = (
+    "列 ({}) は、今までの値が全て空で、足すデータで値が入っただけなので、書き方は"
+    "直さなくてかまいません。"
+)
+REFILLED = (
+    "ただし、今までの行の空の所を後から埋めたデータだと、学習に使った行が足すデー"
+    "タにあっても、見つけられずに足すことがあります。"
 )
 ALIKE = (
     "{:,} 行は、学習に渡したデータか今の評価の行とほとんど同じで、その行の値を"
@@ -149,10 +157,6 @@ BLURRED = (
     "違う行どうしの値がよく似たデータなので、学習に使った行の値を書き直した行が"
     "足すデータにあっても、見つけられずに足すことがあります。"
 )
-WITH_KEYS = (
-    "注文番号のように、1 行ごとに違う番号の列があれば、選んで足し直してください。"
-    "番号で新しい行かどうかが分かります。"
-)
 RENEWED = (
     "{:,} 行は、番号の列 ({}) のほかの値が全て、学習に渡したデータか今の評価の行"
     "と同じです。番号を振り直したか、名前の書き方を変えただけの同じ行かもしれない"
@@ -161,13 +165,49 @@ RENEWED = (
 TRUSTED = (
     "{:,} 行は、番号の列 ({}) のほかのほとんどの値が、学習に渡したデータか今の評価"
     "の行と同じですが、番号が新しいので、新しい行とみなしました。番号を振り直した"
-    "データなら、学習に使った行かもしれません。前と同じ番号にそろえて、足し直して"
-    "ください。"
+    "データなら、学習に使った行かもしれません。"
 )
 UNPROVED = (
     "番号の列 ({}) のほかは、違う行どうしの値がよく似たデータです。番号を振り直し"
     "たか、名前の書き方を変えた行が足すデータにあると、見つけられずに足すことが"
     "あります。番号や名前の付け方が前と同じかを確かめてください。"
+)
+
+# 知らせの文に続ける, 次にすること (1 行も足さなかったときと, 足した後の順). 足した
+# 行は評価に入っているので, 足した後は, 足した行のことで足し直しを勧めない
+WITH_KEYS = (
+    "注文番号のように、1 行ごとに違う番号の列があれば、選んで足し直してください。"
+    "番号で新しい行かどうかが分かります。"
+)
+IF_NEW = (
+    "新しく集めた行だけのデータなら、そのままでかまいません。学習に使った行も入っ"
+    "ていれば、測った結果は実際より良く見えることがあります。"
+)
+MOVED_NEXT = (
+    "書き方を今までとそろえて、足し直してください。",
+    IF_NEW + "次に足すときは、書き方を今までとそろえてください。"
+)
+FILLED_NEXT = (
+    "今までの行が入っていれば、除いてから足し直してください。",
+    IF_NEW + "次に足すときは、今までの行を除いてください。"
+)
+ALIKE_NEXT = (
+    WITH_KEYS,
+    "足していない行も新しい行で、注文番号のように、1 行ごとに違う番号の列があれば、"
+    "その列を選んで、同じデータをもう一度足してください。番号で新しい行かどうかが"
+    "分かります。"
+    "もう足した行が、2 度入ることはありません。"
+)
+BLURRED_NEXT = (
+    WITH_KEYS,
+    IF_NEW + "次に足すときは、注文番号のように、1 行ごとに違う番号の列があれば、選"
+    "んでください。番号で新しい行かどうかが分かります。"
+)
+TRUSTED_NEXT = (
+    "前と同じ番号にそろえて、足し直してください。",
+    "番号を振り直していなければ、そのままでかまいません。振り直していれば、測った"
+    "結果は実際より良く見えることがあります。次に足すときは、前と同じ番号にそろえ"
+    "てください。"
 )
 
 
@@ -227,6 +267,10 @@ class RowFindings(Findings):
     clear: float
     # 列の名前から, 知らせる文
     notes: dict[str, str]
+    # 書き方か, 空かどうかが前からある行と違う列の名前 (2 つ以上の列が違うとき)
+    moved: list[str] = field(default_factory=list)
+    # 前からある行に, 空でない値のある列の名前
+    written: set[str] = field(default_factory=set)
 
 
 def as_texts(
@@ -1089,8 +1133,8 @@ def compare_rows(
                        rest)
     left = np.flatnonzero(rest & ~np.any(list(marks.values()), axis=0))
     moved = strange_columns(texts[shared], start, left)
-    if moved:
-        notes[MOVED] = MOVED.format(named_list(moved))
+    written = {name for name in shared
+               if not all(map(is_blank, texts[name][:start].unique()))}
     inputs = {}
     for name, array in table.inputs.items():
         inputs[name] = np.zeros((len(texts), *array.shape[1:]), array.dtype)
@@ -1101,7 +1145,7 @@ def compare_rows(
         [codes[start:] for codes in (*whole, *others)], before=before,
         inputs=inputs, alike=alike[start:], renewed=renewed[start:],
         doubtful=doubtful[start:], crowd=crowd, clear=clear,
-        notes={**notes, **joined.notes}
+        notes={**notes, **joined.notes}, moved=moved, written=written
     )
 
     return findings
@@ -1173,9 +1217,43 @@ def compare_model(
     return findings
 
 
+def moved_note(found: Sequence[RowFindings], added: bool) -> list[str]:
+    """
+    2 つ以上の列の書き方が前からある行と違うことを知らせる文を作る関数
+
+    Parameters
+    ----------
+    found: Sequence[RowFindings]
+        モデルごとの結果
+    added: bool
+        行を足したか
+
+    Returns
+    ----------
+    notes: list[str]
+        1 つの文 (無ければ空). 今までの値が全て空の列には, そろえる相手の書き方が
+        無いので, 直さなくてよいことを書く
+    """
+    names = next((one.moved for one in found if one.moved), [])
+    if not names:
+        return []
+    past = set().union(*(one.written for one in found))
+    changed = [name for name in names if name in past]
+    filled = [name for name in names if name not in past]
+    note = ""
+    if changed:
+        note = MOVED.format(named_list(changed)) + MOVED_NEXT[added]
+    if filled:
+        note += FILLED.format(named_list(filled))
+    if not changed:
+        note += REFILLED + FILLED_NEXT[added]
+
+    return [note]
+
+
 def found_notes(
     found: Sequence[RowFindings], kept: np.ndarray, undecided: np.ndarray,
-    keys: Sequence[str]
+    keys: Sequence[str], added: bool
 ) -> list[str]:
     """
     足した結果に添える知らせの文を作る関数
@@ -1190,6 +1268,8 @@ def found_notes(
         言い切れない行として足さなかった行の真偽値
     keys: Sequence[str]
         同じ人や物を表す列の名前
+    added: bool
+        行を足したか (足した行は評価から外せないので, 次にすることが違う)
 
     Returns
     ----------
@@ -1200,22 +1280,27 @@ def found_notes(
     for findings in found:
         for name, text in findings.notes.items():
             shown.setdefault(name, text)
-    notes = list(shown.values())
+    notes = [*shown.values(), *moved_note(found, added)]
     renewed = undecided & np.any([one.renewed for one in found], axis=0)
     alike = undecided & np.any([one.alike for one in found], axis=0) & ~renewed
     doubtful = kept & np.any([one.doubtful for one in found], axis=0)
-    advice, columns = "" if keys else WITH_KEYS, named_list(keys)
+    columns = named_list(keys)
     if renewed.any():
         notes.append(RENEWED.format(int(renewed.sum()), columns))
     if alike.any():
         crowd = next((one.crowd for one in found if one.crowd), "")
-        notes.append(ALIKE.format(int(alike.sum())) + crowd + advice)
-    if doubtful.any():
-        notes.append(TRUSTED.format(int(doubtful.sum()), columns))
-    if any(one.clear < CLEAR for one in found):
-        notes.append(UNPROVED.format(columns) if keys else (
-            BLURRED + ("" if alike.any() else advice)
+        notes.append(ALIKE.format(int(alike.sum())) + crowd + (
+            "" if keys else ALIKE_NEXT[added]
         ))
+    if doubtful.any():
+        notes.append(TRUSTED.format(int(doubtful.sum()), columns)
+                     + TRUSTED_NEXT[added])
+    if any(one.clear < CLEAR for one in found):
+        # 番号の列は 1 度だけ勧める
+        advice = BLURRED_NEXT[added] if not alike.any() else (
+            IF_NEW if added else ""
+        )
+        notes.append(UNPROVED.format(columns) if keys else BLURRED + advice)
 
     return notes
 
@@ -1478,7 +1563,8 @@ def add_rows(
     result["left_out"] = {name: int(rows.sum())
                           for name, rows in left_out.items()}
     alike = np.any([findings.alike for findings in found], axis=0)
-    result["notes"] = found_notes(found, kept, left_out["undecided"], keys)
+    told = (found, kept, left_out["undecided"], keys)
+    result["notes"] = found_notes(*told, added=False)
     reason = refused_reason(kept, left_out, (NOTHING, UNUSABLE, BIASED),
                             alike)
     if reason is not None:
@@ -1502,10 +1588,11 @@ def add_rows(
     )}
     with reading(LONGER):
         retyped = check_longer(target, changed, table.rows, cells, needed)
-    if retyped:
-        result["notes"].append(RETYPED.format(named_list(retyped)))
+    late = [RETYPED.format(named_list(retyped))] if retyped else []
+    result["notes"] += late
     for model, findings in zip(models, found):
         check_model(model, target, changed, findings, kept)
+    result["notes"] = [*found_notes(*told, added=True), *late]
     side = {"path": target.name, "rows": len(table.order) + len(cells),
             "options": changed, "loader": "csv"}
 
@@ -1805,8 +1892,8 @@ def add_evaluation_items(
           undecided と failed の件の, 細かい理由ごとの数と例と直し方 (列の値の
           ために外した件は, 列ごとの数も), 足した件のうち, 前からある別の場所の
           件と名前が同じものと, 前からある 2 件以上と領域が全く同じもの (どちら
-          も中身は違うが, 保存し直したものなら外す), 件にならないので使わなかっ
-          たファイル
+          も中身は違うが, 保存し直したものかもしれない), 件にならないので使わな
+          かったファイル. 行を足したかで, 次にすることの文が違う
         - reason: 書けない理由の文 (書けたら None). 学習に使った行を 1 つでも
           見分けられないとき, 今の評価に学習に使った行があるとき, 足せる行が
           無いとき, 学習に渡したデータにも今の評価にも無い行のうち undecided,

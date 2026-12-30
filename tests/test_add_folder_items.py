@@ -1112,8 +1112,8 @@ def test_numbers_in_a_label_table(tmp_path: Path) -> None:
 
 def test_layouts_that_do_not_match(tmp_path: Path) -> None:
     """
-    クラスの決め方か, フォルダの段が今の評価と違うデータは足さないことを確かめる
-    関数
+    クラスの決め方か, フォルダの段が今の評価と違うデータは足さず, 一部のファイル
+    だけがクラスのフォルダの外にあれば, その名前を伝えることを確かめる関数
 
     Parameters
     ----------
@@ -1127,10 +1127,22 @@ def test_layouts_that_do_not_match(tmp_path: Path) -> None:
     case = prepared(tmp_path, "classes")
     write_folder(tmp_path / "table", "csv", count=2, start=50)
     write_folder(tmp_path / "flat", "classes", count=2, start=50)
-    write_image(tmp_path / "flat" / "表紙.png", True, 60)
-    for name in ("table", "flat"):
+    for number in range(2):
+        write_image(tmp_path / "loose" / f"{number}.png", True, 70 + number)
+    for name in ("table", "loose"):
         with pytest.raises(ValueError, match="置き方が、今の評価と違います"):
             added(case, "more", tmp_path / name)
+
+    # クラスのフォルダの外にあるファイルは, 名前の例を書く
+    for count, place in ((1, "表紙.png"), (2, "見本.png")):
+        write_image(tmp_path / "flat" / place, True, 60 + count)
+        with pytest.raises(ValueError, match=re.escape(
+            add_folder_items.STRAY.format(count, "表紙.png")
+        )):
+            added(case, "more", tmp_path / "flat")
+    for place in ("表紙.png", "見本.png"):
+        (tmp_path / "flat" / place).unlink()
+    assert added(case, "tidied", tmp_path / "flat")["added"] == 4
     write_folder(tmp_path / "deep" / "暗い", "classes", count=2, start=50)
     assert added(case, "more", tmp_path / "deep")["added"] == 4
     write_folder(tmp_path / "split", "splits", count=2, start=50)

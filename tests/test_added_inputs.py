@@ -3,6 +3,7 @@
 タを, add_evaluation_items がどう扱うかのテスト
 """
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -84,7 +85,7 @@ def test_rows_with_a_rewritten_column(tmp_path: Path, name: str) -> None:
     # 外した行の方が多くても, 新しい行の偏りではないので足す
     assert result["left_out"] == {**NONE, "undecided": len(old)}
     assert result["notes"] == [
-        add_items.ALIKE.format(len(old)) + add_items.WITH_KEYS
+        add_items.ALIKE.format(len(old)) + add_items.ALIKE_NEXT[1]
     ]
     side = result["evaluation"]
     assert lines_of(side) == [*lines_of(case.evaluation), *fresh]
@@ -98,7 +99,9 @@ def test_rows_with_a_rewritten_column(tmp_path: Path, name: str) -> None:
     refused = added(case, "none", source)
     assert refused["reason"] == add_items.UNUSABLE.format(len(old))
     assert "もうある行とほとんど同じ" in refused["reason"]
-    assert refused["notes"] == result["notes"]
+    assert refused["notes"] == [
+        add_items.ALIKE.format(len(old)) + add_items.ALIKE_NEXT[0]
+    ]
 
 
 def test_new_rows_with_a_known_answer(tmp_path: Path) -> None:
@@ -226,7 +229,7 @@ def test_tables_that_cannot_tell(tmp_path: Path) -> None:
     result = added(case, "more", source)
     assert result["left_out"] == {**NONE, "learned": len(old)}
     assert result["added"] == 3
-    assert result["notes"] == [add_items.BLURRED + add_items.WITH_KEYS]
+    assert result["notes"] == [add_items.BLURRED + add_items.BLURRED_NEXT[1]]
     keyed = added(case, "keyed", source, key_columns=["id"])
     assert keyed["added"] == 3
     assert keyed["notes"] == [add_items.UNPROVED.format("id")]
@@ -266,11 +269,11 @@ def test_columns_that_are_moved(tmp_path: Path) -> None:
     case = prepared(tmp_path, list(map(line, range(60))), header, recipe)
     taught = ids_in(case.rest)
     source = tmp_path / "new.csv"
-    alike = add_items.ALIKE.format(len(taught)) + add_items.WITH_KEYS
+    alike = add_items.ALIKE.format(len(taught)) + add_items.ALIKE_NEXT[1]
     for name, moved, place, left, note in (
         ("one", {"size": "{}"}, 0, len(taught), alike),
         ("two", {"time": "4/{}", "size": "{}"}, 100, 0,
-         add_items.MOVED.format("time、size"))
+         add_items.MOVED.format("time、size") + add_items.MOVED_NEXT[1])
     ):
         write_lines(source, header, [
             f"{int(number) + place:03d}{line(int(number), **moved)[3:]}"
@@ -290,8 +293,49 @@ def test_columns_that_are_moved(tmp_path: Path) -> None:
     result = added(case, "found", source)
     assert lines_of(result["evaluation"])[-5:] == fresh
     assert result["notes"] == [
-        add_items.ALIKE.format(len(old)) + add_items.WITH_KEYS
+        add_items.ALIKE.format(len(old)) + add_items.ALIKE_NEXT[1]
     ]
+
+
+@pytest.mark.parametrize("name", ["filled", "both"])
+def test_columns_that_were_blank(tmp_path: Path, name: str) -> None:
+    """
+    今までの値が全て空の列に値が入っただけなら, 書き方をそろえるようには言わず, 書
+    き方の変わった列とは分けて知らせることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    name: str
+        filled (2 つの列に値が入った) か both (もう 1 つの列は書き方が変わった)
+
+    Returns
+    ----------
+    None
+    """
+    header = "id,time,size,x,y"
+    old, new = {"filled": (",", "4/{0},{0} hPa"),
+                "both": ("4 月 {} 日,", "4/{0},{0} hPa")}[name]
+
+    def line(place: int, text: str) -> str:
+        x = (place % 8 - 3.5) / 2
+        return f"{place:03d},{text.format(place)},{x},{int(x > 0)}"
+
+    case = prepared(tmp_path, [line(place, old) for place in range(60)],
+                    header, {**RECIPE, "steps": dropping("id", "time",
+                                                         "size")})
+    result = added(case, "more", write_lines(tmp_path / "new.csv", header, [
+        line(place, new) for place in range(200, 209)
+    ]))
+    assert result["added"] == 9
+    assert result["notes"][0] == {
+        "filled": add_items.FILLED.format("time、size")
+        + add_items.REFILLED + add_items.FILLED_NEXT[1],
+        "both": add_items.MOVED.format("time") + add_items.MOVED_NEXT[1]
+        + add_items.FILLED.format("size")
+    }[name]
+    assert "足し直" not in "".join(result["notes"])
 
 
 def test_values_that_grow(tmp_path: Path) -> None:
@@ -334,11 +378,18 @@ def test_values_that_grow(tmp_path: Path) -> None:
     assert result["notes"] == [
         add_items.ALIKE.format(lost)
         + add_items.CROWDED.format(lost, "shop", "S19", 50)
-        + add_items.WITH_KEYS
+        + add_items.ALIKE_NEXT[1]
     ]
+    trusted = [add_items.TRUSTED.format(lost, "id")
+               + add_items.TRUSTED_NEXT[1]]
     keyed = added(case, "keyed", source, key_columns=["id"])
-    assert keyed["added"] == 100
-    assert keyed["notes"] == [add_items.TRUSTED.format(lost, "id")]
+    assert keyed["added"] == 100 and keyed["notes"] == trusted
+
+    # 足した後に, 知らせのとおり番号の列を選んで同じデータを足すと, 残りだけが入る
+    longer = replace(case, evaluation=result["evaluation"])
+    again = added(longer, "again", source, key_columns=["id"])
+    assert again["added"] == lost
+    assert again["left_out"] == {**NONE, "repeated": 100 - lost}
 
 
 DAYS = {"op": "datetime_parts", "columns": ["size"], "parts": ["day"]}
@@ -750,7 +801,8 @@ def test_members_that_are_renamed(tmp_path: Path) -> None:
     ])
     result = added(case, "more", source, key_columns=["member"])
     assert result["added"] == 23
-    assert result["notes"] == [add_items.TRUSTED.format(3, "member")]
+    assert result["notes"] == [add_items.TRUSTED.format(3, "member")
+                               + add_items.TRUSTED_NEXT[1]]
 
 
 def test_rows_that_the_steps_never_took(tmp_path: Path) -> None:
