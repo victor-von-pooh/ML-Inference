@@ -1,6 +1,6 @@
 """
-組にした 2 つのファイル (2 台のカメラの写真, 写真と深度, 混ざった音と元の音など) で学習
-し, 組の相手だけを使う式の推論パッケージのテスト
+組にした 2 つのファイル (2 台のカメラの写真, 写真と深度, 混ざった音と元の音, 写真と音な
+ど) で学習し, 組の相手だけを使う式の推論パッケージのテスト
 """
 from pathlib import Path
 from typing import Optional
@@ -188,6 +188,13 @@ def partner_values(bundle: Path, folder: Path, places: list) -> torch.Tensor:
     ("folder", "folder", ("sound", "sound")),
     ("inside", "plain", ("sound", "sound")),
     ("folder", "plain", ("photo", "grid")),
+    ("folder", "folder", ("photo", "sound")),
+    ("folder", "plain", ("photo", "sound")),
+    ("name", "name", ("photo", "sound")),
+    ("inside", "inside", ("photo", "sound")),
+    ("plain", "plain", ("photo", "sound")),
+    ("folder", "folder", ("sound", "photo")),
+    ("plain", "folder", ("sound", "photo")),
 ])
 def test_only_partner_given(
     tmp_path: Path, way: str, fresh_way: str, kinds: tuple[str, str]
@@ -240,6 +247,13 @@ def test_only_partner_given(
         ]]) for index in range(COUNT)
     ]
     assert set(trained["learned"]) == {"train", "valid"}
+    if kinds[1] == "grid":
+        return
+
+    # 相手のファイル 1 つでも渡せる
+    [row] = predict(bundle, fresh / places[1]).to_dict("records")
+    assert row["status"] == "ok"
+    assert np.allclose(row["output"], rows["output"][1], atol=1e-5)
 
 
 def test_one_file_or_read_data(tmp_path: Path) -> None:
@@ -388,6 +402,150 @@ def test_half_of_pairs_is_told(
     assert set(predict(bundle, whole)["status"]) == {"ok"}
 
 
+@pytest.mark.parametrize("way, told", [
+    ("folder",
+     "この推論パッケージは、「cam」の画像と「mic」の音声を組にして使います。フォルダ「ca"
+     "m」に画像、「mic」に音声を入れ、組にするファイルを同じ名前にそろえて (001.png と "
+     "001.wav など)、2 つのフォルダを入れたフォルダを渡してください。"),
+    ("name",
+     "この推論パッケージは、「cam」の画像と「mic」の音声を組にして使います。「cam」と「m"
+     "ic」の付いた名前にし、組にするファイルの番号をそろえて (001_cam.png、001_mic.wa"
+     "v など)、1 つのフォルダに入れて渡してください。"),
+    ("inside",
+     "この推論パッケージは、「cam」の画像と「mic」の音声を組にして使います。件ごとのフォ"
+     "ルダに、「cam」という名前の画像と「mic」という名前の音声を入れて、それらのフォルダ"
+     "を入れたフォルダを渡してください。"),
+    ("plain",
+     "この推論パッケージは、画像と音声を組にして使います。組にする画像と音声を同じ名前に"
+     "して (001.png と 001.wav など)、1 つのフォルダに入れて渡してください。"),
+    ("table",
+     "この推論パッケージは、画像と音声を組にして使います。画像と音声を入れたフォルダの直"
+     "下に表 metadata.csv を置き、列 file_name に画像の場所を、列「mic」に組になる音声"
+     "の場所を書いて、そのフォルダを渡してください。"),
+])
+def test_half_of_mixed_pairs_is_told(
+    tmp_path: Path, way: str, told: str
+) -> None:
+    """
+    写真と音声の両方を使う式に片方だけを渡すと, 止まって, それぞれの種類と置き方を伝え
+    る
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    way: str
+        組の置き方 (table は, 表の列に音声の場所を書く)
+    told: str
+        伝える文
+
+    Returns
+    ----------
+    None
+    """
+    pairs, place = tmp_path / "pairs", "folder" if way == "table" else way
+    photos = write_side(pairs, "cam", place)
+    sounds = write_side(pairs, "mic", place, "sound", seed=1)
+    if way == "table":
+        pd.DataFrame({"file_name": photos, "mic": sounds[::-1]}).to_csv(
+            pairs / "metadata.csv", index=False
+        )
+    bundle, _ = partner_bundle(tmp_path, load_data(
+        pairs, loader="image_folder", folders="pair"
+    ), "E(main) + D(one)", names=("main", "one"))
+    for side, what in (("cam", "photo"), ("mic", "sound")):
+        fresh = tmp_path / f"fresh_{side}"
+        places = write_side(fresh, side, place, what, FRESH, 5, 40)
+        for given in (fresh, fresh / places[0]):
+            with pytest.raises(ValueError) as caught:
+                predict(bundle, given)
+            assert str(caught.value) == told, given.name
+
+    # 組がそろえば計算する. 音声の名前がどれも合わないと, 写真どうしは組にせずに伝える
+    assert set(predict(bundle, pairs)["status"]) == {"ok"}
+    for index, sound in enumerate(sounds):
+        (pairs / sound).rename(pairs / f"rec{chr(97 + index)}.wav")
+    with pytest.raises(ValueError) as caught:
+        predict(bundle, pairs)
+    assert str(caught.value) == told
+
+
+@pytest.mark.parametrize("kinds", [("photo", "sound"), ("sound", "photo")])
+def test_wrong_kind_is_told(tmp_path: Path, kinds: tuple[str, str]) -> None:
+    """
+    写真を使う式に音声を渡すか, 音声を使う式に写真を渡すと, 要る種類を伝えて止まる
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    kinds: tuple[str, str]
+        件にする側と相手の, ファイルの種類
+
+    Returns
+    ----------
+    None
+    """
+    loaders = {"photo": "image_folder", "sound": "audio_folder"}
+    words = {"photo": "画像", "sound": "音声"}
+    pairs = tmp_path / "pairs"
+    for seed, kind in enumerate(kinds):
+        write_side(pairs, kind, what=kind, seed=seed)
+        write_side(tmp_path / f"only_{kind}", "", "plain", kind, FRESH, 5)
+    data = load_data(pairs, loader=loaders[kinds[0]], folders="pair")
+    for name, used, other in (("main", *kinds), ("one", *kinds[::-1])):
+        (tmp_path / name).mkdir()
+        bundle, _ = partner_bundle(tmp_path / name, data, f"E({name})",
+                                   names=(name,))
+        fresh = tmp_path / f"only_{other}"
+        for given in (fresh, next(fresh.iterdir()),
+                      load_data(fresh, loader=loaders[other])):
+            with pytest.raises(ValueError, match=(
+                f"^この推論パッケージが使うのは{words[used]}です。渡したファイルは"
+                f"{words[other]}です。{words[used]}を渡してください。$"
+            )):
+                predict(bundle, given)
+        rows = predict(bundle, tmp_path / f"only_{used}")
+        assert set(rows["status"]) == {"ok"}
+
+
+@pytest.mark.parametrize("trained, side", [
+    (("photo", "sound"), "mic"), (("photo", "depth"), "range")
+])
+def test_partner_kind_follows_training(
+    tmp_path: Path, trained: tuple[str, str], side: str
+) -> None:
+    """
+    写真, 深度, 音声を一緒に置いたフォルダを渡すと, 学習のときと同じ種類の相手を使う
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    trained: tuple[str, str]
+        学習に使った組の, ファイルの種類
+    side: str
+        使う相手のフォルダの名前
+
+    Returns
+    ----------
+    None
+    """
+    sides = {"photo": "cam", "depth": "range", "sound": "mic"}
+    pairs, fresh = tmp_path / "pairs", tmp_path / "fresh"
+    for seed, kind in enumerate(trained):
+        write_side(pairs, sides[kind], what=kind, seed=seed)
+    bundle, _ = partner_bundle(tmp_path, load_data(
+        pairs, loader="image_folder", folders="pair"
+    ), "E(main) + D(one)", names=("main", "one"))
+    places = {kind: write_side(fresh, name, what=kind, count=FRESH, seed=7)
+              for kind, name in sides.items()}
+    rows = predict(bundle, fresh)
+    assert set(rows["status"]) == {"ok"}
+    assert [*rows["path"]] == places["photo"]
+    assert [*rows[side]] == places[trained[1]]
+
+
 def test_half_of_pairs_for_a_model(tmp_path: Path) -> None:
     """
     2 つの画像を受け取るモデル (式でない推論パッケージ) に片方だけを渡しても, 要る 2 つ
@@ -511,7 +669,8 @@ def test_names_stay_on_the_used_side(tmp_path: Path, way: str) -> None:
                      partner_values(bundle, folder, places)), name
 
 
-def test_cells_follow_the_used_side(tmp_path: Path) -> None:
+@pytest.mark.parametrize("what", ["photo", "sound"])
+def test_cells_follow_the_used_side(tmp_path: Path, what: str) -> None:
     """
     件の側のファイルだけを書いた表の値は, 同じ組の使う側の件に付く. 組の無い件では欠損
     のまま
@@ -520,6 +679,8 @@ def test_cells_follow_the_used_side(tmp_path: Path) -> None:
     ----------
     tmp_path: Path
         一時ディレクトリ
+    what: str
+        使う側の, ファイルの種類
 
     Returns
     ----------
@@ -528,7 +689,8 @@ def test_cells_follow_the_used_side(tmp_path: Path) -> None:
     folders = [tmp_path / "pairs", tmp_path / "fresh"]
     for seed, (folder, count) in enumerate(zip(folders, (COUNT, FRESH))):
         before = write_side(folder, "before", count=count, seed=seed)
-        places = write_side(folder, "after", count=count + seed, seed=5)
+        places = write_side(folder, "after", what=what, count=count + seed,
+                            seed=5)
         pd.DataFrame({
             "file_name": before[::-1], "番号": range(count)
         }).to_csv(folder / "metadata.csv", index=False)
@@ -621,6 +783,9 @@ def test_table_rows_name_the_main_side(tmp_path: Path) -> None:
      "件の名前は「before」のファイルです。計算に使った画像は「after」で、場所は結果"
      "の表の「after」の列にあります。"),
     (("sound", "sound"), "E(one) * angle", ("one",),
+     "件の名前は「before」のファイルです。計算に使った音声は「after」で、場所は結果"
+     "の表の「after」の列にあります。"),
+    (("photo", "sound"), "E(one) * angle", ("one",),
      "件の名前は「before」のファイルです。計算に使った音声は「after」で、場所は結果"
      "の表の「after」の列にあります。"),
     (("photo", "grid"), "E(one)", ("one",),
