@@ -14,7 +14,9 @@ import pandas as pd
 from ml_inference.add_item_reasons import value_text
 from ml_inference.bundle import Bundle
 from ml_inference.evaluation import is_dated
-from ml_inference.folder_sides import ReadFolder, material_columns
+from ml_inference.folder_sides import (
+    ReadFolder, material_columns, text_materials
+)
 from ml_inference.truth import is_blank
 from ml_inference.written import read_times
 
@@ -41,7 +43,7 @@ def number_marks(values: pd.Series) -> np.ndarray:
 
 
 def value_faults(
-    known: pd.Series, values: pd.Series
+    known: pd.Series, values: pd.Series, text: bool = False
 ) -> dict[str, np.ndarray]:
     """
     モデルが学習した値とは種類の違う値を見つける関数
@@ -52,17 +54,19 @@ def value_faults(
         モデルが学習した件の, 1 つの列の値
     values: pd.Series
         足す件の, 同じ列の値
+    text: bool = False
+        文の列か (空の文は, 学習した値にあっても予測できない)
 
     Returns
     ----------
     faults: dict[str, np.ndarray]
-        「空の」「数でない」「日付でない」から, 件ごとの, 当てはまるか. 学習した値
-        にも空があれば, 空は違いとみなさない. 学習した値が全て数か日付でなければ,
-        空のほかは見ない
+        「空の」「数でない」「日付でない」から, 件ごとの, 当てはまるか. 文の列で
+        なければ, 学習した値にも空があるとき, 空は違いとみなさない. 学習した値が
+        全て数か日付でなければ, 空のほかは見ない
     """
     past = known.map(is_blank).to_numpy(dtype=bool)
     blank = values.map(is_blank).to_numpy(dtype=bool)
-    faults = {} if past.any() else {"空の": blank}
+    faults = {} if past.any() and not text else {"空の": blank}
     known = known[~past].reset_index(drop=True)
     if known.empty:
         return faults
@@ -101,11 +105,12 @@ def column_marks(
     names = material_columns(bundle)
     if not names:
         return {}, {}
+    texts = set(text_materials(bundle).values())
     faults = {
         (name, state): items for name in names
         for state, items in value_faults(
             trained.rows.frame[name][trained.learned],
-            folder.rows.frame[name]
+            folder.rows.frame[name], name in texts
         ).items() if items.any()
     }
 

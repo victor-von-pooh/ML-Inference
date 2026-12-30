@@ -11,7 +11,9 @@ import numpy as np
 import pandas as pd
 import pytest
 import torch
-from ml_eda import export_dataset, load_data, load_dataset, model_inputs
+from ml_eda import (
+    export_dataset, load_data, load_dataset, model_inputs, textunits
+)
 from ml_modelcontrol import build_model
 from test_folder_sides import (
     SOUND_STEPS, SPLIT, items_in, snapshot, trained, used_files, write_image,
@@ -46,6 +48,13 @@ FILLED = [STANDARD[0], {"op": "impute", "columns": [PITCH],
 CASES = {"sound_number": (True, [NUMBER]), "image_number": (False, [NUMBER]),
          "image_text": (False, [TEXT]),
          "image_both": (False, [NUMBER, TEXT])}
+
+# 学習に値の空の件が入る形ごとの, 空にする列, 数の列の前処理, 後から足す空の件の
+# 理由 (足せる形なら空の文字)
+BLANKS = {
+    "words": (WORDS, [], "columns"), "tokenizer": (WORDS, [], "columns"),
+    "filled": (PITCH, FILLED, ""), "unfilled": (PITCH, STANDARD, "dropped")
+}
 
 
 @dataclass
@@ -193,7 +202,14 @@ def fitted(
     export_dataset(data, recipe, place)
     dataset, spec = load_dataset(place), joined_spec(place)
     x, y = dataset.tensors("train")
-    given = dict(zip(spec["inputs"], x))
+
+    # 既製のモデルの tokenizer の文は, 1 つの材料を 2 つの入力に分ける
+    plan = model_inputs(place)["inputs"]
+    parts = dict(zip(dict.fromkeys(item["material"] for item in plan), x))
+    given = {
+        item["name"]: parts[item["material"]] if item.get("row") is None
+        else parts[item["material"]][:, item["row"]] for item in plan
+    }
     model = build_model(spec, seed=0)
     optimizer = optim.Adam(model.parameters(), lr=0.01)
     for _ in range(updates):
@@ -699,6 +715,8 @@ def test_numbers_as_kinds_and_dates(tmp_path: Path) -> None:
     }
     found = add_item_columns.value_faults(pd.Series([None, ""]), fresh)
     assert found == {}
+    found = add_item_columns.value_faults(pd.Series(["雨", ""]), fresh, True)
+    assert found["空の"].tolist() == [False, False, True]
 
 
 def test_lacking_columns_and_changed_values(tmp_path: Path) -> None:
@@ -1047,3 +1065,134 @@ def test_broken_files_are_not_blamed_on_columns(tmp_path: Path) -> None:
         "です。" + columns.advice,
         unread.note.format(1, broken) + unread.advice
     ]
+
+
+def save_tokenizer(root: Path) -> Path:
+    """
+    前後に始まりと終わりの番号を足す小さな tokenizer を保存する関数 (transformers
+    が無ければ飛ばす. ネットワークを使わない)
+
+    Parameters
+    ----------
+    root: Path
+        保存先の親のディレクトリ
+
+    Returns
+    ----------
+    saved: Path
+        保存したディレクトリ
+    """
+    transformers = pytest.importorskip("transformers")
+    from tokenizers import Tokenizer, models, pre_tokenizers, processors
+
+    words = ["<s>", "<pad>", "</s>", "<unk>", "声", "上がる", "下がる"]
+    core = Tokenizer(models.WordLevel(
+        {word: number for number, word in enumerate(words)}, unk_token="<unk>"
+    ))
+    core.pre_tokenizer = pre_tokenizers.Whitespace()
+    core.post_processor = processors.TemplateProcessing(
+        single="<s> $A </s>", special_tokens=[("<s>", 0), ("</s>", 2)]
+    )
+    saved = root / "tokenizer"
+    transformers.PreTrainedTokenizerFast(
+        tokenizer_object=core, bos_token="<s>", pad_token="<pad>",
+        eos_token="</s>", unk_token="<unk>", model_max_length=16
+    ).save_pretrained(saved)
+
+    return saved
+
+
+@pytest.mark.parametrize("form", BLANKS)
+def test_learned_items_with_blank_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str
+) -> None:
+    """
+    値の空の件も学習に入ったモデルで, その件を学習に使ったと見分け, 予測できない件
+    は評価に入れずに取り分け, 後から件を足せることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest が用意する差し替え
+    form: str
+        BLANKS の名前
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setattr(folder_sides, "READ_ITEMS", 7)
+    monkeypatch.setattr(textunits, "PRETRAINED_CACHE", {})
+    column, steps, cause = BLANKS[form]
+    material = NUMBER if column == PITCH else TEXT
+    if form == "tokenizer":
+        material = {**TEXT, "item_steps": [{
+            "op": "pretrained_tokenizer", "length": 6, "prefix": "声 ",
+            "model": str(save_tokenizer(tmp_path))
+        }]}
+    source = tmp_path / "絵"
+    values = write_items(source, False)[column]
+    values = ["" if number % 3 == 0 else value
+              for number, value in enumerate(values)]
+    table = write_items(source, False, **{column: values})
+    blank = {*table["file_name"][::3]}
+    bundle = fitted(tmp_path, "first", source, [material], steps)
+    used = used_files(tmp_path, "first", source)
+    learned = {place for place, content in items_in(source).items()
+               if content in used}
+    assert blank & learned and blank - learned
+
+    # 学習に入った件の記録と, 1 件も違わない
+    folder = folder_sides.read_folder(load_bundle(bundle), "image_folder",
+                                      source, {})
+    assert folder.missing == 0 and learned == {
+        place for place, used in zip(folder.paths, folder.learned) if used
+    }
+
+    # 中身が同じで文を書いた件も, 学習に使った件の側に入る
+    first = min(blank & learned)
+    shutil.copy(source / first, source / "files/a.png")
+    twin = {**table.iloc[1], "file_name": "files/a.png"}
+    pd.concat([table, pd.DataFrame([twin])]).to_csv(
+        source / "metadata.csv", index=False
+    )
+    result = set_aside_rows(bundle, source, tmp_path / "aside")
+    assert result["reason"] is None
+    unusable = blank if cause else set()
+    held = {*table["file_name"]} - learned - unusable
+    assert items_in(result["evaluation"]["path"]).keys() == held
+    assert items_in(result["rest"]["path"]).keys() == {
+        *table["file_name"], "files/a.png"
+    } - held
+
+    # 前からある件も全て入った, 新しい件のフォルダ
+    models = [{"bundle": bundle, "path": result["rest"]["path"]}]
+    case = Case(tmp_path, source, False, models, result["evaluation"])
+    fresh = write_items(tmp_path / "new", False, count=24)
+    fresh.loc[:39, column] = values
+    fresh.loc[41, column] = ""
+    fresh.to_csv(tmp_path / "new/metadata.csv", index=False)
+    result = added(case, tmp_path / "new")
+
+    # 空のために残りに置いた, 学習に使っていない件も足さない
+    assert result["left_out"] == {
+        **dict.fromkeys(add_rules.LEFT_OUT, 0), "learned": len(learned),
+        "repeated": len(held), "failed": int(bool(cause)),
+        "rest": len(unusable - learned)
+    }
+    assert result["added"] == 8 - bool(cause)
+    if cause == "columns":
+        [note] = result["notes"]
+        assert f"列ごとの数は、「{column}」が空の件が 1 件です。" in note
+    elif cause:
+        [note] = result["notes"]
+        assert "理由は「前処理の後に欠損" in note
+    if form == "tokenizer":
+        # 文を番号にできなければ, 列の値を書き換えたとは言わない
+        shutil.rmtree(tmp_path / "tokenizer")
+        textunits.PRETRAINED_CACHE.clear()
+        with pytest.raises(ValueError, match="tokenizer を読めませんでした"):
+            set_aside_rows(bundle, source, tmp_path / "again")
+        assert not (tmp_path / "again").exists()

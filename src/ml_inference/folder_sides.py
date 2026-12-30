@@ -151,8 +151,8 @@ class ReadFolder:
     rows: EvaluationRows
     # 件ごとの, 前処理をかけた後の画像か音声の指紋 (読めない件は None)
     digests: list[Optional[bytes]]
-    # 件ごとの, モデルに渡す全ての値の指紋 (予測できない件は None. 列を使わない
-    # モデルなら digests と同じ)
+    # 件ごとの, 学習に使った件の記録と同じ形の, 中身と列の値の指紋 (中身を読めな
+    # い件は None. 列を使わないモデルなら digests と同じ)
     given: list[Optional[bytes]]
     # 件ごとの, 予測できない理由 (予測できる件は空の文字)
     reasons: list[str]
@@ -211,7 +211,7 @@ class ReadFolder:
         failed: np.ndarray
             件ごとの真偽値
         """
-        failed = np.array([digest is None for digest in self.given],
+        failed = np.array([bool(reason) for reason in self.reasons],
                           dtype=bool)
 
         return failed
@@ -234,6 +234,27 @@ def material_columns(bundle: Bundle) -> list[str]:
     added = (bundle.dataset.info.get("materials") or [])[1:]
     names = [str(name) for item in added
              for name in item.get("columns") or [item["column"]]]
+
+    return names
+
+
+def text_materials(bundle: Bundle) -> dict[str, str]:
+    """
+    モデルが予測に使う, 文の列を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+
+    Returns
+    ----------
+    names: dict[str, str]
+        材料の名前から列の名前
+    """
+    names = {item["name"]: str(item["column"])
+             for item in (bundle.dataset.info.get("materials") or [])[1:]
+             if item["kind"] == "text"}
 
     return names
 
@@ -406,7 +427,10 @@ def part_digests(
     bundle: Bundle, part: Data, inputs: dict, reasons: list[str]
 ) -> tuple[list[Optional[bytes]], list[Optional[bytes]]]:
     """
-    件ごとの, 画像か音声の指紋と, モデルに渡す全ての値の指紋を返す関数
+    件ごとの, 画像か音声の指紋と, 列の値も合わせた指紋を返す関数
+
+    書き出しは, 文が空の件や, 埋めない欠損のある件も学習に入れる. 推論はどちらも
+    予測しないが, 学習に使ったかは分かるように, 書き出しと同じ手順で指紋を取る
 
     Parameters
     ----------
@@ -423,6 +447,11 @@ def part_digests(
     ----------
     found: tuple[list[Optional[bytes]], list[Optional[bytes]]]
         ReadFolder の digests と given
+
+    Raises
+    ----------
+    ValueError
+        文を番号にする既製のモデルの tokenizer を読めない場合
     """
     items, info = inputs.get("items"), bundle.dataset.info
     digests = [
@@ -437,13 +466,25 @@ def part_digests(
     given = [None if reason else item_digest(rows[index])
              for index, reason in enumerate(reasons)]
 
-    # 列の値だけが使えない件も, 同じ件かは中身で比べるので, 中身だけを読み直す
+    # 予測できない件は, 中身と文を読み直す (空の文は番号になっていない)
     lost = [index for index, reason in enumerate(reasons) if reason]
     if lost:
-        items, unread = items_of(bundle, part_of(part, lost))
-        for spot, index in enumerate(lost):
+        again, texts = part_of(part, lost), text_materials(bundle)
+        items, unread = items_of(bundle, again)
+        values = {name: found[lost] for name, found in inputs.items()
+                  if name != "items" and name not in texts}
+        for name, column in texts.items():
+            values[name] = np.stack([
+                bundle.dataset.transform_material(name, text)
+                for text in again.frame[column]
+            ])
+        rows = [] if items is None else material_rows(
+            info, {**values, "items": items}
+        )
+        for spot, row in enumerate(rows):
             if not unread[spot]:
-                digests[index] = item_digest(items[spot])
+                digests[lost[spot]] = item_digest(items[spot])
+                given[lost[spot]] = item_digest(row)
 
     return digests, given
 
@@ -483,6 +524,7 @@ def read_folder(
     given: list[Optional[bytes]] = []
     reasons: list[str] = []
     learned: list[bool] = []
+    known = set().union(*(read_learned(bundle.dataset.path) or {}).values())
     places = range(len(data.frame))
     for start in places[::READ_ITEMS]:
         part = part_of(data, places[start:start + READ_ITEMS])
@@ -493,12 +535,14 @@ def read_folder(
         digests += contents
         given += values
         reasons += found
-        learned += [bool(split) for split in splits]
-    known = read_learned(bundle.dataset.path) or {}
+
+        # 予測できない件は, 推論では記録と照らしていない
+        learned += [bool(split) or digest in known
+                    for split, digest in zip(splits, values)]
     folder = ReadFolder(
         data, EvaluationRows(named_frame(data.frame), "件"), digests, given,
         reasons, np.array(learned, dtype=bool),
-        len(set().union(*known.values()) - set(given))
+        len(known - set(given))
     )
 
     return folder
