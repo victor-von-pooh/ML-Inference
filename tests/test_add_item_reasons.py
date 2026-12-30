@@ -8,8 +8,8 @@ import pandas as pd
 import pytest
 
 from ml_inference.add_item_reasons import (
-    BIASED, CAUSES, NAMESAKES, NOTHING, REMAINDERS, UNUSABLE, ItemFindings,
-    cause_notes, counted_causes, first_twins, key_example, namesake_notes,
+    BIASED, CAUSES, KEPT_NOTES, NOTHING, REMAINDERS, UNUSABLE, ItemFindings,
+    cause_notes, counted_causes, first_twins, kept_notes, key_example,
     refused_items, value_text
 )
 from ml_inference.add_rules import LEFT_OUT
@@ -43,19 +43,19 @@ def findings(name: str, **changes: Any) -> ItemFindings:
     name: str
         モデルの名前 (例の文に入る)
     **changes: Any
-        causes と namesakes
+        causes と suspects
 
     Returns
     ----------
     found: ItemFindings
         8 件の結果. 件の場所は a から h
     """
-    causes = changes.get("causes", {})
+    causes, suspects = changes.get("causes", {}), changes.get("suspects", {})
     examples = {key: (lambda index, key=key: f"{name}の {key} {index}")
-                for key in (*causes, "namesakes")}
+                for key in (*causes, *suspects)}
     found = ItemFindings(
-        {}, [], places=list("abcdefgh"), causes=causes,
-        namesakes=changes.get("namesakes", marked()), examples=examples
+        {}, [], places=list("abcdefgh"), causes=causes, suspects=suspects,
+        examples=examples
     )
 
     return found
@@ -121,8 +121,8 @@ def test_items_are_counted_once() -> None:
 
 def test_same_names_are_told_for_added_items() -> None:
     """
-    名前だけが同じ件は, 足したものだけを, どちらのモデルの分も数えることを確かめ
-    る関数
+    前からある件を保存し直したものかもしれない件は, 足したものだけを, どちらの
+    モデルの分も理由ごとに数えることを確かめる関数
 
     Parameters
     ----------
@@ -132,12 +132,14 @@ def test_same_names_are_told_for_added_items() -> None:
     ----------
     None
     """
-    found = [findings("1 つ目", namesakes=marked(0, 3)),
-             findings("2 つ目", namesakes=marked(2, 3))]
-    assert namesake_notes(found, marked(2, 3, 4)) == [
-        NAMESAKES.format(2, "2 つ目の namesakes 2")
+    found = [findings("1 つ目", suspects={"namesakes": marked(0, 3)}),
+             findings("2 つ目", suspects={"namesakes": marked(2, 3),
+                                          "shared": marked(1, 4)})]
+    assert kept_notes(found, marked(2, 3, 4)) == [
+        KEPT_NOTES["namesakes"].format(2, "2 つ目の namesakes 2"),
+        KEPT_NOTES["shared"].format(1, "2 つ目の shared 4")
     ]
-    assert namesake_notes(found, marked(4)) == []
+    assert kept_notes(found, marked(5)) == []
 
 
 @pytest.mark.parametrize("kept, text", [((6, 7), BIASED), ((), UNUSABLE)])

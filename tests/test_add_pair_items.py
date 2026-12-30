@@ -160,6 +160,35 @@ def new_stems(case: Case, result: dict, folder: str = "images") -> set[str]:
     return names
 
 
+def told_shared(count: int, new: str, old: str) -> str:
+    """
+    前からある 2 件以上と領域が同じ件を足したときの, 知らせの文を返す関数
+
+    write_scenes の領域は 4 つの形のどれかなので, 番号を 4 で割った余りが同じ件が
+    前から 2 件以上ある
+
+    Parameters
+    ----------
+    count: int
+        件の数
+    new: str
+        例に書く, 足した件の名前
+    old: str
+        例に書く, 学習に渡したデータの件の名前
+
+    Returns
+    ----------
+    text: str
+        文
+    """
+    text = add_item_reasons.KEPT_NOTES["shared"].format(count, (
+        f"足すデータの images/{new}.png と、学習に渡したデータ (写真_rest) の "
+        f"images/{old}.png"
+    ))
+
+    return text
+
+
 @pytest.mark.parametrize("size", [None, (12, 16)])
 @pytest.mark.parametrize("mask", ["{}.png", "{}_mask.png"])
 def test_pairs_are_added(
@@ -197,7 +226,8 @@ def test_pairs_are_added(
     }
     side = result["evaluation"]
     assert side["options"] == {} and side["loader"] == "image_folder"
-    assert result["notes"] == []
+    twin = next(name for name in stems(case.rest) if int(name[-2:]) % 4 == 0)
+    assert result["notes"] == [told_shared(4, "写真20", twin)]
 
     # 前の件の値は変わらない
     versions = set()
@@ -290,7 +320,8 @@ def test_same_images_and_same_names(tmp_path: Path) -> None:
         Path(first).name, f"足すデータの images/{first}.png と、学習に渡したデー"
         f"タ (写真_rest) の images/{Path(first).name}.png"
     ), (held, f"足すデータの images/{held}.png と、今の評価の images/{held}.png"))
-    assert result["notes"] == [told("stems", 2, example[1])]
+    assert result["notes"] == [told_shared(6, "写真50", "写真02"),
+                               told("stems", 2, example[1])]
     assert new_stems(case, result) == {
         "写し", *(f"写真{number}" for number in range(50, 56))
     }
@@ -309,8 +340,8 @@ def test_same_images_and_same_names(tmp_path: Path) -> None:
 def test_same_masks_under_other_names(tmp_path: Path) -> None:
     """
     前からある 1 件だけが持つ領域と同じ領域の組は, 画像と名前が違っても足さず,
-    背景だけの領域と, 前からある 2 枚の画像が持つ領域は手がかりにしないことを
-    確かめる関数
+    前からある 2 枚の画像が持つ領域の組は足して知らせ, 背景だけの領域は手がかり
+    にしないことを確かめる関数
 
     Parameters
     ----------
@@ -347,10 +378,13 @@ def test_same_masks_under_other_names(tmp_path: Path) -> None:
     assert new_stems(case, result) == {
         *"ほへとち", *(f"写真{number}" for number in range(50, 54))
     }
-    assert result["notes"] == [told("masks", 4, (
-        "足すデータの images/い.png と、学習に渡したデータ (写真_rest) の "
-        "images/残り.png"
-    ))]
+    assert result["notes"] == [
+        told_shared(5, "ほ", "共通63"),
+        told("masks", 4, (
+            "足すデータの images/い.png と、学習に渡したデータ (写真_rest) の "
+            "images/残り.png"
+        ))
+    ]
 
     # 半分を超えれば, 多い理由と直し方を書いて断る
     for number in range(80, 86):
@@ -384,6 +418,7 @@ def test_pairs_in_deep_folders(tmp_path: Path) -> None:
     result = added(case, new)
     assert result["given"] == result["added"] == 4
     assert result["notes"] == [
+        told_shared(4, "写真50", "写真02"),
         add_pair_items.UNPAIRED.format(2, "images/人/2024/写真60.png")
     ]
 
@@ -391,7 +426,7 @@ def test_pairs_in_deep_folders(tmp_path: Path) -> None:
     write_pair(tmp_path / "外", "外", BOX, BOX, number=62)
     for place in ("images/別.png", "masks/別.png", "masks/外.png"):
         (new / place).symlink_to(tmp_path / "外" / "masks/外.png")
-    assert added(case, new, "links")["notes"] == [
+    assert added(case, new, "links")["notes"][1:] == [
         add_pair_items.UNPAIRED.format(4, "images/別.png")
     ]
 
@@ -476,6 +511,7 @@ def test_groups_not_used_in_training(tmp_path: Path) -> None:
                    key_columns="group")
     assert result["left_out"] == {**NONE, "grouped": 1, "undecided": 1}
     assert result["notes"] == [
+        told_shared(1, "写真51", "写真03"),
         told("keys", 1, "images/写真52.png のまとまりが空")
     ]
     with pytest.raises(ValueError, match="まとまり.*が、足すデータにありま"):
@@ -531,6 +567,7 @@ def test_pairs_that_cannot_be_measured(tmp_path: Path) -> None:
     assert result["left_out"] == {**NONE, "rest": 1, "unlabeled": 1,
                                   "failed": 1}
     assert result["notes"] == [
+        told_shared(2, "写真51", "写真03"),
         told("unread", 1, "images/写真50.png"),
         add_pair_items.UNPAIRED.format(1, "masks/画像なし.png")
     ]

@@ -20,8 +20,8 @@ import pandas as pd
 from ml_eda import LOADERS
 
 from ml_inference.add_item_reasons import (
-    ItemFindings, cause_notes, counted_causes, first_twins, key_example,
-    known_places, namesake_notes, refused_items, twin_example, value_text
+    ItemFindings, cause_notes, counted_causes, first_twins, kept_notes,
+    key_example, known_places, refused_items, twin_example, value_text
 )
 from ml_inference.add_rules import (
     ADDED, EDITED, EVALUATION, ITEMS_END, Model, NotAdded, added_name,
@@ -910,7 +910,8 @@ def compare_items(
     }
     findings = ItemFindings(
         marks, [codes[start:] for codes in contents], labels, classes,
-        places=places, causes=causes, namesakes=named >= 0, examples=examples
+        places=places, causes=causes, suspects={"namesakes": named >= 0},
+        examples=examples
     )
 
     return findings
@@ -1137,7 +1138,7 @@ def add_folders(
     reason = refused_items(chosen, left_out, counted)
     if reason is not None:
         raise NotSetAside(reason)
-    result["notes"] = [*namesake_notes(found, chosen), *result["notes"]]
+    result["notes"] = [*kept_notes(found, chosen), *result["notes"]]
     kept = np.flatnonzero(chosen)
     labels = {name: values for findings in found
               for name, values in findings.labels.items()}

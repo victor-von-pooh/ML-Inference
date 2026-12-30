@@ -68,7 +68,8 @@ CAUSES = {
         "{:,} 件は、学習に渡したデータか今の評価の 1 件と、領域が全く同じです "
         "(例: {})。画像を保存し直したものかもしれないので、足していません。",
         "前のものを保存し直したものなら、新しい件だけを渡してください。別の画像"
-        "なら、領域を取り違えていないかを確かめてください。"
+        "なら、領域を取り違えていないかを確かめてください。取り違えていなければ、"
+        "この件は足せません。"
     ),
     "keys": Cause(
         "undecided", "人や物の番号が前からあるものと同じかを決められない",
@@ -110,14 +111,23 @@ CAUSES = {
 # 同じ left_out の, ほかのどの理由でもない件を数える理由
 REMAINDERS = ("labels", "unlabeled", "unread")
 
-# 足した件のうち, 前からある別の場所の件と名前が同じものを知らせる文
-NAMESAKES = (
-    "足した件のうち {:,} 件は、学習に渡したデータか今の評価の別の場所に、名前が"
-    "同じで中身の違うファイルがあります (例: {})。月ごとのフォルダの連番のように"
-    "名前がたまたま重なっただけなら、何もしなくてかまいません。前のものを保存し"
-    "直したものなら、学習に使った件か、もう評価にある件が入っているので、外して"
-    "足し直してください。"
+# 足した件のうち, 前からある件を保存し直したものかもしれないものを知らせる文
+SAVED_AGAIN = (
+    "前のものを保存し直したものなら、学習に使った件か、もう評価にある件が入って"
+    "いるので、外して足し直してください。"
 )
+KEPT_NOTES = {
+    "namesakes": (
+        "足した件のうち {:,} 件は、学習に渡したデータか今の評価の別の場所に、名前"
+        "が同じで中身の違うファイルがあります (例: {})。月ごとのフォルダの連番の"
+        "ように名前がたまたま重なっただけなら、何もしなくてかまいません。"
+    ) + SAVED_AGAIN,
+    "shared": (
+        "足した件のうち {:,} 件は、学習に渡したデータか今の評価の 2 件以上と、領"
+        "域が全く同じです (例: {})。いつも同じ場所を塗る領域のように、違う画像で"
+        "も同じになるものなら、何もしなくてかまいません。"
+    ) + SAVED_AGAIN
+}
 
 
 @dataclass(kw_only=True)
@@ -126,9 +136,9 @@ class ItemFindings(Findings):
     places: list[str]
     # CAUSES の名前から, 件ごとの, 当てはまるか (REMAINDERS は入れない)
     causes: dict[str, np.ndarray]
-    # 件ごとの, 前からある別の場所の件と名前が同じか
-    namesakes: np.ndarray
-    # CAUSES の名前か namesakes から, 件の位置を例の文にする関数 (無ければ場所
+    # KEPT_NOTES の名前から, 件ごとの, 足すなら知らせるか
+    suspects: dict[str, np.ndarray]
+    # CAUSES か KEPT_NOTES の名前から, 件の位置を例の文にする関数 (無ければ場所
     # だけを書く)
     examples: dict[str, Callable[[int], str]]
 
@@ -308,7 +318,7 @@ def example_text(
     found: Sequence[ItemFindings]
         モデルごとの結果
     name: str
-        CAUSES の名前か namesakes
+        CAUSES か KEPT_NOTES の名前
     index: int
         件の位置
 
@@ -318,9 +328,7 @@ def example_text(
         初めに当てはまるモデルでの例 (無ければ件の場所)
     """
     for one in found:
-        marked = one.namesakes if name == "namesakes" else (
-            one.causes.get(name)
-        )
+        marked = {**one.causes, **one.suspects}.get(name)
         if name in one.examples and marked[index]:
             return one.examples[name](index)
     text = found[0].places[index]
@@ -356,11 +364,12 @@ def cause_notes(
     return notes
 
 
-def namesake_notes(
+def kept_notes(
     found: Sequence[ItemFindings], kept: np.ndarray
 ) -> list[str]:
     """
-    足した件のうち, 前からある別の場所の件と名前が同じものを知らせる文を作る関数
+    足した件のうち, 前からある件を保存し直したものかもしれないものを知らせる文を
+    作る関数
 
     Parameters
     ----------
@@ -374,10 +383,13 @@ def namesake_notes(
     notes: list[str]
         文 (無ければ空)
     """
-    items = kept & np.any([one.namesakes for one in found], axis=0)
-    notes = [NAMESAKES.format(
-        int(items.sum()), example_text(found, "namesakes", int(items.argmax()))
-    )] if items.any() else []
+    notes = []
+    for name, note in KEPT_NOTES.items():
+        items = kept & np.any([one.suspects[name] for one in found
+                               if name in one.suspects] or [False], axis=0)
+        if items.any():
+            example = example_text(found, name, int(items.argmax()))
+            notes.append(note.format(int(items.sum()), example))
 
     return notes
 

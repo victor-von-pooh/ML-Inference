@@ -451,7 +451,7 @@ def test_same_names_in_other_folders(tmp_path: Path) -> None:
     assert result["added"] == 6 and result["left_out"] == NONE
     known = {Path(place).stem: f"{data}{place}"
              for data, place in zip((REST, HELD), places)}
-    assert result["notes"] == [add_item_reasons.NAMESAKES.format(
+    assert result["notes"] == [add_item_reasons.KEPT_NOTES["namesakes"].format(
         2, f"足すデータの {moved[0]} と、{known[Path(moved[0]).stem]}"
     )]
 

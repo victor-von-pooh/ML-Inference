@@ -15,8 +15,8 @@ import pandas as pd
 
 from ml_inference.add_folder_items import key_marks, name_codes, side_marks
 from ml_inference.add_item_reasons import (
-    ItemFindings, cause_notes, counted_causes, first_twins, key_example,
-    known_places, refused_items, twin_example
+    ItemFindings, cause_notes, counted_causes, first_twins, kept_notes,
+    key_example, known_places, refused_items, twin_example
 )
 from ml_inference.add_rules import (
     ADDED, EDITED, EVALUATION, ITEMS_END, Model, NotAdded, added_name,
@@ -132,14 +132,14 @@ def check_grouped(
 
 def mask_twins(
     masks: Sequence[Optional[bytes]], images: np.ndarray, start: int
-) -> np.ndarray:
+) -> tuple[np.ndarray, np.ndarray]:
     """
     足す件ごとに, 領域が全く同じ, 前からある件を探す関数
 
     画像を保存し直して名前を変えても, 領域は同じまま残る. 前からある 2 枚以上の
-    画像が持つ領域は, 決まった場所だけを塗ったものなどで, 同じ画像の手がかりに
-    ならない. 足すデータの中では, 同じ領域の件が何件あっても全て見つけたとみなす.
-    1 枚の画像から明るさだけを変えて何枚も作った写しと, 違う画像とを見分けられない
+    画像が持つ領域は, 決まった場所だけを塗ったものか, 1 枚の画像の明るさだけを
+    変えた写しで, 同じ画像の手がかりになるとは限らないので分けて返す. 足すデータ
+    の中では, 同じ領域の件が何件あっても全て見つけたとみなす
 
     Parameters
     ----------
@@ -152,8 +152,9 @@ def mask_twins(
 
     Returns
     ----------
-    twins: np.ndarray
-        足す件ごとの, 前からある件の位置 (無ければ -1)
+    twins: tuple[np.ndarray, np.ndarray]
+        足す件ごとの, 前からある件の位置 (無ければ -1). 前からある 1 枚の画像だけ
+        が持つ領域のものと, 2 枚以上の画像が持つ領域のもの
     """
     codes = distinct_codes(masks)
     counts = pd.Series(images[:start]).groupby(codes[:start]).transform(
@@ -161,8 +162,13 @@ def mask_twins(
     )
 
     # 番号は 0 からなので, -1 はどの件とも同じにならない
-    codes[:start][counts.to_numpy() > 1] = -1
-    twins = first_twins(codes, start)
+    shared, found = counts.to_numpy() > 1, []
+    for hidden in (shared, ~shared):
+        known = codes.copy()
+        known[:start][hidden] = -1
+        found.append(first_twins(known, start))
+    single, common = found
+    twins = single, common
 
     return twins
 
@@ -236,8 +242,8 @@ def compare_pairs(
     alike = first_twins(name_codes([
         name for one in parts for name in one.rows.frame["id"]
     ]), start)
-    drawn = mask_twins([mask for one in states for mask in one.masks],
-                       contents[1], start)
+    drawn, shared = mask_twins([mask for one in states for mask in one.masks],
+                               contents[1], start)
     nothing = np.zeros(len(learned), dtype=bool)
     causes = {
         "stems": alike >= 0, "masks": drawn >= 0,
@@ -254,9 +260,10 @@ def compare_pairs(
     known = known_places(model, *images[:2])
     findings = ItemFindings(
         marks, [codes[start:] for codes in contents], places=images[2],
-        causes=causes, namesakes=nothing[start:], examples={
+        causes=causes, suspects={"shared": shared >= 0}, examples={
             "stems": twin_example(images[2], known, alike),
             "masks": twin_example(images[2], known, drawn),
+            "shared": twin_example(images[2], known, shared),
             "keys": key_example(images[2], columns, unsure, start,
                                 "まとまり")
         }
@@ -443,6 +450,7 @@ def add_pairs(
     reason = refused_items(chosen, left_out, counted)
     if reason is not None:
         raise NotSetAside(reason)
+    result["notes"] = [*kept_notes(found, chosen), *result["notes"]]
     kept = np.flatnonzero(chosen)
     check_mask_values(models, states, kept)
 
