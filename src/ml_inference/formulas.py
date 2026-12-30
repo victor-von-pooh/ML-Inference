@@ -574,6 +574,7 @@ def formula_output(spec: dict, dataset: Dataset) -> dict:
     kind, rated = dataset.info.get("kind"), any(
         step.get("op") == "resample" for step in item_steps(dataset)
     )
+    kinds = {item["kind"] for item in dataset.info.get("materials") or []}
     if dtype.startswith("complex"):
         output = array_fields(spec, dataset.info, shape, True)
     elif len(shape) < 2:
@@ -581,7 +582,11 @@ def formula_output(spec: dict, dataset: Dataset) -> dict:
         output = {"form": "vector", "shape": [*(shape or (1,))]}
     elif kind == "image" and len(shape) == 3 and shape[0] in (1, 3):
         output = {"form": "image", "shape": [*shape]}
-    elif kind == "pointcloud" and len(shape) == 2 and shape[1] == 3:
+    elif len(shape) == 2 and shape[1] == 3 and (
+        kind == "pointcloud" or shape[0] > 3 and "pointcloud" in kinds
+    ):
+        # 写真と点群の組では, 写真から作った点の集まりも点群. 3 行 3 列は, 向きを
+        # 表す行列のことが多いので, 点の集まりとはみなさない
         output = {"form": "point_cloud", "shape": [*shape]}
     elif kind == "audio" and rated and shape == item_shape(dataset.info):
         # 入力と同じ長さの波形だけが, 音として書ける (周波数が分かるため)
