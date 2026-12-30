@@ -16,7 +16,7 @@ import torch
 from ml_eda import STEP_NAMES, Dataset
 from torch.overrides import TorchFunctionMode
 
-from ml_inference.arrays import COMPLEX_DTYPE, item_shape
+from ml_inference.arrays import COMPLEX_DTYPE, item_shape, point_materials
 from ml_inference.formula_beside import (
     beside_inputs, goal_words, needed_materials, takes_rows
 )
@@ -574,7 +574,10 @@ def formula_output(spec: dict, dataset: Dataset) -> dict:
     kind, rated = dataset.info.get("kind"), any(
         step.get("op") == "resample" for step in item_steps(dataset)
     )
-    kinds = {item["kind"] for item in dataset.info.get("materials") or []}
+    materials = dataset.info.get("materials") or []
+    kinds = {item["kind"] for item in materials}
+    valued = [item_shape(dataset.info, name)
+              for name in point_materials(dataset)]
     if dtype.startswith("complex"):
         output = array_fields(spec, dataset.info, shape, True)
     elif len(shape) < 2:
@@ -582,11 +585,12 @@ def formula_output(spec: dict, dataset: Dataset) -> dict:
         output = {"form": "vector", "shape": [*(shape or (1,))]}
     elif kind == "image" and len(shape) == 3 and shape[0] in (1, 3):
         output = {"form": "image", "shape": [*shape]}
-    elif len(shape) == 2 and shape[1] == 3 and (
+    elif len(shape) == 2 and shape[1] == 3 and shape not in valued and (
         kind == "pointcloud" or shape[0] > 3 and "pointcloud" in kinds
     ):
         # 写真と点群の組では, 写真から作った点の集まりも点群. 3 行 3 列は, 向きを
-        # 表す行列のことが多いので, 点の集まりとはみなさない
+        # 表す行列のことが多いので, 点の集まりとはみなさない. 点ごとに 3 つの値 (面
+        # にかかる力など) を持つデータでは, それと同じ形の答えは点の位置でなく値
         output = {"form": "point_cloud", "shape": [*shape]}
     elif kind == "audio" and rated and shape == item_shape(dataset.info):
         # 入力と同じ長さの波形だけが, 音として書ける (周波数が分かるため)
@@ -821,8 +825,13 @@ def check_formula_bundle(
         kinds["output"], inputs, value_item(bundle.spec),
         kept_sound(bundle), kept_rates(given)
     )
+    outputs = [kinds["output"]]
+    if bundle.dataset is not None and point_materials(bundle.dataset):
+        # 点ごとに 3 つの値の答えを, 点の位置と書いていたときに作ったもの
+        outputs.append({"form": "point_cloud",
+                        "shape": [*value_item(bundle.spec)[0]]})
     wrong = [name for name, same in (
-        ("output", bundle.info["output"] == kinds["output"]),
+        ("output", bundle.info["output"] in outputs),
         ("inputs", same_points(bundle.spec, given) if is_points(bundle.spec)
          else given == inputs),
         (TABLES, bundle.info.get(TABLES) == (
