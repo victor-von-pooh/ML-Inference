@@ -17,8 +17,8 @@ from test_set_aside import (
 )
 
 from ml_inference import (
-    ModelDataError, add_evaluation_items, add_items, add_rules, load_bundle,
-    measure_bundle, set_aside_rows, widen_evaluation
+    ModelDataError, add_evaluation_items, add_item_reasons, add_items,
+    add_rules, load_bundle, measure_bundle, set_aside_rows, widen_evaluation
 )
 
 HEADER = "id,person,day,shop,x,y"
@@ -2227,20 +2227,101 @@ def test_notes_of_two_models() -> None:
         crowd="偏り。", clear=0.0, notes={"x": "2 つ目。"}
     )
     kept, undecided = marked(5), marked(0, 1, 2)
-    assert add_items.found_notes([first, second], kept, undecided,
-                                 ["番号"]) == [
-        "1 つ目。", add_items.RENEWED.format(1, "番号"),
-        add_items.ALIKE.format(1) + "偏り。",
-        add_items.TRUSTED.format(1, "番号"), add_items.UNPROVED.format("番号")
-    ]
+    for done in (False, True):
+        assert add_items.found_notes([first, second], kept, undecided,
+                                     ["番号"], done) == [
+            "1 つ目。", add_items.RENEWED.format(1, "番号"),
+            add_items.ALIKE.format(1) + "偏り。",
+            add_items.TRUSTED.format(1, "番号")
+            + add_items.TRUSTED_NEXT[done],
+            add_items.UNPROVED.format("番号")
+        ]
 
     # 番号の列の勧めは 1 度だけ
     found = [replace(one, renewed=marked(), doubtful=marked())
              for one in (first, second)]
-    assert add_items.found_notes(found, kept, undecided, []) == [
-        "1 つ目。", add_items.ALIKE.format(2) + "偏り。" + add_items.WITH_KEYS,
-        add_items.BLURRED
-    ]
-    assert add_items.found_notes(found, kept, marked(2), []) == [
-        "1 つ目。", add_items.BLURRED + add_items.WITH_KEYS
-    ]
+    for done, rest in ((False, ""), (True, add_items.IF_NEW)):
+        assert add_items.found_notes(found, kept, undecided, [], done) == [
+            "1 つ目。",
+            add_items.ALIKE.format(2) + "偏り。" + add_items.ALIKE_NEXT[done],
+            add_items.BLURRED + rest
+        ]
+        assert add_items.found_notes(found, kept, marked(2), [], done) == [
+            "1 つ目。", add_items.BLURRED + add_items.BLURRED_NEXT[done]
+        ]
+
+
+def test_notes_of_moved_columns() -> None:
+    """
+    書き方の変わった列の知らせで, どのモデルから見ても今までの値が全て空の列だけ
+    を直さなくてよいとし, 足した後には足し直しを勧めないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    def told(done: bool, *models: tuple[list, set]) -> list[str]:
+        """
+        書き方の変わった列と値のある列の名前から, 知らせの文を作る関数
+
+        Parameters
+        ----------
+        done: bool
+            行を足したか
+        *models: tuple[list, set]
+            モデルごとの, RowFindings の moved と written
+
+        Returns
+        ----------
+        notes: list[str]
+            文
+        """
+        rows = np.zeros(1, dtype=bool)
+        notes = add_items.found_notes([add_items.RowFindings(
+            {}, [], before=None, inputs={}, alike=rows, renewed=rows,
+            doubtful=rows, crowd=None, clear=1.0, notes={}, moved=moved,
+            written=written
+        ) for moved, written in models], rows, rows, [], done)
+
+        return notes
+
+    assert told(True, ([], {"a"})) == []
+    for done in (False, True):
+        changed, filled = add_items.MOVED_NEXT, add_items.FILLED_NEXT
+        assert told(done, (["a", "b"], {"a", "b", "c"})) == [
+            add_items.MOVED.format("a、b") + changed[done]
+        ]
+        assert told(done, ([], {"c"}), (["a", "b"], {"c"})) == [
+            add_items.FILLED.format("a、b") + add_items.REFILLED
+            + filled[done]
+        ]
+        assert told(done, (["a", "b"], {"c"}), ([], {"a"})) == [
+            add_items.MOVED.format("a") + changed[done]
+            + add_items.FILLED.format("b")
+        ]
+
+
+def test_next_steps_after_adding() -> None:
+    """
+    足した行のことを知らせる文は, 足した後には, 足した行を除いて足し直すようには
+    勧めないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    for before, after in (add_items.MOVED_NEXT, add_items.FILLED_NEXT,
+                          add_items.BLURRED_NEXT, add_items.TRUSTED_NEXT):
+        assert before.endswith("。") and "足し直してください" in before
+        assert "足し直" not in after and "そのままでかまいません" in after
+        assert "次に足すときは" in after
+    for note in add_item_reasons.KEPT_NOTES.values():
+        assert "足し直" not in note and "次に足すときは" in note

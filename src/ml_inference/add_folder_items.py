@@ -92,6 +92,11 @@ OTHER_LAYOUT = (
     "足すデータの置き方が、今の評価と違います。クラスごとのフォルダか、ラベルの"
     "表か、今の評価と同じ置き方にそろえてください。"
 )
+STRAY = (
+    "足すデータの {:,} 個のファイル (例: {}) が、クラスごとのフォルダの中にありま"
+    f"せん。正解のクラスが分からないので、{ITEMS_END}正解のクラスのフォルダへ移す"
+    "か、足さないファイルなら、消すか別の場所へ移してから、足し直してください。"
+)
 
 
 @dataclass
@@ -295,7 +300,8 @@ def fitted_folder(before: ReadFolder, folder: ReadFolder) -> AddedFolder:
     NotSetAside
         直下の表の行と件の対応を決められない場合
     ValueError
-        置き方が違う場合と, 今の評価にある列が無い場合
+        置き方が違う場合, クラスのフォルダの外にファイルがある場合と, 今の評価に
+        ある列が無い場合
     """
     tables = []
     for one, data in ((before, EVALUATION), (folder, ADDED)):
@@ -310,8 +316,13 @@ def fitted_folder(before: ReadFolder, folder: ReadFolder) -> AddedFolder:
     level = class_level(before)
     if level is not None:
         folders = [PurePosixPath(path).parts[:-1] for path in paths]
-        if min(map(len, folders)) <= level:
-            raise ValueError(OTHER_LAYOUT)
+        stray = [path for path, names in zip(folder.paths, folders)
+                 if len(names) <= level]
+        if stray:
+            # 全てのファイルがクラスのフォルダの外なら, 置き方が違う
+            raise ValueError(OTHER_LAYOUT if len(stray) == len(paths) else (
+                STRAY.format(len(stray), stray[0])
+            ))
         frame[LABEL] = [names[level] for names in folders]
     gone = [name for table in tables[1].values()
             for name, raw in table.columns.items() if raw in unused]

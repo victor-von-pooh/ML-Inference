@@ -575,7 +575,8 @@ def test_number_of_a_row_in_the_evaluation(tmp_path: Path) -> None:
     }
     assert lines_of(result["evaluation"])[-9:] == [new_line(1), *alike]
     assert result["notes"] == [
-        add_items.ALIKE.format(1), add_items.TRUSTED.format(8, "id")
+        add_items.ALIKE.format(1),
+        add_items.TRUSTED.format(8, "id") + add_items.TRUSTED_NEXT[1]
     ]
 
     # 番号のほかが全て同じ行は, 1 行だけなら偶然もあるので足す
@@ -594,5 +595,5 @@ def test_number_of_a_row_in_the_evaluation(tmp_path: Path) -> None:
     plain = added(case, "plain", source)
     assert plain["left_out"]["undecided"] == 10
     assert plain["notes"] == [
-        add_items.ALIKE.format(10) + add_items.WITH_KEYS
+        add_items.ALIKE.format(10) + add_items.ALIKE_NEXT[1]
     ]
