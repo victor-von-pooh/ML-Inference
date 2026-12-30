@@ -70,11 +70,11 @@ CHANGING_STEPS = ("normalize", "coarsen_array", "standardize_array",
 # 件どうしで計算する式かを確かめる件数と, 同じとみなす差の割合
 CHECKED_ITEMS, CLOSE = 4, 1e-4
 
-# 答えに効かない座標かを確かめるときに計算する点の数の上限と, 点の数を減らし始める,
-# 答えの値の数の合計. 点ごとに画像や立体を作る式では, モデルの途中の値も大きいので,
-# 32 点を一度に計算するとメモリが足りなくなる. 1 点の答えに値が何千個もあれば, 少な
-# い点でも, 座標が効くかは分かる
-CHECKED_POINTS, CHECKED_VALUES = 32, 2 ** 16
+# 答えに効かない座標かを確かめるときに計算する点の数の上限と, 途中の値の数の上限 (1
+# 点の一番大きい途中の値の数 × 点の数). 点ごとに画像や立体を作る式では, 32 点を一度
+# に計算するとメモリが足りなくなる. 32 x 32 の画像を作るモデルは 32 点のまま, 24 x
+# 24 x 24 の立体を作るモデルは 4 点になる
+CHECKED_POINTS, CHECKED_VALUES = 32, 2 ** 20
 
 # 1 回に計算する件数を決める, 途中の値の数の上限 (1 件の一番大きい途中の値の数 ×
 # 件数). 60 x 80 画素の写真を, 光線ごとに 64 点を見て描く式で 8 枚になり, メモリは
@@ -1360,6 +1360,36 @@ def changes_together(
     return False
 
 
+def checked_points(bundle: "Bundle", seed: Optional[int]) -> int:
+    """
+    答えに効かない座標かを確かめるときに, 一度に計算する点の数を決める関数
+
+    答えが数 1 つでも, 途中で画像や立体を作る式があるので, 少ない点で 1 回計算して,
+    途中の値の大きさから決める
+
+    Parameters
+    ----------
+    bundle: Bundle
+        座標の式の推論パッケージ
+    seed: Optional[int]
+        乱数の種 (乱数を引かない式なら None)
+
+    Returns
+    ----------
+    count: int
+        点の数
+    """
+    with Largest() as largest:
+        formula_value(
+            bundle.model(), sample_points(bundle.spec, CHECKED_ITEMS, 0),
+            CHECKED_ITEMS, None if seed is None else make_generator(seed)
+        )
+    fitting = CHECKED_VALUES * CHECKED_ITEMS // largest.size
+    count = min(max(fitting, CHECKED_ITEMS), CHECKED_POINTS)
+
+    return count
+
+
 def settle_places(bundle: "Bundle") -> dict:
     """
     渡しても答えが変わらない座標を確かめ, その列を空にした inputs を返す関数
@@ -1379,8 +1409,7 @@ def settle_places(bundle: "Bundle") -> dict:
     """
     model, items = bundle.model(), bundle.spec["inputs"]
     seed = bundle.info["model"].get("seed")
-    fitting = CHECKED_VALUES // math.prod(value_item(bundle.spec)[0])
-    count = min(max(fitting, CHECKED_ITEMS), CHECKED_POINTS)
+    count = checked_points(bundle, seed)
     points, others = (
         dict(zip(items, sample_points(bundle.spec, count, number)))
         for number in range(2)

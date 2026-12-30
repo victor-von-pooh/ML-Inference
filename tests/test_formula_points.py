@@ -506,9 +506,14 @@ def test_missed_places_found(
     )
 
 
-@pytest.mark.parametrize("side, most", [(4, 32), (64, 16), (200, 4)])
-def test_large_answers_are_checked_with_few_points(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, side: int, most: int
+@pytest.mark.parametrize("side, whole, most", [
+    (4, True, 32), (256, True, 16), (600, True, 4),
+    # 答えは数 1 つで, 途中で画像を作る
+    (4, False, 32), (600, False, 4)
+])
+def test_large_values_are_checked_with_few_points(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, side: int, whole: bool,
+    most: int
 ) -> None:
     """
     点ごとに画像などを作る式では, メモリが足りるように少ない点で計算し, それでも効
@@ -522,6 +527,8 @@ def test_large_answers_are_checked_with_few_points(
         属性の差し替え
     side: int
         画像の 1 辺の長さ
+    whole: bool
+        画像を答えにするか (しなければ, 明るさの平均)
     most: int
         一度に計算する点の数の一番大きい値
 
@@ -541,8 +548,10 @@ def test_large_answers_are_checked_with_few_points(
     monkeypatch.setattr(formulas, "formula_value", counted)
     monkeypatch.setattr(formulas, "free_places", lambda *_: set())
     bundle, _ = heat_bundle(
-        tmp_path, "g(t) * exp(0 * reshape(x, -1, 1, 1))", [2, side, side],
-        None, {"g": {"spec": layer((1,), (side, side)), "inputs": ["t"]}}
+        tmp_path, "g(t) * exp(0 * reshape(x, -1, 1, 1))" if whole else
+        f"mean(reshape(g(t), -1, {side * side}), dim=1) * exp(0 * x[:, 0])",
+        [2, side, side] if whole else [2], None,
+        {"g": {"spec": layer((1,), (side, side)), "inputs": ["t"]}}
     )
     assert max(counts) == most
     inputs = load_bundle(bundle).info["inputs"]
