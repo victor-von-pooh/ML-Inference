@@ -31,6 +31,9 @@ ITEMS = "items"
 # 丸めの差だけで変わるため)
 SAME_RATE, MOST_APART = 1e-2, 0.05
 
+# 答えが, 渡した点群の全ての点の順に並んでいることの, 予測の表の印
+EVERY_POINT = "every_point"
+
 # まとめて計算する点の数の目安 (何百万点もある点群を並べても, メモリに載るように)
 POINTS_AT_ONCE = 2_000_000
 
@@ -371,6 +374,45 @@ def joined_inputs(
     }
 
     return inputs, owners
+
+
+def point_advice(bundle: "Bundle", column: str) -> str:
+    """
+    渡したデータに, 点群の 1 点ずつの値が無いときの, 要るものと置き方の文を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    column: str
+        渡したデータに無かった, 値の列
+
+    Returns
+    ----------
+    advice: str
+        画面に出す文 (点ごとの値の列でなければ空)
+    """
+    info = bundle.dataset.info
+    names = [name for name, item in bundle.added_materials.items()
+             if item["column"] == column and (
+                 name in point_materials(bundle.dataset)
+             )]
+    if not names:
+        return ""
+    read = (info.get("source") or {}).get("paired_arrays") or []
+    inside = next((item.get("columns_inside") for item in read
+                   if item.get("column") == column), None)
+    width = (item_shape(info, names[0]) or (1,))[-1]
+    way = (
+        f"点群のファイルに、学習と同じ {'、'.join(map(str, inside))} の列を入れてく"
+        "ださい。"
+    ) if inside else (
+        f"点群の点と同じ順に並べた (点の数, {width}) の配列を .npy のファイルにし、"
+        "学習と同じ置き方で点群と一緒に渡してください。"
+    )
+    advice = f"このモデルは、点ごとの値「{column}」も使います。{way}"
+
+    return advice
 
 
 def tell_points(

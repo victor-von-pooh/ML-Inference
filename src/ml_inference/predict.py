@@ -83,9 +83,9 @@ from ml_inference.language import (
     CUT, NOT_COUNTED, joined_texts, language_of_bundle, write_rows
 )
 from ml_inference.point_answers import (
-    ITEMS, NO_POINTS, POINTS_AT_ONCE, PointParts, first_points, is_same,
-    joined_inputs, placed_answers, point_count, point_values, split_points,
-    tell_points, turned_points
+    EVERY_POINT, ITEMS, NO_POINTS, POINTS_AT_ONCE, PointParts, first_points,
+    is_same, joined_inputs, placed_answers, point_advice, point_count,
+    point_values, split_points, tell_points, turned_points
 )
 from ml_inference.price import predict_price, price_of_bundle
 from ml_inference.ranking import predict_rank, rank_of_bundle
@@ -1733,7 +1733,7 @@ def material_of(
     name, column = material["name"], material["column"]
     if column not in data.frame.columns:
         raise ValueError(
-            pair_advice(bundle, column) or
+            pair_advice(bundle, column) or point_advice(bundle, column) or
             bundle.kind == "array" and set_advice(
                 bundle.dataset.info, data.source,
                 [item["column"] for item in bundle.added_materials.values()]
@@ -3430,7 +3430,7 @@ def predict(
         if told_parts:
             result["reason"] += partial
             heard = [*told_parts, *heard]
-    told: dict = {}
+    told: dict = {} if count is None else {EVERY_POINT: True}
     marks = []
     if files:
         outside, told = compare_files(bundle, files, sources, keep)
