@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     )
     from ml_inference.items import POINT_KINDS, backproject, describe_items
     from ml_inference.language import make_language_bundle
+    from ml_inference.layer_measure import layer_items, measure_layers
     from ml_inference.measure import (
         measure_answers, measure_bundle, recent_period
     )
@@ -150,6 +151,8 @@ SOURCES = {
     "backproject": "ml_inference.items",
     "describe_items": "ml_inference.items",
     "make_language_bundle": "ml_inference.language",
+    "layer_items": "ml_inference.layer_measure",
+    "measure_layers": "ml_inference.layer_measure",
     "measure_answers": "ml_inference.measure",
     "measure_bundle": "ml_inference.measure",
     "recent_period": "ml_inference.measure",
@@ -291,6 +294,7 @@ __all__ = [
     "group_summary",
     "infer",
     "item_scores",
+    "layer_items",
     "load_bundle",
     "load_policy",
     "make_anomaly_bundle",
@@ -308,6 +312,7 @@ __all__ = [
     "make_uplift_bundle",
     "measure_answers",
     "measure_bundle",
+    "measure_layers",
     "measure_period_answers",
     "newest_lag",
     "origin_sentence",
