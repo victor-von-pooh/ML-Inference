@@ -46,6 +46,7 @@ from ml_inference.formula_takes import (
 from ml_inference.procedures import make_generator
 from ml_inference.sentences import inner
 from ml_inference.target_unit import SAME_UNIT_STEPS, target_steps
+from ml_inference.value_truth import VALUE_FORMS, value_column
 
 if TYPE_CHECKING:
     from ml_inference.bundle import Bundle
@@ -1651,7 +1652,7 @@ def value_notes(spec: dict) -> list[str]:
 
 def compared_truth(bundle: "Bundle") -> Optional[dict]:
     """
-    式で求めた値を, 学習で正解の配列とそのまま比べていれば, その記録を返す関数
+    式で求めた値を, 学習で正解とそのまま比べていれば, その記録を返す関数
 
     式の値は正解と同じものとは限らないので, 学習で小さくした差の相手が正解のときだ
     け, 渡したデータの正解と比べる
@@ -1664,17 +1665,23 @@ def compared_truth(bundle: "Bundle") -> Optional[dict]:
     Returns
     ----------
     truth: Optional[dict]
-        定義の ui に ML-Found が残した truth (data (正解の配列の, 式で使う名前) と
-        compared (比べた式の名前)). 記録が無いか, 値の 1 件の形が正解の配列と違う
-        か, 渡したデータの 1 件ごとの値でないか (乱数や座標から作る値など), 正解の
-        値を前処理で変えて学習していれば None
+        定義の ui に ML-Found が残した truth (data (正解の, 式で使う名前) と
+        compared (比べた式の名前)). 1 件に 1 つの数を表の列と比べていれば, source
+        (データの中の名前) と column (渡すデータの列の名前) も. 記録が無いか, 値の
+        1 件の形が正解と違うか, 渡したデータの 1 件ごとの値でないか (乱数や座標から
+        作る値など), 正解の値を前処理で変えて学習していれば None
     """
     hints = bundle.spec.get("ui")
     truth = hints.get(COMPARED) if isinstance(hints, dict) else None
     if not isinstance(truth, dict) or bundle.dataset is None or (
-        bundle.form != "array" or bundle.from_draws or bundle.from_points
-        or bundle.from_takes
+        bundle.from_draws or bundle.from_points or bundle.from_takes
     ):
+        return None
+    if bundle.form in VALUE_FORMS and value_item(bundle.spec)[0] in ((), (1,)):
+        column = value_column(bundle.dataset, truth.get("source"))
+        truth = None if column is None else {**truth, "column": column}
+        return truth
+    if bundle.form != "array":
         return None
     side = (bundle.dataset.info.get("arrays") or {}).get("target") or {}
     steps = (bundle.dataset.recipe or {}).get("target_steps") or []
