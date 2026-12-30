@@ -26,6 +26,7 @@ from ml_inference.arrays import (
 )
 from ml_inference.audio import si_sdr
 from ml_inference.bundle import Bundle, load_bundle
+from ml_inference.formulas import compared_truth
 from ml_inference.predict import OK, is_split, read_source
 from ml_inference.scores import text_errors
 from ml_inference.segments import segment_error
@@ -839,6 +840,34 @@ def error_columns(frame: pd.DataFrame, items: list[dict]) -> pd.DataFrame:
     return result
 
 
+def has_truth(bundle: Bundle) -> bool:
+    """
+    予測を, 渡したデータの正解と比べる推論パッケージかを返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+
+    Returns
+    ----------
+    compared: bool
+        出力の形が TRUTH_METRICS にある, データセットから作った推論パッケージな
+        ら True. 言葉を作るモデルは, 良い返事が 1 つとは限らないので False. 式
+        でつないだモデルは, 学習で正解とそのまま比べた値だけ True
+        (compared_truth)
+    """
+    if bundle.from_formula:
+        fits = compared_truth(bundle) is not None
+    else:
+        fits = not bundle.from_language
+    compared = fits and bundle.dataset is not None and (
+        bundle.form in TRUTH_METRICS
+    )
+
+    return compared
+
+
 def truth_metric(
     bundle: Union[str, Path, Bundle], prediction: pd.DataFrame,
     source: Any = None, options: Optional[dict] = None
@@ -886,8 +915,8 @@ def truth_metric(
     ----------
     ValueError
         出力の形が text, segments, audio, array のどれでもない推論パッケージ
-        か, データセットの無い推論パッケージか, 式でつないだモデルの推論
-        パッケージの場合
+        か, データセットの無い推論パッケージか, 式でつないだモデルで, 学習で
+        正解とそのまま比べた値でない推論パッケージの場合
     """
     # データセットから作った, 文, 区間, 音声, 数値の配列の推論パッケージだけ
     if not isinstance(bundle, Bundle):
@@ -897,10 +926,10 @@ def truth_metric(
             "truth_metric は、データセットから作った、出力の形が text、"
             "segments、audio、array のどれかの推論パッケージだけに使えます。"
         )
-    if bundle.from_formula:
+    if bundle.from_formula and not has_truth(bundle):
         raise ValueError(
-            "式で求めた値は、データの正解と同じものとは限らないので、正解と"
-            "比べられません。"
+            "この式で求めた値は、学習で正解とそのまま比べた記録が無いので、正解"
+            "と比べられません。"
         )
 
     # 件ごとに, 予測したか, 正解があるか, 学習に使った件か

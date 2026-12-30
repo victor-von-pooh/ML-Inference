@@ -67,6 +67,13 @@ CHANGING_STEPS = ("normalize", "coarsen_array", "standardize_array",
                   "normalize_cloud", "pretrained_feature_extractor",
                   "pretrained_image_processor")
 
+# 定義の ui の中の, 学習で正解とそのまま比べた値であることの記録
+COMPARED = "truth"
+
+# 正解の配列の値を変えない正解の手順 (軸の並びと格子の細かさをそろえる. 比べると
+# きは, 渡された正解も同じ手順でそろえる)
+SAME_VALUE_STEPS = ("align_array", "coarsen_array")
+
 # 件どうしで計算する式かを確かめる件数と, 同じとみなす差の割合
 CHECKED_ITEMS, CLOSE = 4, 1e-4
 
@@ -1608,6 +1615,43 @@ def value_notes(spec: dict) -> list[str]:
     return notes
 
 
+def compared_truth(bundle: "Bundle") -> Optional[dict]:
+    """
+    式で求めた値を, 学習で正解の配列とそのまま比べていれば, その記録を返す関数
+
+    式の値は正解と同じものとは限らないので, 学習で小さくした差の相手が正解のときだ
+    け, 渡したデータの正解と比べる
+
+    Parameters
+    ----------
+    bundle: Bundle
+        式の推論パッケージ
+
+    Returns
+    ----------
+    truth: Optional[dict]
+        定義の ui に ML-Found が残した truth (data (正解の配列の, 式で使う名前) と
+        compared (比べた式の名前)). 記録が無いか, 値の 1 件の形が正解の配列と違う
+        か, 渡したデータの 1 件ごとの値でないか (乱数や座標から作る値など), 正解の
+        値を前処理で変えて学習していれば None
+    """
+    hints = bundle.spec.get("ui")
+    truth = hints.get(COMPARED) if isinstance(hints, dict) else None
+    if not isinstance(truth, dict) or bundle.dataset is None or (
+        bundle.form != "array" or bundle.from_draws or bundle.from_points
+        or bundle.from_takes
+    ):
+        return None
+    side = (bundle.dataset.info.get("arrays") or {}).get("target") or {}
+    steps = (bundle.dataset.recipe or {}).get("target_steps") or []
+    same = tuple(side.get("shape") or ()) == value_item(bundle.spec)[0] and (
+        all(step.get("op") in SAME_VALUE_STEPS for step in steps)
+    )
+    truth = truth if same else None
+
+    return truth
+
+
 def formula_sentences(bundle: "Bundle") -> list[str]:
     """
     結果に添える, 答えの意味と読み方の文を返す関数
@@ -1727,9 +1771,11 @@ def formula_of_bundle(bundle: "Bundle") -> dict:
         図の軸) も. 座標の式だけ, points (points_of の座標の説明) も. 表の行ごと
         の値を渡す式だけ, tables (told_tables の表の説明) も. 測ったデータを渡す
         式だけ, takes_of の takes と sample も. 測った値を音や画像のファイルで渡
-        す式だけ, takes (files_of の説明) も
+        す式だけ, takes (files_of の説明) も. 渡したデータに正解の配列があれば比べ
+        る式だけ, truth (compared_truth の記録) も
     """
     model, axes = bundle.info["model"], value_axes(bundle.spec)
+    truth = compared_truth(bundle)
     formula = {
         "name": formula_name(bundle.spec),
         "formula": written_formula(bundle.spec),
@@ -1740,6 +1786,7 @@ def formula_of_bundle(bundle: "Bundle") -> dict:
         **(takes_of(bundle) if bundle.from_takes else {}),
         **({TABLES: told_tables(bundle)} if bundle.from_tables else {}),
         **({TAKES: files_of(bundle)} if filed_inputs(bundle.spec) else {}),
+        **({COMPARED: truth} if truth is not None else {}),
     }
 
     return formula
