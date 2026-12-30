@@ -36,6 +36,9 @@ ROLE_OPTIONS = ("time_column", "text_column")
 # 画像のフォルダの直下に置くラベルの表の拡張子
 LABEL_TABLES = (".csv", ".tsv")
 
+# エラーの文に出す, まとまりの列の役割の名前
+GROUP_ROLE = "まとまり"
+
 # 識別子の列が複数のときに, 値の間に入れる文字
 ID_SEPARATOR = " / "
 
@@ -49,6 +52,34 @@ YEAR_FIRST = re.compile(r"\s*\d{4}\s*[-/年]\s*\d")
 # 小数で 1 ずつ数えられる整数の上限. これより大きい番号は, 小数で読まれると下の
 # 桁が落ち, 別の番号と同じ値になる
 LARGEST = 2 ** 53
+
+
+class MissingColumnError(ValueError):
+    def __init__(self, name: str, what: str) -> None:
+        # 親クラスのコンストラクタを呼び出す (別のプロセスへ渡せるように
+        # 引数をそのまま保存)
+        super(MissingColumnError, self).__init__(name, what)
+
+        # 評価のデータに無い列の名前と, 列の役割の名前を保存. 呼ぶ側は, どの役割の
+        # 列が無いかで, その列を使わずに測り直すかを決める
+        self.name, self.what = name, what
+
+    def __str__(self) -> str:
+        """
+        エラーメッセージを返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        message: str
+            無い列の名前と役割
+        """
+        message = f"評価のデータに{self.what}の列 {self.name} がありません。"
+
+        return message
 
 
 def zero_led(value: Any) -> bool:
@@ -694,11 +725,11 @@ def needed_column(rows: EvaluationRows, name: str, what: str) -> pd.Series:
 
     Raises
     ----------
-    ValueError
+    MissingColumnError
         列が無い場合
     """
     if name not in rows.frame.columns:
-        raise ValueError(f"評価のデータに{what}の列 {name} がありません。")
+        raise MissingColumnError(name, what)
     column = rows.written(name)
 
     return column
@@ -784,7 +815,7 @@ def item_groups(
     groups = [
         {group_column: None if is_blank(value) else group_key(value)}
         for value in plain_column(
-            needed_column(rows, group_column, "まとまり")
+            needed_column(rows, group_column, GROUP_ROLE)
         )
     ]
 

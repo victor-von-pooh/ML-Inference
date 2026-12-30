@@ -8,7 +8,6 @@
 層の数だけでは, 情報を持っているのが学習したからか, 元の音や画像に近いからか
 が分からないので, 同じ形で重みが乱数のモデルと, 中身を見ない答えも一緒に測る
 """
-import hashlib
 import re
 from pathlib import Path
 from typing import Any, Callable, Optional, Sequence, Union
@@ -26,6 +25,7 @@ from ml_inference.measure import (
     CLASS_METRICS, VALUE_METRICS, checked_metrics, class_pairs, item_keys,
     number_values, positive_name, value_pairs
 )
+from ml_inference.own_layers import OwnModel, item_order
 from ml_inference.predict import chosen_loader
 from ml_inference.probes import (
     FOLDS, blind_guesses, fold_numbers, joined_groups, read_out
@@ -91,6 +91,101 @@ def read_items(
     return found
 
 
+class HubModel:
+    # 測る手間の前の半分のうち, どの件を測るかを決める手間の割合
+    choosing = 0.0
+
+    def __init__(
+        self, model: dict, source: Union[str, Path, Data], options: dict
+    ):
+        # 公開のモデルの名前と版, 評価のデータを保存. どの件を学習に使ったかの記録
+        # は無い
+        self.name = model["name"]
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("公開のモデルの名前 (name) を書いてください。")
+        self.revision = str(model.get("revision") or "main")
+        self.rows, self.data = read_items(source, options)
+        self.learned = np.zeros(len(self.rows.frame), dtype=bool)
+        self.checked = False
+        self.commit: Optional[str] = None
+        self.rate: Optional[int] = None
+
+    def choose(
+        self, known: np.ndarray, ids: Sequence[str], limit: int, *_: Any
+    ) -> np.ndarray:
+        """
+        測る件を, 上限を超えたら偏らないように間引いて選ぶ関数
+
+        Parameters
+        ----------
+        known: np.ndarray
+            件ごとの, 答えがあるか
+        ids: Sequence[str]
+            件ごとの識別子
+        limit: int
+            件数の上限
+        *_: Any
+            OwnModel.choose の残りの引数 (使わない)
+
+        Returns
+        ----------
+        places: np.ndarray
+            測る件の位置 (小さい順)
+        """
+        places = np.sort(item_order(np.flatnonzero(known), ids)[:limit])
+
+        return places
+
+    def gather(
+        self, places: Sequence[int], *settings: Any
+    ) -> LayerValues:
+        """
+        件を通し, 層ごとの特徴を集める関数
+
+        Parameters
+        ----------
+        places: Sequence[int]
+            通す件の, 評価のデータの中の位置
+        *settings: Any
+            public_layers の残りの引数 (最後は, 進み具合を受け取る関数)
+
+        Returns
+        ----------
+        found: LayerValues
+            places の順の, 層ごとの特徴と読めなかった理由
+        """
+        # モデルのファイルを読むのは, 測るデータと列を確かめた後
+        public = PublicModel(
+            self.name, self.data.kind, self.revision,
+            lambda: settings[-1](0, len(places))
+        )
+        found = public_layers(public, self.data, places, *settings)
+        self.commit, self.rate = public.commit, public.rate
+
+        return found
+
+    def told(self) -> dict:
+        """
+        測ったモデルを, 結果に書く形で返す関数 (gather の後に呼ぶ)
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        told: dict
+            データの種類 kind, name, revision, 読んだ重みの配布元での変更の番号
+            commit, 音声のモデルが受け取る 1 秒あたりの点の数 rate (音声でなけれ
+            ば None)
+        """
+        told = {"kind": self.data.kind, "name": self.name,
+                "revision": self.revision, "commit": self.commit,
+                "rate": self.rate}
+
+        return told
+
+
 def read_truth(
     rows: EvaluationRows, target: str, names: list[str], positive: Any
 ) -> tuple[np.ndarray, Optional[list[str]], Optional[str]]:
@@ -133,36 +228,6 @@ def read_truth(
     )
 
     return truth
-
-
-def chosen_places(
-    known: np.ndarray, ids: Sequence[str], limit: int
-) -> np.ndarray:
-    """
-    測る件の位置を, 上限を超えたら偏らないように間引いて返す関数
-
-    Parameters
-    ----------
-    known: np.ndarray
-        件ごとの, 答えがあるか
-    ids: Sequence[str]
-        件ごとの識別子
-    limit: int
-        件数の上限
-
-    Returns
-    ----------
-    places: np.ndarray
-        測る件の位置 (小さい順). 識別子だけで決まり, どのモデルでも同じ件になる
-    """
-    places = np.flatnonzero(known)
-    if len(places) > limit:
-        order = sorted(places.tolist(), key=lambda place: hashlib.sha256(
-            f"layers {ids[place]}".encode()
-        ).digest())
-        places = np.sort(np.array(order[:limit], dtype=np.int64))
-
-    return places
 
 
 def scored(
@@ -208,7 +273,8 @@ def scored(
 
 def check_enough(
     truth: np.ndarray, groups: np.ndarray, classes: Optional[list[str]],
-    target: str
+    target: str, group_column: Optional[str] = None,
+    limit: Optional[int] = None
 ) -> None:
     """
     読み取り器を当てはめられるだけの件があるかを確かめる関数
@@ -223,6 +289,12 @@ def check_enough(
         クラスの名前 (値なら None)
     target: str
         読み取る答えの列
+    group_column: Optional[str] = None
+        まとまりの列. 使う人が選ばずに決まることがあるので, 数が足りないときの文に
+        名前を出す (同じ中身の件もまとめた後では, 省く)
+    limit: Optional[int] = None
+        件を選んだときの件数の上限 (選ぶ前の全ての件なら省く). 足りないのが上限の
+        せいかもしれないことを文に出す
 
     Returns
     ----------
@@ -234,17 +306,24 @@ def check_enough(
         まとまりの数が組の数の 2 倍より少ない場合, 答えが 1 種類だけの場合, ど
         のクラスにも 2 件以上無い場合
     """
+    subject = "答えのある件" if limit is None else (
+        f"件数の上限 ({limit}) までに選んだ件"
+    )
     count = len(np.unique(groups))
     if count < 2 * FOLDS:
+        what = "まとまり" if group_column is None else (
+            f"まとまりの列 {group_column} "
+        )
         raise ValueError(
-            f"答えのある件が、まとまりで数えて {count} 個しか無いので、測れま"
+            f"{subject}が、{what}で数えて {count} 個しか無いので、測れま"
             f"せん。{2 * FOLDS} 個以上にしてください。"
         )
     kinds, sizes = np.unique(truth, return_counts=True)
     if len(kinds) < 2:
         raise ValueError(
-            f"読み取る答えの列 {target} の値が、どの件でも同じです。違いのある"
-            "列を選んでください。"
+            f"{subject}では、読み取る答えの列 {target} の値が、どの件でも同じ"
+            "です。" + ("" if limit is None else "件数の上限を増やすか、")
+            + "違いのある列を選んでください。"
         )
     if classes is not None and sizes.max() < 2:
         raise ValueError(
@@ -263,28 +342,33 @@ def measure_layers(
     progress: Optional[Callable[[int, int], None]] = None
 ) -> dict:
     """
-    知りたい情報を, 公開のモデルのどの層からどれだけ読み取れるかを測る関数
+    知りたい情報を, モデルのどの層からどれだけ読み取れるかを測る関数
 
     件を 5 つの組に分け, 1 組ずつ外して当てはめた線形の読み取り器で, 外した組の
     答えを当てる. 分け方は全ての層で同じ. まとまりが同じ件と, モデルに渡す値が
-    同じ件は, 同じ組に入れる
+    同じ件は, 同じ組に入れる. 推論パッケージが学習に使った件は, 読み取り器の当て
+    はめにだけ使い, 測った件に入れない
 
     Parameters
     ----------
     model: dict
-        公開のモデル. name (Hugging Face の名前か保存した場所) と, 省ける
-        revision (既定は main)
+        公開のモデルなら name (Hugging Face の名前か保存した場所) と, 省ける
+        revision (既定は main). 学習したモデルなら bundle (推論パッケージかその
+        ディレクトリ)
     source: Union[str, Path, Data]
-        評価のデータ (画像, 音声, 文). 数の答えは, フォルダの直下の表
+        評価のデータ. 公開のモデルでは画像, 音声, 文. 推論パッケージでは
+        measure_bundle に渡せるもの. 数の答えは, フォルダの直下の表
         (metadata.csv) の列に書く
     target: str
-        読み取る答えの列 (音の高さ, 話している人など). クラスのフォルダに分けた
-        データでは label
+        読み取る答えの列 (音の高さ, 話している人など). 推論パッケージの目的変数
+        でなくてよい. クラスのフォルダに分けたデータでは label. 先の時刻の値を当
+        てる推論パッケージでも, 予測する先の時刻でなく, その行の値を読み取る
     metrics: Union[str, Sequence[str]]
         指標の名前の並び. 答えが種類なら accuracy, loss, precision, recall, 数
         なら mae, rmse
     options: Optional[dict] = None
-        評価のデータの読み込みの設定
+        評価のデータの読み込みの設定 (推論パッケージでは, 推論パッケージの設定に
+        上書きする)
     id_column: Union[str, Sequence[str], None] = None
         件の識別子の列 (省くとデータの中の位置)
     group_column: Optional[str] = None
@@ -295,44 +379,58 @@ def measure_layers(
     positive: Any = None
         precision と recall の陽性のクラス
     untrained: bool = True
-        同じ形で重みが乱数のモデルの層も測るか (時間は 2 倍になる)
+        同じ形で重みが乱数のモデルの層も測るか (時間は 2 倍になる). 自分で書いた部
+        品が, 学習で動く値を重みでなくバッファに持つと, その値は乱数にならない
     seed: int = 0
         乱数の重みの種
     limit: int = LIMIT
-        測る件数の上限. 超えたら, 識別子で決まる順で間引く
+        測る件数の上限 (組の数の 2 倍以上). 超えたら, 識別子で決まる順で間引く.
+        推論パッケージでは, 学習に使っていない件を先に選ぶ
     batch_size: int = 32
         1 回に渡す件数の上限
     device: str = "cpu"
         使うデバイス
     progress: Optional[Callable[[int, int], None]] = None
-        終わった手間の数と全ての手間の数を受け取る関数. 前の半分は特徴の計算 (終
-        わった件数), 後の半分は読み取り器の当てはめ (終わった層の割合)
+        終わった手間の数と全ての手間の数を受け取る関数. 前の半分は特徴の計算 (推論
+        パッケージでは, 測る件を選ぶ分も), 後の半分は読み取り器の当てはめ. 初めの
+        0 は, 公開のモデルを組み立てる前と後に知らせる. 組み立てる間は, 計算に使
+        う数の型と乱数の種がプログラム全体で変わるので, ほかのモデルの計算と重ね
+        ないようにする
 
     Returns
     ----------
     result: dict
-        - layers: 層の番号の順の, name (層の番号の文字), width (特徴の数),
-          strengths (組ごとの, 重みを小さく保つ強さ), values (指標の名前から,
-          件ごとの分子 tops と分母 unders)
+        - layers: 計算の順の, name (層を 1 つに決める名前), node (部品の名前.
+          公開のモデルなら空), layer (中の層の番号. 部品の出口なら None), width
+          (特徴の数), strengths (組ごとの, 重みを小さく保つ強さ), values (指標
+          の名前から, 件ごとの分子 tops と分母 unders)
         - untrained: 重みが乱数のモデルの, layers と同じ形の並び (測らなければ
           None)
         - blind: 中身を見ずに, 答えの平均か割合を答えたときの values
         - items: 測った件ごとの id, groups, at. values と同じ順
         - left_out: 測らなかった件の数. failed (読めなかった件), unlabeled (答
-          えの無い件. 中身は読まない), learned (どの重みの学習に使ったかは分か
-          らないので 0)
+          えの無い件), learned (推論パッケージが学習に使った件)
+        - learned_checked: 学習に使った件かを照らし合わせられたか. 公開のモデル
+          では偽 (何で学習したかの記録が無い)
+        - skipped: 重みを持つのに特徴を取り出せなかった層の, layers の name と同
+          じ形の名前から, 理由
         - over_limit: 上限を超えたので使わなかった件の数
         - reasons: 読めなかった理由から件の数 (多い順. 数とファイルの名前だけが
           違う理由は, 始めの件の文にまとめる)
         - unit, data_version: measure_bundle と同じ
-        - model: 測ったモデルの name と revision と, 読んだ重みの配布元での変更
-          の番号 commit (保存した場所から読んだら None)
+        - model: 測ったモデル. 公開のモデルなら渡したデータの種類 kind (audio,
+          image, text) と name と revision と, 読んだ重みの配布元での変更の番号
+          commit (保存した場所から読んだら None) と, 音声のモデルが受け取る 1 秒
+          あたりの点の数 rate (音声でなければ None), 推論パッケージなら bundle
+          (場所) と fixed (組み立てるたびに同じ重みを読むので, untrained でも重み
+          の半分以上が乱数にならない部品の名前)
         - classes: 答えの種類の名前 (数なら None)
 
     Raises
     ----------
     ValueError
-        列か指標が違う場合, 件が少なすぎる場合, 読めない場合
+        列か指標が違う場合 (無い列では MissingColumnError), 件が少なすぎる場合,
+        読めない場合, 層ごとに測れない種類の推論パッケージの場合
     LayerError
         途中の層を選べないモデルの場合
     """
@@ -343,14 +441,17 @@ def measure_layers(
         raise ValueError(
             "種類を答えるときの指標と、数を答えるときの指標は、一緒に測れません。"
         )
-    name = model.get("name") if isinstance(model, dict) else None
-    if not isinstance(name, str) or not name.strip():
-        raise ValueError("公開のモデルの名前 (name) を書いてください。")
-
-    if limit < 1 or batch_size < 1:
+    if not isinstance(model, dict) or ("name" in model) == (
+        "bundle" in model
+    ):
         raise ValueError(
-            "測る件数の上限 (limit) と 1 回に渡す件数 (batch_size) は、1 以上"
-            "にしてください。"
+            "公開のモデルの名前 (name) か、推論パッケージ (bundle) のどちらか 1 "
+            "つを選んでください。"
+        )
+    if limit < 2 * FOLDS or batch_size < 1:
+        raise ValueError(
+            f"測る件数の上限 (limit) は {2 * FOLDS} 以上、1 回に渡す件数 "
+            "(batch_size) は 1 以上にしてください。"
         )
     try:
         torch.empty(0, device=device)
@@ -360,38 +461,48 @@ def measure_layers(
         ) from error
 
     # 評価のデータと, 読み取る答え
-    rows, data = read_items(source, dict(options or {}))
+    side: Union[HubModel, OwnModel]
+    if "name" in model:
+        side = HubModel(model, source, dict(options or {}))
+    else:
+        side = OwnModel(model["bundle"], source, options)
+    rows = side.rows
     keys = item_keys(rows, id_column, group_column, time_column)
     truth, classes, chosen = read_truth(rows, target, names, positive)
     known = ~np.isnan(truth) if classes is None else truth >= 0
     ids = [key["id"] for key in keys]
-    places = chosen_places(known, ids, limit)
     owners = [None if group_column is None else key["groups"][group_column]
               for key in keys]
-    check_enough(truth[places], joined_groups(
-        ids, owners
-    )[places], classes, target)
+    groups = joined_groups(ids, owners)
+    check_enough(truth[known], groups[known], classes, target, group_column)
 
-    # 層ごとの特徴
-    public = PublicModel(name, data.kind, str(model.get("revision") or "main"))
-    count = len(places)
+    # 終わった手間の割合を, 件数の 2 倍の中の数にして知らせる
+    count = min(int(known.sum()), limit)
 
-    def tell(done: int) -> None:
+    def tell(share: float) -> None:
         if progress is not None:
-            progress(done, 2 * count)
+            progress(int(2 * count * share), 2 * count)
 
-    found = public_layers(public, data, places, untrained, seed, batch_size,
-                          device, lambda done, _: tell(done))
+    # 測る件と, 層ごとの特徴. 公開のモデルでは, 配布元のファイルがそろってから初め
+    # の 0 を知らせる (そろえるのには何分もかかり, その間は計算していない)
+    first = side.choosing
+    places = side.choose(known, ids, limit, batch_size, device,
+                         lambda share: tell(first * share / 2))
+    check_enough(
+        truth[places], groups[places], classes, target, group_column, limit
+    )
+    found = side.gather(
+        places, untrained, seed, batch_size, device,
+        lambda done, _: tell((first + (1 - first) * (done / count)) / 2)
+    )
     result = probed(found, places, keys, owners, truth, classes, names,
-                    chosen, target,
-                    lambda share: tell(count + int(count * share)))
+                    chosen, target, side.learned,
+                    lambda share: tell((1 + share) / 2))
+    result["left_out"]["unlabeled"] = int((~known).sum())
     result.update({
-        "left_out": {"failed": sum(map(bool, found.reasons)),
-                     "unlabeled": int((~known).sum()), "learned": 0},
+        "learned_checked": side.checked,
         "over_limit": int(known.sum()) - len(places),
-        "unit": rows.unit, "data_version": rows.version,
-        "model": {"name": name, "revision": public.revision,
-                  "commit": public.commit},
+        "unit": rows.unit, "data_version": rows.version, "model": side.told(),
     })
 
     return result
@@ -401,7 +512,7 @@ def probed(
     found: LayerValues, places: np.ndarray, keys: list[dict],
     owners: list[Optional[str]], truth: np.ndarray,
     classes: Optional[list[str]], names: list[str], positive: Optional[str],
-    target: str, progress: Callable[[float], None]
+    target: str, learned: np.ndarray, progress: Callable[[float], None]
 ) -> dict:
     """
     集めた層ごとの特徴から答えを読み取り, 1 件ごとの数にする関数
@@ -426,13 +537,21 @@ def probed(
         陽性のクラス
     target: str
         読み取る答えの列
+    learned: np.ndarray
+        評価のデータの件ごとの, モデルが学習に使ったか
     progress: Callable[[float], None]
         当てはめの終わった層の割合を受け取る関数
 
     Returns
     ----------
     result: dict
-        measure_layers の layers, untrained, blind, items, reasons, classes
+        measure_layers の layers, untrained, blind, items, left_out, reasons,
+        skipped, classes
+
+    Raises
+    ----------
+    ValueError
+        読めた件が無いか少なすぎる場合と, 学習に使った件しか無い場合
     """
     # 読めた件だけを, まとまりを分けずに組に分ける
     fine = np.array([not reason for reason in found.reasons], dtype=bool)
@@ -450,6 +569,19 @@ def probed(
     numbers = fold_numbers(groups, ids, None if classes is None else part)
     count = None if classes is None else len(classes)
 
+    # 学習に使った件は, 当てはめにだけ使って測らない. モデルが答えを覚えている件
+    # の数が混ざると, 新しい件より良く見える
+    shown = ~learned[kept]
+    if not shown.any():
+        raise ValueError(
+            "読めた件は、全てこの推論パッケージの学習に使った件です。学習に使って"
+            "いない件を渡してください。"
+        )
+
+    def counted(guesses: np.ndarray) -> dict[str, dict[str, list[float]]]:
+        values = scored(guesses[shown], part[shown], names, classes, positive)
+        return values
+
     whole, done = len(found.trained) + len(found.untrained), 0
 
     def measured_side(side: dict[str, np.ndarray]) -> list[dict]:
@@ -457,10 +589,11 @@ def probed(
         entries = []
         for name, features in side.items():
             read = read_out(features[fine], part, numbers, count)
+            node, layer = found.parts[name]
             entries.append({
-                "name": name, "width": int(features.shape[1]),
-                "strengths": read.strengths,
-                "values": scored(read.guesses, part, names, classes, positive)
+                "name": name, "node": node, "layer": layer,
+                "width": int(features.shape[1]), "strengths": read.strengths,
+                "values": counted(read.guesses)
             })
             done += 1
             progress(done / whole)
@@ -469,11 +602,12 @@ def probed(
     result = {
         "layers": measured_side(found.trained),
         "untrained": measured_side(found.untrained) or None,
-        "blind": {"values": scored(
-            blind_guesses(part, numbers, count), part, names, classes, positive
-        )},
-        "items": [keys[place] for place in kept],
-        "reasons": counted_reasons(found.reasons), "classes": classes,
+        "blind": {"values": counted(blind_guesses(part, numbers, count))},
+        "items": [keys[place] for place in kept[shown]],
+        "left_out": {"failed": int((~fine).sum()), "unlabeled": 0,
+                     "learned": int((~shown).sum())},
+        "reasons": counted_reasons(found.reasons), "skipped": found.skipped,
+        "classes": classes,
     }
 
     return result
