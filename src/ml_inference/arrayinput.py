@@ -16,9 +16,10 @@ import numpy as np
 from ml_eda import Data, detect, load_data
 
 from ml_inference.array_sets import (
-    FOLDER_SETS, FRAMES_OPTION, SPLIT_WAYS, STACKED_SETS, absent_names,
-    held_names, item_shape, lacking_advice, learned_names, main_name,
-    name_parts, needed_names, placed_options, set_names, set_options
+    FOLDER_SETS, FOLDERS_OPTION, FRAMES_OPTION, GATHERED_WAYS, SPLIT_WAYS,
+    STACKED_SETS, absent_names, held_names, item_shape, lacking_advice,
+    learned_names, main_name, name_parts, needed_names, placed_options,
+    set_names, set_options
 )
 from ml_inference.arrays import channel_first, raw_axes, taken_shape
 from ml_inference.sentences import inner
@@ -590,7 +591,9 @@ def missing_target(source: Any, info: dict, options: dict) -> str:
     head = f"正解の配列「{name}」" if name else "正解の配列"
     if loader != FOLDER_LOADER:
         fix = f"{name_advice(info, options, switched)}保存し直す"
-    elif set_names(info):
+    elif set_names(info) or (
+        (recorded.get("options") or {}).get(FOLDERS_OPTION) in GATHERED_WAYS
+    ):
         fix = f"入力の配列と同じ置き方で、正解の配列を {name} という名前で置く"
     else:
         fix = ("metadata.csv の、正解の .npy の場所を書いた列の名前を "

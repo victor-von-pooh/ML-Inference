@@ -27,6 +27,11 @@ FRAMES_OPTION = "split_frames"
 # 名前の違う所を決めて組にする, folders の値
 SPLIT_WAYS = ("pair_folder", "pair_file")
 
+# 種類ごとの配列を 1 件に集めて読む設定の名前と, その値の全て
+FOLDERS_OPTION = "folders"
+GATHERED_WAYS = (FOLDER_SETS[FOLDERS_OPTION], STACKED_SETS[FOLDERS_OPTION],
+                 *SPLIT_WAYS)
+
 # 名前の一部に種類を書いたファイル (000_force.npy) の, 名前の区切り
 NAME_BREAKS = re.compile(r"[\s_.\-]+")
 
