@@ -19,6 +19,9 @@ import numpy as np
 import pandas as pd
 from ml_eda import LOADERS
 
+from ml_inference.add_item_columns import (
+    column_example, column_marks, dropped_example
+)
 from ml_inference.add_item_reasons import (
     ItemFindings, cause_notes, counted_causes, first_twins, kept_notes,
     key_example, known_places, refused_items, twin_example, value_text
@@ -145,17 +148,6 @@ def folder_tables(folder: ReadFolder) -> dict[str, FolderTable]:
     tables: dict[str, FolderTable] = {}
     known = [name for name in TABLES if source.get(name)]
     for name, (path, items, columns) in zip(known, used_tables(folder)):
-        # 読み込みが作る列と重なる名前は, 読むときに変わっている
-        renamed = {new: old for old, new in (
-            source[name].get("renamed") or {}
-        ).items()}
-        columns = {column: renamed.get(raw, raw)
-                   for column, raw in columns.items()}
-        twin = next((table for table in tables.values()
-                     if table.path == path), None)
-        if twin is not None:
-            twin.columns.update(columns)
-            continue
         texts, sep = read_texts(path)
         file = source[name].get("file_column", "file_name")
         tables[name] = FolderTable(path, texts, sep, items, file, columns)
@@ -877,16 +869,16 @@ def compare_items(
     named = first_twins(name_codes(
         [PurePosixPath(path).name for path in paths]
     ), start)
-    failed = np.array([digest is None for digest in folder.digests],
-                      dtype=bool)
+    with reading(model.place, position=model.position):
+        lost_columns, by_column = column_marks(bundle, trained, folder)
     causes = {
         "names": alike >= 0, "steps": lost[start:],
         "keys": np.any([*unsure.values(), np.zeros(len(frame), dtype=bool)],
                        axis=0)[start:],
         "links": np.array([
             unread and is_unread_link(folder, index)
-            for index, unread in enumerate(failed)
-        ], dtype=bool)
+            for index, unread in enumerate(folder.failed)
+        ], dtype=bool), **lost_columns
     }
     marks = {name: items[start:] for name, items in marks.items()}
     marks["undecided"] = causes["names"] | causes["steps"] | causes["keys"]
@@ -895,7 +887,10 @@ def compare_items(
     for values in labels.values():
         marks["unlabeled"] |= np.array([value is None for value in values],
                                        dtype=bool)
-    marks["failed"] = failed
+    marks["failed"] = folder.failed
+    for items in by_column.values():
+        # 前処理が文字を平均で埋めるなど, 違う値のまま予測できる件もある
+        marks["failed"] = marks["failed"] | items
 
     # 文に書く例
     places, known = folder.paths, known_places(model, trained.paths,
@@ -906,12 +901,14 @@ def compare_items(
         "keys": key_example(places, columns, unsure, start),
         "steps": lambda index: step_example(bundle, frame, places[index],
                                             start + index),
-        "links": lambda index: link_example(folder, index)
+        "links": lambda index: link_example(folder, index),
+        "columns": column_example(folder, by_column),
+        "dropped": dropped_example(folder)
     }
     findings = ItemFindings(
         marks, [codes[start:] for codes in contents], labels, classes,
         places=places, causes=causes, suspects={"namesakes": named >= 0},
-        examples=examples
+        examples=examples, columns=by_column
     )
 
     return findings
@@ -972,7 +969,7 @@ def check_longer(
 ) -> None:
     """
     書いたフォルダを測ると, 学習に使った件が無く, 前からある件も足した件も同じ
-    場所と中身と正解で読まれることを確かめる関数
+    場所と中身と列の値と正解で読まれることを確かめる関数
 
     Parameters
     ----------
@@ -1015,10 +1012,11 @@ def check_longer(
     if again.learned.any():
         raise NotAdded(LEARNED.format(model.place), model.position)
     more = [added.paths[index] for index in kept]
-    wanted = {**dict(zip(before.paths, before.digests)),
-              **{path: folder.digests[index]
-                 for path, index in zip(more, kept)}}
-    if dict(zip(again.paths, again.digests)) != wanted:
+    old, new, read = (list(zip(one.digests, one.given))
+                      for one in (before, folder, again))
+    wanted = {**dict(zip(before.paths, old)),
+              **{path: new[index] for path, index in zip(more, kept)}}
+    if dict(zip(again.paths, read)) != wanted:
         raise NotSetAside(MOVED)
 
     # 直下の表に書いてある値
@@ -1135,7 +1133,7 @@ def add_folders(
     result["notes"] = cause_notes(found, counted)
     if unread:
         result["notes"].append(UNLISTED.format(len(unread), unread[0]))
-    reason = refused_items(chosen, left_out, counted)
+    reason = refused_items(chosen, left_out, counted, found)
     if reason is not None:
         raise NotSetAside(reason)
     result["notes"] = [*kept_notes(found, chosen), *result["notes"]]

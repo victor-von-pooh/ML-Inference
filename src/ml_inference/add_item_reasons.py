@@ -4,7 +4,7 @@
 1 つの件は 1 つの理由だけに数えるので, 理由ごとの数を足すと, left_out の数になる
 """
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Optional, Sequence
 
 import numpy as np
@@ -100,6 +100,20 @@ CAUSES = {
         "外しました (例: {})。",
         "リンクの代わりに、元のファイルを足すデータのフォルダに置いてください。"
     ),
+    "columns": Cause(
+        "failed", "モデルが使う列の値が空か、種類が違う",
+        "{:,} 件は、モデルが使う列の値が空か、数の列に文字があるなど値の種類が"
+        "違うので、足していません (例: {})。",
+        "足すデータの表 metadata.csv に、その件の行と値を、学習に渡したデータと"
+        "同じ書き方で書いて、足し直してください。"
+    ),
+    "dropped": Cause(
+        "failed", "列の値にモデルの前処理をかけられない",
+        "{:,} 件は、列の値にモデルの前処理をかけられないか、前処理で除かれるので、"
+        "足していません (例: {})。",
+        "値の書き間違いなら、足すデータの表 metadata.csv を直して、足し直して"
+        "ください。"
+    ),
     "unread": Cause(
         "failed", "ファイルを読めないか、大きさなどがモデルに合わない",
         "{:,} 件は、ファイルを読めないか、大きさなどがモデルに合わないので、足し"
@@ -110,6 +124,10 @@ CAUSES = {
 
 # 同じ left_out の, ほかのどの理由でもない件を数える理由
 REMAINDERS = ("labels", "unlabeled", "unread")
+
+# CAUSES の columns に続ける, 列ごとの件の数の文と, 文に書く列の数の上限
+BY_COLUMN = "列ごとの数は、{}です。"
+SHOWN_COLUMNS = 5
 
 # 足した件のうち, 前からある件を保存し直したものかもしれないものを知らせる文
 SAVED_AGAIN = (
@@ -141,6 +159,9 @@ class ItemFindings(Findings):
     # CAUSES か KEPT_NOTES の名前から, 件の位置を例の文にする関数 (無ければ場所
     # だけを書く)
     examples: dict[str, Callable[[int], str]]
+    # モデルが使う列の名前と, 「空の」「数でない」などの組から, 件ごとの, 当ては
+    # まるか (causes の columns の内訳. 1 つの件が 2 つ以上に当てはまることもある)
+    columns: dict[tuple[str, str], np.ndarray] = field(default_factory=dict)
 
 
 def known_places(
@@ -328,10 +349,45 @@ def example_text(
         初めに当てはまるモデルでの例 (無ければ件の場所)
     """
     for one in found:
+        # 列を使わないモデルのように, その理由を見ないモデルもある
         marked = {**one.causes, **one.suspects}.get(name)
-        if name in one.examples and marked[index]:
+        if marked is not None and name in one.examples and marked[index]:
             return one.examples[name](index)
     text = found[0].places[index]
+
+    return text
+
+
+def column_counts(
+    found: Sequence[ItemFindings], counted: dict[str, np.ndarray]
+) -> str:
+    """
+    列の値のために足さなかった件の, 列ごとの数の文を作る関数
+
+    Parameters
+    ----------
+    found: Sequence[ItemFindings]
+        モデルごとの結果
+    counted: dict[str, np.ndarray]
+        counted_causes の結果
+
+    Returns
+    ----------
+    text: str
+        文 (当てはまる件が無ければ空の文字)
+    """
+    items = counted.get("columns")
+    if items is None:
+        return ""
+    keys = dict.fromkeys(key for one in found for key in one.columns)
+    counts = {key: int((items & np.any([
+        one.columns[key] for one in found if key in one.columns
+    ], axis=0)).sum()) for key in keys}
+    told = [f"「{name}」が{state}件が {count:,} 件"
+            for (name, state), count in counts.items() if count]
+    text = BY_COLUMN.format("、".join(told[:SHOWN_COLUMNS]) + (
+        "など" if len(told) > SHOWN_COLUMNS else ""
+    ))
 
     return text
 
@@ -357,7 +413,8 @@ def cause_notes(
     notes = [
         CAUSES[name].note.format(
             int(items.sum()), example_text(found, name, int(items.argmax()))
-        ) + CAUSES[name].advice
+        ) + (column_counts(found, counted) if name == "columns" else "")
+        + CAUSES[name].advice
         for name, items in counted.items() if CAUSES[name].note
     ]
 
@@ -396,7 +453,7 @@ def kept_notes(
 
 def refused_items(
     kept: np.ndarray, left_out: dict[str, np.ndarray],
-    counted: dict[str, np.ndarray]
+    counted: dict[str, np.ndarray], found: Sequence[ItemFindings] = ()
 ) -> Optional[str]:
     """
     選んだ件を足さない理由の文を, 数の多い理由と, その直し方も入れて返す関数
@@ -409,6 +466,8 @@ def refused_items(
         chosen_rows の結果
     counted: dict[str, np.ndarray]
         counted_causes の結果
+    found: Sequence[ItemFindings] = ()
+        モデルごとの結果 (列の値のために外した件の, 列ごとの数を書くため)
 
     Returns
     ----------
@@ -420,7 +479,7 @@ def refused_items(
         *(["多い順に"] if len(order) > 1 else []),
         *(f"{CAUSES[name].label}件が {counted[name].sum():,} 件"
           for name in order)
-    ])) + CAUSES[order[0]].advice
+    ])) + column_counts(found, counted) + CAUSES[order[0]].advice
     reason = refused_reason(kept, left_out, (NOTHING, UNUSABLE + most,
                                              BIASED + most))
 

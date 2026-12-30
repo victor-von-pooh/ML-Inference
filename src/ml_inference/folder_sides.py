@@ -4,6 +4,10 @@
 元のフォルダと同じ並びのまま, 1 件ごとのファイルを 2 つのフォルダのどちらかに
 置く. 次の問題は, 利用者が自分で用意したフォルダと同じように読める. 件の選び方
 は表と同じ (side_rules.py)
+
+metadata.csv の列も材料に使う推論パッケージでは, 学習に使った件を, ファイルの中身
+と列の値の組で見つける (推論パッケージの記録がその組の指紋なので). 同じ件かは中身
+だけで比べるので, 中身が同じで列の値だけが違う件も, 学習に使った件の側に入る
 """
 import os
 import shutil
@@ -21,8 +25,13 @@ from ml_inference.class_labels import label_names
 from ml_inference.evaluation import (
     EvaluationRows, evaluation_rows, exact_rows, named_frame
 )
-from ml_inference.learned import file_digest, item_digest, read_learned
-from ml_inference.predict import TABLE_KINDS, load_source, read_inputs
+from ml_inference.formula_beside import BESIDE_TABLE
+from ml_inference.learned import (
+    file_digest, item_digest, material_rows, read_learned
+)
+from ml_inference.predict import (
+    TABLE_KINDS, items_of, load_source, read_inputs
+)
 from ml_inference.ready import IMAGE_LOADER
 from ml_inference.row_links import (
     deduplicated_codes, distinct_codes, loose_codes
@@ -44,6 +53,10 @@ READ_ITEMS = 256
 # 読み込みが作る, クラスの名前の列
 LABEL = "label"
 
+# 足した材料のうち, 値が表の列に書いてあるもの (ほかの種類は, 列に書いた場所の
+# 別のファイルから読む)
+WRITTEN_KINDS = ("table", "text")
+
 # 件ごとのファイルのほかに, 組にする配列やカメラの位置を読んだ記録の名前
 PAIRED_KEYS = ("paired_arrays", "array_values", "cameras")
 
@@ -55,9 +68,14 @@ NOT_FOLDER = (
     "フォルダのデータで評価に使う件を取り分けられるのは、画像か音声の"
     "ファイルを集めたフォルダだけです。"
 )
-WITH_COLUMNS = (
-    "この推論パッケージは、画像や音声のほかに、文や表の列も合わせて予測に使い"
-    "ます。この形のデータでは、まだ評価に使う件を取り分けられません。"
+WITH_PARTNERS = (
+    "この推論パッケージは、1 件に 2 つ以上のファイルを合わせて予測に使います。"
+    "この形のデータでは、まだ評価に使う件を取り分けられません。"
+)
+MADE_COLUMNS = (
+    f"この推論パッケージは、表 {BESIDE_TABLE} の列のほかに、画像の幅や音声の長さなど"
+    "の、読み込みが作る列も予測に使います。この形のデータでは、まだ評価に使う件を"
+    "取り分けられません。"
 )
 WITH_FILES = (
     "このフォルダには、区間を書いた表か、別のファイルを正解や入力に使う列が"
@@ -80,6 +98,12 @@ EDITED = (
     "を書き換えた可能性があり、学習に使った件を見分けられません。評価に使う件"
     "を取り分けるには、学習に使ったときのファイルが全てそのまま残っている"
     "フォルダを選んでください。"
+)
+EDITED_COLUMNS = (
+    "学習に使った件の一部が、このフォルダに見つかりません。ファイルを消したか書き"
+    f"換えたか、表 {BESIDE_TABLE} の列 ({{}}) の値を書き換えた可能性があり、学習に"
+    "使った件を見分けられません。評価に使う件を取り分けるには、学習に使ったときの"
+    "ファイルと表が全てそのまま残っているフォルダを選んでください。"
 )
 UNSTEPPED = (
     "重複した件を落とす前の前処理をかけられない件があり、学習に使った件と重複"
@@ -111,6 +135,13 @@ MIXED = (
     "取り分けられません。"
 )
 
+# フォルダに, 予測に使う列が無いときの文 ({} は件の数, 列の名前, 表を読めない理由)
+NO_COLUMNS = (
+    "このフォルダの {:,} 件の全てに、モデルが予測に使う列 ({}) の値がありません。"
+    f"{{}}フォルダの直下の表 {BESIDE_TABLE} に、学習のときと同じ名前の列で値を書い"
+    "てください。"
+)
+
 
 @dataclass
 class ReadFolder:
@@ -118,8 +149,13 @@ class ReadFolder:
     data: Data
     # 同じデータの表 (列の名前は文字)
     rows: EvaluationRows
-    # 件ごとの, 前処理をかけた後の中身の指紋 (予測できない件は None)
+    # 件ごとの, 前処理をかけた後の画像か音声の指紋 (読めない件は None)
     digests: list[Optional[bytes]]
+    # 件ごとの, 学習に使った件の記録と同じ形の, 中身と列の値の指紋 (中身を読めな
+    # い件は None. 列を使わないモデルなら digests と同じ)
+    given: list[Optional[bytes]]
+    # 件ごとの, 予測できない理由 (予測できる件は空の文字)
+    reasons: list[str]
     # 件ごとの, 学習か検証に使ったか
     learned: np.ndarray
     # 学習か検証に使った件の記録のうち, フォルダに見つからないものの数
@@ -161,6 +197,67 @@ class ReadFolder:
 
         return paths
 
+    @property
+    def failed(self) -> np.ndarray:
+        """
+        件ごとに, 予測できないかを返すメソッド
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        failed: np.ndarray
+            件ごとの真偽値
+        """
+        failed = np.array([bool(reason) for reason in self.reasons],
+                          dtype=bool)
+
+        return failed
+
+
+def material_columns(bundle: Bundle) -> list[str]:
+    """
+    モデルが予測に使う, 表の列の名前を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+
+    Returns
+    ----------
+    names: list[str]
+        材料に選んだ元の列 (列を使わないモデルなら空)
+    """
+    added = (bundle.dataset.info.get("materials") or [])[1:]
+    names = [str(name) for item in added
+             for name in item.get("columns") or [item["column"]]]
+
+    return names
+
+
+def text_materials(bundle: Bundle) -> dict[str, str]:
+    """
+    モデルが予測に使う, 文の列を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+
+    Returns
+    ----------
+    names: dict[str, str]
+        材料の名前から列の名前
+    """
+    names = {item["name"]: str(item["column"])
+             for item in (bundle.dataset.info.get("materials") or [])[1:]
+             if item["kind"] == "text"}
+
+    return names
+
 
 def check_folder(bundle: Bundle) -> None:
     """
@@ -186,8 +283,14 @@ def check_folder(bundle: Bundle) -> None:
         raise NotSetAside(NOT_TABLE)
     if recorded.get("loader") not in FOLDER_LOADERS or recorded.get("parts"):
         raise NotSetAside(NOT_FOLDER)
-    if info.get("materials"):
-        raise NotSetAside(WITH_COLUMNS)
+    if any(item["kind"] not in WRITTEN_KINDS
+           for item in (info.get("materials") or [])[1:]):
+        raise NotSetAside(WITH_PARTNERS)
+    if set(material_columns(bundle)) - set(
+        (recorded.get("metadata") or {}).get("columns") or []
+    ):
+        # 場所や段のように, 件を別のフォルダに置くと変わる値がありうる
+        raise NotSetAside(MADE_COLUMNS)
     if (recipe.get("split") or {}).get("method") in TIME_SPLITS:
         raise NotSetAside(TIME_ORDER)
     if uses_other_rows(bundle):
@@ -267,7 +370,7 @@ def load_folder(loader: str, path: Path, options: dict) -> Data:
     return data
 
 
-def part_of(data: Data, start: int) -> Data:
+def part_of(data: Data, places: Sequence[int]) -> Data:
     """
     データの一部の件だけを持つデータを返す関数
 
@@ -275,19 +378,115 @@ def part_of(data: Data, start: int) -> Data:
     ----------
     data: Data
         フォルダのデータ
-    start: int
-        最初の件の位置
+    places: Sequence[int]
+        選ぶ件の位置
 
     Returns
     ----------
     part: Data
-        start から READ_ITEMS 件まで
+        選んだ件だけのデータ
     """
-    frame = data.frame.iloc[start:start + READ_ITEMS].reset_index(drop=True)
+    frame = data.frame.iloc[list(places)].reset_index(drop=True)
     part = replace(data, frame=frame,
-                   item_loader=lambda index: data.load_item(start + index))
+                   item_loader=lambda index: data.load_item(places[index]))
 
     return part
+
+
+def check_columns(bundle: Bundle, data: Data) -> None:
+    """
+    モデルが予測に使う列が, フォルダの直下の表にあるかを確かめる関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    data: Data
+        フォルダのデータ
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        列が無い場合
+    """
+    written = (data.source.get("metadata") or {}).get("columns") or []
+    lacking = [name for name in material_columns(bundle)
+               if name not in written]
+    if lacking:
+        raise ValueError(NO_COLUMNS.format(
+            len(data.frame), "、".join(lacking),
+            data.source.get("unread_metadata") or ""
+        ))
+
+
+def part_digests(
+    bundle: Bundle, part: Data, inputs: dict, reasons: list[str]
+) -> tuple[list[Optional[bytes]], list[Optional[bytes]]]:
+    """
+    件ごとの, 画像か音声の指紋と, 列の値も合わせた指紋を返す関数
+
+    書き出しは, 文が空の件や, 埋めない欠損のある件も学習に入れる. 推論はどちらも
+    予測しないが, 学習に使ったかは分かるように, 書き出しと同じ手順で指紋を取る
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    part: Data
+        読んだ件
+    inputs: dict
+        その件の read_inputs の値
+    reasons: list[str]
+        件ごとの予測できない理由
+
+    Returns
+    ----------
+    found: tuple[list[Optional[bytes]], list[Optional[bytes]]]
+        ReadFolder の digests と given
+
+    Raises
+    ----------
+    ValueError
+        文を番号にする既製のモデルの tokenizer を読めない場合
+    """
+    items, info = inputs.get("items"), bundle.dataset.info
+    digests = [
+        None if reason or items is None else item_digest(items[index])
+        for index, reason in enumerate(reasons)
+    ]
+    if not info.get("materials"):
+        return digests, digests
+
+    # 学習に使った件の記録と同じ形の指紋
+    rows = material_rows(info, inputs)
+    given = [None if reason else item_digest(rows[index])
+             for index, reason in enumerate(reasons)]
+
+    # 予測できない件は, 中身と文を読み直す (空の文は番号になっていない)
+    lost = [index for index, reason in enumerate(reasons) if reason]
+    if lost:
+        again, texts = part_of(part, lost), text_materials(bundle)
+        items, unread = items_of(bundle, again)
+        values = {name: found[lost] for name, found in inputs.items()
+                  if name != "items" and name not in texts}
+        for name, column in texts.items():
+            values[name] = np.stack([
+                bundle.dataset.transform_material(name, text)
+                for text in again.frame[column]
+            ])
+        rows = [] if items is None else material_rows(
+            info, {**values, "items": items}
+        )
+        for spot, row in enumerate(rows):
+            if not unread[spot]:
+                digests[lost[spot]] = item_digest(items[spot])
+                given[lost[spot]] = item_digest(row)
+
+    return digests, given
 
 
 def read_folder(
@@ -317,26 +516,33 @@ def read_folder(
     NotSetAside
         ほかのファイルを使うフォルダの場合と, 学習に使った件の記録が無い場合
     ValueError
-        読めない場合
+        読めない場合と, モデルが使う列が無い場合
     """
     data = load_folder(loader, path, options)
+    check_columns(bundle, data)
     digests: list[Optional[bytes]] = []
+    given: list[Optional[bytes]] = []
+    reasons: list[str] = []
     learned: list[bool] = []
-    for start in range(0, len(data.frame), READ_ITEMS):
-        inputs, reasons, splits = read_inputs(bundle, part_of(data, start))
+    known = set().union(*(read_learned(bundle.dataset.path) or {}).values())
+    places = range(len(data.frame))
+    for start in places[::READ_ITEMS]:
+        part = part_of(data, places[start:start + READ_ITEMS])
+        inputs, found, splits = read_inputs(bundle, part)
         if splits is None:
             raise NotSetAside(NO_RECORD)
-        items = inputs.get("items")
-        digests += [
-            None if reason or items is None else item_digest(items[index])
-            for index, reason in enumerate(reasons)
-        ]
-        learned += [bool(split) for split in splits]
-    known = read_learned(bundle.dataset.path) or {}
+        contents, values = part_digests(bundle, part, inputs, found)
+        digests += contents
+        given += values
+        reasons += found
+
+        # 予測できない件は, 推論では記録と照らしていない
+        learned += [bool(split) or digest in known
+                    for split, digest in zip(splits, values)]
     folder = ReadFolder(
-        data, EvaluationRows(named_frame(data.frame), "件"), digests,
-        np.array(learned, dtype=bool),
-        len(set().union(*known.values()) - set(digests))
+        data, EvaluationRows(named_frame(data.frame), "件"), digests, given,
+        reasons, np.array(learned, dtype=bool),
+        len(known - set(given))
     )
 
     return folder
@@ -468,9 +674,7 @@ def item_places(
         raise NotSetAside(UNSTEPPED) from error
 
     # 正解があり, 予測でき, 重複として落とした件でないもの
-    counted = labeled_rows(bundle, folder.rows) & ~repeated & np.array(
-        [digest is not None for digest in folder.digests], dtype=bool
-    )
+    counted = labeled_rows(bundle, folder.rows) & ~repeated & ~folder.failed
     for values in labels.values():
         counted &= np.array([value is not None for value in values],
                             dtype=bool)
@@ -676,8 +880,9 @@ def used_tables(folder: ReadFolder) -> list[tuple[Path, np.ndarray, dict]]:
     Returns
     ----------
     tables: list[tuple[Path, np.ndarray, dict]]
-        表の場所, 行ごとの件の位置 (無ければ -1), 正解の列の名前から表の列の
-        名前への辞書. 読み込みが使わない表は含まない
+        表の場所, 行ごとの件の位置 (無ければ -1), 読んだデータの列の名前から表の
+        列の名前への辞書. 読み込みが使わない表は含まない. metadata.csv がラベル
+        の表でもあるなら, 1 つにまとめる
 
     Raises
     ----------
@@ -692,15 +897,24 @@ def used_tables(folder: ReadFolder) -> list[tuple[Path, np.ndarray, dict]]:
         tables.append((path, items, {LABEL: record["label_column"]}))
     record = folder.data.source.get("metadata")
     if record is not None:
-        path = folder.root / "metadata.csv"
+        path = folder.root / BESIDE_TABLE
+
+        # 読み込みが作る列と重なる名前は, 読むときに変わっている
+        renamed = {new: old for old, new in (
+            record.get("renamed") or {}
+        ).items()}
+        columns = {name: renamed.get(name, name) for name in record["columns"]}
+        if tables and tables[0][0] == path:
+            # ラベルの表は, ファイルの名前だけでも件を指せる
+            tables[0][2].update(columns)
+            return tables
         keys = {place_key(name): index
                 for index, name in enumerate(folder.paths)}
         items = np.array([
             keys.get(place_key(value), -1)
             for value in read_texts(path)[0]["file_name"]
         ], dtype=np.int64)
-        tables.append((path, items, {name: name
-                                     for name in record["columns"]}))
+        tables.append((path, items, columns))
 
     return tables
 
@@ -877,7 +1091,7 @@ def check_evaluation(
     labels: dict[str, np.ndarray]
 ) -> None:
     """
-    書いた評価のフォルダを測ると, 学習に使った件が無く, 同じ中身と同じ正解に
+    書いた評価のフォルダを測ると, 学習に使った件が無く, 同じ中身と列の値と正解に
     なることを確かめる関数
 
     Parameters
@@ -908,9 +1122,12 @@ def check_evaluation(
     NotSetAside
         学習に使った件があるか, 中身か正解が変わる場合
     """
-    if again.learned.any():
+    used = {folder.digests[index] for index in np.flatnonzero(folder.learned)}
+    if again.learned.any() or used & set(again.digests):
         raise NotSetAside(MIXED)
-    if again.digests != [folder.digests[index] for index in picked]:
+    if any(after != [before[index] for index in picked] for before, after in (
+        (folder.digests, again.digests), (folder.given, again.given)
+    )):
         raise NotSetAside(CHANGED)
 
     # 測るときの読み込みで読んだ正解
@@ -1013,7 +1230,10 @@ def write_folders(
             "使ったフォルダを選んでください。"
         )
     if folder.missing:
-        raise NotSetAside(EDITED)
+        names = material_columns(bundle)
+        raise NotSetAside(
+            EDITED_COLUMNS.format("、".join(names)) if names else EDITED
+        )
 
     # 評価に使う件と, 評価の表に書く正解
     labels = written_labels(bundle, folder.rows, options)

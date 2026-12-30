@@ -1006,11 +1006,7 @@ def test_folders_not_set_aside(tmp_path: Path) -> None:
     result = set_aside_rows(timed, source, tmp_path / "aside")
     assert "時間の順で分けて学習した" in result["reason"]
 
-    # 画像と文を合わせて使うモデルと, 点群などのフォルダ
-    mixed = load_bundle(bundle)
-    mixed.dataset.info["materials"] = [{"name": "image", "kind": "image"}]
-    result = set_aside_rows(mixed, source, tmp_path / "aside")
-    assert "文や表の列も合わせて予測に使います" in result["reason"]
+    # 点群などのフォルダ
     other = load_bundle(bundle)
     other.dataset.info["source"]["loader"] = "pointcloud"
     result = set_aside_rows(other, source, tmp_path / "aside")
