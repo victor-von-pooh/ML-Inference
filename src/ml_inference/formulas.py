@@ -1711,27 +1711,73 @@ def shape_hint(spec: dict) -> Optional[dict]:
     ----------
     hint: Optional[dict]
         ML-Found が定義の ui に残した, form (surface か outline), relation (比べ
-        る記号), cell (x, y, z の順の 1 マスの大きさ). 形を取り出す式でないか, 読め
-        ない書き方か, 答えの形と合わなければ None
+        る記号), cell (x, y, z の順の 1 マスの大きさ). 答えが座標の範囲全体の図な
+        ら, cell の代わりに axes (x, y, z の順の, 座標の name と範囲の low と
+        high). 形を取り出す式でないか, 読めない書き方か, 答えの形と合わなければ
+        None
     """
     hints = spec.get("ui")
     hint = hints.get("shape") if isinstance(hints, dict) else None
     if not isinstance(hint, dict):
         return None
-    cell, count = hint.get("cell"), SHAPE_AXES.get(str(hint.get("form")))
+    count = SHAPE_AXES.get(str(hint.get("form")))
     shape = [*value_item(spec)[0]]
     if count and len(shape) == count + 1 and shape[0] == 1:
         # チャンネルの軸
         shape = shape[1:]
-    if not isinstance(cell, list) or not len(cell) == count == len(shape):
+    key = "axes" if "axes" in hint else "cell"
+    placed = hint.get(key)
+    if not isinstance(placed, list) or not len(placed) == count == len(shape):
         return None
     if hint.get("relation") not in RELATIONS or not all(
-        isinstance(width, (int, float)) and width > 0 for width in cell
+        is_span(part) if key == "axes" else is_number(part) and part > 0
+        for part in placed
     ):
         return None
-    hint = {name: hint[name] for name in ("form", "relation", "cell")}
+    hint = {name: hint[name] for name in ("form", "relation", key)}
 
     return hint
+
+
+def is_number(value: Any) -> bool:
+    """
+    有限の実数かを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        定義から読んだ値
+
+    Returns
+    ----------
+    number: bool
+        数なら True
+    """
+    number = isinstance(value, (int, float)) and math.isfinite(value)
+
+    return number
+
+
+def is_span(item: Any) -> bool:
+    """
+    形の軸にする座標の, 名前と範囲かを返す関数
+
+    Parameters
+    ----------
+    item: Any
+        定義から読んだ値. 例: {"name": "x", "low": -1, "high": 1}
+
+    Returns
+    ----------
+    span: bool
+        名前があり, 上の端が下の端より大きければ True
+    """
+    span = isinstance(item, dict) and isinstance(item.get("name"), str) and (
+        is_number(item.get("low")) and is_number(item.get("high"))
+        and item["low"] < item["high"]
+    )
+
+    return span
 
 
 def formula_sentences(bundle: "Bundle") -> list[str]:
