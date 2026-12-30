@@ -25,6 +25,7 @@ from ml_inference.formula_columns import (
 )
 from ml_inference.formula_points import COLUMN
 from ml_inference.formula_rows import NearRows
+from ml_inference.hdf5_place import opened_place
 from ml_inference.learned import (
     DIGEST_BYTES, LEARNED_FILE, LEARNED_SPLITS, item_digest, learned_splits,
     read_learned
@@ -399,8 +400,10 @@ def is_value_place(path: Path) -> bool:
     Returns
     ----------
     valued: bool
-        .npz か .npy のファイルか, 直下に metadata.csv の無いフォルダなら True
+        .npz か .npy か HDF5 のファイルか, 直下に metadata.csv の無いフォルダなら
+        True
     """
+    path = opened_place(path)
     valued = path.suffix.lower() in (".npy", ".npz") if path.is_file() else (
         path.is_dir() and not (path / BESIDE_TABLE).is_file()
     )
@@ -419,7 +422,7 @@ def read_columns(
     bundle: Bundle
         推論パッケージ
     path: Path
-        table_place に渡す場所か, 1 件に 1 つの値の .npy か .npz の場所
+        table_place に渡す場所か, 1 件に 1 つの値の .npy か .npz か HDF5 の場所
     options: Optional[dict]
         読み込みの設定 (学習に使ったファイルの読み込みの設定は, 表には使えない)
 
@@ -433,6 +436,7 @@ def read_columns(
     ValueError
         表も値の配列も無いフォルダの場合と, 表か配列を読めない場合
     """
+    path = opened_place(path)
     frame = read_value_files(
         path, bundle.dataset.info, given_columns(bundle)
     ) if is_value_place(path) else None

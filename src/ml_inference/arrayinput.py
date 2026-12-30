@@ -24,6 +24,7 @@ from ml_inference.array_sets import (
 from ml_inference.arrays import (
     channel_first, raw_axes, raw_shape, taken_shape
 )
+from ml_inference.hdf5_place import opened_place
 from ml_inference.sentences import inner
 from ml_inference.uneven import LENGTH_OPTIONS, fitted_side, same_lengths
 
@@ -439,7 +440,7 @@ def read_arrays(
     Parameters
     ----------
     path: Path
-        .npz か .npy のファイルか, .npy を入れたフォルダ
+        .npz か .npy のファイルか, .npy を入れたフォルダか, HDF5
     info: dict
         推論パッケージのデータセットの dataset.yaml の中身
     options: dict
@@ -457,6 +458,18 @@ def read_arrays(
     ValueError
         読めない場合, 入力の配列を決められない場合, 使う配列が足りない場合
     """
+    # HDF5 は広げた場所を読む. 読めない理由は .npz の名前で書いてあるので, 広げたこと
+    # を先に伝える
+    place = opened_place(path)
+    if place != path:
+        try:
+            data = read_arrays(place, info, options, columns)
+        except ValueError as error:
+            raise ValueError(
+                f"{path.name} は、中の配列を .npz に広げて読んでいます。{error}"
+            ) from error
+        return data
+
     # 表や画像など, 数値の配列でないファイル
     if path.is_file() and path.suffix.lower() not in ARRAY_SUFFIXES and (
         detect(path)
@@ -589,7 +602,7 @@ def missing_target(source: Any, info: dict, options: dict) -> str:
     else:
         place = source if isinstance(source, (str, Path)) else None
         loader = None if place is None else array_loader(
-            Path(place).expanduser(), info["arrays"]["input"]
+            opened_place(Path(place).expanduser()), info["arrays"]["input"]
         )
     if place is not None and Path(place).suffix.lower() == ".npy":
         reason = ("渡した .npy には入力の配列しか無いので、正解と比べていません。"
