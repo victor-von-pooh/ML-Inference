@@ -10,7 +10,7 @@ from ml_eda import load_data
 from test_formula_partners import partner_bundle
 
 from ml_inference import describe_bundle, load_bundle, predict
-from ml_inference.array_sets import held_names
+from ml_inference.array_sets import held_names, lacking_advice
 from ml_inference.arrayinput import READS_PACKS, missing_target
 from ml_inference.predict import read_source
 
@@ -228,15 +228,39 @@ def test_npz_of_one_run(tmp_path: Path, trained: str) -> None:
         text = str(found.value)
         assert f"{spot.name} に、この推論パッケージが使う配列 shape が" in text
         assert "のフォルダに" not in text
-    for index in range(FRESH):
-        np.savez(place / f"run_{index:03}.npz", shape=np.array(3.0),
-                 **dict.fromkeys(("force", "heat"), np.ones((8, 8))))
-    for spot, told in (
-        (place, "run_000.npz/shape は 1 件に 1 つの値で"),
-        (place / "run_001.npz", "shape は 1 つだけの値で")
+
+
+def test_advice_for_single_values(tmp_path: Path) -> None:
+    """
+    配列のはずの名前に 1 つの値か文字が入っている .npz では, 数値でないとは言わず, 違
+    いに合った直し方を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    info = {"source": {"paired_arrays": [
+        {"main": "force", "place": "shape", "column": "shape",
+         "shape": [8, 8]}
+    ]}}
+    pack = tmp_path / "run_000.npz"
+    single = "学習のときの (8, 8) の配列と違います。"
+    broken = "数値の配列として読めません (型 <U5)。"
+    for value, one, many in (
+        (np.array(3.0), f" 1 つだけの値で、{single}",
+         f" 1 件に 1 つの値で、{single}"),
+        (np.array("steel"), broken, broken)
     ):
-        with pytest.raises(ValueError, match=told):
-            predict(bundle, spot)
+        np.savez(pack, force=np.ones((8, 8)), shape=value)
+        for place, told in ((pack, f"shape は{one}"),
+                            (tmp_path, f"run_000.npz/shape は{many}")):
+            advice = lacking_advice(place, info, ["force", "shape"], ["shape"])
+            assert advice.startswith(told), advice
 
 
 @pytest.mark.parametrize("trained", ["npz", "stacked", "folder"])

@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 import numpy as np
-from ml_eda.arrays import file_headers
 
 # 種類ごとの配列を組にして読む ML-EDA の設定. フォルダと, 1 つのファイルで名前が
 # 違う. フォルダは, 名前の違う所を決めずに探す値にする
@@ -247,7 +246,36 @@ def name_parts(file: Path, root: Path) -> set[str]:
     return names
 
 
-def pack_shapes(path: Path) -> dict[str, tuple]:
+def packed_shape(archive: zipfile.ZipFile, entry: str) -> Optional[tuple]:
+    """
+    開いた .npz の中の 1 つの配列の形を, 頭だけを読んで返す関数
+
+    Parameters
+    ----------
+    archive: zipfile.ZipFile
+        開いた .npz
+    entry: str
+        中のファイルの名前 (force.npy など)
+
+    Returns
+    ----------
+    shape: Optional[tuple]
+        形 (配列として読めなければ None)
+    """
+    try:
+        with archive.open(entry) as file:
+            first = np.lib.format.read_magic(file) == (1, 0)
+            read = np.lib.format.read_array_header_1_0 if first else (
+                np.lib.format.read_array_header_2_0
+            )
+            shape: Optional[tuple] = tuple(read(file)[0])
+    except (OSError, ValueError, EOFError, zipfile.BadZipFile):
+        shape = None
+
+    return shape
+
+
+def pack_shapes(path: Path) -> dict[str, Optional[tuple]]:
     """
     .npz の中の配列の名前と形を, 中身を読まずに返す関数
 
@@ -258,13 +286,14 @@ def pack_shapes(path: Path) -> dict[str, tuple]:
 
     Returns
     ----------
-    shapes: dict[str, tuple]
-        配列の名前から形 (読めなければ空)
+    shapes: dict[str, Optional[tuple]]
+        配列の名前から形 (読めない配列は None. ファイルが読めなければ空)
     """
     try:
-        shapes = {name: tuple(head[0])
-                  for name, head in file_headers(path).items()}
-    except (OSError, ValueError, EOFError, zipfile.BadZipFile):
+        with zipfile.ZipFile(path) as archive:
+            shapes = {entry.removesuffix(".npy"): packed_shape(archive, entry)
+                      for entry in archive.namelist()}
+    except (OSError, zipfile.BadZipFile):
         shapes = {}
 
     return shapes
