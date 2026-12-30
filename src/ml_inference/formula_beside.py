@@ -30,6 +30,7 @@ from ml_inference.learned import (
     read_learned
 )
 from ml_inference.sentences import inner
+from ml_inference.value_files import read_value_files
 
 if TYPE_CHECKING:
     from ml_inference.bundle import Bundle
@@ -386,14 +387,39 @@ def table_place(path: Path) -> Path:
     return table
 
 
-def read_columns(path: Path, options: Optional[dict]) -> Data:
+def is_value_place(path: Path) -> bool:
+    """
+    表のファイルでなく, 1 件に 1 つの値の配列を読む場所かを返す関数
+
+    Parameters
+    ----------
+    path: Path
+        表の列だけを使う式に渡された場所
+
+    Returns
+    ----------
+    valued: bool
+        .npz のファイルか, 直下に metadata.csv の無いフォルダなら True
+    """
+    valued = path.suffix.lower() == ".npz" if path.is_file() else (
+        path.is_dir() and not (path / BESIDE_TABLE).is_file()
+    )
+
+    return valued
+
+
+def read_columns(
+    bundle: "Bundle", path: Path, options: Optional[dict]
+) -> Data:
     """
     表の列だけを使う式に渡す表を読む関数
 
     Parameters
     ----------
+    bundle: Bundle
+        推論パッケージ
     path: Path
-        table_place に渡す場所
+        table_place に渡す場所か, 1 件に 1 つの値の .npy か .npz の場所
     options: Optional[dict]
         読み込みの設定 (学習に使ったファイルの読み込みの設定は, 表には使えない)
 
@@ -405,8 +431,14 @@ def read_columns(path: Path, options: Optional[dict]) -> Data:
     Raises
     ----------
     ValueError
-        表の無いフォルダの場合と, 表を読めない場合
+        表も値の配列も無いフォルダの場合と, 表か配列を読めない場合
     """
+    frame = read_value_files(
+        path, bundle.dataset.info, given_columns(bundle)
+    ) if is_value_place(path) else None
+    if frame is not None:
+        data = Data(kind="table", frame=frame, source={"path": str(path)})
+        return data
     path = table_place(path)
     try:
         data = load_data(path, **(options or {}))
