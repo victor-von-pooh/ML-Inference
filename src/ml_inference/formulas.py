@@ -70,8 +70,11 @@ CHANGING_STEPS = ("normalize", "coarsen_array", "standardize_array",
 # 件どうしで計算する式かを確かめる件数と, 同じとみなす差の割合
 CHECKED_ITEMS, CLOSE = 4, 1e-4
 
-# 答えに効かない座標かを確かめるときに計算する点の数
-CHECKED_POINTS = 32
+# 答えに効かない座標かを確かめるときに計算する点の数の上限と, 点の数を減らし始める,
+# 答えの値の数の合計. 点ごとに画像や立体を作る式では, モデルの途中の値も大きいので,
+# 32 点を一度に計算するとメモリが足りなくなる. 1 点の答えに値が何千個もあれば, 少な
+# い点でも, 座標が効くかは分かる
+CHECKED_POINTS, CHECKED_VALUES = 32, 2 ** 16
 
 # 1 回に計算する件数を決める, 途中の値の数の上限 (1 件の一番大きい途中の値の数 ×
 # 件数). 60 x 80 画素の写真を, 光線ごとに 64 点を見て描く式で 8 枚になり, メモリは
@@ -1376,8 +1379,10 @@ def settle_places(bundle: "Bundle") -> dict:
     """
     model, items = bundle.model(), bundle.spec["inputs"]
     seed = bundle.info["model"].get("seed")
+    fitting = CHECKED_VALUES // math.prod(value_item(bundle.spec)[0])
+    count = min(max(fitting, CHECKED_ITEMS), CHECKED_POINTS)
     points, others = (
-        dict(zip(items, sample_points(bundle.spec, CHECKED_POINTS, number)))
+        dict(zip(items, sample_points(bundle.spec, count, number)))
         for number in range(2)
     )
     lows = {name: torch.full_like(points[name], item["low"])
@@ -1398,7 +1403,7 @@ def settle_places(bundle: "Bundle") -> dict:
             式の値 (比べられるように, 全て複素数)
         """
         value = formula_value(
-            model, [*{**points, **replaced}.values()], CHECKED_POINTS,
+            model, [*{**points, **replaced}.values()], count,
             None if seed is None else make_generator(seed)
         )
 
