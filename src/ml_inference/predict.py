@@ -27,10 +27,11 @@ from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.calibrate import apply_calibration
 from ml_inference.file_order import ORDER_TOLD, check_file_order, order_note
 from ml_inference.formula_beside import (
-    FOLDERS_OPTION, alone_options, column_key, given_columns, goal_words,
-    near_failed, near_sources, needed_materials, pair_advice, partner_data,
-    read_columns, reads_other_pairs, reads_partner_first, require_columns,
-    table_place, used_learned, with_pair_cells
+    FOLDER_LOADERS, FOLDERS_OPTION, alone_options, check_kind, column_key,
+    given_columns, goal_words, near_failed, near_sources, needed_materials,
+    pair_advice, pair_kind, partner_data, partner_loader, read_columns,
+    reads_other_pairs, reads_partner_first, require_columns, table_place,
+    used_learned, with_pair_cells
 )
 from ml_inference.formula_columns import (
     UNCHECKED, column_values, is_filed, near_numbers, neighbor_reasons,
@@ -451,6 +452,7 @@ def load_source(
         data = same_axes(same_lengths(source, info), info["arrays"]["input"])
         return data
     if isinstance(source, Data):
+        check_kind(bundle, source)
         data = partner_data(bundle, source)
         return data
     if isinstance(source, pd.DataFrame):
@@ -502,7 +504,10 @@ def load_source(
     alone = alone_options(bundle, merged)
     try:
         partner = bool(alone) and reads_partner_first(bundle)
-        data = read_place(bundle, path, alone if partner else merged)
+        data = read_place(
+            bundle, path, alone if partner else merged,
+            partner_loader(bundle) if partner else None
+        )
         if partner and (data.source.get("metadata") or {}).get("unlisted"):
             data = pair_cells(bundle, data, path, merged)
         if alone and not partner and reads_other_pairs(bundle, data):
@@ -511,7 +516,9 @@ def load_source(
         if alone:
             merged = alone
             try:
-                data = partner_data(bundle, read_place(bundle, path, alone))
+                data = read_place(bundle, path, alone)
+                check_kind(bundle, data)
+                data = partner_data(bundle, data)
                 return data
             except ValueError:
                 if not merged.get("as_written"):
@@ -530,12 +537,15 @@ def load_source(
             raise
         if kept:
             data = read_place(bundle, path, {**merged, "as_written": kept})
+    check_kind(bundle, data)
     data = partner_data(bundle, data)
 
     return data
 
 
-def read_place(bundle: Bundle, path: Path, options: dict) -> Data:
+def read_place(
+    bundle: Bundle, path: Path, options: dict, reader: Optional[str] = None
+) -> Data:
     """
     ファイルかディレクトリを, 学習のときと同じ読み込みで読む関数
 
@@ -547,6 +557,8 @@ def read_place(bundle: Bundle, path: Path, options: dict) -> Data:
         ファイルかディレクトリ
     options: dict
         読み込みの設定
+    reader: Optional[str] = None
+        読み込みの名前 (省略すると, 学習のときのもの)
 
     Returns
     ----------
@@ -561,19 +573,19 @@ def read_place(bundle: Bundle, path: Path, options: dict) -> Data:
     # 画像のディレクトリは置いた表をラベルに使わない (学習のときの設定
     # には混ぜず, 読むときだけ足す. 読み込みの名前が無ければ判定で決める)
     recorded = bundle.dataset.info.get("source") or {}
-    loader = chosen_loader(path, recorded.get("loader"), options)
+    loader = chosen_loader(path, reader or recorded.get("loader"), options)
     try:
-        data = load_data(
-            path, loader=loader,
-            **{**options, **folder_options(path, loader)}
-        )
+        data = load_data(path, loader=loader, **{
+            **options, **folder_options(path, loader),
+            **pair_kind(bundle, options, loader)
+        })
     except Exception as first:
         try:
             again = chosen_loader(path, None, options)
-            data = load_data(
-                path, loader=again,
-                **{**options, **folder_options(path, again)}
-            )
+            data = load_data(path, loader=again, **{
+                **options, **folder_options(path, again),
+                **pair_kind(bundle, options, again)
+            })
         except Exception:
             advice = pair_advice(bundle) if (
                 options.get(FOLDERS_OPTION) and reads_apart(path, options)
@@ -754,8 +766,13 @@ def chosen_loader(
     ----------
     loader: Optional[str]
         読み込みの名前 (ディレクトリでは load_data と同じ判定で最も
-        確からしいもの. ファイルと, 判定で決まらない場合は渡した値)
+        確からしいもの. ファイルと, 判定で決まらない場合は渡した値. 画像
+        と音声のファイルは, 中身の種類の読み込み)
     """
+    # 画像の読み込みで音声を読むと, 中身を読むまで止まらず, 理由が英語の文になる
+    if loader in FOLDER_LOADERS.values() and path.is_file():
+        names = [item["loader"] for item in detect(path)[:1]]
+        loader = names[0] if {*names} & {*FOLDER_LOADERS.values()} else loader
     # 名前が無いディレクトリだけ判定 (置いた表を使わない設定を, 画像の
     # ディレクトリに渡すため)
     if loader is None and path.is_dir():

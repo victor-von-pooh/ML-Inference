@@ -41,8 +41,8 @@ BESIDE_TABLE = "metadata.csv"
 FOLDERS_OPTION = "folders"
 
 # 名前で組にしたときの, 名前の違う所. フォルダの名前, ファイルの名前の番号のほかの部
-# 分, 件ごとのフォルダの中のファイルの名前
-NAMED_LAYOUTS = ("folder", "name", "inside")
+# 分, 件ごとのフォルダの中のファイルの名前, 拡張子 (画像と音声など, 種類の違う組)
+NAMED_LAYOUTS = ("folder", "name", "inside", "beside")
 
 # 指紋が, 式の使う値だけで取ったものであることを表す印
 USED_KEY = "used_only"
@@ -50,6 +50,10 @@ USED_KEY = "used_only"
 # 1 件の中身の呼び方
 KIND_WORDS = {"image": "画像", "audio": "音声", "array": "配列",
               "text": "文", "pointcloud": "点の集まり"}
+
+# 種類の違う組を作れる種類から, フォルダを読む読み込みの名前と, 例に書く拡張子
+FOLDER_LOADERS = {"image": "image_folder", "audio": "audio_folder"}
+TAILS = {"image": ".png", "audio": ".wav"}
 
 
 def beside_inputs(spec: dict, dataset: Dataset) -> dict[str, dict]:
@@ -524,6 +528,65 @@ def reads_partner_first(bundle: "Bundle") -> bool:
     return first
 
 
+def partner_loader(bundle: "Bundle") -> Optional[str]:
+    """
+    相手だけを使う式で, 相手のファイルを件として読む読み込みの名前を返す関数
+
+    写真と音声の組で学習し, 音声だけを使う式では, 組のままのフォルダを学習のときと同じ
+    写真の読み込みで読むと, 使わない写真が件になる
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+
+    Returns
+    ----------
+    loader: Optional[str]
+        読み込みの名前 (相手 1 つだけを使う式でないか, 件と同じ種類なら None)
+    """
+    kinds = [item["kind"] for item in used_partners(bundle)]
+    loader = FOLDER_LOADERS.get(kinds[0]) if len(kinds) == 1 and (
+        kinds[0] != bundle.dataset.info["kind"]
+    ) else None
+
+    return loader
+
+
+def pair_kind(
+    bundle: "Bundle", options: dict, loader: Optional[str]
+) -> dict[str, str]:
+    """
+    組にして読むとき, 相手を学習のときと同じ種類にする設定を返す関数
+
+    写真, 深度, 音声を一緒に置いたフォルダでは, 読み込みが写真と深度を組にする. 写真と
+    音声の組で学習した式には, 音声を相手として読む. 表に書いた音声の場所が違うときに,
+    写真どうしを組にすることも無くなる
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    options: dict
+        読み込みの設定
+    loader: Optional[str]
+        読み込みの名前
+
+    Returns
+    ----------
+    given: dict[str, str]
+        足す設定 (組にして読まないか, 相手の種類が 1 つに決まらなければ空)
+    """
+    kinds = {item["kind"] for item in (
+        *named_pairs(bundle), *crossed_pairs(bundle)
+    )}
+    given = {"partner_kind": kinds.pop()} if len(kinds) == 1 and (
+        options.get(FOLDERS_OPTION) and loader in FOLDER_LOADERS.values()
+    ) else {}
+
+    return given
+
+
 def with_pair_cells(bundle: "Bundle", data: Data, pairs: Data) -> Data:
     """
     件のファイルの行に書いた表の値を, 同じ組の相手の件に移して返す関数
@@ -585,6 +648,28 @@ def named_pairs(bundle: "Bundle") -> list[dict]:
     return records
 
 
+def crossed_pairs(bundle: "Bundle") -> list[dict]:
+    """
+    学習のときの組のうち, 画像と音声のように, 件と種類の違う相手の記録を返す関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+
+    Returns
+    ----------
+    records: list[dict]
+        組の相手ごとの記録 (named_pairs の記録に main_kind (件の種類) を足したもの. 表
+        の列に場所を書いた相手 (layout が table) も含む)
+    """
+    source = bundle.dataset.info.get("source") or {}
+    records = [item for item in source.get("paired_files") or []
+               if "main_kind" in item]
+
+    return records
+
+
 def pair_advice(bundle: "Bundle", column: Optional[str] = None) -> str:
     """
     2 つ以上のファイルを組にして使う推論パッケージの, 要るものと置き方の文を返す関数
@@ -601,17 +686,23 @@ def pair_advice(bundle: "Bundle", column: Optional[str] = None) -> str:
     advice: str
         画面に出す文 (名前で組にしたデータでないか, 使うのが片方だけなら空)
     """
-    records = named_pairs(bundle)
+    # 表の列に場所を書いた組でも, 種類の違う相手なら, 列に何を書くかを伝える
+    records = named_pairs(bundle) or crossed_pairs(bundle)
     used = {item["column"] for item in bundle.added_materials.values()}
     columns = {item["column"] for item in records}
     if not records or column is not None and column not in columns:
         return ""
-    names = [item["place"] for item in records if item["column"] in used]
+    needs = [(item["place"], item["kind"]) for item in records
+             if item["column"] in used]
     if any(item["source"] == "items" and item.get("material") is None
            for item in bundle.input_plan().values()):
-        names.insert(0, records[0]["main"])
-    if len(names) < 2:
+        first = records[0]
+        needs.insert(0, (first["main"], first.get("main_kind", first["kind"])))
+    if len(needs) < 2:
         return ""
+    if len({kind for _, kind in needs}) > 1:
+        return mixed_advice(records[0]["layout"], needs)
+    names = [name for name, _ in needs]
     word = KIND_WORDS.get(records[0]["kind"], "ファイル")
     sides = "と".join(f"「{name}」" for name in names)
     way = {
@@ -626,6 +717,92 @@ def pair_advice(bundle: "Bundle", column: Optional[str] = None) -> str:
     advice = f"この推論パッケージは、{sides}の{word}を組にして使います。{way}"
 
     return advice
+
+
+def mixed_advice(layout: str, needs: list[tuple[str, str]]) -> str:
+    """
+    画像と音声のように種類の違うファイルを組にして使う推論パッケージの, 要るものと置き
+    方の文を返す関数
+
+    Parameters
+    ----------
+    layout: str
+        学習のときの, 名前の違う所 (NAMED_LAYOUTS のどれか. 相手の場所を書いた表の列
+        なら table)
+    needs: list[tuple[str, str]]
+        使う側ごとの, 名前と種類 (件の側が先)
+
+    Returns
+    ----------
+    advice: str
+        画面に出す文
+    """
+    named = layout not in ("beside", "table")
+    parts = [(f"「{name}」", KIND_WORDS[kind], TAILS[kind])
+             for name, kind in needs]
+    both = "と".join(
+        f"{name}の{word}" if named else word for name, word, _ in parts
+    )
+    twins = "と ".join(f"001{tail} " for *_, tail in parts) + "など"
+    way = {
+        "folder": "フォルダ" + "、".join(
+            f"{name}に{word}" for name, word, _ in parts
+        ) + f"を入れ、組にするファイルを同じ名前にそろえて ({twins})、{len(parts)} "
+            "つのフォルダを入れたフォルダを渡してください。",
+        "name": "と".join(name for name, *_ in parts) + (
+            "の付いた名前にし、組にするファイルの番号をそろえて ("
+        ) + "、".join(f"001_{name}{TAILS[kind]}" for name, kind in needs) + (
+            " など)、1 つのフォルダに入れて渡してください。"
+        ),
+        "inside": "件ごとのフォルダに、" + "と".join(
+            f"{name}という名前の{word}" for name, word, _ in parts
+        ) + "を入れて、それらのフォルダを入れたフォルダを渡してください。",
+        "beside": f"組にする{both}を同じ名前にして ({twins})、1 つのフォルダに入れて"
+                  "渡してください。",
+        "table": f"{both}を入れたフォルダの直下に表 {BESIDE_TABLE} を置き、列 "
+                 f"file_name に{parts[0][1]}の場所を、" + "、".join(
+                     f"列{name}に組になる{word}の場所"
+                     for name, word, _ in parts[1:]
+                 ) + "を書いて、そのフォルダを渡してください。"
+    }[layout]
+    advice = f"この推論パッケージは、{both}を組にして使います。{way}"
+
+    return advice
+
+
+def check_kind(bundle: "Bundle", data: Data) -> None:
+    """
+    画像を使う推論パッケージに音声を渡したときなどに, 要る種類を伝えて止める関数
+
+    Parameters
+    ----------
+    bundle: Bundle
+        推論パッケージ
+    data: Data
+        読んだデータ
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        渡したファイルの種類が, 画像と音声で食い違う場合
+    """
+    partners = used_partners(bundle)
+    wanted = {item["kind"] for item in partners} or {bundle.kind}
+    held = {item["column"] for item in partners} & {*data.frame.columns}
+    if held or data.kind in wanted or (
+        {data.kind, *wanted} != {*FOLDER_LOADERS}
+    ):
+        return
+    used, given = KIND_WORDS[wanted.pop()], KIND_WORDS[data.kind]
+    message = ("" if partners else pair_advice(bundle)) or (
+        f"この推論パッケージが使うのは{used}です。渡したファイルは{given}です。"
+        f"{used}を渡してください。"
+    )
+    raise ValueError(message)
 
 
 def goal_words(bundle: "Bundle", column: str) -> str:
@@ -789,7 +966,7 @@ def side_sentence(bundle: "Bundle", prediction: pd.DataFrame) -> str:
     records = named_pairs(bundle)
     sides = {item["column"]: item["place"] for item in records}
     places = "と".join(f"「{column}」" for column in columns)
-    if {*columns} <= {*sides}:
+    if {*columns} <= {*sides} and records[0]["main"]:
         used = "と".join(f"「{sides[column]}」" for column in columns)
         sentence = (
             f"件の名前は「{records[0]['main']}」のファイルです。計算に使った{word}は"
