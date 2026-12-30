@@ -12,7 +12,7 @@ from typing import Any, Callable, Iterator, Optional
 
 import numpy as np
 import pandas as pd
-from ml_eda import Data
+from ml_eda import Data, arrayprep
 
 from ml_inference.arrays import (
     channel_first, matching_side, raw_axes, raw_shape
@@ -82,37 +82,6 @@ def named_sides(
         yield item["column"], item
 
 
-def fit_length(item: np.ndarray, fitted: dict) -> np.ndarray:
-    """
-    1 件の配列の長さを, 学習のときと同じそろえ方で決まった長さにする関数
-
-    1 件 1 ファイルの配列で ML-EDA がすることと同じ
-
-    Parameters
-    ----------
-    item: np.ndarray
-        元の軸の並びの 1 件
-    fitted: dict
-        そろえ方
-
-    Returns
-    ----------
-    even: np.ndarray
-        長い件は切り, 短い件は後ろを埋めた配列
-    """
-    axis, length = fitted["axis"], fitted["length"]
-    spare = item.shape[axis] - length
-    first = spare // 2 if spare > 0 and fitted["cut"] == "center" else 0
-    kept = item[(slice(None),) * axis + (slice(first, first + length),)]
-    widths = [(0, 0)] * item.ndim
-    widths[axis] = (0, max(-spare, 0))
-    even = np.pad(
-        kept, widths, mode="edge" if fitted["fill"] == "edge" else "constant"
-    )
-
-    return even
-
-
 def even_item(
     item: np.ndarray, axis: Optional[int], side: dict
 ) -> np.ndarray:
@@ -133,9 +102,10 @@ def even_item(
     even: np.ndarray
         学習の軸で (チャンネル, 空間...) に並べた, 長さをそろえた 1 件
     """
-    # メモリーの並びが違うと, 同じ値でもモデルの計算の丸めが変わる
+    # 切り方と埋め方は, 学習のデータを読む部品と同じ. メモリーの並びが違うと, 同じ値
+    # でもモデルの計算の丸めが変わる
     even = np.ascontiguousarray(channel_first(
-        fit_length(raw_axes(item, axis), fitted_side(side)),
+        arrayprep.fit_length(raw_axes(item, axis), fitted_side(side)),
         side["channel_axis"]
     ))
 

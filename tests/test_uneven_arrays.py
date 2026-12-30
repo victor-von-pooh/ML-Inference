@@ -12,11 +12,11 @@ from ml_eda import load_data
 
 import test_array_reading
 from ml_inference import infer, load_bundle, predict, truth_metric
-from ml_inference.uneven import fit_length, same_lengths
+from ml_inference.uneven import same_lengths
 from test_array_reading import save_folder, save_npz, train_bundle
 from test_formula_partners import partner_bundle
 
-pytest.importorskip("ml_eda.lengths")
+lengths = pytest.importorskip("ml_eda.lengths")
 arrayprep = pytest.importorskip("ml_eda.arrayprep")
 
 # 時刻でない軸の長さと, 学習に使う件の長さ (一番長い 10 にそろう) と, 新しい件の長さ
@@ -133,15 +133,19 @@ def test_answers_have_the_given_length(tmp_path: Path, last: bool) -> None:
     )
 
 
-@pytest.mark.parametrize("fill", ["zero", "edge"])
-@pytest.mark.parametrize("cut", ["start", "center"])
-def test_lengths_are_fitted_as_learned(fill: str, cut: str) -> None:
+@pytest.mark.parametrize("fill", [*lengths.FILLS])
+@pytest.mark.parametrize("cut", [*lengths.CUTS])
+def test_lengths_are_fitted_as_learned(
+    tmp_path: Path, fill: str, cut: str
+) -> None:
     """
-    並べたファイルの件のそろえ方が, 1 件 1 ファイルの配列を読む ML-EDA と同じことを
-    確認する関数
+    並べたファイルの件も, 1 件だけのファイルも, 学習で選べる埋め方と残す所の全てで,
+    モデルに渡す値が学習のときと同じことを確認する関数
 
     Parameters
     ----------
+    tmp_path: Path
+        一時ディレクトリ
     fill: str
         短い件の埋め方
     cut: str
@@ -151,12 +155,22 @@ def test_lengths_are_fitted_as_learned(fill: str, cut: str) -> None:
     ----------
     None
     """
-    for axis in (0, 1):
-        fitted = {"axis": axis, "length": LENGTH, "fill": fill, "cut": cut}
-        for item in waves((1, 5, 10, 13, 24), 0, axis == 1):
-            np.testing.assert_array_equal(
-                fit_length(item, fitted), arrayprep.fit_length(item, fitted)
-            )
+    items = waves(TIMES, 0)
+    learned = load_data(save_folder(tmp_path / "learned", items), folders=(
+        "class"
+    ), item_length=LENGTH - 1, length_fill=fill, length_cut=cut)
+    info = {"arrays": learned.source["arrays"], "source": learned.source}
+    side = info["arrays"]["input"]
+    for row, item in enumerate(items):
+        np.save(tmp_path / "many.npy", np.stack([item] * 3))
+        np.save(tmp_path / "one.npy", item)
+        many = same_lengths(load_data(tmp_path / "many.npy"), info)
+        for given in (
+            many.item_loader(2),
+            arrayprep.array_item(tmp_path / "one.npy", side)
+        ):
+            assert given.shape == (ROWS, LENGTH - 1)
+            np.testing.assert_array_equal(given, learned.item_loader(row))
 
 
 def test_center_is_told(tmp_path: Path) -> None:
@@ -344,10 +358,9 @@ def test_coarse_answers_are_cut_by_points(
     assert [answer.shape for answer in answers] == [
         (ROWS, points), (ROWS, 5), (ROWS, 5)
     ]
+    fitted = load_bundle(path).dataset.info["arrays"]["target"]["fitted"]
     for answer, target, error in zip(answers, right, errors):
-        even = np.zeros((ROWS, LENGTH))
-        even[:, :target.shape[1]] = target[:, :LENGTH]
-        cells = even.reshape(ROWS, 5, 2)
+        cells = arrayprep.fit_length(target, fitted).reshape(ROWS, 5, 2)
         coarse = cells.mean(axis=2) if method == "mean" else cells[..., 1]
         gap = answer - coarse[:, :answer.shape[1]]
         assert error == pytest.approx(np.sqrt((gap ** 2).mean()), rel=1e-4)
