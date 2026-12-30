@@ -53,7 +53,7 @@ from ml_inference.search import conclude_search
 from ml_inference.shaped import COPIED, SHAPED, shaped_sentence
 from ml_inference.target_unit import unit_notes
 from ml_inference.truth import (
-    ITEMS_KEY, TRUTH_METRICS, error_columns, truth_metric
+    ITEMS_KEY, error_columns, has_truth, truth_metric
 )
 from ml_inference.uplift import conclude_uplift
 
@@ -268,10 +268,11 @@ def infer(
         データの正解と比べた数) も. 数値の配列の 1 件ごとの誤差は truth_metric では
         なく表の列に入れる (rmse, mae, relative_l2 と, チャンネルごとの
         rmse:<チャンネル> など. 比べなかった件は空). 式でつないだモデルの
-        推論パッケージでは, 正解と比べずに, formula (describe_bundle と同じ,
-        値の名前と式と計算の仕方) と, name_note (sentences のうち, 件の名前
-        が計算に使っていないファイルのものだと伝える文. 使ったファイルの名前
-        なら空) を入れる. 座標の式では, summary に
+        推論パッケージでは, 学習で正解とそのまま比べた値だけ truth_metric を求
+        める. formula (describe_bundle と同じ, 値の名前と式と計算の仕方) と,
+        name_note (sentences のうち, 件の名前が計算に使っていないファイルのも
+        のだと伝える文. 使ったファイルの名前なら空) も入れる. 座標の式では,
+        summary に
         outside (学習した範囲の外の座標がある, 計算した行の数) も入る. 測った
         データか表の列を渡す式, 表の列から予測する推論パッケージ, 写真か音か数値
         の配列を渡す推論パッケージの outside は, 学習で見た値の範囲の外の件の数
@@ -377,7 +378,6 @@ def infer(
         if not bundle.from_formula:
             tell_outside(result, prediction, bundle.form == "segments")
         if bundle.from_formula:
-            # 答えは正解と同じものとは限らないので, 正解と比べない
             result[FORMULA_KEY] = formula_of_bundle(bundle)
             result["sentences"].extend(result[FORMULA_KEY]["sentences"])
             result["sentences"].extend(
@@ -414,7 +414,7 @@ def infer(
         elif bundle.from_language:
             # 良い返事は 1 つとは限らないので, 正解の文とは比べない
             result["sentences"].extend(language_sentences(bundle, prediction))
-        elif bundle.form in TRUTH_METRICS and bundle.dataset is not None:
+        if has_truth(bundle):
             metric = truth_metric(bundle, prediction, source, options)
             items = metric.pop(ITEMS_KEY, None)
             if items:
