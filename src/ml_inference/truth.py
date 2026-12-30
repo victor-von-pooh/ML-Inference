@@ -32,14 +32,18 @@ from ml_inference.scores import text_errors
 from ml_inference.segments import segment_error
 from ml_inference.sentences import inner
 from ml_inference.texts import target_tokenizer_step, truth_texts
+from ml_inference.value_truth import (
+    VALUE_FORMS, absent_value, value_errors
+)
 
 # 格子を粗くして学習したときに, 比べ方に添える文
 COARSE_TRUTH = "正解も、学習と同じ割合で格子を粗くしてから比べています。"
 
 # 正解と比べる出力の形と, 形ごとの指標の名前 (学習のスクリプトの指標と
-# 同じ名前)
+# 同じ名前). VALUE_FORMS は, 式で求めた 1 件に 1 つの数だけ
 TRUTH_METRICS = {"text": "cer", "segments": "segment_error",
-                 "audio": "si_sdr", "array": "rmse"}
+                 "audio": "si_sdr", "array": "rmse",
+                 **{form: "rmse" for form in VALUE_FORMS}}
 
 # 区間の正解の手順の名前 (レシピの target_steps に書く op)
 SEGMENT_STEP = "segment_frames"
@@ -88,6 +92,8 @@ NO_DENOMINATOR = {
     # 表をそろえるためだけの文
     "audio": "比べた件が無いので、SI-SDR の平均を出せません。",
     "array": "比べた件が無いので、RMSE を出せません。",
+    **{form: "比べた件が無いので、RMSE を出せません。"
+       for form in VALUE_FORMS},
 }
 
 
@@ -192,9 +198,13 @@ def truth_step(bundle: Bundle) -> tuple[Optional[dict], Optional[str]]:
         正解をそろえる手順と, 学習のときと同じ比べ方ができない理由 (できれば
         None. できなければ手順は None)
     """
+    # 列の値とそのまま比べる数 (値を変える手順の有無は compared_truth が見る)
+    form = bundle.form
+    if form in VALUE_FORMS:
+        return None, None
+
     # 手順の無いレシピ
     recipe = bundle.dataset.recipe or {}
-    form = bundle.form
     step = segment_frames_step(recipe) if form == "segments" else (
         align_step(recipe, ALIGN_STEP) if form == "audio"
         else align_step(recipe, ALIGN_ARRAY_STEP) if form == "array"
@@ -240,12 +250,14 @@ def truth_column(bundle: Bundle, prediction: pd.DataFrame) -> Optional[str]:
     ----------
     column: Optional[str]
         文, 音声, 数値の配列は目的変数の列 (音声と数値の配列は正解の場所),
-        区間は区間の表から読み込みが作る列 (予測の列と同じ名前で「(入力)」が
-        付いた列を先に探す. 無ければ None)
+        区間は区間の表から読み込みが作る列, 式で求めた 1 件に 1 つの数は学習で
+        比べた列 (予測の列と同じ名前で「(入力)」が付いた列を先に探す. 無ければ
+        None)
     """
     # 区間の列は予測の segments と重なるので, 予測の表では「(入力)」付き
     name = SEGMENTS_COLUMN if bundle.form == "segments" else (
-        bundle.dataset.target
+        compared_truth(bundle)["column"] if bundle.form in VALUE_FORMS
+        else bundle.dataset.target
     )
     if name is None:
         return None
@@ -501,6 +513,10 @@ def no_column_reason(
         区間は区間の表が無いこと, 数値の配列は正解の配列が無いことと直し方,
         他は目的変数の列が無いことを述べた文
     """
+    if bundle.form in VALUE_FORMS:
+        reason = absent_value(compared_truth(bundle)["column"])
+        return reason
+
     # 数値の配列の列 target は読み込みが作る名前で, ユーザーは知らない
     if bundle.form == "array":
         reason = missing_target(source, bundle.dataset.info, options or {})
@@ -860,7 +876,7 @@ def has_truth(bundle: Bundle) -> bool:
     if bundle.from_formula:
         fits = compared_truth(bundle) is not None
     else:
-        fits = not bundle.from_language
+        fits = not bundle.from_language and bundle.form not in VALUE_FORMS
     compared = fits and bundle.dataset is not None and (
         bundle.form in TRUTH_METRICS
     )
@@ -921,7 +937,9 @@ def truth_metric(
     # データセットから作った, 文, 区間, 音声, 数値の配列の推論パッケージだけ
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
-    if bundle.form not in TRUTH_METRICS or bundle.dataset is None:
+    if bundle.form not in TRUTH_METRICS or bundle.dataset is None or (
+        bundle.form in VALUE_FORMS and not bundle.from_formula
+    ):
         raise ValueError(
             "truth_metric は、データセットから作った、出力の形が text、"
             "segments、audio、array のどれかの推論パッケージだけに使えます。"
@@ -984,6 +1002,12 @@ def truth_metric(
         errors = scores[0]["rmse"] ** 2
         totals = np.ones(len(errors))
         metric.update(array_summary(bundle, scores, np.flatnonzero(chosen)))
+    elif bundle.form in VALUE_FORMS:
+        found = value_errors(bundle.output_info, picked, column)
+        if isinstance(found, str):
+            metric["reason"] = found
+            return metric
+        errors, totals = found, np.ones(len(found))
     elif bundle.form == "audio":
         found = audio_scores(bundle, picked, column, source, options)
         if isinstance(found, str):
@@ -1017,7 +1041,9 @@ def truth_metric(
                    "denominator": denominator})
     if denominator > 0:
         value = numerator / denominator
-        metric["value"] = math.sqrt(value) if bundle.form == "array" else value
+        metric["value"] = math.sqrt(value) if (
+            metric["metric"] == "rmse"
+        ) else value
     else:
         metric["reason"] = NO_DENOMINATOR[bundle.form]
 
