@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import ml_eda
+import numpy as np
 import pandas as pd
 import pytest
 from test_add_items import (
@@ -15,7 +16,8 @@ from test_add_items import (
 )
 from test_added_writings import quoted_line
 from test_set_aside import (
-    SIGN, SPLIT, bundle_from, dropping, signed_rows, text_bundle, write_lines
+    SIGN, SPLIT, bundle_from, dropping, ids_in, signed_rows, text_bundle,
+    write_lines
 )
 
 from ml_inference import ModelDataError, add_items, set_aside_rows
@@ -132,8 +134,8 @@ def test_new_rows_with_a_known_answer(tmp_path: Path) -> None:
 def test_groups_that_are_renamed(tmp_path: Path) -> None:
     """
     人ごとに分けて学習したモデルでは, 人の番号が同じ形で書き直されていても前から
-    ある行を足さず, 使う人が番号の列を選んだときだけ, 番号を信じて足すことを確か
-    める関数
+    ある行を足さず, 使う人が番号の列を選んでも, 番号のほかが全て同じ行は足さず,
+    次にすることを知らせることを確かめる関数
 
     Parameters
     ----------
@@ -156,7 +158,11 @@ def test_groups_that_are_renamed(tmp_path: Path) -> None:
     assert result["left_out"] == {**NONE, "undecided": len(old)}
     assert lines_of(result["evaluation"])[-5:] == fresh
     chosen = added(case, "chosen", source, key_columns=["person"])
-    assert chosen["added"] == chosen["given"] and chosen["notes"] == []
+    assert chosen["left_out"] == result["left_out"]
+    assert lines_of(chosen["evaluation"])[-5:] == fresh
+    assert chosen["notes"] == [
+        add_items.RENEWED.format(len(old), "person")
+    ]
 
 
 def test_columns_of_the_other_model(tmp_path: Path) -> None:
@@ -197,8 +203,8 @@ def test_columns_of_the_other_model(tmp_path: Path) -> None:
 
 def test_tables_that_cannot_tell(tmp_path: Path) -> None:
     """
-    番号のほかは値の種類の少ない表では, 番号を書き直した行を見分けられないことを
-    知らせ, 番号の列を選べば知らせないことを確かめる関数
+    番号のほかは値の種類の少ない表では, 番号を書き直した行を見分けられないこと
+    を, 番号の列を選んだときも知らせることを確かめる関数
 
     Parameters
     ----------
@@ -222,7 +228,117 @@ def test_tables_that_cannot_tell(tmp_path: Path) -> None:
     assert result["added"] == 3
     assert result["notes"] == [add_items.BLURRED + add_items.WITH_KEYS]
     keyed = added(case, "keyed", source, key_columns=["id"])
-    assert keyed["added"] == 3 and keyed["notes"] == []
+    assert keyed["added"] == 3
+    assert keyed["notes"] == [add_items.UNPROVED.format("id")]
+
+    # 前と同じ形の番号でも知らせる. 新しい行が無ければ知らせない
+    write_lines(source, header, rewritten(old[:3], 0, "8{:01d}"))
+    again = added(case, "again", source, key_columns=["id"])
+    assert again["added"] == 3 and again["notes"] == keyed["notes"]
+    write_lines(source, header, old)
+    none = added(case, "none", source, key_columns=["id"])
+    assert none["reason"] and none["notes"] == []
+
+
+def test_columns_that_are_moved(tmp_path: Path) -> None:
+    """
+    2 つの列の書き方が変わったデータでは, 学習に使った行を見つけられずに足すこと
+    を, 列の名前を付けて知らせ, 1 つの列だけの場合と, 変わった行を全て外せた場合
+    は知らせないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    header = "id,time,size,x,y"
+
+    def line(place: int, time: str = "4 月 {} 日", size: str = "{} hPa") -> str:
+        x = (place % 8 - 3.5) / 2
+        return (f"{place:03d},{time.format(place)},{size.format(place * 3)},"
+                f"{x},{int(x > 0)}")
+
+    recipe = {**RECIPE, "steps": dropping("id", "time", "size")}
+    case = prepared(tmp_path, list(map(line, range(60))), header, recipe)
+    taught = ids_in(case.rest)
+    source = tmp_path / "new.csv"
+    alike = add_items.ALIKE.format(len(taught)) + add_items.WITH_KEYS
+    for name, moved, place, left, note in (
+        ("one", {"size": "{}"}, 0, len(taught), alike),
+        ("two", {"time": "4/{}", "size": "{}"}, 100, 0,
+         add_items.MOVED.format("time、size"))
+    ):
+        write_lines(source, header, [
+            f"{int(number) + place:03d}{line(int(number), **moved)[3:]}"
+            for number in taught
+        ] + [line(number, **moved) for number in range(200, 209)])
+        result = added(case, name, source)
+        assert result["left_out"] == {**NONE, "undecided": left}
+        assert result["notes"] == [note]
+
+    (tmp_path / "found").mkdir()
+    case = prepared(tmp_path / "found")
+    old = lines_of(case.rest)
+    fresh = [new_line(place) for place in range(5)]
+    write_lines(source, HEADER, [
+        *rewritten(rewritten(old, 2, "5 月"), 3, "本店(大阪)"), *fresh
+    ])
+    result = added(case, "found", source)
+    assert lines_of(result["evaluation"])[-5:] == fresh
+    assert result["notes"] == [
+        add_items.ALIKE.format(len(old)) + add_items.WITH_KEYS
+    ]
+
+
+def test_values_that_grow(tmp_path: Path) -> None:
+    """
+    前に少ししか無い店の行が急に増えて, 外した行がその店に偏ったときは, 列と値と
+    件数を知らせ, 1 行ごとに違う番号の列を選べば, 似た行があることを知らせて全て
+    足すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    header = "id,shop,name,town,chief,item,size,x,y"
+    rng = np.random.default_rng(1)
+
+    def lines(start: int, shops: list[int]) -> list[str]:
+        return [
+            f"N{start + place:05d},S{shop},{shop}店,{shop}丁目,担当{shop},"
+            f"品{rng.integers(30)},{rng.integers(10, 900) * 10},{x},"
+            f"{int(x > 0)}" for place, (shop, x) in enumerate(zip(
+                shops, rng.normal(size=len(shops)).round(2)
+            ))
+        ]
+
+    old = lines(0, [*rng.integers(0, 19, 396), *[19] * 4])
+    case = prepared(tmp_path, old, header, {**RECIPE, "steps": dropping(
+        *header.split(",")[:7]
+    )})
+    source = write_lines(tmp_path / "new.csv", header, lines(
+        1000, [*[19] * 50, *rng.integers(0, 19, 50)]
+    ))
+    result = added(case, "more", source)
+    lost = result["left_out"]["undecided"]
+    assert 2 < lost < 20 and result["added"] == 100 - lost
+    assert result["notes"] == [
+        add_items.ALIKE.format(lost)
+        + add_items.CROWDED.format(lost, "shop", "S19", 50)
+        + add_items.WITH_KEYS
+    ]
+    keyed = added(case, "keyed", source, key_columns=["id"])
+    assert keyed["added"] == 100
+    assert keyed["notes"] == [add_items.TRUSTED.format(lost, "id")]
 
 
 DAYS = {"op": "datetime_parts", "columns": ["size"], "parts": ["day"]}
@@ -265,10 +381,13 @@ def test_values_that_the_model_cannot_read(
     fresh = [f"90{place},{before.format(2100 + place)},{place + 9.5},1"
              for place in range(5)]
     source = write_lines(tmp_path / "new.csv", header, [
-        *fresh, f"999,{after.format(7001)},20.5,1", *lines_of(case.rest)
+        *fresh, f"999,{after.format(7001)},20.5,1", "998,,21.5,1",
+        *lines_of(case.rest)
     ])
     result = added(case, "more", source)
-    assert result["left_out"] == {**NONE, "learned": 42, "failed": 1}
+
+    # 空の値の行は予測できないだけなので, 知らせの件数に入れない
+    assert result["left_out"] == {**NONE, "learned": 42, "failed": 2}
     assert result["notes"] == [
         add_items.UNREAD.format("size", known, shown, 1)
     ]
@@ -594,6 +713,85 @@ def test_values_that_the_steps_cannot_take(tmp_path: Path) -> None:
     }
     assert result["reason_model"] is None
     check_measures(case, result["evaluation"])
+
+
+def test_members_that_are_renamed(tmp_path: Path) -> None:
+    """
+    同じ会員の行が毎月ある表でも, 会員の番号とほかの 1 つの列が書き換わった行を,
+    前からある行とほとんど同じ行として知らせることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    header, rng = "member,town,age,kind,month,x,y", np.random.default_rng(2)
+
+    def members(start: int, count: int, months: list[int]) -> list[str]:
+        towns, ages = rng.integers(60, size=(2, count))
+        kinds = rng.choice(list("abc"), count)
+        return [
+            f"C{start + place:05d},{towns[place]}町,{ages[place]}歳,"
+            f"{kinds[place]},{month} 月,{x},{int(x > 0)}" for month in months
+            for place, x in enumerate(rng.normal(size=count).round(4))
+        ]
+
+    case = prepared(tmp_path, members(0, 150, [1, 2, 3]), header, {
+        **RECIPE, "steps": dropping("member", "town", "age", "kind", "month")
+    })
+    changed = [rewritten([f"D{place:05d}{line[6:]}"], place, "?")[0]
+               for place, line in zip((1, 3, 4), lines_of(case.rest)[::60])]
+    source = write_lines(tmp_path / "new.csv", header, [
+        *changed, *members(500, 20, [4])
+    ])
+    result = added(case, "more", source, key_columns=["member"])
+    assert result["added"] == 23
+    assert result["notes"] == [add_items.TRUSTED.format(3, "member")]
+
+
+def test_rows_that_the_steps_never_took(tmp_path: Path) -> None:
+    """
+    今の評価の行に, 重複を落とす前の前処理をかけられないモデルがあるときは, その
+    行との重複を確かめられないので, 行を足さないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    header = "id,size,x,y"
+    lines = [f"{number},{place + 1},{x},{int(x > 0)}"
+             for place, (number, x) in enumerate(signed_rows())]
+    recipe = {**RECIPE, "steps": dropping("id", "size")}
+    (tmp_path / "first").mkdir()
+    held = lines_of(prepared(tmp_path / "first", lines, header,
+                             recipe).evaluation)[0]
+    case = prepared(tmp_path, [
+        line.replace(f",{int(line[:3]) + 1},", ",-5,", 1)
+        if line == held else line for line in lines
+    ], header, recipe)
+    assert any(",-5," in line for line in lines_of(case.evaluation))
+    bundle = bundle_from(tmp_path, "log", Path(case.rest["path"]), {
+        **RECIPE, "steps": [
+            *dropping("id"), {"op": "log", "columns": ["size"]},
+            {"op": "drop_duplicates"}
+        ]
+    }, [[0.0, 0.0], [0.0, 5.0]])
+    source = write_lines(tmp_path / "new.csv", header, [
+        f"90{place},{70 + place},{place + 0.5},1" for place in range(3)
+    ])
+    models = [*case.models()[:1], {**case.models()[0], "bundle": bundle}]
+    assert added(case, "one", source, models=models[:1])["added"] == 3
+    refused = added(case, "two", source, models=models)
+    assert "前処理をかけられない行があります" in refused["reason"]
 
 
 def test_steps_that_fail(

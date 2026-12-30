@@ -9,7 +9,9 @@
 """
 import re
 from bisect import bisect_left, bisect_right
+from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import product
 from math import exp, lgamma, log, log1p
 from typing import Any, NamedTuple, Optional, Sequence
 
@@ -46,6 +48,9 @@ TIMES = (2, 5)
 
 # 偶然でも型の線を越えることを許す割合 (試した型の数で割って使う)
 CHANCE = 0.01
+
+# 型の線で見つけられれば, 見分けられる表とみなす, 書き直された行の数
+SOME = 10
 
 # 前からある行どうしの点を求める行の数と, 試す型の数の上限
 SAMPLE = 5000
@@ -137,25 +142,6 @@ def value_form(plain: Optional[str]) -> str:
     return form
 
 
-def joined_figures(plain: str) -> str:
-    """
-    番号の数字だけをつなぐ関数
-
-    Parameters
-    ----------
-    plain: str
-        plain_value の結果
-
-    Returns
-    ----------
-    figures: str
-        数字をつないだもの (先頭の 0 は除く)
-    """
-    figures = re.sub(r"\D+", "", plain).lstrip("0")
-
-    return figures
-
-
 def key_parts(plain: str) -> KeyParts:
     """
     番号を, 数字と文字に分ける関数
@@ -178,30 +164,57 @@ def key_parts(plain: str) -> KeyParts:
     return parts
 
 
-def same_figures(first: KeyParts, second: KeyParts) -> bool:
+def same_figures(known: Iterable[str], fresh: Iterable[str]) -> set[str]:
     """
-    数字の同じ 2 つの番号が, 書き方だけの違う同じ番号かもしれないかを返す関数
+    数字が前からある番号と同じで, 書き方だけの違う同じ番号かもしれない番号を返す
+    関数
+
+    1021 と 1021 番, 090-1234 と 0901234 は同じかもしれない. A1 と B1 のように文
+    字の片方がもう片方を含まないか, 1-11 と 11-1 のように分かれる所が違えば, 違
+    う番号とする. 数字が無い名前は, 文字が全く同じときだけ同じかもしれない
 
     Parameters
     ----------
-    first: KeyParts
-        番号
-    second: KeyParts
-        数字をつなぐと first と同じ番号
+    known: Iterable[str]
+        前からある番号の plain_value の結果
+    fresh: Iterable[str]
+        足す番号の plain_value の結果 (前からある番号と同じものは除く)
 
     Returns
     ----------
-    same: bool
-        1021 と 1021 番, 090-1234 と 0901234 なら True. A1 と B1 のように文字が
-        違うか, 1-11 と 11-1 のように分かれる所が違えば False
+    unsure: set[str]
+        足す番号のうち, 同じかもしれないもの
     """
-    shorter, longer = sorted((first.letters, second.letters), key=len)
-    alike = shorter in longer if first.runs else shorter == longer
-    same = alike and (
-        first.runs == second.runs or min(len(first.runs), len(second.runs)) < 2
-    )
+    # つないだ数字 (先頭の 0 は除く. 無ければ None) と文字から, 番号と数字の並び
+    old, new = {}, {}
+    for names, found in ((known, old), (fresh, new)):
+        for name in names:
+            runs, letters = key_parts(name)
+            figures = "".join(runs).lstrip("0") if runs else None
+            found.setdefault((figures, letters), []).append((name, runs))
 
-    return same
+    # 片方の文字の一部を取り出して, もう片方から引く. 全ての組を比べると, 種類の
+    # 多い列では終わらない
+    unsure = set()
+    for inner, outer in ((old, new), (new, old)):
+        sizes: dict[Optional[str], set[int]] = {}
+        for figures, letters in inner:
+            sizes.setdefault(figures, set()).add(len(letters))
+        for (figures, letters), names in outer.items():
+            parts = {letters} if figures is None else {
+                letters[at:at + size] for size in sizes.get(figures, ())
+                for at in range(len(letters) - size + 1)
+            }
+            for part in parts:
+                for first, second in product(
+                    inner.get((figures, part), ()), names
+                ):
+                    if first[1] == second[1] or (
+                        min(len(first[1]), len(second[1])) < 2
+                    ):
+                        unsure.add((second if outer is new else first)[0])
+
+    return unsure
 
 
 def lost_unit(value: Any, plain: str) -> int:
@@ -305,16 +318,9 @@ def key_column(
     fresh = {name: units[name]
              for name in set(plain[count:]) - {None, *known}}
 
-    # 数字をつなぐと同じ値だけを, 分かれる所と文字まで比べる
-    figures: dict[str, list[str]] = {}
-    for name in fresh:
-        figures.setdefault(joined_figures(name), []).append(name)
-    unsure: set[Optional[str]] = {None, *lost_digits(known, fresh)}
-    for name in known:
-        unsure.update(
-            other for other in figures.get(joined_figures(name), ())
-            if same_figures(key_parts(name), key_parts(other))
-        )
+    unsure: set[Optional[str]] = {
+        None, *lost_digits(known, fresh), *same_figures(known, fresh)
+    }
     if known and all(re.search(r"\d", name) for name in known):
         unsure.update(name for name in fresh if not re.search(r"\d", name))
     marks = np.array([name in unsure for name in plain], dtype=bool)
@@ -357,6 +363,36 @@ def new_keys(plain: np.ndarray, count: int) -> np.ndarray:
     return new
 
 
+def form_codes(
+    values: Sequence[Any], count: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    値の形に番号を付け, 前からある件での数も返す関数
+
+    Parameters
+    ----------
+    values: Sequence[Any]
+        前からある件と足す件を続けて並べた, 書いてある値
+    count: int
+        前からある件の数
+
+    Returns
+    ----------
+    found: tuple[np.ndarray, np.ndarray]
+        件ごとの value_form の番号と, 番号ごとの, 前からある件の数
+    """
+    numbers, texts = pd.factorize(
+        np.array([*values, None], dtype=object)[:-1], use_na_sentinel=False
+    )
+    codes, _ = pd.factorize(np.array([
+        value_form(plain_value(text)) for text in texts
+    ], dtype=object))
+    forms = codes[numbers] if len(texts) else numbers
+    sizes = np.bincount(forms[:count], minlength=len(texts) + 1)
+
+    return forms, sizes
+
+
 def strange_form(
     values: Sequence[Any], count: int, rows: np.ndarray
 ) -> Optional[tuple[int, int]]:
@@ -378,14 +414,7 @@ def strange_form(
         前からある件で一番多い形と, 前に無い形の, 初めの件の位置. 無い形が半分
         までか, メモの文のように新しい形がよく出る列なら None
     """
-    numbers, texts = pd.factorize(
-        np.array([*values, None], dtype=object)[:-1], use_na_sentinel=False
-    )
-    codes, _ = pd.factorize(np.array([
-        value_form(plain_value(text)) for text in texts
-    ], dtype=object))
-    forms = codes[numbers] if len(texts) else numbers
-    sizes = np.bincount(forms[:count], minlength=len(texts) + 1)
+    forms, sizes = form_codes(values, count)
     strange = rows[sizes[forms[rows]] == 0]
 
     # 前に 1 度だけの形の割合が, 新しい形の出る見込みになる
@@ -397,6 +426,49 @@ def strange_form(
     pair = int((forms[:count] == sizes.argmax()).argmax()), int(strange[0])
 
     return pair
+
+
+def strange_columns(
+    table: pd.DataFrame, count: int, rows: np.ndarray
+) -> list[str]:
+    """
+    2 つ以上の列の形が前からある行に 1 度も無い行が, 偶然よりはっきり多いとき
+    に, その列を返す関数
+
+    書き方の変わった列が 1 つだけなら, 残りの列から書き直された行を見つけられる
+    が, 2 つ以上なら見つけられないことがある
+
+    Parameters
+    ----------
+    table: pd.DataFrame
+        前からある行と足す行を続けて並べた, 書いてある値
+    count: int
+        前からある行の数
+    rows: np.ndarray
+        足す行のうち, 調べるものの位置
+
+    Returns
+    ----------
+    names: list[str]
+        その行の半分以上で形の変わった列の名前 (多くなければ空)
+    """
+    lone = np.zeros(count, dtype=np.int64)
+    strange = np.zeros((len(rows), len(table.columns)), dtype=bool)
+    for place, name in enumerate(table.columns):
+        forms, sizes = form_codes(table[name], count)
+        lone += sizes[forms[:count]] == 1
+        strange[:, place] = sizes[forms[rows]] == 0
+
+    # 前からある行にも, 珍しい形の値がまとまって入っていることがある
+    found = strange.sum(axis=1) > 1
+    rate = ((lone > 1).sum() + 1) / (count + 1)
+    if not beyond_chance(int(found.sum()), len(rows), rate, TIMES[0]):
+        return []
+    often = strange[found].mean(axis=0)
+    names = [name for name, share in zip(table.columns, often)
+             if share >= min(1 / 2, np.sort(often)[-2])]
+
+    return names
 
 
 def value_codes(column: pd.Series) -> np.ndarray:
@@ -520,6 +592,60 @@ def index_columns(marks: np.ndarray, count: int) -> list[list[int]]:
     return chosen
 
 
+def distinct_rows(marks: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """
+    全く同じ行を 1 つにする関数
+
+    Parameters
+    ----------
+    marks: np.ndarray
+        value_marks の結果
+
+    Returns
+    ----------
+    found: tuple[np.ndarray, np.ndarray]
+        残す行の位置 (前から順) と, 元の行ごとの, 残した行での番号
+    """
+    _, first, back = np.unique(
+        mark_sums(marks, range(marks.shape[1])),
+        return_index=True, return_inverse=True
+    )
+    order = np.argsort(first)
+    found = first[order], np.argsort(order)[back]
+
+    return found
+
+
+def same_counts(
+    known: np.ndarray, marks: np.ndarray, columns: Sequence[int]
+) -> tuple[np.ndarray, float]:
+    """
+    選んだ列の値が全て同じ, 前からある行を数える関数
+
+    Parameters
+    ----------
+    known: np.ndarray
+        前からある行の value_marks の結果 (全く同じ行は 1 つにしたもの)
+    marks: np.ndarray
+        足す行の value_marks の結果
+    columns: Sequence[int]
+        列の位置
+
+    Returns
+    ----------
+    found: tuple[np.ndarray, float]
+        足す行ごとの, 同じ行の数と, 新しい行が偶然どれかと同じになる見込み (前か
+        らある行のうち, 別の行と同じものの割合. 1 行を足して 0 にしない)
+    """
+    values, sizes = np.unique(mark_sums(known, columns), return_counts=True)
+    wanted = mark_sums(marks, columns)
+    place = np.minimum(np.searchsorted(values, wanted), len(values) - 1)
+    counts = np.where(values[place] == wanted, sizes[place], 0)
+    rate = float((sizes[sizes > 1].sum() + 1) / (len(known) + 1))
+
+    return counts, rate
+
+
 def known_rows(codes: np.ndarray) -> KnownRows:
     """
     前からある行を, 似た行を探せるようにする関数
@@ -535,9 +661,7 @@ def known_rows(codes: np.ndarray) -> KnownRows:
         全く同じ行を 1 つにした行
     """
     marks = value_marks(codes)
-    first = np.sort(np.unique(
-        mark_sums(marks, range(codes.shape[1])), return_index=True
-    )[1])
+    first, _ = distinct_rows(marks)
     codes, marks = codes[first], marks[first]
     indexes = []
     for columns in index_columns(marks[sampled(len(codes))], len(codes)):
@@ -623,7 +747,7 @@ def nearest_rows(
     points: np.ndarray
         value_points の結果
     own: Optional[np.ndarray] = None
-        探す行が前からある行なら, その位置 (自分を相手にしない)
+        行ごとの, 相手にしない前からある行の位置 (探す行が前からある行なら自分)
 
     Returns
     ----------
@@ -726,6 +850,41 @@ def tail_chance(count: int, total: int, rate: float) -> float:
     return chance
 
 
+def beyond_chance(
+    count: int, total: int, rate: float, times: int, tests: int = 1,
+    least: int = 2
+) -> bool:
+    """
+    割合 rate で起きることが, 偶然よりはっきり多く起きたかを返す関数
+
+    Parameters
+    ----------
+    count: int
+        起きた回数
+    total: int
+        試した回数
+    rate: float
+        1 回ごとの割合
+    times: int
+        偶然の何倍からを多いとするか
+    tests: int = 1
+        ほかにも試したことの数 (多いほど厳しくする)
+    least: int = 2
+        一番少ない回数. 起きたことを見てから数えることを決めたなら, 1 回だけで
+        は偶然と分けられないので 2, 前もって決まっているなら 1
+
+    Returns
+    ----------
+    beyond: bool
+        はっきり多いか
+    """
+    beyond = count >= least and count >= times * total * rate and (
+        tail_chance(count, total, rate) * tests < CHANCE
+    )
+
+    return beyond
+
+
 def repeated_kinds(
     known: KnownRows, codes: np.ndarray, same: np.ndarray,
     answers: np.ndarray
@@ -752,15 +911,8 @@ def repeated_kinds(
     marks, tests = value_marks(codes), []
     for kind in tried_kinds(same, answers):
         columns = np.flatnonzero(kind)
-        values, sizes = np.unique(
-            mark_sums(known.marks, columns), return_counts=True
-        )
-        wanted = mark_sums(marks, columns)
-        place = np.minimum(np.searchsorted(values, wanted), len(values) - 1)
-        hit = (values[place] == wanted) & (
-            codes[:, kind & ~answers] > 0
-        ).any(axis=1)
-        rate = (sizes[sizes > 1].sum() + 1) / (len(known.codes) + 1)
+        counts, rate = same_counts(known.marks, marks, columns)
+        hit = (counts > 0) & (codes[:, kind & ~answers] > 0).any(axis=1)
         tests.append((rate, len(columns), tuple(kind), hit))
 
     # 偶然には起きにくい型から順に見て, 説明の付いた行は後の型で数えない
@@ -772,9 +924,7 @@ def repeated_kinds(
         count, left = int(rest.sum()), int((~found).sum())
         others = int((~np.array(kind) & ~answers).sum())
         times = TIMES[0] if others < 2 else TIMES[1]
-        if count > 1 and count >= times * left * rate and (
-            tail_chance(count, left, rate) * len(tests) < CHANCE
-        ):
+        if beyond_chance(count, left, rate, times, len(tests)):
             found |= rest
 
     return found
@@ -798,38 +948,190 @@ def rewritten_rows(
     Returns
     ----------
     found: tuple[np.ndarray, float]
-        行ごとの真偽値と, 1 つの列だけを書き直された行が 1 行だけあるときに見分
-        けられる割合 (見分けにくい列での割合. 0 から 1)
+        行ごとの真偽値と, clear_share の割合
     """
     if not len(known) or answers.all():
         return np.zeros(len(fresh), dtype=bool), 0.0
     rows = known_rows(known)
 
     # 足す行も, 前からある行と同じく, 全く同じ行を 1 つにして数える
-    _, first, back = np.unique(
-        mark_sums(value_marks(fresh), range(fresh.shape[1])),
-        return_index=True, return_inverse=True
-    )
+    first, back = distinct_rows(value_marks(fresh))
     fresh = fresh[first]
 
-    # 点が, 前からある行どうしのほとんどより高い行
+    # 点が, 前からある行どうしのほとんどより高い行. 目的変数も点に数える (数え
+    # ないと, 値の種類の少ない表で, 1 つの列を書き直された行を見落としやすい)
     own = sampled(len(rows.codes))
     points = value_points(rows, rows.codes[own], 1)
     usual, _ = nearest_rows(rows, rows.codes[own], points, own)
     line = np.quantile(usual, USUAL, method="higher") + 1e-9
     best, partner = nearest_rows(rows, fresh, value_points(rows, fresh, 0))
     same = (fresh == rows.codes[partner]) & (partner >= 0)[:, None]
+    found = best > line
 
-    # 正解と空の値のほかに同じ値の無い行は, 書き直された行とはみなさない
-    found = (best > line) & (same & (fresh > 0))[:, ~answers].any(axis=1)
+    # 店番号と住所のように組で決まる列は, まれな値だと点の和が高くなりすぎる.
+    # 同じだった列の値が全て同じ行が, 前からある行にほかにもあれば, 新しい行に
+    # もあってよい. 正解か空の値だけが同じ行も, ここで除く
+    points = value_points(rows, fresh[found], 0) * (same[found] & ~answers)
+    second, _ = nearest_rows(rows, fresh[found], points, partner[found])
+    found[found] = second < points.sum(axis=1) - 1e-9
     if len(fresh):
         found |= repeated_kinds(rows, fresh, same, answers)
 
-    # 1 つの列を隠した行の点
-    full = value_points(rows, rows.codes[own], 0)
-    share = min(
-        float((full.sum(axis=1) - full[:, place] > line).mean())
-        for place in np.flatnonzero(~answers)
-    )
+    share = clear_share(rows, answers, line, len(fresh))
 
     return found[back], share
+
+
+def clear_share(
+    known: KnownRows, answers: np.ndarray, line: float, count: int
+) -> float:
+    """
+    1 つの列だけを書き直された行を見分けられる割合を, 前からある行で数える関数
+
+    Parameters
+    ----------
+    known: KnownRows
+        前からある行
+    answers: np.ndarray
+        列ごとの, 目的変数か
+    line: float
+        点の線
+    count: int
+        足す行の数
+
+    Returns
+    ----------
+    share: float
+        書き直された行が 1 行だけでも点で見分けられる割合か, SOME 行あれば型で見
+        分けられる割合の, 高い方 (見分けにくい列での割合. 0 から 1)
+    """
+    own = sampled(len(known.codes))
+    full = value_points(known, known.codes[own], 0)
+    shares = []
+    for place in np.flatnonzero(~answers):
+        others = np.flatnonzero(~answers & (np.arange(len(answers)) != place))
+        _, rate = same_counts(known.marks, known.marks[own], others)
+        points = full.sum(axis=1) - full[:, place]
+        share = float((points > line).mean())
+        if beyond_chance(SOME, max(count, SOME), rate, TIMES[0], MOST_KINDS):
+            share = max(share, 1 - rate)
+        shares.append(share)
+    share = min(shares)
+
+    return share
+
+
+def renewed_rows(
+    known: np.ndarray, fresh: np.ndarray, keys: np.ndarray
+) -> tuple[np.ndarray, float]:
+    """
+    番号のほかの列が全て前からある行と同じ行が, 偶然よりはっきり多いときに, その
+    行を返す関数
+
+    番号が新しくても, 番号を振り直したか, 氏名の書き方を変えただけの同じ行かもし
+    れない
+
+    Parameters
+    ----------
+    known: np.ndarray
+        前からある行の, 列ごとの value_codes の番号 (目的変数は除く)
+    fresh: np.ndarray
+        番号が前に無い足す行の, 同じ番号
+    keys: np.ndarray
+        列ごとの, 同じ人や物を表す番号の列か
+
+    Returns
+    ----------
+    found: tuple[np.ndarray, float]
+        行ごとの真偽値と, 番号を振り直された行を見分けられる割合 (前からある行の
+        うち, 番号のほかの列が別の行と違うものの割合)
+    """
+    old, new = value_marks(known), value_marks(fresh)
+    old = old[distinct_rows(old)[0]]
+    first, back = distinct_rows(new)
+    counts, rate = same_counts(old, new[first], np.flatnonzero(~keys))
+    found = (counts > 0) & (fresh[first][:, ~keys] > 0).any(axis=1)
+    if not beyond_chance(int(found.sum()), len(first), rate, TIMES[0],
+                         least=1):
+        found[:] = False
+    share = 1 - rate
+
+    return found[back], share
+
+
+def doubtful_rows(
+    known: np.ndarray, fresh: np.ndarray, answers: np.ndarray
+) -> np.ndarray:
+    """
+    番号が新しいのに, ほかの列が前からある行と似すぎている行が, 新しい行で普通に
+    起きるよりはっきり多いときに, その行を返す関数
+
+    番号を振り直し, ほかの列も書き直した行かもしれない. 同じ客の新しい注文でも似
+    るので, 番号を信じて足す行のうち, 使う人に確かめてもらうものを選ぶ. ほかの列
+    が全て同じ行は, renewed_rows で見る
+
+    Parameters
+    ----------
+    known: np.ndarray
+        前からある行の, 番号のほかの列ごとの value_codes の番号
+    fresh: np.ndarray
+        番号が前に無い足す行の, 同じ番号
+    answers: np.ndarray
+        列ごとの, 目的変数か
+
+    Returns
+    ----------
+    found: np.ndarray
+        行ごとの真偽値
+    """
+    counts, _ = same_counts(value_marks(known), value_marks(fresh),
+                            np.flatnonzero(~answers))
+    rest, found = counts == 0, np.zeros(len(fresh), dtype=bool)
+    found[rest], _ = rewritten_rows(known, fresh[rest], answers)
+    if not beyond_chance(int(found.sum()), int(rest.sum()), 1 - USUAL,
+                         TIMES[0]):
+        found[:] = False
+
+    return found
+
+
+def crowded_value(
+    known: np.ndarray, fresh: np.ndarray, found: np.ndarray
+) -> Optional[tuple[int, np.ndarray]]:
+    """
+    前からある行ではまれな値の行が急に増え, 似すぎているとして外した行がその値に
+    偏っているときに, その値を返す関数
+
+    Parameters
+    ----------
+    known: np.ndarray
+        前からある行の, 列ごとの value_codes の番号
+    fresh: np.ndarray
+        足す行の, 同じ番号
+    found: np.ndarray
+        足す行ごとの, 外したか
+
+    Returns
+    ----------
+    crowd: Optional[tuple[int, np.ndarray]]
+        列の位置と, その値の行の真偽値 (外した行が一番多いもの. 無ければ None)
+    """
+    best, crowd = 0, None
+    for column in range(known.shape[1]):
+        size = max(known[:, column].max(), fresh[:, column].max(initial=0)) + 1
+        old, new, lost = (
+            np.bincount(codes, minlength=size) for codes in (
+                known[:, column], fresh[:, column], fresh[found, column]
+            )
+        )
+        # 前に無い値と空の値は除き, 多く外れた値から順に見る
+        lost[(old == 0) | (np.arange(size) == 0)] = 0
+        for value in np.argsort(-lost, kind="stable")[:MOST_KINDS]:
+            count, gone = int(new[value]), int(lost[value])
+            rate = (old[value] + 1) / (len(known) + 1)
+            if gone > best and beyond_chance(
+                count, len(fresh), rate, TIMES[0], size
+            ) and beyond_chance(gone, count, 1 - USUAL, TIMES[0], size):
+                best, crowd = gone, (column, fresh[:, column] == value)
+
+    return crowd

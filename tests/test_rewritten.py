@@ -1,6 +1,7 @@
 """
 書き直された同じ行を, 値の書き方を読み分けずに見つける部品のテスト
 """
+import time
 from typing import Callable, Optional
 
 import numpy as np
@@ -9,8 +10,9 @@ import pytest
 
 from ml_inference import rewritten
 from ml_inference.rewritten import (
-    key_column, new_keys, plain_value, rewritten_rows, strange_form,
-    tail_chance, value_codes, value_form
+    crowded_value, doubtful_rows, key_column, new_keys, plain_value,
+    renewed_rows, rewritten_rows, strange_columns, strange_form, tail_chance,
+    value_codes, value_form
 )
 
 # 列の値を書き直す関数 (どれも, 書き方の一覧では読めないもの)
@@ -99,6 +101,28 @@ def business_tables(
     return {name: pd.DataFrame(table) for name, table in tables.items()}
 
 
+def mood_table(rng: np.random.Generator, count: int) -> pd.DataFrame:
+    """
+    同じ人の答えがどれも似ている, 10 問 5 段階のアンケートの表を作る関数
+
+    Parameters
+    ----------
+    rng: np.random.Generator
+        乱数
+    count: int
+        行の数
+
+    Returns
+    ----------
+    table: pd.DataFrame
+        書いてある文字の表
+    """
+    mood = rng.normal(size=(count, 1)) + rng.normal(size=(count, 10))
+    table = pd.DataFrame(np.clip(np.round(3 + mood), 1, 5)).astype(str)
+
+    return table
+
+
 def found_rows(
     known: pd.DataFrame, fresh: pd.DataFrame, answer: Optional[str] = None
 ) -> tuple[np.ndarray, float]:
@@ -182,6 +206,12 @@ def test_new_rows_are_kept() -> None:
             found, _ = found_rows(table[:600], table[600:])
             lost.setdefault(name, []).append(found.mean())
     assert max(map(np.mean, lost.values())) <= 0.02
+
+    # アンケートの表に 1 行ずつ足しても, 外しすぎない
+    table = mood_table(np.random.default_rng(1), 250)
+    alone = [found_rows(table[:150], table[place:place + 1])[0].mean()
+             for place in range(150, 250)]
+    assert np.mean(alone) <= 0.05
 
 
 def test_one_row_among_many() -> None:
@@ -395,6 +425,227 @@ def test_lines_of_the_kinds(
     assert rewritten_rows(known, fresh, answers)[0].sum() == 20
 
 
+def store_table(rng: np.random.Generator, stores: np.ndarray) -> pd.DataFrame:
+    """
+    店の名前と住所が, 店の番号から決まる注文の表を作る関数
+
+    Parameters
+    ----------
+    rng: np.random.Generator
+        乱数
+    stores: np.ndarray
+        行ごとの店の番号
+
+    Returns
+    ----------
+    table: pd.DataFrame
+        書いてある文字の表
+    """
+    count = len(stores)
+    table = pd.DataFrame({
+        "日時": days(count, "7min", "%Y-%m-%d %H:%M"),
+        **{name: [f"{name}{store}" for store in stores]
+           for name in ("店", "住所", "店長", "電話")},
+        "商品": [f"品{item}" for item in rng.integers(0, 30, count)],
+        "金額": (rng.integers(10, 900, count) * 10).astype(str)
+    })
+
+    return table
+
+
+def test_rows_of_a_new_store() -> None:
+    """
+    前に少ししか無い店の新しい行は, 店から決まる列が全て同じでも多くは外さず, そ
+    の店の行の 1 つの列を書き直した行は外すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    lost = []
+    for seed in range(5):
+        rng = np.random.default_rng(seed)
+        stores = np.concatenate([
+            rng.permutation([*rng.integers(1, 20, 995), *[20] * 5]), [20] * 100
+        ])
+        table = store_table(rng, stores)
+        found, _ = found_rows(table[:1000], table[1000:])
+        lost.append(found.mean())
+        rows = table[:1000][stores[:1000] == 20].assign(金額="?")
+        assert found_rows(table[:1000], rows)[0].all()
+    assert np.mean(lost) <= 0.2
+
+    # 正解は, 同じだった列の組に入れない
+    pairs = np.arange(400) // 2 + 1
+    known = np.stack([pairs, pairs, *([np.arange(1, 401)] * 2)], axis=1)
+    fresh = np.array([[7, 7, 999, known[12, 3]]])
+    answers = np.array([False, False, False, True])
+    assert not rewritten_rows(known, fresh, answers)[0].any()
+    fresh[0, 2:] = known[12, 2], 999
+    assert rewritten_rows(known, fresh, answers)[0].all()
+
+
+def test_values_that_crowd() -> None:
+    """
+    前からある行ではまれな値の行が急に増えて, 外した行がそこに偏ったときだけ, そ
+    の列と行を返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    known = np.stack([np.arange(1000) % 10 + 1, np.arange(1, 1001)], axis=1)
+    known[:5, 0] = 11
+    fresh = np.stack([np.arange(200) % 10 + 1, np.arange(2000, 2200)], axis=1)
+    fresh[:60, 0] = 11
+    found = np.zeros(200, dtype=bool)
+    assert crowded_value(known, fresh, found) is None
+    found[:20] = True
+    column, rows = crowded_value(known, fresh, found)
+    assert column == 0 and np.flatnonzero(rows).tolist() == list(range(60))
+
+    # 外した行の少ない値, 前からよくある値, 前に無い値, 空の値では返さない
+    assert crowded_value(known, fresh, np.arange(200) == 0) is None
+    assert crowded_value(known, fresh[60:], np.arange(140) < 20) is None
+    for value in (12, 0):
+        rows = [np.where(rows == 11, value, rows) for rows in (known, fresh)]
+        rows[0][:5, 0] = 0
+        assert crowded_value(*rows, found) is None
+
+    # 2 つの値が増えていれば, 外した行の多い方を返す
+    known[5:10, 0], fresh[60:120, 0], found[60:90] = 12, 12, True
+    column, rows = crowded_value(known, fresh, found)
+    assert column == 0 and np.flatnonzero(rows)[0] == 60
+
+
+def test_keys_that_are_renewed() -> None:
+    """
+    番号のほかが全て前からある行と同じ行を, 偶然の 2 倍以上あってはっきり多いとき
+    だけ返し, 見分けられる割合も返すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    keys = np.array([True, False, False])
+    known = np.stack([np.arange(1, 401), np.arange(400) % 200 + 1,
+                      np.arange(1, 401)], axis=1)
+    known[:40, 1:] = 1
+    fresh = np.stack([np.arange(1000, 1100), np.arange(1000, 1100),
+                      np.arange(1000, 1100)], axis=1)
+    for count, same in ((1, 0), (2, 0), (20, 0), (21, 21), (100, 100)):
+        rows = fresh.copy()
+        rows[:count, 1:] = known[100:100 + count, 1:]
+        found, share = renewed_rows(known, rows, keys)
+        assert np.flatnonzero(found).tolist() == list(range(same))
+        assert share == pytest.approx(1 - 41 / 401)
+
+    # 別の行と同じ行が前に無い表なら, 少ない行のうちの 1 行だけでも返す
+    alone = known[40:]
+    for total, same in ((3, [0]), (4, [])):
+        rows = np.vstack([fresh[:1], fresh[:total - 1] + 5000])
+        rows[0, 1:] = alone[0, 1:]
+        assert np.flatnonzero(
+            renewed_rows(alone, rows, keys)[0]
+        ).tolist() == same
+
+    # 全く同じ行は 1 つに数え, 空の値だけが同じ行は数えない
+    twice = np.vstack([rows[:1], rows[:1], rows[:1], fresh])
+    twice[:3, 1:] = alone[0, 1:]
+    assert not renewed_rows(alone, twice, keys)[0].any()
+    alone[0, 1:], rows[:, 1:] = 0, 0
+    assert not renewed_rows(alone, rows[:3], keys)[0].any()
+    assert renewed_rows(alone, rows[:0], keys)[0].shape == (0,)
+
+
+def test_rows_that_are_trusted() -> None:
+    """
+    番号のほかの 1 つの列だけが前からある行と違う行が, 新しい行で普通に起きるより
+    多いときだけ返し, 全て同じ行は数えないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    known = np.tile(np.arange(1, 401)[:, None], (1, 4))
+    fresh = np.tile(np.arange(1000, 1100)[:, None], (1, 4))
+    answers = np.array([False, False, False, True])
+    for count, total, same in ((1, 100, 0), (2, 100, 0), (4, 100, 0),
+                               (5, 100, 5), (5, 60, 5), (100, 100, 100)):
+        rows = fresh[:total].copy()
+        rows[:count, :2] = known[:count, :2]
+        assert doubtful_rows(known, rows, answers).sum() == same
+    rows[:, 2] = known[:100, 2]
+    assert not doubtful_rows(known, rows, answers).any()
+    assert doubtful_rows(known, rows[:0], answers).shape == (0,)
+
+
+def test_tables_that_many_rows_tell() -> None:
+    """
+    1 行だけの書き直しは点では見分けられなくても, 10 行あれば見つけられる表では,
+    見分けられる割合が高いことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    table = mood_table(np.random.default_rng(2), 6000)
+    known, fresh = table[:200], table[200:]
+    fresh = fresh[~fresh.agg("".join, axis=1).isin(known.agg("".join, axis=1))]
+    rows = known[:10].copy()
+    rows[0] = "?"
+    found, share = found_rows(known, pd.concat([rows, fresh[:50]]))
+    assert found[:10].all() and found[10:].mean() <= 0.1 and share >= 0.9
+    for place in range(10):
+        some = pd.concat([rows[place:place + 1], fresh[:59]])
+        assert not found_rows(known, some)[0][0]
+
+    # 足す行が多いと, 10 行では見つけられない
+    assert found_rows(known, fresh)[1] < 0.9
+
+
+def test_rows_that_change_on_the_way() -> None:
+    """
+    前からある行が多く, 初めの方の行だけが似ていない表でも, 点の線を全体から決め,
+    新しい行を外しすぎないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    rng = np.random.default_rng(0)
+    count = rewritten.SAMPLE
+    table = pd.DataFrame({f"x{place}": np.concatenate([
+        rng.integers(1000, 10 ** 6, count), rng.integers(0, 300, 3 * count)
+    ]).astype(str) for place in range(4)})
+    found, _ = found_rows(table[:-count], table[-count:])
+    assert found.mean() <= 0.02
+
+
 def test_rows_with_a_known_answer() -> None:
     """
     正解だけが前からある行と同じ行は外さず, 正解でない列なら 1 つでも外すことを,
@@ -531,7 +782,10 @@ def test_plain_values(value: object, plain: Optional[str]) -> None:
     ("12345678901234567", "12345678901235600", False),
     ("12345678901234567", "12345678901234568", False),
     ("1200", "1201", False), ("4901234567890", "4901234567891", False),
-    ("1200", "不明", True), ("佐藤", "鈴木", False)
+    ("1200", "不明", True), ("佐藤", "鈴木", False), ("林", "小林", False),
+    ("佐藤 花子", "佐藤花子", True), ("1021", "本店1021番", True),
+    ("本店1021番", "店1021", True), ("1-11番", "1-11", True),
+    ("1-11番", "11-1", False), ("0番", "0", True)
 ])
 def test_keys_that_may_be_the_same(known: str, fresh: str, same: bool) -> None:
     """
@@ -557,6 +811,32 @@ def test_keys_that_may_be_the_same(known: str, fresh: str, same: bool) -> None:
 
     # 前からある件が無ければ, 空の値だけが言い切れない
     assert key_column([fresh, None], 0)[1].tolist() == [False, True]
+
+    # 数字が 0 だけの番号も, 数字の無い名前とは違う
+    assert not key_column([known, "佐藤", "0", "鈴木"], 3)[1][3]
+
+
+def test_many_names() -> None:
+    """
+    数字の無い名前と文字の付いた番号が多くても, 書き方だけの違う名前をすぐに見つ
+    けることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    names = [f"{chr(0x4e00 + place % 90)}{chr(0x4e5a + place // 90)} 花子"
+             for place in range(9000)]
+    for old in (names, [f"M1-{name}" for name in names]):
+        fresh = [old[0].replace(" ", ""), *old[8000:]]
+        started = time.perf_counter()
+        _, unsure = key_column([*old[:8000], *fresh], 8000)
+        assert time.perf_counter() - started < 5.0
+        assert np.flatnonzero(unsure).tolist() == [8000]
 
 
 def test_new_keys() -> None:
@@ -611,6 +891,10 @@ def test_forms_of_values() -> None:
     assert pair(["5", "6", "3階"], np.array([203])) is None
     assert pair([]) is None
 
+    # 新しい形が偶然より多くても, 足す件の半分までなら返さない
+    assert pair(["3階"] * 5 + ["5"] * 5) is None
+    assert pair(["3階"] * 5 + ["5"] * 6) == (1, 206)
+
     # 前の件が少なければ, 1 件だけの新しい形は偶然でも起きる
     assert strange_form(["1階"] * 50 + ["5"], 50, np.array([50])) is None
     known = ["1階"] * 200
@@ -618,6 +902,55 @@ def test_forms_of_values() -> None:
     known = [f"{'相談 ' * (place % 40)}{'!' * (place // 40)}"
              for place in range(200)]
     assert pair(["電話?" * place for place in range(1, 9)]) is None
+
+
+def test_columns_of_new_forms() -> None:
+    """
+    2 つ以上の列の形が変わった行が, 全ての行でも一部の行だけでも, 偶然より多けれ
+    ばその列の名前を返し, 普通の新しい行と, 1 つの列だけの変わりでは返さないこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    def names(table: pd.DataFrame, fresh: pd.DataFrame) -> list[str]:
+        return strange_columns(pd.concat([table, fresh]), len(table),
+                               np.arange(len(table), len(table) + len(fresh)))
+
+    for seed in range(20):
+        for table in business_tables(np.random.default_rng(seed),
+                                     260).values():
+            assert names(table[:200], table[200:]) == []
+
+    table = business_tables(np.random.default_rng(0), 260)["sensor"]
+    known, fresh = table[:200], table[200:].copy()
+    fresh["気圧"] = fresh["気圧"].str.replace("hPa", "")
+    assert names(known, fresh) == []
+    for count in (60, 3):
+        some = fresh.index[:count]
+        fresh.loc[some, "時刻"] = fresh.loc[some, "時刻"].str[5:]
+        fresh.loc[some[:1], "湿度"] = "欠測"
+        assert names(known, fresh) == ["時刻", "気圧"]
+        fresh["時刻"] = table["時刻"][200:]
+        fresh["湿度"] = table["湿度"][200:]
+    assert names(known, fresh[:0]) == []
+
+    # 変わる列が行ごとに違っても, 一番多い 2 つは返す
+    table = pd.DataFrame({name: ["1"] * 210 for name in "abcde"})
+    for place in range(10):
+        table.iloc[200 + place, [place % 5, (place + 1) % 5]] = "?"
+    assert len(names(table[:200], table[200:])) >= 2
+
+    # 前からある行にも, 2 つの列の形が 1 度だけの行が多い表では返さない
+    table = pd.DataFrame({name: [
+        "?" * place if place % 4 == 0 else "1" for place in range(1, 211)
+    ] for name in "ab"})
+    assert names(table[:200], table[200:]) == []
 
 
 def test_chances() -> None:

@@ -506,11 +506,48 @@ def test_marks_that_look_the_same(tmp_path: Path, name: str) -> None:
     check_measures(case, result["evaluation"])
 
 
+@pytest.mark.parametrize("change", [
+    lambda code: f"{code[0]}.{code[1:6]}E+12", lambda code: f"{code}番"
+], ids=["digits", "unit"])
+def test_whole_table_with_other_keys(tmp_path: Path, change: Change) -> None:
+    """
+    前の行も入った表の番号の桁が全て落ちているか, 単位が付いていても, 前からある
+    行を新しい行の偏りに数えず, 新しい行だけを足すことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    change: Change
+        番号の書き方を変える関数
+
+    Returns
+    ----------
+    None
+    """
+    header = "code,day,x,y"
+    lines = [f"{490000 + place}{7919 * (place + 1):07d},{day_time(place)},"
+             f"{line.split(',', 4)[-1]}"
+             for place, line in enumerate(table_lines())]
+    case = prepared(tmp_path, lines, header, {
+        **RECIPE, "steps": dropping("code", "day")
+    })
+    fresh = [f"{495000 + place}0000000,{day_time(200 + place)},{place + 0.5},1"
+             for place in range(9)]
+    source = write_lines(tmp_path / "new.csv", header, [
+        f"{change(line[:13])}{line[13:]}" for line in (*lines, *fresh)
+    ])
+    result = added(case, "more", source, key_columns=["code"])
+    assert result["left_out"] == {**NONE, "undecided": len(lines)}
+    assert result["added"] == len(fresh)
+
+
 def test_number_of_a_row_in_the_evaluation(tmp_path: Path) -> None:
     """
-    番号の列を key_columns に渡すと, 学習に渡したデータにある番号の行と, 今の評価
-    の行を書き直しただけの行は外し, 新しい番号の行は, ほかの列が前からある行と
-    同じでも足すことを確かめる関数
+    番号の列を key_columns に渡すと, 学習に渡したデータにある番号の行, 今の評価の
+    行を書き直しただけの行, 番号のほかが全て同じ行がまとまってあれば外し, ほかの
+    列も違えば, 前からある行と似ていても新しい番号の行を足して知らせることを確か
+    める関数
 
     Parameters
     ----------
@@ -524,23 +561,38 @@ def test_number_of_a_row_in_the_evaluation(tmp_path: Path) -> None:
     case = prepared(tmp_path)
     taught = ids_in(case.rest)[0]
     first, second = lines_of(case.evaluation)[:2]
-    alike = [f"{950 + place}{line[line.index(','):]}"
-             for place, line in enumerate(lines_of(case.rest)[:8])]
+    same = [f"{950 + place}{line[line.index(','):]}"
+            for place, line in enumerate(lines_of(case.rest)[:10])]
+    alike = [line.replace("2026-", "2028-") for line in same[:8]]
+    unlabeled = [line.replace("2026-", "2028-")[:-1] for line in same[8:]]
     source = write_lines(tmp_path / "new.csv", HEADER, [
         new_line(0, id=taught), new_line(1), second,
-        first.replace("2026-", "2027-"), *alike
+        first.replace("2026-", "2027-"), *alike, *unlabeled
     ])
     result = added(case, "more", source, key_columns=["id"])
     assert result["left_out"] == {
-        **NONE, "grouped": 1, "repeated": 1, "undecided": 1
+        **NONE, "grouped": 1, "repeated": 1, "undecided": 1, "unlabeled": 2
     }
     assert lines_of(result["evaluation"])[-9:] == [new_line(1), *alike]
+    assert result["notes"] == [
+        add_items.ALIKE.format(1), add_items.TRUSTED.format(8, "id")
+    ]
+
+    # 番号のほかが全て同じ行は, 1 行だけなら偶然もあるので足す
+    for count, left in ((1, 0), (8, 8)):
+        write_lines(source, HEADER, [new_line(1), new_line(2), *same[:count]])
+        again = added(case, f"same{count}", source, key_columns=["id"])
+        assert again["left_out"] == {**NONE, "undecided": left}
+        assert again["notes"] == [add_items.RENEWED.format(8, "id")][:left]
 
     # 番号の列を渡さなければ, 番号だけを書き直した行と見分けられない. 前からある
     # 行と番号だけが同じ行も, 番号の偶然の一致はまれなので外す
+    write_lines(source, HEADER, [
+        new_line(0, id=taught), new_line(1), second,
+        first.replace("2026-", "2027-"), *same[:8]
+    ])
     plain = added(case, "plain", source)
     assert plain["left_out"]["undecided"] == 10
     assert plain["notes"] == [
         add_items.ALIKE.format(10) + add_items.WITH_KEYS
     ]
-    assert result["notes"] == [add_items.ALIKE.format(1)]

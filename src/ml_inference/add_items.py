@@ -33,7 +33,8 @@ from ml_inference.evaluation import (
 from ml_inference.learned import read_learned_columns
 from ml_inference.predict import unused_columns
 from ml_inference.rewritten import (
-    key_column, new_keys, rewritten_rows, strange_form, value_codes
+    crowded_value, doubtful_rows, key_column, new_keys, renewed_rows,
+    rewritten_rows, strange_columns, strange_form, value_codes
 )
 from ml_inference.row_links import (
     key_codes, linked_rows, loose_codes, near_rows
@@ -191,17 +192,43 @@ RETYPED = (
     "モデルが使わない列 ({}) は、足した行の値と合わせると、今の評価の行の値も、"
     "数から文字のように違う種類の値として読まれます。"
 )
+MOVED = (
+    "列 ({}) は、値の書き方か、空かどうかが今までと違います。2 つ以上の列が変わ"
+    "っていると、学習に使った行が足すデータにあっても、見つけられずに足すことが"
+    "あります。書き方を今までとそろえて、足し直してください。"
+)
 ALIKE = (
     "{:,} 行は、学習に渡したデータか今の評価の行とほとんど同じで、その行の値を"
     "書き直したものかもしれないので、足していません。"
+)
+CROWDED = (
+    "そのうち {:,} 行は、列「{}」が「{}」の行です。この値の行が今までより急に増え"
+    "た ({:,} 行) ので、新しくできた店や入れたばかりの機械のように、新しい行まで"
+    "外して評価が偏ったのかもしれません。"
 )
 BLURRED = (
     "違う行どうしの値がよく似たデータなので、学習に使った行の値を書き直した行が"
     "足すデータにあっても、見つけられずに足すことがあります。"
 )
 WITH_KEYS = (
-    "会員番号のように、同じ人や物を表す列があれば、選んで足し直してください。"
+    "注文番号のように、1 行ごとに違う番号の列があれば、選んで足し直してください。"
     "番号で新しい行かどうかが分かります。"
+)
+RENEWED = (
+    "{:,} 行は、番号の列 ({}) のほかの値が全て、学習に渡したデータか今の評価の行"
+    "と同じです。番号を振り直したか、名前の書き方を変えただけの同じ行かもしれない"
+    "ので、足していません。前と同じ番号や書き方にそろえて、足し直してください。"
+)
+TRUSTED = (
+    "{:,} 行は、番号の列 ({}) のほかのほとんどの値が、学習に渡したデータか今の評価"
+    "の行と同じですが、番号が新しいので、新しい行とみなしました。番号を振り直した"
+    "データなら、学習に使った行かもしれません。前と同じ番号にそろえて、足し直して"
+    "ください。"
+)
+UNPROVED = (
+    "番号の列 ({}) のほかは、違う行どうしの値がよく似たデータです。番号を振り直し"
+    "たか、名前の書き方を変えた行が足すデータにあると、見つけられずに足すことが"
+    "あります。番号や名前の付け方が前と同じかを確かめてください。"
 )
 
 
@@ -323,9 +350,15 @@ class Findings:
     inputs: dict[str, np.ndarray]
     # 足すデータの行ごとの, 前からある行を書き直したものかもしれないか
     alike: np.ndarray
-    # 1 つの列を書き直しただけの行を見分けられる割合 (使う人の選んだ番号の列で
-    # 見分けるなら None)
-    clear: Optional[float]
+    # そのうち, 使う人の選んだ番号だけが前からある行と違うか
+    renewed: np.ndarray
+    # 前からある行と似ていても, 使う人の選んだ番号が新しいので外さない行か
+    doubtful: np.ndarray
+    # 似た行のうち, まれな値の急に増えた行に偏って外したことを知らせる文
+    crowd: Optional[str]
+    # 1 つの列を書き直しただけの行を見分けられる割合 (使う人の選んだ番号の列が
+    # あれば, その番号を振り直しただけの行を見分けられる割合)
+    clear: float
     # 列の名前から, 知らせる文
     notes: dict[str, str]
     # クラスを予測するモデルの, 目的変数の名前から行ごとの正解の名前
@@ -1215,6 +1248,43 @@ def form_notes(
     return notes
 
 
+def crowd_note(
+    texts: pd.DataFrame, codes: np.ndarray, start: int, rows: np.ndarray,
+    alike: np.ndarray
+) -> Optional[str]:
+    """
+    似ているとして外した行が, 前からある行ではまれな値の行に偏っていることを知ら
+    せる文を作る関数
+
+    Parameters
+    ----------
+    texts: pd.DataFrame
+        つないだ表の, 比べる列の書いてある文字
+    codes: np.ndarray
+        その value_codes の番号
+    start: int
+        足す行の始まりの位置
+    rows: np.ndarray
+        つないだ表の行ごとの, 似ているかを見た足す行か
+    alike: np.ndarray
+        つないだ表の行ごとの, 似ているとして外したか
+
+    Returns
+    ----------
+    note: Optional[str]
+        文 (偏っていなければ None)
+    """
+    crowd = crowded_value(codes[:start], codes[rows], alike[rows])
+    if crowd is None:
+        return None
+    column, same = crowd
+    shown = str(texts.iloc[np.flatnonzero(rows)[same][0], column])[:SHOWN]
+    note = CROWDED.format(int((alike[rows] & same).sum()),
+                          texts.columns[column], shown, int(same.sum()))
+
+    return note
+
+
 def compare_rows(
     model: Model, evaluation: ReadTable, joined: JoinedTable,
     before: ReadTable, apart: set[str], keys: Sequence[str]
@@ -1293,16 +1363,34 @@ def compare_rows(
     }
 
     # ほかの行は, 前からある行と似すぎていないかを見る. 番号で新しい人や物と
-    # 分かる行は, 似ていても違う行
+    # 分かる行は, 番号のほかが全て同じときだけ外し, 似ているだけなら知らせる
     known = np.any([marks[name] for name in KNOWN], axis=0)
-    rows = ~(known | people.unsure | people.fresh) & (place >= start)
-    alike = np.zeros(len(texts), dtype=bool)
-    alike[rows], clear = rewritten_rows(
-        values[joined.shared].to_numpy()[:start],
-        values[joined.shared].to_numpy()[rows],
-        np.array([name in apart for name in joined.shared], dtype=bool)
-    )
+    rest = ~known & (place >= start)
+    alike, renewed, doubtful = np.zeros((3, len(texts)), dtype=bool)
+    codes = values[joined.shared].to_numpy()
+    answers = np.array([name in apart for name in joined.shared], dtype=bool)
+    rows = rest & ~people.fresh
+    alike[rows], clear = rewritten_rows(codes[:start], codes[rows], answers)
+    crowd = crowd_note(texts[joined.shared], codes, start, rows, alike)
+    if keys:
+        numbers = np.array([name in keys for name in joined.shared])
+        rows, part = rest & people.fresh, codes[:, ~answers]
+        renewed[rows], clear = renewed_rows(part[:start], part[rows],
+                                            numbers[~answers])
+        clear = clear if (rest & ~people.unsure).any() else 1.0
+        rows, part = rows & ~renewed, codes[:, ~numbers]
+        doubtful[rows] = doubtful_rows(part[:start], part[rows],
+                                       answers[~numbers])
+    alike |= renewed
     marks["undecided"] = marks["undecided"] | alike
+
+    # 足す行の書き方の変わり
+    notes = form_notes(joined, used_columns(bundle, texts.columns), start,
+                       rest)
+    left = np.flatnonzero(rest & ~np.any(list(marks.values()), axis=0))
+    moved = strange_columns(texts[shared], start, left)
+    if moved:
+        notes[MOVED] = MOVED.format(named_list(moved))
     inputs = {}
     for name, array in table.inputs.items():
         inputs[name] = np.zeros((len(texts), *array.shape[1:]), array.dtype)
@@ -1311,10 +1399,8 @@ def compare_rows(
     findings = Findings(
         {name: marked[start:] for name, marked in marks.items()},
         [codes[start:] for codes in (*whole, *others)], before, inputs,
-        alike[start:], None if keys else clear, {
-            **form_notes(joined, used_columns(bundle, texts.columns), start,
-                         ~known & (place >= start)), **joined.notes
-        }
+        alike[start:], renewed[start:], doubtful[start:], crowd, clear,
+        {**notes, **joined.notes}
     )
 
     return findings
@@ -1561,7 +1647,8 @@ def refused_reason(
 
 
 def found_notes(
-    found: Sequence[Findings], alike: np.ndarray, keyed: bool
+    found: Sequence[Findings], kept: np.ndarray, undecided: np.ndarray,
+    keys: Sequence[str]
 ) -> list[str]:
     """
     足した結果に添える知らせの文を作る関数
@@ -1570,10 +1657,12 @@ def found_notes(
     ----------
     found: Sequence[Findings]
         モデルごとの結果
-    alike: np.ndarray
-        前からある行を書き直したものかもしれないので, 足さなかった行の真偽値
-    keyed: bool
-        同じ人や物を表す列を渡されたか
+    kept: np.ndarray
+        足す行の真偽値
+    undecided: np.ndarray
+        言い切れない行として足さなかった行の真偽値
+    keys: Sequence[str]
+        同じ人や物を表す列の名前
 
     Returns
     ----------
@@ -1585,13 +1674,21 @@ def found_notes(
         for name, text in findings.notes.items():
             shown.setdefault(name, text)
     notes = list(shown.values())
-    blurred = any(findings.clear is not None and findings.clear < CLEAR
-                  for findings in found)
-    advice = "" if keyed else WITH_KEYS
+    renewed = undecided & np.any([one.renewed for one in found], axis=0)
+    alike = undecided & np.any([one.alike for one in found], axis=0) & ~renewed
+    doubtful = kept & np.any([one.doubtful for one in found], axis=0)
+    advice, columns = "" if keys else WITH_KEYS, named_list(keys)
+    if renewed.any():
+        notes.append(RENEWED.format(int(renewed.sum()), columns))
     if alike.any():
-        notes.append(ALIKE.format(int(alike.sum())) + advice)
-    if blurred:
-        notes.append(BLURRED + ("" if alike.any() else advice))
+        crowd = next((one.crowd for one in found if one.crowd), "")
+        notes.append(ALIKE.format(int(alike.sum())) + crowd + advice)
+    if doubtful.any():
+        notes.append(TRUSTED.format(int(doubtful.sum()), columns))
+    if any(one.clear < CLEAR for one in found):
+        notes.append(UNPROVED.format(columns) if keys else (
+            BLURRED + ("" if alike.any() else advice)
+        ))
 
     return notes
 
@@ -1877,8 +1974,7 @@ def add_rows(
     result["left_out"] = {name: int(rows.sum())
                           for name, rows in left_out.items()}
     alike = np.any([findings.alike for findings in found], axis=0)
-    result["notes"] = found_notes(found, alike & left_out["undecided"],
-                                  bool(keys))
+    result["notes"] = found_notes(found, kept, left_out["undecided"], keys)
     reason = refused_reason(kept, left_out, alike)
     if reason is not None:
         raise NotSetAside(reason)
@@ -2109,9 +2205,10 @@ def add_evaluation_items(
         会員番号のように, 同じ人や物を表す列の名前. どれか 1 つの列でも, 学習
         に渡したデータと同じ値の行は足さない. まとまりで分けて学習したモデル
         のまとまりの列は, 書かなくても見る. 番号が前からある値と同じ形で値
-        だけが違う行は, ほかの列が似ていても新しい人や物の行とみなす. 今の
-        評価にある人や物の行は, どのモデルも学習していないので, 今の評価の行と
-        ほとんど同じでなければ足す
+        だけが違う行は, ほかの列が似ていても新しい人や物の行とみなす. ただし,
+        番号のほかが全て前からある行と同じ行が偶然より多ければ, 番号を振り直し
+        ただけかもしれないので足さない. 今の評価にある人や物の行は, どのモデル
+        も学習していないので, 今の評価の行とほとんど同じでなければ足す
 
     Returns
     ----------
@@ -2129,18 +2226,22 @@ def add_evaluation_items(
           に渡したデータにある行), repeated (もう評価にあるか, 足すデータの中で
           重なる行. 前処理が重複とみなす行も), undecided (学習に使っていない
           と言い切れない行. 学習に渡したデータか今の評価の行と, 偶然では起きな
-          いほど多くの列の値が同じ行, 人や物の番号が空の行, 番号の数字だけが
-          同じか, 桁が落ちていて同じ番号かを決められない行と, 正解の名前が
-          モデルによって違う行), unlabeled (正解の無い行), failed (どれかの
+          いほど多くの列の値が同じ行, key_columns の番号だけが違う行が偶然より
+          多いときのその行, 人や物の番号が空の行, 番号の数字だけが同じか, 桁が
+          落ちていて同じ番号かを決められない行と, 正解の名前がモデルによって
+          違う行), unlabeled (正解の無い行), failed (どれかの
           モデルが予測できない行. モデルが使う数, 日付, 真偽値の列に, 前から
           ある値と同じようには読めない値のある行も)
         - unused_columns: 今の評価に無いので使わなかった列の名前
         - unit: 数えた単位の名前 (表は行, フォルダは件)
         - notes: 知らせる文の並び (無ければ空). 読めない値のために足さなかった
           行, 値の書き方が前からある行と違う列 (足した行をモデルが読み違える
-          おそれがある), 前からある行の書き直しかもしれないので足さなかった
-          行, 書き直された行を見分けにくいデータであること, 足した行のために
-          値の種類の変わる使わない列. 列の名前と値の例を付ける
+          おそれがある), 書き方の変わった列が 2 つ以上あり, 書き直された行を
+          見つけられないことがあること, 前からある行の書き直しかもしれないので
+          足さなかった行 (急に増えた店などの行に偏っていれば, その値も),
+          key_columns の番号が新しいので足した, 前からある行とほとんど同じ行,
+          書き直された行を見分けにくいデータであること, 足した行のために値の
+          種類の変わる使わない列. 列の名前と値の例を付ける
         - reason: 書けない理由の文 (書けたら None). 学習に使った行を 1 つでも
           見分けられないとき, 今の評価に学習に使った行があるとき, 足せる行が
           無いとき, 学習に渡したデータにも今の評価にも無い行のうち undecided,
@@ -2157,14 +2258,18 @@ def add_evaluation_items(
         れる
 
         - どの列も値の種類の少ない表 (短いアンケートなど) と, 1 つの列のほかは
-          似た行の多い表で, その列を書き直した行. notes で知らせる
+          似た行の多い表で, その列を書き直した行. notes で知らせる (まとめて
+          10 行あれば見つけられる表では, 知らせない)
         - 2 つ以上の列を書き直した行のうち, 数の少ないものと, 残りの列の値の
-          種類が少ないもの
-        - key_columns の番号を, 同じ形のまま振り直した行
+          種類が少ないもの. 値の形まで変わっていれば, notes で知らせる
+        - key_columns の番号を同じ形のまま振り直し, ほかの列も書き直した行と,
+          番号のほかの値の種類が少ない表で, 番号を振り直した行. notes で知ら
+          せるが, 数が少ないか, 多くの列を書き直した行は知らせられない
 
         逆に, 前からある行ではめったに無かった繰り返し (同じ客がまた来るなど)
-        が増えると, 新しい行でも undecided に数える. 同じ人や物を表す列を
-        key_columns に渡せば, 新しい番号の行は足せる
+        や, 入れたばかりの機械の行が増えると, 新しい行でも undecided に数える.
+        注文番号のように 1 行ごとに違う番号の列を key_columns に渡せば, 新しい
+        番号の行は足せる
 
     Raises
     ----------
