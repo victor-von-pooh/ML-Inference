@@ -466,7 +466,8 @@ def read_arrays(
             data = read_arrays(place, info, options, columns)
         except ValueError as error:
             raise ValueError(
-                f"{path.name} は、中の配列を .npz に広げて読んでいます。{error}"
+                f"{path.name} は、中の配列を .npz に広げて読んでいます。"
+                f"{inner(error)}。"
             ) from error
         return data
 
