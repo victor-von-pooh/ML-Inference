@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 import datetime as dt
 import math
@@ -825,8 +827,10 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
 
     # 表は表計算のアプリで開ける BOM 付きの UTF-8 (読み直すと値の変わる列
     # の型を残す)
-    frame.to_csv(root / "predictions.csv", index=False, encoding="utf-8-sig")
-    types, rows = column_types(frame, root / "predictions.csv")
+    table = root / "predictions.csv"
+    with replacing(table) as writing:
+        frame.to_csv(writing, index=False, encoding="utf-8-sig")
+    types, rows = column_types(frame, table)
 
     # 表以外の説明 (形のバージョンを先頭に. wav を書けばバージョン 6, 入力が分割ならバージョン 5,
     # 混ざる列があればバージョン 4, 型も中身も無ければバージョン 1 のまま. 読んだ結果のバージョンと
@@ -854,35 +858,39 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
         meta[COLUMN_TYPES_KEY] = types
     if rows:
         meta[TEXT_ROWS_KEY] = rows
-    write_record(root, meta)
-
-    return root
-
-
-def write_record(root: Path, meta: dict[str, Any]) -> None:
-    """
-    結果の result.yaml を, 隣に書いてから置き換える関数
-
-    result.yaml があれば結果は出来上がっているとみなして読むので, 書きかけを見せない
-
-    Parameters
-    ----------
-    root: Path
-        結果のディレクトリ
-    meta: dict[str, Any]
-        書く中身
-
-    Returns
-    ----------
-    None
-    """
-    writing = root / f".result-{uuid.uuid4().hex[:8]}.yaml"
-    try:
+    with replacing(root / "result.yaml") as writing:
         writing.write_text(
             yaml.safe_dump(meta, allow_unicode=True, sort_keys=False),
             encoding="utf-8"
         )
-        os.replace(writing, root / "result.yaml")
+
+    return root
+
+
+@contextmanager
+def replacing(path: Path) -> Iterator[Path]:
+    """
+    隣に書いてから置き換えるための, 書く場所を渡す関数
+
+    出来上がった結果は, 書き直している間も読まれる. 直接書くと, 書き始めの空のファ
+    イルや書きかけが見える
+
+    Parameters
+    ----------
+    path: Path
+        置き換えるファイル (無ければ作る)
+
+    Yields
+    ----------
+    writing: Path
+        書く場所. 書き終わると path に置き換わり, 失敗すると消える
+    """
+    writing = path.with_name(
+        f".{path.stem}-{uuid.uuid4().hex[:8]}{path.suffix}"
+    )
+    try:
+        yield writing
+        os.replace(writing, path)
     finally:
         writing.unlink(missing_ok=True)
 

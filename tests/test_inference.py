@@ -626,13 +626,14 @@ def test_write_result(
     assert result["rules"] == {}
 
 
+@pytest.mark.parametrize("name", ["predictions.csv", "result.yaml"])
 def test_half_written_result_is_not_seen(
     tmp_path: Path, table_dataset: Path, table_csv: Path,
-    monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     """
-    結果の記録は書き終わってから現れ, 書けなければ, 前の記録だけが残ることを確か
-    める関数
+    結果の表と記録は書き終わってから置き換わり, 書けなければ, 前のものだけが残る
+    ことを確かめる関数
 
     Parameters
     ----------
@@ -644,6 +645,8 @@ def test_half_written_result_is_not_seen(
         元の CSV
     monkeypatch: pytest.MonkeyPatch
         書き込みの差し替え
+    name: str
+        書いている間を見るファイル
 
     Returns
     ----------
@@ -651,24 +654,33 @@ def test_half_written_result_is_not_seen(
     """
     result = infer(table_bundle(tmp_path, table_dataset), table_csv)
     out, seen = tmp_path / "result", []
-    write = Path.write_text
+    kind, method = (
+        (Path, "write_text") if name == "result.yaml"
+        else (pd.DataFrame, "to_csv")
+    )
+    write = getattr(kind, method)
 
-    def watched(path: Path, text: str, **options: Any) -> int:
+    def look() -> Any:
+        place = out / name
+        return place.read_bytes() if place.exists() else None
+
+    def watched(first: Any, second: Any, **options: Any) -> Any:
         # 書き始めた時と同じく, 空のファイルだけがある
-        write(path, "", **options)
-        seen.append((out / "result.yaml").exists())
-        if len(seen) == 2:
+        writing = first if name == "result.yaml" else second
+        Path(writing).write_bytes(b"")
+        seen.append(look())
+        if len(seen) == 3:
             raise OSError("書けません。")
-        return write(path, text, **options)
+        return write(first, second, **options)
 
-    monkeypatch.setattr(Path, "write_text", watched)
+    monkeypatch.setattr(kind, method, watched)
     write_result(result, out)
-    assert seen == [False]
-    before = (out / "result.yaml").read_bytes()
-    assert yaml.safe_load(before)["summary"]["rows"] == 60
+    before = look()
+    write_result(result, out)
+    assert before and look() == before
     with pytest.raises(OSError, match="書けません"):
         write_result(result, out)
-    assert (out / "result.yaml").read_bytes() == before
+    assert seen == [None, before, before] and look() == before
     assert sorted(path.name for path in out.iterdir()) == [
         "predictions.csv", "result.yaml"
     ]
