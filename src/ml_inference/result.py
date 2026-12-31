@@ -1,10 +1,12 @@
 from dataclasses import replace
 import datetime as dt
 import math
+import os
 from pathlib import Path
 import re
 import shutil
 from typing import Any, Callable, Optional, Union
+import uuid
 
 import numpy as np
 import pandas as pd
@@ -852,12 +854,37 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
         meta[COLUMN_TYPES_KEY] = types
     if rows:
         meta[TEXT_ROWS_KEY] = rows
-    (root / "result.yaml").write_text(
-        yaml.safe_dump(meta, allow_unicode=True, sort_keys=False),
-        encoding="utf-8"
-    )
+    write_record(root, meta)
 
     return root
+
+
+def write_record(root: Path, meta: dict[str, Any]) -> None:
+    """
+    結果の result.yaml を, 隣に書いてから置き換える関数
+
+    result.yaml があれば結果は出来上がっているとみなして読むので, 書きかけを見せない
+
+    Parameters
+    ----------
+    root: Path
+        結果のディレクトリ
+    meta: dict[str, Any]
+        書く中身
+
+    Returns
+    ----------
+    None
+    """
+    writing = root / f".result-{uuid.uuid4().hex[:8]}.yaml"
+    try:
+        writing.write_text(
+            yaml.safe_dump(meta, allow_unicode=True, sort_keys=False),
+            encoding="utf-8"
+        )
+        os.replace(writing, root / "result.yaml")
+    finally:
+        writing.unlink(missing_ok=True)
 
 
 def clear_artifacts(root: Path) -> None:

@@ -626,6 +626,54 @@ def test_write_result(
     assert result["rules"] == {}
 
 
+def test_half_written_result_is_not_seen(
+    tmp_path: Path, table_dataset: Path, table_csv: Path,
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    結果の記録は書き終わってから現れ, 書けなければ, 前の記録だけが残ることを確か
+    める関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    table_dataset: Path
+        データセット
+    table_csv: Path
+        元の CSV
+    monkeypatch: pytest.MonkeyPatch
+        書き込みの差し替え
+
+    Returns
+    ----------
+    None
+    """
+    result = infer(table_bundle(tmp_path, table_dataset), table_csv)
+    out, seen = tmp_path / "result", []
+    write = Path.write_text
+
+    def watched(path: Path, text: str, **options: Any) -> int:
+        # 書き始めた時と同じく, 空のファイルだけがある
+        write(path, "", **options)
+        seen.append((out / "result.yaml").exists())
+        if len(seen) == 2:
+            raise OSError("書けません。")
+        return write(path, text, **options)
+
+    monkeypatch.setattr(Path, "write_text", watched)
+    write_result(result, out)
+    assert seen == [False]
+    before = (out / "result.yaml").read_bytes()
+    assert yaml.safe_load(before)["summary"]["rows"] == 60
+    with pytest.raises(OSError, match="書けません"):
+        write_result(result, out)
+    assert (out / "result.yaml").read_bytes() == before
+    assert sorted(path.name for path in out.iterdir()) == [
+        "predictions.csv", "result.yaml"
+    ]
+
+
 def test_rows_that_fail_preprocessing_are_skipped(
     tmp_path: Path, regression_dataset: Path
 ) -> None:
