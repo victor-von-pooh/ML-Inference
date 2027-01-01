@@ -687,7 +687,7 @@ def test_local_directory(
     tmp_path: Path, fake_hub: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    手元のディレクトリから読んだモデルは, ハッシュに固定するよう勧めずに,
+    手元のディレクトリから読んだモデルはハッシュに固定するよう勧めずに,
     同じファイルか確かめられないことを警告することを確認する関数
 
     Parameters
@@ -771,7 +771,7 @@ def test_record_and_spec_disagree(tmp_path: Path, fake_hub: dict) -> None:
     assert len(found) == 2 and OTHER in found[0]
     assert "(main)" in found[1]
 
-    # 記録の値で止めるときは, 作ったときの定義の値だと分かる文
+    # 記録の値で止めるときは作ったときの定義の値だと分かる文
     spec_file.write_text(original, "utf-8")
     file = path / "dataset" / "recipe.yaml"
     recipe = yaml.safe_load(file.read_text("utf-8"))

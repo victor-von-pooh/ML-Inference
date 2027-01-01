@@ -504,7 +504,7 @@ def test_mixed_columns_round_trip(tmp_path: Path) -> None:
             assert type(b) is kind and a == b, (name, a, b)
     assert table["code"].tolist() == frame["code"].tolist()
 
-    # 読んで書き直しても同じ記録と値 (空の文字が欠けに戻った列は, 欠けの
+    # 読んで書き直しても同じ記録と値 (空の文字が欠けに戻った列は欠けの
     # ある整数の列として残る)
     again = write_result(back, tmp_path / "again")
     other = read_result(again)
@@ -552,7 +552,7 @@ def test_mixed_columns_not_kept(tmp_path: Path) -> None:
     assert table["list"].tolist() == ["a", "[1]", "1"]
     assert table["both"].tolist() == ["True", "1", "2"]
 
-    # 数に見える文字の無い混ざる列は, 行の記録を持たない
+    # 数に見える文字の無い混ざる列は行の記録を持たない
     frame = pd.DataFrame({"spend": pd.Series([1.5, "abc"], dtype=object),
                           "status": ["ok", "skipped"]})
     root = write_result({"frame": frame}, tmp_path / "plain")

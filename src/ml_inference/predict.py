@@ -178,7 +178,7 @@ PREPROCESSED = "preprocessed"
 FINGERPRINT = "fingerprint"
 
 # 分割を読むデータセットと推論パッケージのデータセットのコピーで同じであるべき説明の
-# 項目 (前処理を済ませた値は, 同じレシピの当てはめでしか意味を持たない
+# 項目 (前処理を済ませた値は同じレシピの当てはめでしか意味を持たない
 # ため. レシピも比べる)
 SPLIT_MATCH = ("kind", "task", "target", "features", "classes")
 
@@ -391,7 +391,7 @@ def read_source(
         表で渡せない種類の場合と, 文の列が無い場合, 分割を読めない場合,
         表を整える手順が失敗した場合
     """
-    # 実演の記録は, 正解の足りない終わりの時刻も, 間引いた時刻も予測する
+    # 実演の記録は正解の足りない終わりの時刻も, 間引いた時刻も予測する
     placed = isinstance(source, (str, Path))
     recorded = bundle.dataset.info.get("source") or {}
     if placed and whole and recorded.get("demonstrations"):
@@ -536,7 +536,7 @@ def load_source(
 
         # 新しいデータには, 正解の列も, 予測に使わない列も無いことがある. 文字の
         # まま読む列を, 表にある列だけにして読み直す. 予測に使う列が足りないと
-        # きは, 前処理が伝えて止まる
+        # きは前処理が伝えて止まる
         if not merged.get("as_written"):
             raise
         data = read_place(bundle, path, {**merged, "as_written": None})
@@ -686,7 +686,7 @@ def written_names(value: Any, names: list[str]) -> list[str]:
     written: list[str]
         列の名前 (表に無い名前も残す)
     """
-    # 欄に書いた文字は, 1 つの列の名前か, カンマで区切った名前
+    # 欄に書いた文字は 1 つの列の名前か, カンマで区切った名前
     if isinstance(value, str) and value not in names:
         written = [name.strip() for name in value.split(",")]
     else:
@@ -777,7 +777,7 @@ def chosen_loader(
     loader: Optional[str]
         読み込みの名前 (ディレクトリでは load_data と同じ判定で最も
         確からしいもの. ファイルと, 判定で決まらない場合は渡した値. 画像
-        と音声のファイルは, 中身の種類の読み込み)
+        と音声のファイルは中身の種類の読み込み)
     """
     # 画像の読み込みで音声を読むと, 中身を読むまで止まらず, 理由が英語の文になる
     if loader in FOLDER_LOADERS.values() and path.is_file():
@@ -995,7 +995,7 @@ def require_split_bundle(bundle: Bundle) -> None:
     )
     if special or bundle.kind not in TABLE_KINDS:
         raise ValueError(
-            "書き出したデータセットの分割は、表と時系列のバージョン 1 のデータ"
+            "書き出したデータセットの分割は表と時系列のバージョン 1 のデータ"
             "セットの推論パッケージだけに渡せます。"
         )
 
@@ -1058,7 +1058,7 @@ def read_split(
     if different:
         raise ValueError(
             f"{root} は推論パッケージを作ったデータセットと違います "
-            f"({'、'.join(different)} が違う)。前処理を済ませた分割は、同じ"
+            f"({'、'.join(different)} が違う)。前処理を済ませた分割は同じ"
             "前処理のデータセットだけを推論できます。"
         )
 
@@ -1191,7 +1191,7 @@ def check_preprocessed(bundle: Bundle, data: Data) -> None:
     # 前処理を飛ばすので, 同じ前処理のデータセットの値だけ
     if data.source.get(FINGERPRINT) != fingerprint(bundle.dataset):
         raise ValueError(
-            "前処理を済ませた分割は、この推論パッケージを作ったデータセットと説明か"
+            "前処理を済ませた分割はこの推論パッケージを作ったデータセットと説明か"
             "レシピが違います。この推論パッケージで分割を読み込み直してください。"
         )
 
@@ -1247,13 +1247,13 @@ def refuse_rebuilt(bundle: Bundle, source: Any, what: str) -> None:
         目的変数に前の値に戻せない手順をかけた回帰か予測の推論パッケージに,
         前処理の前の表を渡した場合
     """
-    # 書き出した分割の正解は, 予測と同じ手順の後の値
+    # 書き出した分割の正解は予測と同じ手順の後の値
     if bundle.task == "classification" or is_preprocessed(source):
         return
     steps = unrestorable_steps(bundle.dataset.recipe, bundle.targets)
     if steps:
         raise ValueError(
-            f"この推論パッケージは、目的変数に「{'」と「'.join(steps)}」の手順"
+            f"この推論パッケージは目的変数に「{'」と「'.join(steps)}」の手順"
             f"をかけた後の値を予測するので、元の値の表では{what}ができません。"
             "書き出したデータセットの分割を渡してください。"
         )
@@ -1345,7 +1345,7 @@ def formula_values(
         check_preprocessed(bundle, data)
         values, reasons = column_values(bundle, data.frame)
         return values, {}, number_reasons(bundle, values, reasons)
-    # (ファイルの場所の列は, この後で行の番号に替わる)
+    # (ファイルの場所の列はこの後で行の番号に替わる)
     check_file_order(bundle, data)
     data = replace(data, frame=without_blanks(
         bundle, numbered_rows(bundle, data.frame)
@@ -1756,7 +1756,7 @@ def material_of(
     if root is not None and root.is_file():
         root = root.parent
 
-    # 点ごとの値は, 点群の手順が選んだ点と同じ点のものを選ぶ
+    # 点ごとの値は点群の手順が選んだ点と同じ点のものを選ぶ
     pointed = name in point_materials(bundle.dataset)
     for index, value in enumerate(data.frame[column]):
         source = data.source
@@ -1846,7 +1846,7 @@ def photo_hint(material: dict, value: Any, root: Optional[Path]) -> str:
     except OSError:
         found = False
     hint = "" if found else (
-        "写真のパスは、表のファイルのあるフォルダから書いてください。"
+        "写真のパスは表のファイルのあるフォルダから書いてください。"
     )
 
     return hint
@@ -1953,7 +1953,7 @@ def step_placeholder(
     Returns
     ----------
     tensor: torch.Tensor
-        時刻は (件数,) の 0. 中身は, 雑音から始まる手順なら 1 件の形の 0
+        時刻は (件数,) の 0. 中身は雑音から始まる手順なら 1 件の形の 0
         (雑音は推論のときに引く). 番号の並びから始まる手順では, ほかに
         データの入力があれば始まりの番号 (prepend) だけ, 無ければ items の
         番号の並び (prepend を足したもの)
@@ -1979,7 +1979,7 @@ def step_placeholder(
     if bundle.state_start == "prepend":
         if not item["prepend"]:
             raise ValueError(
-                f"手順 {procedure['name']} は、state の入力に始まりの番号 "
+                f"手順 {procedure['name']} は state の入力に始まりの番号 "
                 "(prepend) が必要です。"
             )
         tensor = fixed_start(item["prepend"], count)
@@ -2633,7 +2633,7 @@ def decode_array(bundle: Bundle, outputs: np.ndarray) -> dict:
     Returns
     ----------
     columns: dict
-        output (1 件ごとの配列) の列. 式の推論パッケージの数の並びは, 数ごと
+        output (1 件ごとの配列) の列. 式の推論パッケージの数の並びは数ごと
         の列も (個数が多くなければ)
 
     Raises
@@ -2905,7 +2905,7 @@ def decode_audio(bundle: Bundle, outputs: np.ndarray) -> dict:
         columns = sound_columns(outputs, bundle.output_info)
         return columns
 
-    # 出力の 1 件は, 学習の正解と同じく入力の 1 件と同じ形
+    # 出力の 1 件は学習の正解と同じく入力の 1 件と同じ形
     if outputs.ndim != 3:
         raise ValueError(
             "音声の出力は (件数, チャンネル数, サンプル数) にしてください "
@@ -2921,7 +2921,7 @@ def decode_audio(bundle: Bundle, outputs: np.ndarray) -> dict:
             " の波形を出すモデルにしてください。"
         )
 
-    # 1 件の波形の秒は, 入力をそろえた周波数での長さ
+    # 1 件の波形の秒は入力をそろえた周波数での長さ
     seconds = outputs.shape[2] / float(bundle.audio_rate)
     columns = {
         "output": [np.asarray(o, dtype=np.float32) for o in outputs],
@@ -2953,7 +2953,7 @@ def decode_channels(bundle: Bundle, outputs: np.ndarray) -> dict:
     ValueError
         1 件の形が正解の形 (target_shape) と違う場合
     """
-    # モデルの出力の 1 件は, 正解の 1 件と同じ形
+    # モデルの出力の 1 件は正解の 1 件と同じ形
     output = bundle.output_info
     expected = tuple(output["target_shape"])
     if outputs.shape[1:] != expected:
@@ -3166,7 +3166,7 @@ def unlisted_reasons(
     reasons: list[str]
         行ごとの理由
     """
-    # 読み込みは, 表に行が無い画像の列を全て欠損にする
+    # 読み込みは表に行が無い画像の列を全て欠損にする
     record = data.source.get("metadata") or {}
     columns = [name for name in record.get("columns") or []
                if name in data.frame.columns]
@@ -3242,7 +3242,7 @@ def predict(
         パッケージだけで, 作ったときと同じ前処理のデータセットに限る.
         測ったデータから計算する式は, 1 行が 1 件の表か, 1 件目の軸が
         件数の .npy か, 名前ごとの配列の .npz. グラフを 1 枚ずつ使う式は,
-        頂点の表と辺の表のフォルダか, 名前から表の辞書. 言語モデルは, 文
+        頂点の表と辺の表のフォルダか, 名前から表の辞書. 言語モデルは文
         か発言の並びの列を持つファイルか表)
     options: Optional[dict] = None
         読み込みの設定 (学習のときの設定に上書きする. 測ったデータの表の
@@ -3250,7 +3250,7 @@ def predict(
         の表の列の名前が違うときは, from_column, to_column, node_column,
         graph_column で選ぶ)
     batch_size: Optional[int] = None
-        1 回に渡す件数 (省くと 256. 数値の配列は, 1 件の値の数が多いほど
+        1 回に渡す件数 (省くと 256. 数値の配列は 1 件の値の数が多いほど
         減らす)
     device: str = "cpu"
         使うデバイス
@@ -3290,7 +3290,7 @@ def predict(
         1 行で残る). 音声の推論パッケージは元の列と status, reason, output
         (1 件ごとの波形), seconds. 数値の配列の output は元の単位と元の軸の
         並び (長さの違う件をそろえて学習したときは, 埋めた所への答えを除くので, 件ご
-        とに長さが違う). グラフを 1 枚ずつ使う式は, 答えの並ぶ表 (頂点, 辺, グラフのど
+        とに長さが違う). グラフを 1 枚ずつ使う式は答えの並ぶ表 (頂点, 辺, グラフのど
         れか) の行の順のまま. 言語モデルの prediction は書いた文で, 長さの
         上限で書き終えたかの cut も並べる)
 
@@ -4158,7 +4158,7 @@ def read_joined(
     Returns
     ----------
     frame: pd.DataFrame
-        表 (列が足りるかは, まだ確かめていない)
+        表 (列が足りるかはまだ確かめていない)
 
     Raises
     ----------
@@ -4472,7 +4472,7 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         の推論パッケージだけ, 文の渡し方と書かせ方 (language.
         language_of_bundle の形) も入る.
         種類ごとの欄 (items, ready, rank, group, anomaly,
-        uplift, price, demand, search) は, その種類の推論パッケージで
+        uplift, price, demand, search) はその種類の推論パッケージで
         なければ None. ready には, 重みのファイルを置く場所
         (weights_file) とそこにあるか (weights_cached) も入る
     """

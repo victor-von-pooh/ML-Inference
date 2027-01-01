@@ -368,7 +368,7 @@ def test_images_and_texts(tmp_path: Path) -> None:
     assert len(result["items"]) == 30
     assert mean_score(result["layers"][1], "accuracy") > 0.9
 
-    # 文は, 表の列を選んで渡す
+    # 文は表の列を選んで渡す
     words = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]", "red", "blue",
              "one", "two", "six"]
     (tmp_path / "vocab.txt").write_text("\n".join(words), encoding="utf-8")
@@ -476,7 +476,7 @@ def test_limit_does_not_depend_on_order(tmp_path: Path) -> None:
     ({"model": {}}, "公開のモデルの名前"),
     ({"limit": 9}, "10 以上"),
     ({"batch_size": 0}, "1 以上"),
-    ({"device": "abacus"}, "デバイス abacus は、この環境では使えません"),
+    ({"device": "abacus"}, "デバイス abacus はこの環境では使えません"),
     ({"source": pd.DataFrame({"tone": ["a"]})}, "場所を渡してください"),
     ({}, "公開のモデル .* を使えません"),
     ({"source": "table.csv"}, "画像、音声、文のデータだけ")
@@ -1133,7 +1133,7 @@ def test_files_are_fetched(
     ([], False),
     (["model.safetensors.index.json", "a.safetensors"], False),
 
-    # 決まった名前でも, 設定で決めてある名前でもない重みは, 読まれない
+    # 決まった名前でも, 設定で決めてある名前でもない重みは読まれない
     (["other.safetensors"], False),
     (["other.bin"], False)
 ])
@@ -1145,7 +1145,7 @@ def test_failed_fetch_needs_kept_weights(
     ready: bool, revision: str, named: Optional[str]
 ) -> None:
     """
-    重みのファイルを取れないときは, 前に取った重みがあれば組み立てに進み, 無ければ
+    重みのファイルを取れないときは前に取った重みがあれば組み立てに進み, 無ければ
     組み立てずに理由を伝えることを確かめる関数 (組み立ての中で取り直すと, その間は
     ほかの推論が止まる)
 
@@ -1369,7 +1369,7 @@ def test_unusable_models_are_refused_before_fetching(
     words: str
 ) -> None:
     """
-    データの種類に合わないか, 前処理の設定が無いモデルは, 大きな重みを取らずに, 理
+    データの種類に合わないか, 前処理の設定が無いモデルは大きな重みを取らずに, 理
     由を伝えて断ることを確かめる関数
 
     Parameters
@@ -1438,7 +1438,7 @@ def test_unusable_rate_is_refused_before_fetching(
     kept: Optional[int]
 ) -> None:
     """
-    音の周波数の設定が 1 以上の整数でないモデルは, 大きな重みを取らずに, その理由
+    音の周波数の設定が 1 以上の整数でないモデルは大きな重みを取らずに, その理由
     を伝えて断ることを確かめる関数
 
     Parameters

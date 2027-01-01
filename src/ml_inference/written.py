@@ -1,7 +1,7 @@
 """
 CSV に書いてある文字と, 列の種類
 
-CSV には列の型が書かれていないので, 「01」「02」のような番号の列は, 「本部」の
+CSV には列の型が書かれていないので, 「01」「02」のような番号の列は「本部」の
 ような文字の行が 1 つでもあれば文字の列に, 無ければ数の列になる. 学習のときに
 文字だった列が推論のときに数になると, 「01」が 1 になり, モデルは知らない値として
 受け取る. 前処理が覚えた値から学習のときの種類を見分け, 数のままでは覚えた値に
@@ -32,7 +32,7 @@ KEEPING_OPS = (
 )
 
 
-# 学習のときに文字だった列. values は前処理が覚えた値, tidied は, その前に文字の
+# 学習のときに文字だった列. values は前処理が覚えた値, tidied はその前に文字の
 # 書き方をそろえる手順があるか
 class WordColumn(NamedTuple):
     values: frozenset[str]
@@ -170,7 +170,7 @@ def written_texts(path: Path, data: Data, options: dict) -> pd.DataFrame:
     except (IndexError, TypeError, ValueError):
         return pd.DataFrame()
 
-    # 条件から作る列は, ファイルの列の後ろに並ぶ
+    # 条件から作る列はファイルの列の後ろに並ぶ
     count = len(data.frame.columns) - len(derived_names(options))
     if texts.shape != (len(data.frame), count):
         return pd.DataFrame()
@@ -426,7 +426,7 @@ def read_words(
     words: pd.Series
         文字に戻した列 (替える値が無ければ, 渡した列のまま)
     """
-    # 前処理は, 整数の値の小数を整数の文字にして覚えた値と比べる
+    # 前処理は整数の値の小数を整数の文字にして覚えた値と比べる
     keys = column.map(group_key)
     known = keys.isin(found.values).to_numpy()
     chosen = ~known & texts.isin(found.values).to_numpy()
@@ -434,7 +434,7 @@ def read_words(
     if not found.tidied and not chosen.any():
         return column
 
-    # 数で読んで合う値は, 覚えた値と同じ文字にする. ほかは書いてあるとおりにする
+    # 数で読んで合う値は覚えた値と同じ文字にする. ほかは書いてあるとおりにする
     return keys.where(known, texts)
 
 

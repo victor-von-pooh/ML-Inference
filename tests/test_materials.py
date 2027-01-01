@@ -464,7 +464,7 @@ def test_single_material_unchanged(tmp_path: Path) -> None:
 
 def test_materials_learned(tmp_path: Path) -> None:
     """
-    学習に使った件は, 全ての入力データが同じときだけ示すことを確かめる関数
+    学習に使った件は全ての入力データが同じときだけ示すことを確かめる関数
 
     Parameters
     ----------
@@ -631,7 +631,7 @@ def test_material_bundle_checked(
 
 def test_single_material_refuses_version(tmp_path: Path) -> None:
     """
-    入力データが 1 つのデータセットの推論パッケージは, 入力データが 2 つ以上のバージョン
+    入力データが 1 つのデータセットの推論パッケージは入力データが 2 つ以上のバージョン
     では読めないことを確かめる関数
 
     Parameters
@@ -657,7 +657,7 @@ def test_single_material_refuses_version(tmp_path: Path) -> None:
 
 def test_split_refused(tmp_path: Path) -> None:
     """
-    表に写真を足した推論パッケージは, 書き出したデータセットの分割を受け
+    表に写真を足した推論パッケージは書き出したデータセットの分割を受け
     付けないことを確かめる関数 (分割の表には写真の配列が無いため)
 
     Parameters
@@ -801,13 +801,13 @@ def test_table_photo_learned_replaced(tmp_path: Path) -> None:
     assert list(result["learned"][[first, second]]) == ["", ""]
     assert list(result["status"][[first, second]]) == ["ok", "skipped"]
     assert result["reason"][second].endswith(
-        "写真のパスは、表のファイルのあるフォルダから書いてください。"
+        "写真のパスは表のファイルのあるフォルダから書いてください。"
     )
 
 
 def test_table_photo_learned_by_rows(tmp_path: Path) -> None:
     """
-    元の行の指紋を持つ推論パッケージは, その指紋のまま比べることを確かめる
+    元の行の指紋を持つ推論パッケージはその指紋のまま比べることを確かめる
     関数
 
     Parameters

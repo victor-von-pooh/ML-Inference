@@ -146,7 +146,7 @@ def takes_rows(inputs: dict, info: dict) -> bool:
     ----------
     rows: bool
         入力が 1 つ以上あり, どれも表の列か, 表の列の文なら True (1 件が 1 つの
-        文のファイルの中身は, 列ではない)
+        文のファイルの中身は列ではない)
     """
     texts = {item["name"] for item in (info.get("materials") or [])[1:]
              if item["kind"] == "text"}
@@ -173,7 +173,7 @@ def column_key(name: str) -> str:
     Returns
     ----------
     key: str
-        鍵 (「.」は, 式の名前にも入力データの名前にも使えない)
+        鍵 (「.」は式の名前にも入力データの名前にも使えない)
     """
     key = f"{COLUMN}.{name}"
 
@@ -187,7 +187,7 @@ def column_tensors(
     表の列だけに値を入れた, 式の入力を返す関数
 
     番号の列を確かめる所のように, 表の列だけから決まる値を計算するときに使う. 写真
-    などは, 学習の全ての件を読むと場所を取るので, 値を並べない 0 を入れる
+    などは学習の全ての件を読むと場所を取るので, 値を並べない 0 を入れる
 
     Parameters
     ----------
@@ -226,7 +226,7 @@ def needed_columns(bundle: "Bundle") -> list[str]:
     ----------
     names: list[str]
         元の表の列の名前 (前後の行の値を並べる式では, 続いた行かを見分ける列も. 行
-        がどの件かの列は, 渡す人が書くものではないので除く)
+        がどの件かの列は渡す人が書くものではないので除く)
     """
     dataset, places = bundle.dataset, place_columns(bundle)
     known = known_columns(dataset) - {*places.values()}
@@ -381,7 +381,7 @@ def table_place(path: Path) -> Path:
     table = path / BESIDE_TABLE if path.is_dir() else path
     if not table.is_file():
         raise ValueError(
-            f"{path.name} は、表 {BESIDE_TABLE} の無いフォルダです。この式は表の"
+            f"{path.name} は表 {BESIDE_TABLE} の無いフォルダです。この式は表の"
             "列だけから計算するので、表のファイルを選んでください。"
         )
 
@@ -517,7 +517,7 @@ def reads_other_pairs(bundle: "Bundle", data: Data) -> bool:
     """
     学習のときの組とは違うファイルを, 組にして読んだかを返す関数
 
-    写真のフォルダが 1 つだけだと, 読み込みは, フォルダの中のファイルどうしを 1 件の
+    写真のフォルダが 1 つだけだと, 読み込みはフォルダの中のファイルどうしを 1 件の
     組とみなす. そのままでは, ほとんどの写真が 1 件として計算されない
 
     Parameters
@@ -545,7 +545,7 @@ def reads_partner_first(bundle: "Bundle") -> bool:
     組のままのフォルダでも, 相手のファイルを件として読む式かを返す関数
 
     相手だけを使う式の結果に件のファイルの名前が付くと, 使っていないファイルの答えに見
-    える. 表の列も使う式は, 列の値が件のファイルの行にあるので, 組のまま読む
+    える. 表の列も使う式は列の値が件のファイルの行にあるので, 組のまま読む
 
     Parameters
     ----------
@@ -955,7 +955,7 @@ def partner_data(bundle: "Bundle", data: Data) -> Data:
     if not kept:
         word = KIND_WORDS.get(partner["kind"], "ファイル")
         raise ValueError(
-            f"この式が使うのは「{name}」の{word}です。渡した{word}は、どれも"
+            f"この式が使うのは「{name}」の{word}です。渡した{word}はどれも"
             f"「{sides[0]}」のものです。「{name}」の{word}を渡してください。"
         )
     frame = frame.iloc[kept].reset_index(drop=True)
@@ -972,8 +972,8 @@ def side_sentence(bundle: "Bundle", prediction: pd.DataFrame) -> str:
     """
     件の名前が, 計算に使っていないファイルのものであることを伝える文を返す関数
 
-    組の相手だけを使う式でも, 表の列も使うときなどは, 件の名前が 1 つ目の側のファイル
-    になる. 答えを見る人は, 名前のファイルの答えだと受け取ってしまう
+    組の相手だけを使う式でも, 表の列も使うときなどは件の名前が 1 つ目の側のファイル
+    になる. 答えを見る人は名前のファイルの答えだと受け取ってしまう
 
     Parameters
     ----------
@@ -1011,7 +1011,7 @@ def side_sentence(bundle: "Bundle", prediction: pd.DataFrame) -> str:
         )
     else:
         sentence = (
-            f"件の名前のファイルは、計算に使っていません。計算に使った{word}の場所は、"
+            f"件の名前のファイルは計算に使っていません。計算に使った{word}の場所は"
             f"結果の表の{places}の列にあります。"
         )
 

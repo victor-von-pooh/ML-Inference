@@ -459,10 +459,10 @@ def test_few_items_at_once(
 ])
 def test_items_together(tmp_path: Path, formula: str, shape: list) -> None:
     """
-    一緒に渡した件どうしで計算する式は, 1 回に渡す件数を変えても全ての件を
+    一緒に渡した件どうしで計算する式は 1 回に渡す件数を変えても全ての件を
     一度に計算し, そのことを伝えることを確かめる関数
 
-    2 つ目の式は, 見本の画像の最大の値が全て同じなので, 見本のままでは件
+    2 つ目の式は見本の画像の最大の値が全て同じなので, 見本のままでは件
     どうしの計算が見えない
 
     Parameters
@@ -498,7 +498,7 @@ def test_items_together(tmp_path: Path, formula: str, shape: list) -> None:
 
 def test_formula_draws(tmp_path: Path) -> None:
     """
-    乱数を引く式は, 決めた種で毎回同じ答えになり, 件を足しても前の件の答えが
+    乱数を引く式は決めた種で毎回同じ答えになり, 件を足しても前の件の答えが
     変わらないことを確かめる関数
 
     Parameters
@@ -541,7 +541,7 @@ def test_shared_draws(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, formula: str
 ) -> None:
     """
-    1 つの乱数を全ての件で使う式は, 引いた値を使い回して分けて計算し, 一度に計
+    1 つの乱数を全ての件で使う式は引いた値を使い回して分けて計算し, 一度に計
     算したときと同じ答えになることを確かめる関数
 
     Parameters
@@ -594,7 +594,7 @@ def test_shared_draws(
 ])
 def test_mixed_items_stay_together(tmp_path: Path, formula: str) -> None:
     """
-    件どうしの計算か, 件数で変わる乱数のある式は, 全ての件で同じ乱数を使っていて
+    件どうしの計算か, 件数で変わる乱数のある式は全ての件で同じ乱数を使っていて
     も分けないことを確かめる関数
 
     Parameters
@@ -658,7 +658,7 @@ def test_large_items_are_few(
 @pytest.mark.parametrize("axis", [0, -1, None])
 def test_array_formulas(tmp_path: Path, axis: Optional[int]) -> None:
     """
-    渡した配列と同じ形の答えは, 元の軸の並びに戻して返し, 違う形の答えは式の
+    渡した配列と同じ形の答えは元の軸の並びに戻して返し, 違う形の答えは式の
     並びのまま返すことを確かめる関数
 
     Parameters
@@ -846,7 +846,7 @@ def test_formula_materials(tmp_path: Path) -> None:
         "memo": {"source": "items", "material": "text"},
     }
 
-    # 検証用の分割の件は, 書き出した配列をそのまま渡した値と同じ
+    # 検証用の分割の件は書き出した配列をそのまま渡した値と同じ
     rows = predict(tmp_path / "bundle", folder)
     split = known["splits"]["valid"]
     tensors = [torch.from_numpy(np.load(dataset / name)) for name in (
@@ -861,10 +861,10 @@ def test_formula_materials(tmp_path: Path) -> None:
 @pytest.mark.parametrize("formula, shape, inputs, message", [
     ("G(E(image)) * mean(answer)", [2, *PICTURE],
      {**IMAGE, "answer": {"shape": [2], "dtype": "int64", "source": "y"}},
-     "は、正解 (answer) も使って計算します"),
+     "は正解 (answer) も使って計算します"),
     ("E(image) * p", [2, SMALL],
      {**IMAGE, "p": {"shape": [2, 1], "low": 0.0, "high": 1.0}},
-     "は、座標 (p) とデータの両方から計算します"),
+     "は座標 (p) とデータの両方から計算します"),
     ("E(image)", [2, SMALL],
      {"image": {"shape": [2, *PICTURE], "dtype": "float32"}},
      "の入力 image が、データセットのどの値かが分かりません"),
@@ -914,7 +914,7 @@ def test_formula_target_unit(
     tmp_path: Path, target: str, told: bool
 ) -> None:
     """
-    標準化した正解で学習した式の答えは, 元の単位の値ではないことを伝える
+    標準化した正解で学習した式の答えは元の単位の値ではないことを伝える
     ことを確かめる関数
 
     Parameters
@@ -940,7 +940,7 @@ def test_formula_target_unit(
     make_bundle(tmp_path / "bundle", spec, dataset, tmp_path / "w.pt")
     text = "".join(infer(tmp_path / "bundle", folder)["sentences"])
     steps = STEP_NAMES["standardize"]
-    assert (f"学習に使った正解の値は、前処理 ({steps}) で変えた" in text
+    assert (f"学習に使った正解の値は前処理 ({steps}) で変えた" in text
             ) is told
 
 

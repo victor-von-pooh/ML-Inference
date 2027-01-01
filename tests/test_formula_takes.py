@@ -255,7 +255,7 @@ def test_two_names(tmp_path: Path) -> None:
     rows = predict(bundle, table)
     assert np.allclose(rows[names], expected, atol=1e-5)
 
-    # 決まった名前でない列は, 順に選ぶ
+    # 決まった名前でない列は順に選ぶ
     other = table.rename(columns={"圧 1": "左上", "温度": "t"})
     chosen = {"圧": ["左上", *[f"圧 {place}" for place in range(2, 7)]],
               "温度": "t"}
@@ -265,7 +265,7 @@ def test_two_names(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("change, messages", [
     (lambda waves: np.repeat(waves, 2, axis=1),
-     ["波 は、1 件が 8 個の数です", "(5, 16) で、1 件が 16 個の数です",
+     ["波 は 1 件が 8 個の数です", "(5, 16) で、1 件が 16 個の数です",
       "(件数, 8) の形で保存"]),
     (lambda waves: waves.T, ["行と列を入れ替えると合います"]),
     (lambda waves: waves.reshape(5, 2, 4), ["(件数, 8) に並べ直すと合います"]),
@@ -337,7 +337,7 @@ def test_wrong_pairs(tmp_path: Path) -> None:
         ({**values, "圧": values["圧"] * 1j}, None, "圧 は実数ですが"),
         (values["圧"], None, "渡した配列は 1 つだけです"),
         (tmp_path / "a.npy", None, "渡した配列は 1 つだけです"),
-        (table, {"気圧": ["温度"]}, "気圧 は、この式に渡す名前ではありません"),
+        (table, {"気圧": ["温度"]}, "気圧 はこの式に渡す名前ではありません"),
         (table, {"圧": ["温度"]}, "使う列を 6 つ、圧 1、圧 2、圧 3、圧 4、…"),
         (values, {"圧": ["温度"]}, "表を渡すときだけ使えます"),
     ):
@@ -404,7 +404,7 @@ def test_outside_told(tmp_path: Path) -> None:
     result = infer(bundle, waves)
     assert result["summary"]["outside"] == 0
     assert result["sentences"][0] == (
-        "渡した 波 は、全て学習で見た値の範囲の中です。"
+        "渡した 波 は全て学習で見た値の範囲の中です。"
     )
     assert result["outside_sentences"] == []
 
@@ -419,7 +419,7 @@ def test_outside_told(tmp_path: Path) -> None:
     assert np.allclose(frame["求めた値"], value_of(model, waves)[:, 0],
                        atol=1e-4)
     first = result["sentences"][0]
-    assert first.startswith("渡した 波 のうち 1 件は、学習で見た値の範囲の外です。")
+    assert first.startswith("渡した 波 のうち 1 件は学習で見た値の範囲の外です。")
     assert "1 件の大きさ (二乗平均の平方根) は" in first
     assert result["outside_sentences"] == [first]
 
@@ -458,7 +458,7 @@ def test_whole_shift(tmp_path: Path, scale: float, told: str) -> None:
     })
     result = infer(bundle, scale * waves)
     assert result["sentences"][0] == (
-        f"渡した 波 の大きさは、学習で見た値の{told}です。単位が違う可能性があり"
+        f"渡した 波 の大きさは学習で見た値の{told}です。単位が違う可能性があり"
         "ます。"
     )
     assert result["outside_sentences"] == result["sentences"][:2]
@@ -560,7 +560,7 @@ def test_whole_checked(
     tmp_path: Path, formula: str, sample: bool, whole: bool
 ) -> None:
     """
-    件どうしで計算する式と, 見本が無くて確かめられない式は, 全ての件を一度に計算
+    件どうしで計算する式と, 見本が無くて確かめられない式は全ての件を一度に計算
     することを確かめる関数
 
     Parameters
@@ -723,5 +723,5 @@ def test_wrong_sample(tmp_path: Path) -> None:
     run = write_run(tmp_path, [spec])
     np.savez(run / "formulas" / "1_takes.npz", 波=make_waves(8)[:, :5])
     file = run / "formulas" / "1.yaml"
-    with pytest.raises(ValueError, match="波 は、1 件が 8 個の数です"):
+    with pytest.raises(ValueError, match="波 は 1 件が 8 個の数です"):
         make_bundle(tmp_path / "bundle", file, None, run)

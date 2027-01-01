@@ -1,7 +1,7 @@
 """
 今のやり方と簡単なやり方を, 先の期を予測する推論パッケージと同じ期間で測る
 
-モデルは, 予測を出す時点で分かっている値だけから先の期を当てる. 比べる相手だけが
+モデルは予測を出す時点で分かっている値だけから先の期を当てる. 比べる相手だけが
 まだ分からない値を使うと, 使えるモデルを使えないと言ってしまう. そこで, 相手の答え
 も予測を出した行ごとに, その時点で分かっている値だけから作り, モデルと同じ正解と
 比べる
@@ -171,7 +171,7 @@ def season_periods(table: pd.DataFrame, step: pd.Timedelta) -> int:
     spread = float(values.std(ddof=0))
     if spread == 0:
         return 1
-    # 種類の少ない整数の列は, 分析が分類の値とみなして周期を求めない. 自己相関の
+    # 種類の少ない整数の列は分析が分類の値とみなして周期を求めない. 自己相関の
     # 変わらない範囲で, 整数でない値にして渡す
     scaled = (values - values.min()) / spread + 0.5
     found = profile(Data("timeseries", pd.DataFrame({
@@ -263,7 +263,7 @@ def period_answers(
     if not isinstance(answers, dict):
         return np.broadcast_to(answers, shape), None, []
 
-    # 列は, 当てる期の行の値 (その行がいつ書かれるかはデータからは分からない)
+    # 列は当てる期の行の値 (その行がいつ書かれるかはデータからは分からない)
     if answers["type"] == "column":
         name = answers["column"]
         values = number_values(rows.frame[name], f"今のやり方の列 {name}")
@@ -317,12 +317,12 @@ def measure_period_answers(
         比べる相手の並び. 1 つの相手は次のどれか
         - {"type": "usual", "value": "mean" か "median"}. 系列 (店など) ごと
           に, 学習に使った時期の値の平均か中央値をいつも答える
-        - {"type": "season"}. 前の周期の同じ所と同じ値を答える. 周期は, 学習に
+        - {"type": "season"}. 前の周期の同じ所と同じ値を答える. 周期は学習に
           使った時期の値からデータの分析 (ml_eda.profile) と同じ決まりで求め,
           はっきりした繰り返しが無ければ直前の値と同じにする
         - 今のやり方の決まりの辞書 (current_from_baseline の baseline). lag は
           当てる期の k 期前で, まだ分からなければ, 分かっている値になるまで k 期
-          ずつさかのぼる. mean は, 分かっている値のうち新しいほうから k 期の
+          ずつさかのぼる. mean は分かっている値のうち新しいほうから k 期の
           平均で, どの先の期にも同じ値. column は当てる期の行の値なので, 予測を
           出す時点までに決めた値の列を選ぶ
         - いつも同じ値. 1 期先から N 期先の全てを予測するなら, 先の期ごとの
@@ -364,7 +364,7 @@ def measure_period_answers(
     if isinstance(available_lag, bool) or not isinstance(
         available_lag, (int, np.integer)
     ) or available_lag < 0:
-        raise ValueError("何期前の分まで分かっているかは、0 以上の整数にして"
+        raise ValueError("何期前の分まで分かっているかは 0 以上の整数にして"
                          "ください。")
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)

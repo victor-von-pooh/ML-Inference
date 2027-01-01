@@ -948,7 +948,7 @@ def test_holistic_fixes(
     with pytest.raises(ValueError, match="batch_size"):
         predict(path, table_csv, batch_size=0)
 
-    # 重みが無い推論パッケージは, 読むときに分かる
+    # 重みが無い推論パッケージは読むときに分かる
     (path / "final_model.pt").unlink()
     with pytest.raises(FileNotFoundError, match="重み"):
         load_bundle(path)

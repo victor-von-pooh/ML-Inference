@@ -65,7 +65,7 @@ TIME_ORDER = (
     "つながりが切れるので、評価に使う行を取り分けられません。"
 )
 OTHER_ROWS = (
-    "この推論パッケージは、前後の行の値も使って予測します。行を抜き出すと"
+    "この推論パッケージは前後の行の値も使って予測します。行を抜き出すと"
     "予測が変わるので、評価に使う行を取り分けられません。"
 )
 NO_RECORD = (
@@ -74,7 +74,7 @@ NO_RECORD = (
     "行は取り分けられません。"
 )
 WITH_PHOTOS = (
-    "この推論パッケージは、表の列に書いた場所の写真も使います。取り分けた行は"
+    "この推論パッケージは表の列に書いた場所の写真も使います。取り分けた行は"
     "別のフォルダに書くので、書いてある場所では写真を読めなくなります。そのため、"
     "評価に使う行は取り分けられません。"
 )
@@ -250,7 +250,7 @@ def read_table(bundle: Bundle, path: Path, options: dict) -> ReadTable:
         raise NotSetAside(NO_ROWS)
     rows = table_rows(path, options, data)
 
-    # 学習の後に行を足した表は, 同じ日が増えて時系列と読まれなくなることが
+    # 学習の後に行を足した表は同じ日が増えて時系列と読まれなくなることが
     # ある. 測るときと同じ関数で, 学習のときと同じ時刻の順にする
     data, places = timed_source(
         bundle, data, row_places(data, rows), options
@@ -318,7 +318,7 @@ def check_bundle(bundle: Bundle, path: Path) -> None:
     NotSetAside
         取り分けられない場合
     """
-    # 評価で測れない種類は, 取り分けても比べられない
+    # 評価で測れない種類は取り分けても比べられない
     try:
         measurable_metrics(bundle)
     except ValueError as error:
@@ -446,7 +446,7 @@ def item_codes(bundle: Bundle, table: ReadTable) -> list[np.ndarray]:
     codes: list[np.ndarray]
         決まりごとの, 行の番号 (数の列だけの表なら空)
     """
-    # 文は, 書き方の違いと, 前処理をかけると同じになる文も同じとみなす
+    # 文は書き方の違いと, 前処理をかけると同じになる文も同じとみなす
     codes = []
     if table.data.kind == "text":
         words = table.rows.words(table.data.roles["text"])
@@ -620,7 +620,7 @@ def as_csv(
     changed = csv_options(options)
     rows = table_rows(path, changed)
 
-    # 「NA」のような文字は空の値として読まれる. 001 のような文字は, 書いて
+    # 「NA」のような文字は空の値として読まれる. 001 のような文字は書いて
     # ある文字が残るので変わらない
     before = EvaluationRows(pd.DataFrame({
         name: shortest(column) if is_narrow(column) else column
@@ -758,7 +758,7 @@ def labeled_file(
     Returns
     ----------
     file: tuple[bytes, dict]
-        中身と読み込みの設定. 条件から作る目的変数は, 分けた後の値の列を
+        中身と読み込みの設定. 条件から作る目的変数は分けた後の値の列を
         後ろに足し, 設定から作り方を外す
 
     Raises
@@ -875,7 +875,7 @@ def changed_words(
 
     CSV には列の型が無いので, 文字の 001 は数の 1 になる. 前のモデルが使わ
     ない列も, 次のモデルは使うかもしれない. 10001 のように, 数として読んでも
-    文字に直せば元と同じ値は, 両方の側で数になるなら変わらないとみなす
+    文字に直せば元と同じ値は両方の側で数になるなら変わらないとみなす
 
     Parameters
     ----------
@@ -909,7 +909,7 @@ def changed_words(
 
         # 「不明」の行だけが評価に入ると, 残りは数の列になり, 次のモデルが
         # その列を数として学習すると評価の行を予測できない. 値の残っていない
-        # 列は, 学習に使えないので見ない
+        # 列は学習に使えないので見ない
         if name in words["rest"] or rest[name].isna().all():
             continue
         if name in words["evaluation"] or not np.array_equal(
@@ -967,7 +967,7 @@ def check_sides(
         )
 
     # 一部の行だけを読むと, 文字の列が数の列として読まれることがある (測らな
-    # い行の値は, 結果に関わらないので見ない)
+    # い行の値は結果に関わらないので見ない)
     picked = places["evaluation"]
     kept = counted[picked]
     same = bool(again.ready[kept].all()) and all(
@@ -1009,7 +1009,7 @@ def set_aside_rows(
         領域では, 画像の images と領域の masks を並べて置いたフォルダ (中の
         images の場所でもよい)
     directory: Union[str, Path]
-        2 つの CSV かフォルダを書くディレクトリ (新しく作る). 名前は, 元の
+        2 つの CSV かフォルダを書くディレクトリ (新しく作る). 名前は元の
         データの名前の後ろに _evaluation と _rest を付けたもの
     options: Optional[dict] = None
         問題のデータの読み込みの設定 (推論パッケージの設定に上書きする).
@@ -1039,21 +1039,21 @@ def set_aside_rows(
         - unit: 数えた単位の名前 (表は行, フォルダは件)
         - reason: 取り分けられない理由の文 (取り分けたら None)
 
-        行は, 書いてある文字のまま元の順に並ぶ. ただし目的変数を条件で分ける
+        行は書いてある文字のまま元の順に並ぶ. ただし目的変数を条件で分ける
         などしてクラスの名前を変えて学習したなら, 評価に使う行の正解の列だけ
-        は, 変えた後の名前で書く (数と比べる条件に「不明」など, クラスを
+        は変えた後の名前で書く (数と比べる条件に「不明」など, クラスを
         決められない値は空)
 
-        CSV でない表は, CSV に書いても値が変わらない場合だけ取り分ける.
+        CSV でない表は CSV に書いても値が変わらない場合だけ取り分ける.
         文字の列が数として読まれるようになるのは, 10001 のように文字に戻す
         と元と同じ値で, 2 つの CSV のどちらでも数になる場合だけ認める
 
-        フォルダは, クラスのフォルダなどの並びを元のまま保つ. ファイルは
+        フォルダはクラスのフォルダなどの並びを元のまま保つ. ファイルは
         ハードリンクで置き, できない場所ではコピーする (元のファイルは変え
         ない). 直下のラベルの表と metadata.csv は, それぞれの側にある件の
         行だけを書く. 読み込みが件にしないファイルは置かない (ラベルの表に
         行の無い画像も件ではないので, 数にも入れない). 学習の後に足した
-        ファイルは, 学習に使っていない件とみなす. 学習に使ったファイルが
+        ファイルは学習に使っていない件とみなす. 学習に使ったファイルが
         1 つでも見つからなければ取り分けない
 
         フォルダの推論パッケージが metadata.csv の数や文の列も予測に使うなら,
@@ -1065,7 +1065,7 @@ def set_aside_rows(
         が作る列も使うもの, 時間の順で分けたもの, 前後の件の値を使うものは取り分
         けない
 
-        画像と領域の組は, どちらの側も images と masks を並べたフォルダに
+        画像と領域の組はどちらの側も images と masks を並べたフォルダに
         なる. 領域のファイルの名前は画像にそろえる (a_mask.png は a.png に
         なる) ので, masks と mask_suffix を渡さずに読める. 領域の無い画像は
         残りに入れ, 画像の無い領域と, フォルダの外を指すリンクはどちらにも
@@ -1180,7 +1180,7 @@ def write_sides(
     counted = counted_rows(bundle, table, labels, dropped_rows(bundle, table))
     places = side_places(bundle, table, merged, counted)
 
-    # CSV でない表は, 先に全体を CSV にする
+    # CSV でない表は先に全体を CSV にする
     names = side_names(path)
     plain = directory / "table.csv"
     if table.data.source["loader"] != "csv":

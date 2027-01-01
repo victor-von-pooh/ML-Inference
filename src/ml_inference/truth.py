@@ -43,7 +43,7 @@ from ml_inference.value_truth import (
 COARSE_TRUTH = "正解も、学習と同じ割合で格子を粗くしてから比べています。"
 
 # 正解と比べる出力の形と, 形ごとの指標の名前 (学習のスクリプトの指標と
-# 同じ名前). VALUE_FORMS は, 式で求めた 1 件に 1 つの数だけ
+# 同じ名前). VALUE_FORMS は式で求めた 1 件に 1 つの数だけ
 TRUTH_METRICS = {"text": "cer", "segments": "segment_error",
                  "audio": "si_sdr", "array": "rmse",
                  **{form: "rmse" for form in VALUE_FORMS}}
@@ -463,7 +463,7 @@ def truth_data(
         渡したデータから正解を読めない場合 (理由の文をそのまま truth_metric
         の理由にする)
     """
-    # 正解は, 推論に渡したデータの場所から読み込みと同じ読み方で (書き出した
+    # 正解は推論に渡したデータの場所から読み込みと同じ読み方で (書き出した
     # データセットの分割と表には場所が無い)
     if source is None:
         raise ValueError(
@@ -590,7 +590,7 @@ def no_column_reason(
         reason = missing_target(source, bundle.dataset.info, options or {})
         return reason
 
-    # 区間の列は, 区間の表から読み込みが作る列
+    # 区間の列は区間の表から読み込みが作る列
     target = bundle.dataset.target
     reason = (
         "渡したデータに区間の表 segments.csv が無いので、正解と比べて"
@@ -747,7 +747,7 @@ def array_scores(
             if target.shape != expected:
                 raw = raw_shape({**output, "shape": expected})
                 found = (
-                    f"正解の配列 {place} は、学習のときと形が違うので、正解と"
+                    f"正解の配列 {place} は学習のときと形が違うので、正解と"
                     "比べていません。"
                     f"{shape_gap(target.shape, expected, '学習')}です。比べる"
                     f"ときは、1 件の正解を学習と同じ {raw} の形で保存し直して"
@@ -855,7 +855,7 @@ def array_summary(
         "note": "".join(note for note in notes if note) or None,
     }
 
-    # 1 件ごとの誤差は, 誤差の名前を鍵にした辞書 (チャンネルごとの値は
+    # 1 件ごとの誤差は誤差の名前を鍵にした辞書 (チャンネルごとの値は
     # 「誤差の名前:チャンネル」)
     columns = dict(found[0])
     if len(found) > 1:
@@ -942,8 +942,8 @@ def has_truth(bundle: Bundle) -> bool:
     ----------
     compared: bool
         出力の形が TRUTH_METRICS にある, データセットから作った推論パッケージな
-        ら True. 言葉を作るモデルは, 良い返事が 1 つとは限らないので False. 式
-        でつないだモデルは, 学習で正解か, 件と組にした配列とそのまま比べた値だけ
+        ら True. 言葉を作るモデルは良い返事が 1 つとは限らないので False. 式
+        でつないだモデルは学習で正解か, 件と組にした配列とそのまま比べた値だけ
         True (compared_truth と paired_truth)
     """
     if bundle.from_formula:
@@ -1016,12 +1016,12 @@ def truth_metric(
         bundle.form in VALUE_FORMS and not bundle.from_formula
     ):
         raise ValueError(
-            "truth_metric は、データセットから作った、出力の形が text、"
+            "truth_metric はデータセットから作った、出力の形が text、"
             "segments、audio、array のどれかの推論パッケージだけに使えます。"
         )
     if bundle.from_formula and not has_truth(bundle):
         raise ValueError(
-            "この式で求めた値は、学習で正解とそのまま比べた記録が無いので、正解"
+            "この式で求めた値は学習で正解とそのまま比べた記録が無いので、正解"
             "と比べられません。"
         )
 
@@ -1069,7 +1069,7 @@ def truth_metric(
         return metric
 
     # 学習のスクリプトと同じ比べ方の 1 件ごとの分子と分母 (読めない正解の
-    # 区間と音声と配列は, 推論を止めずに理由だけ)
+    # 区間と音声と配列は推論を止めずに理由だけ)
     picked = items[chosen]
     if paired is not None:
         rows = np.flatnonzero(chosen)

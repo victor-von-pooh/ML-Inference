@@ -310,7 +310,7 @@ def test_columns_under_one_name(tmp_path: Path) -> None:
 
 def test_robot_records_or_photos(tmp_path: Path) -> None:
     """
-    カメラのある実演の記録で学んだ式は, 新しい記録のフォルダでも, 写真のフォルダに
+    カメラのある実演の記録で学んだ式は新しい記録のフォルダでも, 写真のフォルダに
     状態の表を置いたものでも, 同じ答えを出す
 
     Parameters
@@ -371,7 +371,7 @@ def test_robot_records_or_photos(tmp_path: Path) -> None:
 
 def test_photo_of_the_goal(tmp_path: Path) -> None:
     """
-    実演の最後の写真を目標の写真として学んだ式は, 目標の写真に何の写真を渡すかを, 結
+    実演の最後の写真を目標の写真として学んだ式は目標の写真に何の写真を渡すかを, 結
     果に添える文と, その列が無いときの文で伝える. 目標の写真を使わない式では, 伝えない
 
     Parameters
@@ -490,7 +490,7 @@ def test_column_missing_is_told(
     tmp_path: Path, given: Optional[list], told: str
 ) -> None:
     """
-    表が無いか, 列が足りないときは, 何を足せばよいかを伝える
+    表が無いか, 列が足りないときは何を足せばよいかを伝える
 
     Parameters
     ----------
@@ -519,13 +519,13 @@ def test_column_missing_is_told(
 
 @pytest.mark.parametrize("steps", [
     STEPS,
-    # 使わない列で行を絞る手順と, 写真の中身の指紋を読む手順は, 数だけの表に要らない
+    # 使わない列で行を絞る手順と, 写真の中身の指紋を読む手順は数だけの表に要らない
     [{"op": "drop_duplicates", "columns": ["digest"]},
      {"op": "filter_rows", "column": "角度", "compare": "notna"}, *STEPS],
 ])
 def test_columns_without_photo(tmp_path: Path, steps: list) -> None:
     """
-    表の列だけを使う式は, 写真が無くても, 数の表だけから計算でき, 答えは写真になる
+    表の列だけを使う式は写真が無くても, 数の表だけから計算でき, 答えは写真になる
 
     Parameters
     ----------
@@ -576,7 +576,7 @@ def test_columns_without_photo(tmp_path: Path, steps: list) -> None:
 
 def test_texts_without_photo(tmp_path: Path) -> None:
     """
-    写真に付けた文だけを使う式は, 写真が無くても, 文の列だけの表から計算できる. 写真
+    写真に付けた文だけを使う式は写真が無くても, 文の列だけの表から計算できる. 写真
     も使う式では, 文の列は写真と一緒に要る
 
     Parameters
@@ -658,7 +658,7 @@ def test_texts_in_a_table(
         "split": {"method": "random", "valid": 0.25, "seed": 0},
     }, tmp_path / "dataset")
 
-    # 表の列は, 入力データの名前を付けずに書く
+    # 表の列は入力データの名前を付けずに書く
     spec = formula_spec(formula, [2, 1], {
         name: {**item, "source": item["source"].split(".")[-1]}
         for name, item in inputs.items()
@@ -779,7 +779,7 @@ def test_wrong_columns_refused(
     tmp_path: Path, source: Union[str, list], told: str
 ) -> None:
     """
-    データセットに無い列と, 数の合わない列を使う式は, 理由を伝えて断る
+    データセットに無い列と, 数の合わない列を使う式は理由を伝えて断る
 
     Parameters
     ----------

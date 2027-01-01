@@ -73,7 +73,7 @@ def single_shape(name: str, item: dict, count: int) -> list:
     name: str
         入力の名前
     item: dict
-        定義の入力 (先頭が件の軸の shape を持つ. 並べる行は, 次の軸でつなぐ)
+        定義の入力 (先頭が件の軸の shape を持つ. 並べる行は次の軸でつなぐ)
     count: int
         並べる行の数
 
@@ -103,7 +103,7 @@ def single_inputs(spec: dict) -> tuple[dict, dict[str, list[str]]]:
     """
     前後の行の値を並べる入力を, 1 行分の値を受け取る入力に直す関数
 
-    どの値を渡すかの決まりは, 今の行の値だけを渡す入力と同じ
+    どの値を渡すかの決まりは今の行の値だけを渡す入力と同じ
 
     Parameters
     ----------
@@ -174,12 +174,12 @@ def check_near(name: str, item: dict, near: bool) -> list[str]:
     if rows is None:
         return []
     if not near or item.get("source") not in NEAR_SOURCES:
-        return [f"inputs.{name}.rows は、前後の行の値を渡す式の推論パッケージの、"
+        return [f"inputs.{name}.rows は前後の行の値を渡す式の推論パッケージの、"
                 f"source が {' か '.join(NEAR_SOURCES)} の入力だけに書けます。"]
     if not isinstance(rows, list) or not rows or not all(
         isinstance(one, str) and one for one in rows
     ):
-        return [f"inputs.{name}.rows は、列の名前の並びにしてください。"]
+        return [f"inputs.{name}.rows は列の名前の並びにしてください。"]
 
     return []
 
@@ -264,7 +264,7 @@ class NearRows:
         Returns
         ----------
         array: np.ndarray
-            (件数, 1 件の形) の値. 並べる行は, 1 件の最初の軸でつなぐ
+            (件数, 1 件の形) の値. 並べる行は 1 件の最初の軸でつなぐ
         """
         array = np.asarray(
             self.values[self.rows.reshape(-1)], dtype=dtype

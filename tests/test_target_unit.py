@@ -346,7 +346,7 @@ def test_check_in_recorded_unit(
     ----------
     None
     """
-    # 学習のスクリプトは, 対数のままの誤差を記録する
+    # 学習のスクリプトは対数のままの誤差を記録する
     dataset = written_dataset(tmp_path, lead_steps(["log"], lead, []))
     _, y = load_dataset(dataset).arrays("valid")
     scaled = float(np.abs(y - np.log1p(7.0)).mean())
@@ -418,7 +418,7 @@ def test_old_records_not_used(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="作り直すか、新しい実績で"):
         backtest(path, split, decision)
 
-    # 書き出した分割で測り直した予測誤差は, 元の単位なので使う
+    # 書き出した分割で測り直した予測誤差は元の単位なので使う
     bundle = load_bundle(path)
     remeasure(bundle, split)
     for again in (bundle.info, load_bundle(path).info):
@@ -482,7 +482,7 @@ def test_old_rebuilt_records_not_used(
 
 def test_old_records_still_used(tmp_path: Path) -> None:
     """
-    前のバージョンから予測の単位が変わらない推論パッケージは, 予測誤差を
+    前のバージョンから予測の単位が変わらない推論パッケージは予測誤差を
     そのまま使い, 違う単位で比べた注意だけを外すことを確かめる関数
 
     Parameters
@@ -558,7 +558,7 @@ def test_unknown_step_value(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, steps: list[dict]
 ) -> None:
     """
-    自作の手順をかけた目的変数は, いつもその手順の後の値で予測し, 理由と
+    自作の手順をかけた目的変数はいつもその手順の後の値で予測し, 理由と
     次にすることを伝えることを確かめる関数
 
     Parameters

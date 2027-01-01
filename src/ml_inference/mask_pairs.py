@@ -1,7 +1,7 @@
 """
 画像を塗り分けるモデルを, 画像と正解の領域のファイルの組で測る
 
-画像と領域は, ML-EDA の書き出し (export_image_masks) と同じく, 拡張子を除いた
+画像と領域は ML-EDA の書き出し (export_image_masks) と同じく, 拡張子を除いた
 名前で組にする. 1 件ごとに IoU の分子 (重なりの画素数) と分母 (和の画素数) を
 数えるので, 分子の和を分母の和で割ると, 学習の段階と同じ IoU になる
 """
@@ -294,7 +294,7 @@ def pair_folders(source: Any, options: dict) -> tuple[Path, Path]:
     if (path / "dataset.yaml").is_file():
         raise ValueError(EXPORTED)
 
-    # 領域のフォルダは, 渡された場所, 中の masks, 隣の masks の順
+    # 領域のフォルダは渡された場所, 中の masks, 隣の masks の順
     chosen = options.get("masks")
     inside = (path / IMAGES).is_dir() and (
         chosen is not None or (path / MASKS).is_dir()
@@ -509,7 +509,7 @@ def read_pairs(
             for stem in stems
         ], dtype=object)
 
-    # データの中身の印は, 測る画像と領域だけから (置き場所や, 組になる前の
+    # データの中身の印は測る画像と領域だけから (置き場所や, 組になる前の
     # 領域の名前が違っても, 同じ組なら同じ印)
     contents = [
         (digest_of(folders[0], path),

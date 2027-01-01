@@ -3,7 +3,7 @@
 
 答えの表だけでは, どの頂点とどの頂点がつながっているかが分からない. 始めの何枚か
 のグラフについて, 頂点の置き場所と辺の両端を, 結果のフォルダに残す. 置き場所を推
-論のときに決めておくのは, いつ開いても同じ図にするため
+論のときに決めておくのはいつ開いても同じ図にするため
 """
 import json
 from pathlib import Path
@@ -357,7 +357,7 @@ def kept_pictures(result: Mapping[str, Any]) -> Optional[dict[str, Any]]:
     Returns
     ----------
     pictures: Optional[dict[str, Any]]
-        graph_pictures の結果 (無ければ None. 読んだ結果は, 読んだフォルダの図)
+        graph_pictures の結果 (無ければ None. 読んだ結果は読んだフォルダの図)
     """
     pictures = result.get(PICTURES)
     if pictures is None and result.get(RECORD) and result.get("directory"):

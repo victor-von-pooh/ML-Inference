@@ -166,7 +166,7 @@ def test_outside_told(tmp_path: Path) -> None:
     result = infer(bundle, TABLE)
     assert [*result["frame"]["outside"]] == ["", "", "", "x", "x、t"]
     assert result["summary"]["outside"] == 2
-    assert "計算した座標のうち 2 行は、学習した範囲 (x は 0〜1、t は 0〜2) の外" in (
+    assert "計算した座標のうち 2 行は学習した範囲 (x は 0〜1、t は 0〜2) の外" in (
         result["sentences"][-1]
     )
     assert result["outside_sentences"] == result["sentences"][-1:]
@@ -174,7 +174,7 @@ def test_outside_told(tmp_path: Path) -> None:
     assert inner["summary"]["outside"] == 0
     assert inner["outside_sentences"] == []
     assert inner["sentences"][-1] == (
-        "計算した座標は、全て学習した範囲 (x は 0〜1、t は 0〜2) の中です。"
+        "計算した座標は全て学習した範囲 (x は 0〜1、t は 0〜2) の中です。"
     )
 
     # 書き出して読み直しても残る
@@ -209,11 +209,11 @@ def test_rows_not_numbers(tmp_path: Path) -> None:
     rows = predict(bundle, table)
     assert [*rows["status"]] == ["ok", "skipped", "skipped", "skipped"]
     assert rows["reason"][1] == "座標 x の列「x」が空です。"
-    assert "座標 t の列「t」の値「昼」は、計算に使える数ではありません" in (
+    assert "座標 t の列「t」の値「昼」は計算に使える数ではありません" in (
         rows["reason"][2]
     )
 
-    # 計算しなかった行は, 範囲の外にも数えない
+    # 計算しなかった行は範囲の外にも数えない
     assert [*rows["outside"]] == [""] * 4
     expected = model(torch.tensor([[0.5]]), torch.tensor([[1.0]])).item()
     assert rows["求めた値"][0] == pytest.approx(expected, abs=1e-6)
@@ -256,7 +256,7 @@ def test_columns_chosen(tmp_path: Path) -> None:
     )
 
     # 知らない座標と, 多すぎる列
-    with pytest.raises(ValueError, match="y は、この式に渡す座標ではありません"):
+    with pytest.raises(ValueError, match="y はこの式に渡す座標ではありません"):
         predict(bundle, table, {"points": {"y": "位置"}})
     with pytest.raises(ValueError, match="座標 x は 1 個の数なので"):
         predict(bundle, table, {"points": {"x": ["位置", "時刻"]}})
@@ -288,7 +288,7 @@ def test_wide_points(tmp_path: Path) -> None:
     expected = model(torch.tensor([[0.0, 1.0], [0.5, -0.5]])).detach().numpy()
     assert np.allclose(values, expected, atol=1e-6)
 
-    # 列を選ぶときは, 座標の数の順
+    # 列を選ぶときは座標の数の順
     swapped = table.rename(columns={"p 1": "右", "p 2": "上"})
     chosen = predict(bundle, swapped, {"points": {"p": ["右", "上"]}})
     assert np.allclose(chosen["求めた値 3"], expected[:, 2], atol=1e-6)
@@ -318,7 +318,7 @@ def test_complex_points(tmp_path: Path) -> None:
 
 def test_picture_of_point(tmp_path: Path) -> None:
     """
-    点ごとに縦横のある答えは, 表の列でなく配列になることを確かめる関数
+    点ごとに縦横のある答えは表の列でなく配列になることを確かめる関数
 
     Parameters
     ----------
@@ -354,7 +354,7 @@ def test_place_decided(
     tmp_path: Path, formula: str, values: dict, kept: list[str]
 ) -> None:
     """
-    式が値を決めている座標は, 列を求めず, 範囲の外にも数えないことを確かめる
+    式が値を決めている座標は列を求めず, 範囲の外にも数えないことを確かめる
     関数
 
     Parameters

@@ -333,7 +333,7 @@ def test_same_reply(
               .modules() if isinstance(module, LoraLayer)]
     assert len(layers) == (4 if lora else 0)
 
-    # 入力と出力で同じ重みは, 1 つ分だけ書く
+    # 入力と出力で同じ重みは 1 つ分だけ書く
     ends = [value for key, value in state.items()
             if key.endswith(("embed_tokens.weight", "lm_head.weight"))]
     assert len({value.data_ptr() for value in ends}) == 1
@@ -505,7 +505,7 @@ def test_reply_cut(tmp_path: Path, words: dict) -> None:
     bundled(tmp_path / "short", words, network, new_tokens=1)
     result = infer(tmp_path / "short", asks)
     assert list(result["frame"][CUT]) == [True, True]
-    assert any("2 件の文は、長さの上限の 1 トークン" in line
+    assert any("2 件の文は長さの上限の 1 トークン" in line
                for line in result["sentences"])
 
 
@@ -539,7 +539,7 @@ def test_stopped_writing(last: int, tmp_path: Path, words: dict) -> None:
 
     result = infer(tmp_path / "bundle", asks, progress=note)
 
-    # 空の行は, 書く件数に入れない
+    # 空の行は書く件数に入れない
     assert calls == [(count, 3) for count in range(last + 1)]
     frame, rows = result["frame"], [0, 2, 3]
     assert frame["reason"][1] == whole["frame"]["reason"][1]
@@ -789,7 +789,7 @@ def test_devices_compared(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    GPU で学習したモデルは, 使い終わったメモリを返してから, 学習と同じ機器と CPU
+    GPU で学習したモデルは使い終わったメモリを返してから, 学習と同じ機器と CPU
     の両方で比べ, 数えた結果を注意に書くことを確かめる関数
 
     Parameters
@@ -1053,7 +1053,7 @@ def test_joined_columns(chat: bool, tmp_path: Path, words: dict) -> None:
     assert info["language"]["check"]["same"] == 2 and not info["notes"]
 
     # 列は名前で合わせるので, 並びが違っても, ほかの列があってもよい. 空の列は飛
-    # ばし, 全て空の行と長すぎる行は, 切らずに理由を付けて飛ばす
+    # ばし, 全て空の行と長すぎる行は切らずに理由を付けて飛ばす
     frame = pd.DataFrame({
         "question": ["is it good", "can i return the bag",
                      "can you return it", None, "is it good"],

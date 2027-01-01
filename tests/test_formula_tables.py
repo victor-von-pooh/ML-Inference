@@ -418,7 +418,7 @@ def test_edge_and_graph_values(
 ])
 def test_mixed_graphs(tmp_path: Path, formula: str, inputs: dict) -> None:
     """
-    一緒に渡したグラフで答えが変わる式は, 渡した分を一度に計算し, そのことを結果
+    一緒に渡したグラフで答えが変わる式は渡した分を一度に計算し, そのことを結果
     で伝えることを確かめる関数
 
     Parameters
@@ -457,7 +457,7 @@ def test_drawn_values(
     shared: bool
 ) -> None:
     """
-    乱数を引く式は, 件数によらない乱数なら使い回して分け, 節点ごとに引く乱数なら
+    乱数を引く式は件数によらない乱数なら使い回して分け, 節点ごとに引く乱数なら
     一度に計算して, どちらも何度計算しても同じ答えになることを確かめる関数
 
     Parameters
@@ -628,7 +628,7 @@ def test_described_and_written(tmp_path: Path) -> None:
         {"name": "graphs", "label": "グラフ", "item": "橋", "key": "橋",
          "links": [], "values": [], "needed": False, "answer": False},
     ]
-    assert ("答えは、頂点ごとに 1 行です。行の順は、渡した表のままです。"
+    assert ("答えは、頂点ごとに 1 行です。行の順は渡した表のままです。"
             in told["formula"]["sentences"])
 
     # 学習で見た値の範囲とは比べないので, 範囲の外の行の数も文も出さない

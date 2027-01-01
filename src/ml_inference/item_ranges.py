@@ -48,7 +48,7 @@ def measured_places(bundle: "Bundle") -> dict[str, str]:
     ----------
     places: dict[str, str]
         中身の出どころ (先頭の入力データは items, 足した分はその名前) から, 文に書く
-        呼び名. 途中の値をファイルで渡す入力は, 別に範囲を持つので除く
+        呼び名. 途中の値をファイルで渡す入力は別に範囲を持つので除く
     """
     if bundle.dataset is None or bundle.from_near:
         return {}

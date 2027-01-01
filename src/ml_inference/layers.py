@@ -2,7 +2,7 @@
 公開のモデルに評価のデータを通し, 全ての層の, 1 件に 1 つの特徴を集める
 
 層の番号と特徴のまとめ方は, 公開のモデルの部品 (hf.AudioFeatures など) に layer
-を書いたときと同じ. ここで比べて選んだ番号は, そのままモデルの定義に書ける
+を書いたときと同じ. ここで比べて選んだ番号はそのままモデルの定義に書ける
 """
 import json
 from dataclasses import dataclass, field
@@ -45,7 +45,7 @@ SETTING_NAMES = {
     "text": "文を番号に直す手順"
 }
 
-# 組み立てる前にそろえるファイル. 重みは, transformers が選ぶ順で始めにあるもの
+# 組み立てる前にそろえるファイル. 重みは transformers が選ぶ順で始めにあるもの
 WEIGHT_FILES = (
     "model.safetensors", "model.safetensors.index.json",
     "pytorch_model.bin", "pytorch_model.bin.index.json"
@@ -243,11 +243,11 @@ class PublicModel:
         self, name: str, kind: str, revision: str = "main",
         ready: Optional[Callable[[], None]] = None
     ):
-        # モデルの名前, データの種類, リビジョンを保存. ready は, 配布元のファイル
+        # モデルの名前, データの種類, リビジョンを保存. ready は配布元のファイル
         # がそろって, 組み立て始める前に呼ぶ関数
         if kind not in FEATURE_UNITS:
             raise ValueError(
-                "公開のモデルの層を測れるのは、画像、音声、文のデータだけです。"
+                "公開のモデルの層を測れるのは画像、音声、文のデータだけです。"
                 "表の文の列を使うときは、読み込みの設定で文の列を選んでくださ"
                 "い。"
             )
@@ -257,7 +257,7 @@ class PublicModel:
         # 前 main が指すものは, 後で変わることがある
         self.commit: Optional[str] = None
 
-        # 前処理に要る値. 音は, モデルが学習した標本化の周波数にそろえる. 文は,
+        # 前処理に要る値. 音はモデルが学習した標本化の周波数にそろえる. 文は,
         # モデルが 1 度に読める長さまで使う
         self.rate: Optional[int] = None
         self.tokenizer: Any = None
@@ -282,7 +282,7 @@ class PublicModel:
         if ready is not None:
             ready()
         if problem is not None:
-            # 名前の間違いか, データに合わない種類のモデルか, 設定が無いかは, 部品
+            # 名前の間違いか, データに合わない種類のモデルか, 設定が無いかは部品
             # を組み立てると分かる (理由だけが要るので, 重みの場所は取らない)
             with torch.device("meta"):
                 self.build(pretrained=False)
@@ -356,8 +356,8 @@ class PublicModel:
         ValueError
             モデルを読めない場合と, データの種類に合わないモデルの場合
         """
-        # 番号を 1 つ書いておくと, 途中の層を選べないモデルは, 計算を始める前に止ま
-        # る. 取り出すのは, 書いた番号に依らず全ての層
+        # 番号を 1 つ書いておくと, 途中の層を選べないモデルは計算を始める前に止ま
+        # る. 取り出すのは書いた番号に依らず全ての層
         params: dict = {"model_name": self.name, "revision": self.revision,
                         "pretrained": pretrained, "layer": 1}
         shape: list = [1, 1]
@@ -571,7 +571,7 @@ def read_commit(name: str, revision: str) -> Optional[str]:
     if Path(name).is_dir():
         return None
 
-    # 読んだファイルは, 変更の番号を名前にしたフォルダに置いてある
+    # 読んだファイルは変更の番号を名前にしたフォルダに置いてある
     found = import_module("huggingface_hub").try_to_load_from_cache(
         name, "config.json", revision=revision
     )

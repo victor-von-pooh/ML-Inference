@@ -278,7 +278,7 @@ def read_value(file: Path, name: str, label: str) -> np.ndarray:
         values.size != values.shape[0] if values.ndim else False
     ) and values.size != 1:
         raise ValueError(
-            f"{label} は、形が {values.shape} の {values.dtype} の配列で、1 件に 1 "
+            f"{label} は形が {values.shape} の {values.dtype} の配列で、1 件に 1 "
             "つの値ではありません。この式には、1 件に 1 つの値を渡してください。"
         )
     values = values.reshape(-1)

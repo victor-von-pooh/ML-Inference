@@ -11,7 +11,7 @@
 
 from typing import Optional
 
-# 分割の日本語の名前. 表に無いキーは, 読む側がそれぞれの既定の値で出す
+# 分割の日本語の名前. 表に無いキーは読む側がそれぞれの既定の値で出す
 SPLIT_NAMES = {
     "train": "学習用",
     "valid": "検証用",
@@ -28,9 +28,9 @@ SCORE_NAMES = {
 
 # 推論パッケージの種類 (bundle.py が kind に書く値) のうち, データの種類
 # (ML-EDA の KIND_NAMES) にもタスク (ML-Quest の TASK_NAMES) にも無いものの
-# 日本語の名前. 画面は, タスクに当たる種類はタスクの名前で, データの種類は
+# 日本語の名前. 画面はタスクに当たる種類はタスクの名前で, データの種類は
 # ML-EDA の名前で出し, 残りをこの表から引く. items (ファイルの組) の名前の
-# 持ち主は, データセットの形を決める ML-EDA の DATASET_FORM_NAMES. ML-EDA は
+# 持ち主はデータセットの形を決める ML-EDA の DATASET_FORM_NAMES. ML-EDA は
 # pandas などを読み, 他の名前の表だけを使う画面が重くなるので, 表は初めて
 # 使うときに作る (下の __getattr__)
 BUNDLE_KIND_NAMES: dict[str, str]
@@ -51,7 +51,7 @@ NAME_ONLY_FORMS = ("action", "boxes", "structured")
 
 # 出力の形 (output.form. bundle.py の FORMS と NAME_ONLY_FORMS) の日本語の
 # 名前. 学習のプロジェクトの出力の形と同じ値 (class, value, distribution,
-# action など) は, ML-Quest の OUTPUT_NAMES と同じ名前にする
+# action など) は ML-Quest の OUTPUT_NAMES と同じ名前にする
 FORM_NAMES = {
     "class": "クラス",
     "value": "値",

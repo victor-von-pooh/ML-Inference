@@ -468,7 +468,7 @@ def items_of(segments: Any, name: str) -> list[list[tuple]]:
     ) or not isinstance(segments, Sequence):
         raise ValueError(
             f"{name}は件ごとの区間の並びを、件の数だけ並べて渡してください "
-            "(1 つの表は、件ごとに分けてから渡してください)。"
+            "(1 つの表は件ごとに分けてから渡してください)。"
         )
     items = [
         item_segments(item, name, position)

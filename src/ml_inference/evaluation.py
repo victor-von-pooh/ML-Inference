@@ -1,7 +1,7 @@
 """
 評価のデータを, 推論パッケージに依らない並びで, 書かれた値のまま読む
 
-表の読み込みは, 推論パッケージの設定によって行を時刻の順に並べ替える. 並べ
+表の読み込みは推論パッケージの設定によって行を時刻の順に並べ替える. 並べ
 替えた後の位置を件の識別子にすると, 別のモデルで測ったときに違う件に同じ
 識別子が付く. そこで評価のデータはファイルに書かれた順のまま読み, 識別子,
 まとまり, 時刻, データの中身の印をこの並びから決める. CSV は数に見える文字を
@@ -49,7 +49,7 @@ ZERO_LED = re.compile(r"\s*[+-]?0\d")
 # (1-2-3) も日付に読めるので, 値の書き方をそろえる列はこの形だけにする
 YEAR_FIRST = re.compile(r"\s*\d{4}\s*[-/年]\s*\d")
 
-# 小数で 1 ずつ数えられる整数の上限. これより大きい番号は, 小数で読まれると下の
+# 小数で 1 ずつ数えられる整数の上限. これより大きい番号は小数で読まれると下の
 # 桁が落ち, 別の番号と同じ値になる
 LARGEST = 2 ** 53
 
@@ -60,7 +60,7 @@ class MissingColumnError(ValueError):
         # 引数をそのまま保存)
         super(MissingColumnError, self).__init__(name, what)
 
-        # 評価のデータに無い列の名前と, 列の役割の名前を保存. 呼ぶ側は, どの役割の
+        # 評価のデータに無い列の名前と, 列の役割の名前を保存. 呼ぶ側はどの役割の
         # 列が無いかで, その列を使わずに測り直すかを決める
         self.name, self.what = name, what
 
@@ -386,7 +386,7 @@ def exact_rows(rows: EvaluationRows, names: Sequence[str]) -> pd.DataFrame:
     Returns
     ----------
     exact: pd.DataFrame
-        plain_rows の表. 桁が落ちた番号のある列は, 書かれている文字にする (文字
+        plain_rows の表. 桁が落ちた番号のある列は書かれている文字にする (文字
         が分からなければ, 数のまま)
     """
     exact = plain_rows(rows, names)
@@ -412,7 +412,7 @@ def rows_version(rows: EvaluationRows, made: Sequence[Any] = ()) -> str:
     ----------
     version: str
         列の名前と, 行の順の全ての値の sha256 (16 進の 64 文字). 列の順は
-        見ない. 行の順は, 識別子に位置を使うので見る
+        見ない. 行の順は識別子に位置を使うので見る
     """
     # 書き方をそろえた値の指紋を行の順につなぐ
     names = sorted(name for name in rows.frame.columns if name not in made)
@@ -574,7 +574,7 @@ def labeled_frame(path: Path, data: Data, options: dict) -> pd.DataFrame:
     """
     画像のフォルダの表に, 直下のラベルの表に書いてある正解を足す関数
 
-    推論の読み込みは, 表に無い画像も予測するために, ラベルの表を使わない.
+    推論の読み込みは表に無い画像も予測するために, ラベルの表を使わない.
     正解を読むときは, 学習のデータを読むときと同じく使う
 
     Parameters
@@ -600,7 +600,7 @@ def labeled_frame(path: Path, data: Data, options: dict) -> pd.DataFrame:
     ):
         return frame
 
-    # 画像と合わない表は, 正解の表ではない
+    # 画像と合わない表は正解の表ではない
     try:
         named = load_data(path, loader=IMAGE_LOADER,
                           **{**options, "digest": False})
@@ -651,7 +651,7 @@ def evaluation_rows(
     if is_split(source):
         if loaded is None:
             raise ValueError(
-                "書き出したデータセットの分割は、推論パッケージを測るときだけ"
+                "書き出したデータセットの分割は推論パッケージを測るときだけ"
                 "使えます。元のデータを渡してください。"
             )
         rows = EvaluationRows(named_frame(loaded.frame), "行")
@@ -762,7 +762,7 @@ def item_ids(
         ids = [str(place) for place in range(len(rows.frame))]
         return ids
 
-    # 空の値と同じ値は, どの件かを決められない
+    # 空の値と同じ値はどの件かを決められない
     names = [id_column] if isinstance(id_column, str) else list(id_column)
     if not names:
         raise ValueError("識別子の列を 1 つ以上選んでください。")

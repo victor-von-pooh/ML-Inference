@@ -154,7 +154,7 @@ def split_bundle(
 
 def test_each_recording_becomes_one_sound(tmp_path: Path) -> None:
     """
-    どの長さの録音でも, つないだ音は, 渡した録音とサンプルの数も値も同じになる (答え
+    どの長さの録音でも, つないだ音は渡した録音とサンプルの数も値も同じになる (答え
     が入力と同じ値の式)
     """
     bundle, new = split_bundle(tmp_path), tmp_path / "new"
@@ -171,7 +171,7 @@ def test_each_recording_becomes_one_sound(tmp_path: Path) -> None:
     ]
     told = [
         "録音 5 本を、学習のときと同じ 0.25 秒の区間に分けて計算しました (全部で 18"
-        " 件)。答えは、録音ごとに 1 本の音につなげて受け取れます。"
+        " 件)。答えは録音ごとに 1 本の音につなげて受け取れます。"
     ]
     assert result["heard_sentences"] == told
     assert result["summary"]["seconds"] == pytest.approx(sum(counts) / RATE)
@@ -399,11 +399,11 @@ def test_parts_are_compared_with_the_truth(tmp_path: Path) -> None:
 
 def test_silence_does_not_mark_a_recording_as_learned(tmp_path: Path) -> None:
     """
-    学習の録音と同じように完全な無音で始まる新しい録音は, 無音の区間だけを学習に使っ
+    学習の録音と同じように完全な無音で始まる新しい録音は無音の区間だけを学習に使っ
     たものとし, 残りは正解と比べる. 無音で始まる学習の録音をもう一度渡すと, 無音でな
     い区間も一致するので, 録音の全体を学習に使ったものとする
     """
-    # 重ねた区間と学習の区間の始まりは, 3 秒の所でもう一度そろう
+    # 重ねた区間と学習の区間の始まりは 3 秒の所でもう一度そろう
     bundle = table_bundle(tmp_path, [14 * LENGTH] * 4, quiet=LENGTH)
     write_table(tmp_path / "new", [6 * LENGTH] * 2, 50, quiet=LENGTH)
     result = infer(bundle, tmp_path / "new")
@@ -441,7 +441,7 @@ def test_pieces_meet_in_the_middle(
 @pytest.mark.parametrize("starts, total, fade, wanted", [
     # 重なりの真ん中の 4 つで混ぜる. 混ぜる所は 2 つの区間が受け持つ
     ([0, 12, 24], 44, 4, [(0, 0, 18, 0), (1, 14, 30, 4), (2, 26, 44, 4)]),
-    # 混ぜる長さは, 重なりの半分まで
+    # 混ぜる長さは重なりの半分まで
     ([0, 16], 36, 9, [(0, 0, 19, 0), (1, 17, 36, 2)]),
     # 最後の区間が 1 つ前とほとんど同じ所なら, 3 つの区間を同時に混ぜない
     ([0, 10, 11], 31, 9, [(0, 0, 18, 0), (1, 13, 23, 5), (2, 18, 31, 5)])

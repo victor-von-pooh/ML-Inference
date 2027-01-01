@@ -541,7 +541,7 @@ def test_folder_changed_after_training(tmp_path: Path) -> None:
     assert "暗い/新しい.png" in held and len(held) == 12
     assert "明るい/移した.png" in items_in(result["rest"]["path"])
 
-    # 書き換えた画像は, 学習に使っていない画像に見えてしまう
+    # 書き換えた画像は学習に使っていない画像に見えてしまう
     write_image(source / "明るい/移した.png", True, 98)
     changed = set_aside_rows(bundle, source, tmp_path / "changed")
     (source / "明るい/移した.png").unlink()
@@ -665,7 +665,7 @@ def test_links_and_broken_files(tmp_path: Path) -> None:
 
 def test_repeated_images_are_left_out(tmp_path: Path) -> None:
     """
-    前処理が重複として落とした画像は, どちらの側にも入れずに数えることを
+    前処理が重複として落とした画像はどちらの側にも入れずに数えることを
     確かめる関数
 
     Parameters
@@ -794,7 +794,7 @@ def test_other_answers_in_the_table(
 
 def test_label_table_with_unlisted_images(tmp_path: Path) -> None:
     """
-    ラベルの表に行の無い画像は, 学習のデータと同じく件に数えず, 測るときは
+    ラベルの表に行の無い画像は学習のデータと同じく件に数えず, 測るときは
     正解の無い件に数えることを確かめる関数
 
     Parameters
@@ -945,7 +945,7 @@ def test_reasons_from_the_folder(
 def test_folders_not_set_aside(tmp_path: Path) -> None:
     """
     区間の表のある音声, 正解の音声を指す表のある音声, 文も合わせて使う画像,
-    時間の順で分けた画像は, 理由を返して断ることを確かめる関数
+    時間の順で分けた画像は理由を返して断ることを確かめる関数
 
     Parameters
     ----------
@@ -983,7 +983,7 @@ def test_folders_not_set_aside(tmp_path: Path) -> None:
         result = set_aside_rows(bundle, source, tmp_path / "aside")
         assert "別のファイルを正解や入力に使う列" in result["reason"]
 
-    # 雑音を除くモデルは, 評価で測れない種類
+    # 雑音を除くモデルは評価で測れない種類
     pairs = tmp_path / "noise"
     pairs.mkdir()
     dataset = pair_dataset(pairs)

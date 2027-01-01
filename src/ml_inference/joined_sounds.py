@@ -4,12 +4,12 @@
 長い録音を区間に分けて学習したモデルでは, 渡した録音も同じ秒数の区間に分けて計算する
 ので, 答えも区間ごとの WAV になる. 渡した長さのまま聞けるように, 1 本につなぐ
 
-- つなぐ所は, 区間の始まりの秒から決める. 最後の区間は録音の終わりに合わせてあるので,
+- つなぐ所は区間の始まりの秒から決める. 最後の区間は録音の終わりに合わせてあるので,
   番号と秒数の積にはならない
-- 新しい録音は, 隣の区間と重ねて分ける (lap_options). 区間の端は, モデルが外側の音を見
+- 新しい録音は隣の区間と重ねて分ける (lap_options). 区間の端はモデルが外側の音を見
   られず, 周波数をそろえる計算でも値が崩れるので, 重なりの真ん中まで進んでから次の区
   間に切り替え, 端の答えを使わない. 切り替える所では, 2 つの答えをなめらかに混ぜる
-- つないだ音の長さは, 渡した録音の秒数を, 答えの周波数で数えたサンプルの数にする
+- つないだ音の長さは渡した録音の秒数を, 答えの周波数で数えたサンプルの数にする
 """
 import math
 import wave
@@ -44,7 +44,7 @@ FADE_SECONDS = 0.02
 
 
 class Piece(NamedTuple):
-    # 答えの番号と, つないだ音の中で受け持つ所 (last の番号は含まない). fade は, 受け持
+    # 答えの番号と, つないだ音の中で受け持つ所 (last の番号は含まない). fade は受け持
     # つ所の初めの, 1 つ前の区間の答えと混ぜる長さ
     index: int
     first: int
@@ -94,7 +94,7 @@ def sound_pieces(
     Returns
     ----------
     pieces: list[Piece]
-        受け持つ所. 混ぜる所は 2 つの区間が受け持つ. どの区間も受け持たない所は, 答え
+        受け持つ所. 混ぜる所は 2 つの区間が受け持つ. どの区間も受け持たない所は答え
         の無い所
     """
     ends = [start + length for start, length in zip(starts, lengths)]
@@ -109,7 +109,7 @@ def sound_pieces(
     if ends and total - ends[-1] <= SPARE:
         right[-1] = total
 
-    # 混ぜる長さは, 両隣の受け持つ所より長くしない (3 つの区間を同時に混ぜない)
+    # 混ぜる長さは両隣の受け持つ所より長くしない (3 つの区間を同時に混ぜない)
     widths = [last - first for first, last in zip(left, right)]
     fades = [0, *(max(min(fade, lap // 2, *widths[index:index + 2]), 0)
                   for index, lap in enumerate(laps))]
@@ -290,7 +290,7 @@ def learned_recordings(
     学習に使った録音を, 重ねて分けた区間の全てに示す関数
 
     重ねて分けると, 区間の始まりが学習のときとずれるので, 指紋は初めの区間など, 始ま
-    りの同じ区間でしか一致しない. 1 つでも一致した録音は, 学習に使った録音とみなす.
+    りの同じ区間でしか一致しない. 1 つでも一致した録音は学習に使った録音とみなす.
     無音の区間は, 別の録音とも一致するので, その区間だけに示す
 
     Parameters
@@ -373,11 +373,11 @@ def joined_sentences(prediction: pd.DataFrame, joined: bool) -> list[str]:
             "はできません。"
         )]
         return sentences
-    sentences = [text + "答えは、録音ごとに 1 本の音につなげて受け取れます。"]
+    sentences = [text + "答えは録音ごとに 1 本の音につなげて受け取れます。"]
     empty = int(prediction["output"].isna().sum())
     if empty:
         sentences.append(
-            f"答えの無い {empty:,} 件の所は、つないだ音では無音になります。"
+            f"答えの無い {empty:,} 件の所はつないだ音では無音になります。"
         )
     if record.get("uneven"):
         sentences.append(

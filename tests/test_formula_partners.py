@@ -354,7 +354,7 @@ def test_wrong_side_is_told(tmp_path: Path) -> None:
     places = write_side(fresh, "before", count=FRESH)
     for place in (fresh, fresh / "before", fresh / places[0]):
         with pytest.raises(ValueError, match=(
-            "この式が使うのは「after」の画像です。渡した画像は、どれも「before」の"
+            "この式が使うのは「after」の画像です。渡した画像はどれも「before」の"
             "ものです。「after」の画像を渡してください。"
         )):
             predict(bundle, place)
@@ -864,7 +864,7 @@ def test_table_rows_name_the_main_side(tmp_path: Path) -> None:
      "件の名前は「before」のファイルです。計算に使った点群は「after」で、場所は結果"
      "の表の「after」の列にあります。"),
     (("photo", "grid"), "E(one)", ("one",),
-     "件の名前のファイルは、計算に使っていません。計算に使った配列の場所は、結果の表の"
+     "件の名前のファイルは計算に使っていません。計算に使った配列の場所は結果の表の"
      "「after」の列にあります。"),
     # 名前が使った側になる式, 両方を使う式, 名前の側だけを使う式
     (("photo", "photo"), "E(one)", ("one",), None),

@@ -124,7 +124,7 @@ def test_current_row(tmp_path: Path, split: str) -> None:
 @pytest.mark.parametrize("split", ["回", "時刻"])
 def test_rows_before(tmp_path: Path, split: str) -> None:
     """
-    前の行の値を使う式は, 同じ回の前の行から計算し, 足りない行には要る行の数を伝
+    前の行の値を使う式は同じ回の前の行から計算し, 足りない行には要る行の数を伝
     えることを確かめる関数
 
     Parameters
@@ -167,7 +167,7 @@ def test_rows_before(tmp_path: Path, split: str) -> None:
 @pytest.mark.parametrize("force", [[np.nan] * 3, [1.0, np.nan, 1.0]])
 def test_blank_action(tmp_path: Path, force: list) -> None:
     """
-    学習では欠損のある行を除くのに使った力の列が空でも, 力を使わない式は, その列
+    学習では欠損のある行を除くのに使った力の列が空でも, 力を使わない式はその列
     が無い表と同じに計算することを確かめる関数
 
     Parameters
@@ -188,7 +188,7 @@ def test_blank_action(tmp_path: Path, force: list) -> None:
     rows = predict(bundle, fresh.assign(力=force))
     pd.testing.assert_frame_equal(rows[wanted.columns], wanted)
 
-    # 使う列が空の行は, 今までどおり計算しない
+    # 使う列が空の行は今までどおり計算しない
     fresh.loc[1, "位置"] = np.nan
     rows = predict(bundle, fresh.assign(力=force))
     assert set(rows["status"]) == {"skipped"}
@@ -196,7 +196,7 @@ def test_blank_action(tmp_path: Path, force: list) -> None:
 
 def test_rows_on_both_sides(tmp_path: Path) -> None:
     """
-    前と後の行の値を使う式は, 両側の要る行の数を伝えることを確かめる関数
+    前と後の行の値を使う式は両側の要る行の数を伝えることを確かめる関数
 
     Parameters
     ----------
@@ -258,7 +258,7 @@ def test_past_rows_to_actions(tmp_path: Path) -> None:
 @pytest.mark.parametrize("ahead", [[], [1]])
 def test_ends_are_repeated(ahead: list, tmp_path: Path) -> None:
     """
-    端の行の値を繰り返して学習した式は, 回の始めの 1 行だけでも, 学習と同じ値で計
+    端の行の値を繰り返して学習した式は回の始めの 1 行だけでも, 学習と同じ値で計
     算することを確かめる関数. 使い方の文では, 足りない行にどの値を使うかを伝える
 
     Parameters

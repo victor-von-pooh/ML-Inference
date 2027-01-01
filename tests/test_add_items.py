@@ -368,7 +368,7 @@ def test_every_model_is_compared(tmp_path: Path) -> None:
     second = {"bundle": case.following, "path": later}
     result = added(case, "both", source, models=[case.models()[0], second])
 
-    # テスト用だった行は, 学習に渡したデータだけにある
+    # テスト用だった行は学習に渡したデータだけにある
     left_out = result["left_out"]
     assert left_out["learned"] + left_out["rest"] == 30
     assert left_out["learned"] > 0 and left_out["rest"] > 0
@@ -405,7 +405,7 @@ REWRITTEN: dict[str, Callable[[list[str]], list[str]]] = {
 @pytest.mark.parametrize("name", REWRITTEN)
 def test_other_writings_are_the_same_row(tmp_path: Path, name: str) -> None:
     """
-    日付, 番号の先頭の 0, 全角と半角, 空白, 小数の桁, 正解だけが違う行は, 学習
+    日付, 番号の先頭の 0, 全角と半角, 空白, 小数の桁, 正解だけが違う行は学習
     に使った行か, もう評価にある行として外れることを確かめる関数
 
     Parameters
@@ -506,7 +506,7 @@ def test_rows_of_the_same_person(tmp_path: Path) -> None:
     check_measures(case, result["evaluation"])
 
     # 1 つの名前だけでも渡せる. 書かなければ, 人が同じだけの行も足す (店も同じ
-    # 行は, 前からある同じ人の行がどれも店を変えているので外す)
+    # 行は前からある同じ人の行がどれも店を変えているので外す)
     same = added(case, "same", source, key_columns="person")
     assert same["left_out"] == result["left_out"]
     write_lines(source, HEADER, [
@@ -911,7 +911,7 @@ def test_known_words_and_blanks(tmp_path: Path) -> None:
 
 def test_split_target_is_added_as_its_class(tmp_path: Path) -> None:
     """
-    条件で分けて学習した目的変数は, 足す行の元の値を, 今の評価と同じ分けた後の
+    条件で分けて学習した目的変数は足す行の元の値を, 今の評価と同じ分けた後の
     名前で書き, 数にできない正解は正解の無い行に数えることを確かめる関数
 
     Parameters
@@ -1320,7 +1320,7 @@ def test_rows_that_cannot_be_found(tmp_path: Path) -> None:
 
 def test_most_rows_left_out(tmp_path: Path) -> None:
     """
-    候補の半分を超えて外したときは, 残りが偏りうるので書かず, ちょうど半分なら
+    候補の半分を超えて外したときは残りが偏りうるので書かず, ちょうど半分なら
     書き, 1 行も使えなければその数を伝えることを確かめる関数
 
     Parameters
@@ -1455,7 +1455,7 @@ def test_marks_of_the_record_are_enough(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    つないだ表で, 学習に使ったと記録から分かった行は, 残りに同じ中身の行が無く
+    つないだ表で, 学習に使ったと記録から分かった行は残りに同じ中身の行が無く
     ても外れることを確かめる関数
 
     使う列だけの指紋のように, 記録の側の照らし方が増えたときのため
@@ -1699,7 +1699,7 @@ def test_failure_leaves_nothing(
     assert {path: after[path] for path in files} == files
     assert sorted(tmp_path.glob(".*")) == sorted(mine)
 
-    # 書いたフォルダは, ふつうに作ったフォルダと同じく読める. 親のフォルダが無
+    # 書いたフォルダはふつうに作ったフォルダと同じく読める. 親のフォルダが無
     # ければ作る
     (tmp_path / "plain").mkdir()
     assert (tmp_path / "more").stat().st_mode == (
@@ -2216,7 +2216,7 @@ def test_notes_of_two_models() -> None:
 
         return rows
 
-    # 3 と 4 の行は, もう片方のモデルが学習に使った行
+    # 3 と 4 の行はもう片方のモデルが学習に使った行
     first = add_items.RowFindings(
         {}, [], before=None, inputs={}, alike=marked(0, 3),
         renewed=marked(0, 3), doubtful=marked(), crowd=None, clear=1.0,
@@ -2307,7 +2307,7 @@ def test_notes_of_moved_columns() -> None:
 
 def test_next_steps_after_adding() -> None:
     """
-    足した行のことを知らせる文は, 足した後には, 足した行を除いて足し直すようには
+    足した行のことを知らせる文は足した後には, 足した行を除いて足し直すようには
     勧めないことを確かめる関数
 
     Parameters

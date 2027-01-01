@@ -39,7 +39,7 @@ class CsvRows:
     width: int
     # 文字コード (先頭の印を読まないもの)
     encoding: str
-    # 区切り文字 (空白は, 連続した空白を 1 つの区切りとして扱う)
+    # 区切り文字 (空白は連続した空白を 1 つの区切りとして扱う)
     sep: str
     # 先頭の印 (無ければ空)
     mark: bytes = b""
@@ -73,7 +73,7 @@ def csv_records(raw: bytes, encoding: str, sep: str) -> list[CsvRecord]:
     lines = raw.splitlines(keepends=True)
     texts = [line.decode(encoding) for line in lines]
 
-    # 空白で区切る読み込みは, 引用符を見ない
+    # 空白で区切る読み込みは引用符を見ない
     if sep == " ":
         records = [CsvRecord(line, len(text.split()))
                    for line, text in zip(lines, texts)]
@@ -193,7 +193,7 @@ def read_rows(raw: bytes, encoding: str, sep: str, options: dict) -> CsvRows:
     if not body:
         raise ValueError("データの行がありません。")
 
-    # 列の数は, 列の名前の行を読み込みに任せる場合はその行, 他は最初の
+    # 列の数は列の名前の行を読み込みに任せる場合はその行, 他は最初の
     # データの行で決まる
     named = None if header is None else records[header]
     counted = body[0] if named is None or is_shaped(options) else named
@@ -263,7 +263,7 @@ def cell_spans(text: str, sep: str) -> list[tuple[int, int]]:
         spans = [found.span() for found in re.finditer(r"\S+", text)]
         return spans
 
-    # 引用符で始まる欄は, 閉じる引用符まで区切り文字を見ない
+    # 引用符で始まる欄は閉じる引用符まで区切り文字を見ない
     cell = re.compile(
         rf'(?:"[^"]*(?:""[^"]*)*")?[^{re.escape(sep)}]*'
     )

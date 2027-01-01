@@ -1,7 +1,7 @@
 """
 画像と領域の組のフォルダから, 次のモデルとも比べられる評価の件を取り分ける
 
-画像と正解の領域は, 必ず同じ側に組のまま置く. どちらの側も images と masks を
+画像と正解の領域は必ず同じ側に組のまま置く. どちらの側も images と masks を
 並べたフォルダになるので, 次の問題のデータとしても, 評価のデータとしても, 元の
 フォルダと同じように読める. 件の選び方は表と同じ (side_rules.py)
 """
@@ -421,7 +421,7 @@ def write_pairs(
     names = side_names(pair_roots(path, options)[0])
     groups = pairs.rows.frame.get(GROUP)
 
-    # 2 つの側. まとまりは, それぞれの側にある画像の分だけを渡す
+    # 2 つの側. まとまりはそれぞれの側にある画像の分だけを渡す
     sides = {}
     for side, picked in places.items():
         target = directory / names[side]

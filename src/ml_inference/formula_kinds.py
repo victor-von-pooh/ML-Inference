@@ -1,7 +1,7 @@
 """
 測ったデータを表で渡す式に, 種類の番号の代わりに名前を渡せるようにする部分
 
-文字の列 (材質など) は, 学習では種類に付けた番号で計算する. 番号は使う人の表に無い
+文字の列 (材質など) は学習では種類に付けた番号で計算する. 番号は使う人の表に無い
 ので, 学習に使ったデータセットの種類の名前を定義に残し, 名前でも番号でも読む
 """
 from typing import Mapping, Optional
@@ -82,7 +82,7 @@ def encoded_kinds(steps: list[dict]) -> dict[str, list[str]]:
     ----------
     kinds: dict[str, list[str]]
         列の名前から, 番号の順の種類の名前. 番号に直した後に, 目盛りをそろえるなど
-        で値を変えた列は, 渡す値が番号でなくなるので除く
+        で値を変えた列は渡す値が番号でなくなるので除く
     """
     kinds: dict[str, list[str]] = {}
     for step in steps:
@@ -204,7 +204,7 @@ def kind_numbers(
         if not reasons[row]:
             reasons[row] = (
                 f"{name} の列「{column}」が空です。" if keys[row] is None else
-                f"{name} の列「{column}」の値「{keys[row]}」は、学習に使ったデー"
+                f"{name} の列「{column}」の値「{keys[row]}」は学習に使ったデー"
                 f"タに無い種類です。{usable_text(kinds)}"
             )
 
@@ -223,7 +223,7 @@ def usable_text(kinds: list[str]) -> str:
     Returns
     ----------
     text: str
-        文. 例: 渡せるのは、木、氷、鉄 のどれかか、番号の 0 から 2 です。
+        文. 例: 渡せるのは木、氷、鉄 のどれかか、番号の 0 から 2 です。
     """
     names = "、".join(kinds[:LISTED_KINDS]) + (
         f" など {len(kinds)} 種類" if len(kinds) > LISTED_KINDS else ""

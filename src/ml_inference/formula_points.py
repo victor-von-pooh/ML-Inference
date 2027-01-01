@@ -1,7 +1,7 @@
 """
 座標から値を求める式 (場所と時刻から温度を返すモデルなど) の推論パッケージ
 
-学習では座標を範囲の中から引くので, データセットが無い. 新しいデータは, 値を
+学習では座標を範囲の中から引くので, データセットが無い. 新しいデータは値を
 知りたい座標を 1 行に 1 つ書いた表で, 答えは同じ表に足す列になる
 """
 import ast
@@ -59,7 +59,7 @@ def free_places(model: Any, places: Iterable[str]) -> set[str]:
     """
     式の書き方から, 答えが変わりうる座標を見分ける関数
 
-    at(d(u, x), x=0) の x のように, 式が値を決めている座標は, 渡しても答えに
+    at(d(u, x), x=0) の x のように, 式が値を決めている座標は渡しても答えに
     効かない. モデルやその出力の名前がどの座標を使うかは, ML-ModelControl が
     式を読んだ結果 (book) から取る
 
@@ -121,7 +121,7 @@ def free_places(model: Any, places: Iterable[str]) -> set[str]:
         if not isinstance(node, ast.Call):
             return set().union(*map(used, ast.iter_child_nodes(node)))
 
-        # 関数の名前は値でない. at が決めた座標は, その中では使わない
+        # 関数の名前は値でない. at が決めた座標はその中では使わない
         inner = set().union(*map(used, node.args))
         if node.func.id == "at":
             inner -= {item.arg for item in node.keywords}
@@ -350,7 +350,7 @@ def chosen_columns(
     unknown = [str(name) for name in chosen if name not in inputs]
     if unknown:
         raise ValueError(
-            f"{'、'.join(unknown)} は、この式に渡す座標ではありません。渡す座標"
+            f"{'、'.join(unknown)} はこの式に渡す座標ではありません。渡す座標"
             f"は {'、'.join(inputs) or '無し'} です。"
         )
     columns = {}
@@ -412,7 +412,7 @@ def column_numbers(
         if not reasons[row]:
             reasons[row] = (
                 f"{name} の列「{column}」が空です。" if empty[row] else
-                f"{name} の列「{column}」の値「{values.iloc[row]}」は、計算に使え"
+                f"{name} の列「{column}」の値「{values.iloc[row]}」は計算に使え"
                 "る数ではありません。"
             )
 
@@ -549,12 +549,12 @@ def outside_sentence(bundle: "Bundle", count: int) -> str:
         sentence = "この値は座標によらないので、どの行も同じ値になります。"
         return sentence
     if count == 0:
-        sentence = f"計算した座標は、全て学習した範囲 ({text}) の中です。"
+        sentence = f"計算した座標は全て学習した範囲 ({text}) の中です。"
         return sentence
     sentence = (
-        f"計算した座標のうち {count:,} 行は、学習した範囲 ({text}) "
+        f"計算した座標のうち {count:,} 行は学習した範囲 ({text}) "
         "の外です。範囲の外は学習していないので、答えが大きく外れることがあり"
-        f"ます。その行は、表の {OUTSIDE} の列に、範囲の外の座標の名前が入って"
+        f"ます。その行は表の {OUTSIDE} の列に、範囲の外の座標の名前が入って"
         "います。"
     )
 

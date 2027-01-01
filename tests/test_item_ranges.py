@@ -93,7 +93,7 @@ def test_quiet_sounds_are_told(tmp_path: Path) -> None:
     assert result["summary"]["outside"] == 1
     told, = result["outside_sentences"]
     assert result["sentences"][1] == told
-    assert told.startswith("渡した 音声 のうち 1 件は、学習で見た値の範囲の外")
+    assert told.startswith("渡した 音声 のうち 1 件は学習で見た値の範囲の外")
     assert "学習で見た値 (読み込みと前処理の後) は -0.5〜0.5" in told
 
 
@@ -125,7 +125,7 @@ def test_whole_numbers_are_told(tmp_path: Path) -> None:
     assert result["outside"].str.startswith("配列 (大きさが学習の約 ").all()
     shift, beyond = result.attrs["outside_sentences"]
     assert "単位が違う可能性があります。" in shift
-    assert beyond.startswith("渡した 配列 のうち 9 件は、")
+    assert beyond.startswith("渡した 配列 のうち 9 件は")
 
 
 def test_every_form_tells_in_the_result(tmp_path: Path) -> None:
@@ -154,7 +154,7 @@ def test_every_form_tells_in_the_result(tmp_path: Path) -> None:
     assert result["form"] == "array" and result["summary"]["outside"] == 2
     told, = result["outside_sentences"]
     assert result["sentences"][:2] == ["5 件のうち 5 件を推論。", told]
-    assert told.startswith("渡した 配列 のうち 2 件は、学習で見た値の範囲の外")
+    assert told.startswith("渡した 配列 のうち 2 件は学習で見た値の範囲の外")
     result = infer(bundle, save_folder(tmp_path / "same", make_items(5, 2)))
     assert result["outside_sentences"] == []
     assert result["summary"]["outside"] == 0
@@ -173,7 +173,7 @@ def test_every_form_tells_in_the_result(tmp_path: Path) -> None:
     assert result["summary"]["outside"] == 1
     told, = result["outside_sentences"]
     assert result["sentences"][1] == told
-    assert told.startswith("渡した 音声 のうち 1 件は、")
+    assert told.startswith("渡した 音声 のうち 1 件は")
 
 
 def test_photos_and_columns_are_told_together(tmp_path: Path) -> None:

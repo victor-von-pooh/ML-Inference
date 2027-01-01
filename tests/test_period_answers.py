@@ -458,7 +458,7 @@ def test_column_of_predicted_day(tmp_path: Path) -> None:
 
 def test_missing_past_value(tmp_path: Path) -> None:
     """
-    前の週の行が無いか値の無い件は, 別の日の値で埋めずに, 答えを作れなかった
+    前の週の行が無いか値の無い件は別の日の値で埋めずに, 答えを作れなかった
     件として数えることを確かめる関数
 
     Parameters
@@ -495,7 +495,7 @@ def test_missing_past_value(tmp_path: Path) -> None:
     assert everything - counted == lost | {(184, "東"), (187, "西")}
     assert result["left_out"] == {"failed": 2, "unlabeled": 2, "learned": 0}
 
-    # 答えも正解も無い件は, 日ごとの数でも答えの無いほうだけに数える
+    # 答えも正解も無い件は日ごとの数でも答えの無いほうだけに数える
     frame.loc[
         (frame["day"] == day_name(187)[:10]) & (frame["shop"] == "東"), "y"
     ] = np.nan

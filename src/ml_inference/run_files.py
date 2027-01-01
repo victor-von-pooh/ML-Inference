@@ -1,6 +1,6 @@
 """
 時刻ごとに 1 つずつ書いた答えの .npy を, 計算ごとに 1 つの .npy に並べ直す. 区間ごとの
-答えの WAV は, 録音ごとに 1 本の WAV につなぐ
+答えの WAV は録音ごとに 1 本の WAV につなぐ
 """
 from pathlib import Path
 from typing import Union
@@ -15,7 +15,7 @@ from ml_inference.runs import RUN_COLUMN, RUNS_KEY, STEP_COLUMN
 def write_run(result: dict, name: str, file: Union[str, Path]) -> Path:
     """
     1 回の計算の答えを, 時刻を先頭の軸に並べた 1 つの .npy に書く関数. 録音を分けて求
-    めた音は, 1 本の WAV に書く
+    めた音は 1 本の WAV に書く
 
     1 件ずつ写すので, 計算や録音の全てをメモリに置かない
 

@@ -95,7 +95,7 @@ def expected(path: Path, item: np.ndarray, last: bool = True) -> np.ndarray:
 @pytest.mark.parametrize("last", [True, False])
 def test_answers_have_the_given_length(tmp_path: Path, last: bool) -> None:
     """
-    短い件の答えは渡した長さになり, 学習より長い件は, 答えた部分を件の理由と結果の文
+    短い件の答えは渡した長さになり, 学習より長い件は答えた部分を件の理由と結果の文
     で伝えることを確認する関数
 
     Parameters
@@ -127,7 +127,7 @@ def test_answers_have_the_given_length(tmp_path: Path, last: bool) -> None:
         "入力の配列の長さは 17 ですが、先頭の 10 だけから答えを出しています。"
     )]
     assert result["sentences"][1] == (
-        "1 件の入力の配列は、学習でそろえた長さの 10 より長いので、先頭の 10 だけ"
+        "1 件の入力の配列は学習でそろえた長さの 10 より長いので、先頭の 10 だけ"
         "から答えを出しています。残りの部分は使っていないので、全体の答えが要るとき"
         "は、10 ごとのファイルに分けて渡してください。"
     )
@@ -203,7 +203,7 @@ def test_odd_values_are_filled_as_learned(fill: str) -> None:
 
 def test_center_is_told(tmp_path: Path) -> None:
     """
-    真ん中を残して学習したときは, 答えた部分も真ん中だと伝えることを確認する関数
+    真ん中を残して学習したときは答えた部分も真ん中だと伝えることを確認する関数
 
     Parameters
     ----------
@@ -297,7 +297,7 @@ def test_stacked_items_are_fitted_too(tmp_path: Path, time: int) -> None:
 
 def test_free_axis_is_told(tmp_path: Path) -> None:
     """
-    時刻でない軸の長さが違うときは, 直し方と一緒に, 長さが違ってよい軸を伝えることを
+    時刻でない軸の長さが違うときは直し方と一緒に, 長さが違ってよい軸を伝えることを
     確認する関数
 
     Parameters
@@ -355,7 +355,7 @@ def test_coarse_answers_are_cut_by_points(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str, points: int
 ) -> None:
     """
-    格子も粗くして学習したときは, 元の値を使った点までの答えを残し, 正解も同じ点で比
+    格子も粗くして学習したときは元の値を使った点までの答えを残し, 正解も同じ点で比
     べることを確認する関数
 
     Parameters
@@ -396,7 +396,7 @@ def test_coarse_answers_are_cut_by_points(
 
 def test_unknown_length_of_answers_is_told(tmp_path: Path) -> None:
     """
-    入力と正解の長さが別々のときは, 正解を渡せば答えを正解の長さにし, 渡さなければ長
+    入力と正解の長さが別々のときは正解を渡せば答えを正解の長さにし, 渡さなければ長
     さが分からないと伝えることを確認する関数
 
     Parameters
@@ -413,7 +413,7 @@ def test_unknown_length_of_answers_is_told(tmp_path: Path) -> None:
         tmp_path / "learned", waves(TIMES, 0), waves(longer, 1)
     ))
     items, size = waves((5, 10), 2), max(longer)
-    told = "答えの元の長さは、渡したデータからは分かりません。"
+    told = "答えの元の長さは渡したデータからは分かりません。"
     alone = infer(path, save_folder(tmp_path / "alone", items))
     assert [answer.shape for answer in alone["frame"]["output"]] == (
         [(ROWS, size)] * 2
@@ -483,7 +483,7 @@ def test_kinds_are_told_once(
     tmp_path: Path, formula: str, names: tuple[str, ...], label: str
 ) -> None:
     """
-    同じ長さの種類の配列を組にしたときは, 切ったことを 1 度だけ伝え, どの置き方でも同
+    同じ長さの種類の配列を組にしたときは切ったことを 1 度だけ伝え, どの置き方でも同
     じ値になることを確認する関数
 
     Parameters

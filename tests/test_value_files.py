@@ -198,7 +198,7 @@ def test_values_alone_are_read(tmp_path: Path, learned: str) -> None:
 
 def test_only_used_values_are_needed(tmp_path: Path) -> None:
     """
-    式が使わない値と, 学習に使った場は, あっても無くてもよい. 値の無い件は, 理由を付け
+    式が使わない値と, 学習に使った場は, あっても無くてもよい. 値の無い件は理由を付け
     て飛ばす
     """
     bundle, model = field_bundle(tmp_path, "folders", "F(speed)")
@@ -224,7 +224,7 @@ def test_only_used_values_are_needed(tmp_path: Path) -> None:
 
 def test_other_files_are_not_items(tmp_path: Path) -> None:
     """
-    OS が作る隠しファイルと, 値の名前を一部に含むだけのファイルは, 件に数えない
+    OS が作る隠しファイルと, 値の名前を一部に含むだけのファイルは件に数えない
     """
     bundle, _ = field_bundle(tmp_path)
     fresh = make_values(4, 5)
@@ -291,8 +291,8 @@ def test_column_missing_in_a_table_is_told(tmp_path: Path) -> None:
 
 def test_unfit_values_are_told(tmp_path: Path) -> None:
     """
-    名前の違う値, 件の数の違う値, 1 件に 2 つ以上の値, 数でない配列は, どれをどう直す
-    かを伝えて止まる. 何も無いフォルダは, 今までどおり表を求める
+    名前の違う値, 件の数の違う値, 1 件に 2 つ以上の値, 数でない配列はどれをどう直す
+    かを伝えて止まる. 何も無いフォルダは今までどおり表を求める
     """
     bundle, _ = field_bundle(tmp_path)
     fresh = make_values(4, 5)
@@ -304,9 +304,9 @@ def test_unfit_values_are_told(tmp_path: Path) -> None:
         ("count", {"speed": fresh["speed"], "angle": fresh["angle"][:3]},
          "angle.npy は 3 件.*件の数がそろっていません。"),
         ("wide", {"speed": np.zeros((4, 3)), "angle": fresh["angle"]},
-         r"speed.npy は、形が \(4, 3\) の float64 の配列で"),
+         r"speed.npy は形が \(4, 3\) の float64 の配列で"),
         ("complex", {**fresh, "speed": fresh["speed"] * 1j},
-         "speed.npy は、形が .* complex64 の配列で"),
+         "speed.npy は形が .* complex64 の配列で"),
         ("objects", {**fresh, "speed": np.array([{}] * 4)},
          "speed.npy を読めません。"),
     ):

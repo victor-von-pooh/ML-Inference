@@ -163,7 +163,7 @@ def test_codes_are_read_as_learned(
 
 def test_numbers_stay_numbers(tmp_path: Path) -> None:
     """
-    学習のときに数だった列は, 書き方が違っても数として読むことを確かめる関数
+    学習のときに数だった列は書き方が違っても数として読むことを確かめる関数
 
     Parameters
     ----------
@@ -252,7 +252,7 @@ def test_only_values_that_do_not_fit_become_words(
     unknown = answers(tmp_path, bundle, ["7", "本部"])[0]
     assert len({first, second, unknown}) == 3
 
-    # 空の行のある整数の列は, 表のソフトで書き直すと 1.0 の形になる
+    # 空の行のある整数の列は表のソフトで書き直すと 1.0 の形になる
     for shops in (["2.0", "", "2.0"], ["01", "2.0", "", "2"], ["2", "01"],
                   ["7", "01", "2.0"], ["7.0", "2"]):
         places = {"01": first, "2": second, "2.0": second}
@@ -287,7 +287,7 @@ def test_tidied_words_are_read_as_words(tmp_path: Path) -> None:
 @pytest.mark.parametrize("texts, values, expected", [
     # 数の 1 が覚えた値に合うので, 書いてある「01」が別の値として残っていても数
     (["01", "1"], ["01", "1", "本部"], [1, 1]),
-    # 替える値が 1 つも無い列は, 知らない値があっても数のまま
+    # 替える値が 1 つも無い列は知らない値があっても数のまま
     (["7", "10"], ["01", "10", "本部"], [7, 10]),
     (["07", "10"], ["01", "10", "本部"], [7, 10]),
     # 1 つでも替える値があれば, 数で合う値も, どちらでも合わない値も文字にする
@@ -317,7 +317,7 @@ def test_whole_column_becomes_words(
     ----------
     None
     """
-    # 空の行は, 文字で読んだ表でも欠損になる
+    # 空の行は文字で読んだ表でも欠損になる
     written = pd.Series(texts).replace("", None)
     found = WordColumn(frozenset(values), False)
     words = read_words(pd.to_numeric(written), written, found)
@@ -386,7 +386,7 @@ def test_columns_rewritten_by_a_condition(
     tmp_path: Path, name: Optional[str], words: list[str]
 ) -> None:
     """
-    条件が書き換えた列は, 覚えた値が文字でも文字の列とみなさず, 別の列に書いた
+    条件が書き換えた列は覚えた値が文字でも文字の列とみなさず, 別の列に書いた
     だけなら, 元の列を文字の列とみなすことを確かめる関数
 
     Parameters

@@ -143,7 +143,7 @@ def forecast(
         bundle = load_bundle(bundle)
     bundle.require_column("何期も先の予測")
     if bundle.task == "classification":
-        raise ValueError("何期も先の予測は、回帰と予測の推論パッケージだけです。")
+        raise ValueError("何期も先の予測は回帰と予測の推論パッケージだけです。")
     refuse_preprocessed(source, "何期も先の予測")
     if lead_step(bundle) is not None:
         raise ValueError(

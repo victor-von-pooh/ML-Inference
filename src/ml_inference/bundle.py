@@ -98,7 +98,7 @@ from ml_inference.weights import (
 # あってもバージョン 22 で書く. 出力の形が数値の配列 (array) の推論パッケージは
 # バージョン 23 で書く. 入力データを 2 つ以上持つデータセットの推論パッケージは, 出力の
 # 形や入力の行の選び方によらずバージョン 24 で書く. 入力か正解の配列が複素数の
-# データセットの推論パッケージは, 入力データの数にもよらずバージョン 25 で書く.
+# データセットの推論パッケージは入力データの数にもよらずバージョン 25 で書く.
 # 式でつないだモデルの推論パッケージは, データセットによらずバージョン 26 で書く.
 # 途中の名前に測った値を渡す式の推論パッケージだけは, バージョン 27 で書く.
 # 渡した文の続きを書く言語モデルの推論パッケージは, バージョン 28 で書く.
@@ -131,7 +131,7 @@ ARRAY_BUNDLE_VERSION = 23
 
 # 入力データを 2 つ以上持つデータセット (ML-EDA のバージョン 4) の推論パッケージの
 # バージョン. 出力の形や行の選び方で番号を分けない (組み合わせの数だけ番号が
-# 増えるため). 形ごとの決まりは, 入力データが 1 つのときの番号 (form_version) で見る
+# 増えるため). 形ごとの決まりは入力データが 1 つのときの番号 (form_version) で見る
 MATERIAL_BUNDLE_VERSION = 24
 
 # 入力か正解の配列が複素数のデータセットの推論パッケージのバージョン. 複素数を
@@ -361,7 +361,7 @@ SEGMENTS_ONLY = (
 # 音声の出力の形を, 音声を 1 件ごとの配列にしたデータセットの無い推論
 # パッケージかファイルの組のデータセットに渡したときのエラー
 AUDIO_ONLY = (
-    "音声の出力の形 (audio) は、データの分析の段階で音声を 1 件ごとの配列に"
+    "音声の出力の形 (audio) はデータの分析の段階で音声を 1 件ごとの配列に"
     "書き出したデータセット (ファイルの組ではないもの) から作る推論パッケージ"
     "だけに使えます。"
 )
@@ -403,7 +403,7 @@ class Bundle:
             classification, regression, forecasting など
         """
         # データセットの説明の task (学習済みのモデルの推論パッケージは出力の形から.
-        # 式の答えは, データセットの正解と同じものとは限らないので空)
+        # 式の答えはデータセットの正解と同じものとは限らないので空)
         if self.from_formula:
             return ""
         if self.from_ready:
@@ -702,7 +702,7 @@ class Bundle:
             dataset が null の推論パッケージ (バージョン 5) か, 乱数だけから
             作る式の推論パッケージなら True
         """
-        # 式は, 答えの形を決めるためのデータセットを持っていても, 渡すのは件数と種
+        # 式は答えの形を決めるためのデータセットを持っていても, 渡すのは件数と種
         if self.from_draws:
             return True
 
@@ -1311,7 +1311,7 @@ class Bundle:
         ----------
         targets: list[str]
             説明の targets (正解の列が 1 つなら, 目的の列 1 つか空. 式の推論
-            パッケージは, 正解の列を予測しないので空)
+            パッケージは正解の列を予測しないので空)
         """
         if self.from_formula:
             return []
@@ -1607,7 +1607,7 @@ def check_info(info: Any) -> list[str]:
         ):
             known = " か ".join(map(str, SOURCE_VERSIONS[item["source"]]))
             errors.append(
-                f"inputs.{name}.source の {item['source']} は、式の推論パッケージ "
+                f"inputs.{name}.source の {item['source']} は式の推論パッケージ "
                 f"(バージョン {known}) だけに書けます。"
             )
         prepend = item.get("prepend") or []
@@ -1632,7 +1632,7 @@ def check_info(info: Any) -> list[str]:
         )
 
     # 足した入力データを受ける入力はバージョン 24 から 26 だけ (知らない読む側が,
-    # 先頭の入力データを渡して読み違えないように). 24 から 26 の残りの決まりは, 入力データが
+    # 先頭の入力データを渡して読み違えないように). 24 から 26 の残りの決まりは入力データが
     # 1 つのときの番号で確かめる
     added = any(isinstance(item, dict) and item.get("material") is not None
                 for item in inputs.values())
@@ -2555,7 +2555,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
         # データセット
         dataset = Dataset(path=root, info={}, frames={}, recipe={})
         if info.get("language") is not None:
-            # 渡す文は, 文のデータセットの推論パッケージと同じように読む
+            # 渡す文は文のデータセットの推論パッケージと同じように読む
             named = {"text_column": info["language"]["column"]}
             dataset.info.update(kind="text", **named, source={
                 "loader": None, "options": dict(named)
@@ -2612,7 +2612,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
     if bundle.state_start == "items" and bundle.kind != "text":
         raise ValueError(
             f"手順 {procedure['name']} で source が state の入力だけを持つ"
-            "推論パッケージは、渡した文の続きを書くので、文のデータセット"
+            "推論パッケージは渡した文の続きを書くので、文のデータセット"
             f"だけに使えます (今は {bundle.kind})。データを条件に文を出すには、"
             "データの入力を足し、state の入力に始まりの番号 (prepend) を"
             "書いてください。"
@@ -2744,13 +2744,13 @@ def check_audio_bundle(bundle: Bundle) -> None:
         レシピに resample が無い場合 (出力の欄に周波数を書いた式を除く)
     """
     # 出力の波形を書くサンプリング周波数はレシピの resample から. 周波数を書いた
-    # 式の音は, 画像や雑音から作ることもある
+    # 式の音は画像や雑音から作ることもある
     if bundle.form != "audio" or kept_sound(bundle) is not None:
         return
     kind = bundle.dataset.info.get("kind")
     if kind != "audio":
         raise ValueError(
-            "音声の出力の形 (audio) は、音声のデータセットから作る推論"
+            "音声の出力の形 (audio) は音声のデータセットから作る推論"
             f"パッケージだけに使えます (今のデータセットの種類は {kind})。"
         )
     if bundle.audio_rate is None:
@@ -2782,7 +2782,7 @@ def check_material_bundle(bundle: Bundle) -> None:
         データセットの配列の型が合わない場合と, 入力の material がデータ
         セットの足した入力データに無い場合
     """
-    # 式の推論パッケージは, 入力データの数と配列の型によらずバージョン 26, 27, 29
+    # 式の推論パッケージは入力データの数と配列の型によらずバージョン 26, 27, 29
     version = bundle.info.get("format_version")
     if version in FORMULA_VERSIONS:
         check_material_names(bundle)
@@ -2795,7 +2795,7 @@ def check_material_bundle(bundle: Bundle) -> None:
         raise ValueError(
             "入力か正解の配列が複素数のデータセットの推論パッケージは、"
             f"バージョン {COMPLEX_BUNDLE_VERSION} にしてください。実数だけの"
-            "データセットの推論パッケージは、バージョン "
+            "データセットの推論パッケージはバージョン "
             f"{COMPLEX_BUNDLE_VERSION} にできません。"
         )
 
@@ -2808,7 +2808,7 @@ def check_material_bundle(bundle: Bundle) -> None:
         raise ValueError(
             "入力データを 2 つ以上持つデータセットの推論パッケージは、バージョン "
             f"{MATERIAL_BUNDLE_VERSION} にしてください。入力データが 1 つのデータ"
-            f"セットの推論パッケージは、バージョン {MATERIAL_BUNDLE_VERSION} に"
+            f"セットの推論パッケージはバージョン {MATERIAL_BUNDLE_VERSION} に"
             "できません。"
         )
     check_material_names(bundle)
@@ -2937,7 +2937,7 @@ def check_entries(info: dict) -> None:
         placement = spec.get("placement") if isinstance(spec, dict) else None
         if placement not in PLACEMENTS:
             raise ValueError(
-                f"項目 {name} の置き方 {placement} は、入っている ML-EDA "
+                f"項目 {name} の置き方 {placement} は入っている ML-EDA "
                 f"では読めません ({'、'.join(PLACEMENTS)} だけ)。"
             )
 
@@ -3061,7 +3061,7 @@ def row_inputs(
             op = dataset.recipe["item_steps"][-1].get("op")
             what = ROW_KIND_NAMES.get(str(dataset.info.get("kind")), "データ")
             raise ValueError(
-                f"手順 {op} で書き出した{what}は、1 件が {'、'.join(rows)} "
+                f"手順 {op} で書き出した{what}は 1 件が {'、'.join(rows)} "
                 f"の {len(rows)} つの入力に分かれます。モデルの入力 {name} "
                 f"の名前を {'、'.join(rows)} のどれかにするか、inputs.{name}"
                 ".row で行を選んでください。"
@@ -3253,7 +3253,7 @@ def bundle_notes(
             "予測は切り詰めた範囲の値になります。"
         )
 
-    # 分類のクラスの名前は, 前処理の後の値のまま答える
+    # 分類のクラスの名前は前処理の後の値のまま答える
     if dataset.info.get("task") != "classification":
         notes.extend(unit_notes(recipe, names))
 
@@ -3311,7 +3311,7 @@ def make_bundle(
         出力の扱い方 (logits, probabilities, value. 省略するとタスクから)
     target_scale: Union[dict, str, None] = None
         学習のスクリプトが目的の値を (y - center) / scale にして学習した
-        場合の center と scale (出力を元に戻す). "train" は, データセット
+        場合の center と scale (出力を元に戻す). "train" はデータセット
         の学習用の分割の目的の値の平均と標準偏差 (よくある決め方).
         数値の配列では, center と scale はチャンネルごとの数の並び
     conclusion: Optional[dict] = None
@@ -3327,7 +3327,7 @@ def make_bundle(
         ただし, 次の重みは確かめられなくても推論パッケージに含める: 定義
         で外部の重み (weights) を重ねたもの, 学習で変わったもの,
         ライセンスかリビジョンを読めなかったもの. 確かめられなかった重み
-        は, 含めたものも出どころから読むものも notes に注意を書く
+        は含めたものも出どころから読むものも notes に注意を書く
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     role: Optional[str] = None
@@ -3376,12 +3376,12 @@ def make_bundle(
         値の一覧にある
     rates: Optional[dict] = None
         式の入力の名前から, 学習に使った音のサンプリング周波数 (式だけ). 違う
-        周波数の音は, 理由を付けて飛ばす
+        周波数の音は理由を付けて飛ばす
 
     Returns
     ----------
     info: dict
-        書き出した inference.yaml の中身. check は, 検証用の分割を推論
+        書き出した inference.yaml の中身. check は検証用の分割を推論
         した評価 (accuracy, MAE, IoU, Chamfer 距離のどれか) を実験の記録
         と比べた結果. 記録と比べられないときは, recorded と matches が
         None になる. 目的の列が無いとき, 推論に失敗したとき, 雑音だけの
@@ -3398,7 +3398,7 @@ def make_bundle(
     ValueError
         定義, 重み, 入力と出力のつなぎ方が合わない場合
     """
-    # 置き換えられるのは, 前に作った推論パッケージだけ
+    # 置き換えられるのは前に作った推論パッケージだけ
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
@@ -3428,7 +3428,7 @@ def make_bundle(
         })
     elif seed is not None or sound or rates:
         raise ValueError(
-            "乱数の種 (seed) と、音の書き方と周波数 (sound、rates) は、式で"
+            "乱数の種 (seed) と、音の書き方と周波数 (sound、rates) は式で"
             "つないだモデルだけに渡せます。"
         )
 
@@ -3483,14 +3483,14 @@ def make_bundle(
             formula and is_draws(spec_dict)
         ):
             raise ValueError(
-                "このデータセットは、大きさの違うグラフの 1 枚を 1 件とします。"
-                "推論パッケージを作れるのは、頂点や辺の値を渡す式でつないだモデ"
+                "このデータセットは大きさの違うグラフの 1 枚を 1 件とします。"
+                "推論パッケージを作れるのは頂点や辺の値を渡す式でつないだモデ"
                 "ルだけです。"
             )
     if formula:
         if isinstance(full, ItemDataset):
             raise ValueError(
-                "式でつないだモデルの推論パッケージは、ファイルの組のデータ"
+                "式でつないだモデルの推論パッケージはファイルの組のデータ"
                 "セットからは、まだ作れません。"
             )
         kinds, inputs = formula_fields(spec_dict, full)
@@ -3553,7 +3553,7 @@ def make_bundle(
                         writing / "dataset" / recipe_name)
             # 学習に使った件の指紋 (推論で学習に使った件を示すため).
             # 画像などは前処理の後の件で, 列を予測する表と時系列は元の行で
-            # 比べる. 表が先頭で写真を足したものは, 写真の場所の文字で比べない
+            # 比べる. 表が先頭で写真を足したものは写真の場所の文字で比べない
             # ように, 学習に使う列と写真の配列の組で比べる
             written = write_learned(full, writing / "dataset")
             if not written and full.info.get("kind") in (
@@ -3758,7 +3758,7 @@ def plan_weights(
         重ねた外部の重みについて)
     """
     # 学習済みの重みを読むノードの置き方 (無ければ丸ごとのコピー)
-    # 式の重みのファイルは, ほかの式のモデルの重みも入っているので, 使うものだけ
+    # 式の重みのファイルはほかの式のモデルの重みも入っているので, 使うものだけ
     infos, notes = lookup_pretrained(spec, pretrained)
     records: list = []
     kept = None
@@ -3849,7 +3849,7 @@ def make_ready_bundle(
         出どころ, モデル, 重みの名前, 出力の形が無い場合と, 重みを読めない
         場合, hash が sha256 と違う場合, 埋め込みを取り出せない場合
     """
-    # 置き換えられるのは, 前に作った推論パッケージだけ
+    # 置き換えられるのは前に作った推論パッケージだけ
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
@@ -4008,7 +4008,7 @@ def ready_output(form: str, found: dict, built: Any, crop: int) -> dict:
     ValueError
         埋め込みを取り出せない場合
     """
-    # 埋め込みの幅は, 最後の層の入力を確かめた幅 (確かめた後に hook は
+    # 埋め込みの幅は最後の層の入力を確かめた幅 (確かめた後に hook は
     # 外す)
     if form == "class":
         output = {"form": "class", "classes": list(found["classes"])}
@@ -4533,7 +4533,7 @@ def mark_unit(bundle: Bundle, measured: Optional[dict]) -> None:
     """
     測った値に, 予測を元の単位に戻す決まりの番号を付ける関数
 
-    番号は, 前のバージョンと今とで予測の単位が違うデータセットにだけ付ける
+    番号は前のバージョンと今とで予測の単位が違うデータセットにだけ付ける
 
     Parameters
     ----------
@@ -4598,7 +4598,7 @@ def drop_old_records(bundle: Bundle) -> None:
         # 予測の単位は同じでも, 記録との比べは単位をそろえていなかった
         old = ["check"] if compared_across_units(bundle) else []
         note = (
-            "この推論パッケージは、元の単位で測った誤差を、前処理の後の単位で残した"
+            "この推論パッケージは元の単位で測った誤差を、前処理の後の単位で残した"
             "実験の記録と比べる古いバージョンで作ったものです。単位が違うので、"
             "この比較は使いません。推論パッケージを作り直すと、単位をそろえて"
             "比べ直します。"
@@ -4668,7 +4668,7 @@ def old_unit_note(bundle: Bundle, old: list[str]) -> str:
     )
     names = {"uncertainty": "予測誤差", "check": "実験の記録との比較"}
     note = (
-        "この推論パッケージは、予測を今と違う単位で出す古いバージョンで作った"
+        "この推論パッケージは予測を今と違う単位で出す古いバージョンで作った"
         f"ものです。今のバージョンの予測は{unit}なので、作ったときに前の単位で"
         f"測った{'と'.join(names[key] for key in old)}は使いません。推論パッケージ"
         "を作り直すと、今の単位で測り直します。結論や意思決定の決め方に前の単位の"
@@ -4734,7 +4734,7 @@ def output_fields(
         # 時間の区間は省いた境目と除く秒に既定を書く
         output = segment_output(output)
 
-    # 省略した正解は, 列の出力なら列, 他は不明
+    # 省略した正解は列の出力なら列, 他は不明
     if target is None and form in COLUMN_FORMS:
         target = {"kind": "column"}
     fields = {
@@ -4861,7 +4861,7 @@ def near_split(
     Returns
     ----------
     sources: dict
-        near_sources の値. 写真などは, 使うときに, その件の分だけを読む
+        near_sources の値. 写真などは使うときに, その件の分だけを読む
     """
     frame = numbered_split(bundle, dataset.frames[split])
     values, reasons = column_values(bundle, frame)
@@ -4893,7 +4893,7 @@ def train_scale(dataset: Dataset, how: str) -> dict:
     """
     学習用の分割の目的の値から, 目的の値の標準化に使う平均と標準偏差を求める関数
 
-    複素数の配列は, 位相が変わらないように平均を引かず (center は 0), 標準偏差
+    複素数の配列は位相が変わらないように平均を引かず (center は 0), 標準偏差
     の代わりに大きさの二乗の平均の平方根で割る
 
     Parameters
@@ -5067,7 +5067,7 @@ def check_against_run(
     comparable = comparable_run(run, split, len(y), metric)
     rows = len(y) if comparable else min(len(y), CHECK_SAMPLE_ROWS)
 
-    # 学習のスクリプトは, 目的変数の単位を変えたデータセットの誤差を, 変えた
+    # 学習のスクリプトは目的変数の単位を変えたデータセットの誤差を, 変えた
     # 後の単位で記録する. 比べるときは, その単位の誤差も求める
     recipe = bundle.dataset.recipe
     scaled = replace(bundle, dataset=replace(
@@ -5436,7 +5436,7 @@ def check_items_against_run(
     バージョン 2 のデータセットの分割を推論パッケージで推論した評価を, 実験の記録と比べる
     関数
 
-    1 件の扱い (点の数, 選ぶ乱数, 領域の値) の書き違いは, 形が合っても
+    1 件の扱い (点の数, 選ぶ乱数, 領域の値) の書き違いは形が合っても
     予測を黙って変える. 検証用の分割の IoU か Chamfer 距離が, 実験の記録
     (ベストの値) と合うかで見つける
 

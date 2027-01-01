@@ -1,7 +1,7 @@
 """
 式で求めた 1 件に 1 つの数を, 渡したデータの同じ列の値と比べる部分
 
-抵抗係数や家賃のような 1 つの数は, 正解の配列でなく表の列に入っている. 列の値を前処理
+抵抗係数や家賃のような 1 つの数は正解の配列でなく表の列に入っている. 列の値を前処理
 で別の大きさに変えて学習していれば, 求めた値も元の単位でないので比べない
 """
 from typing import Any, Optional, Union
@@ -15,13 +15,13 @@ from ml_inference.formula_columns import (
 )
 from ml_inference.target_unit import SAME_UNIT_STEPS, target_steps
 
-# 1 件に 1 つの数の, 出力の形. 表だけを渡す式の値は, 表の列になる
+# 1 件に 1 つの数の, 出力の形. 表だけを渡す式の値は表の列になる
 VALUE_FORMS = ("vector", "table")
 
 # ファイルのデータセットの中の, 正解の名前
 TARGET_NAMES = ("y", "target")
 
-# 正解を先の期の値にずらす手順. 渡した表の同じ行の値は, 求めた値の正解ではない
+# 正解を先の期の値にずらす手順. 渡した表の同じ行の値は求めた値の正解ではない
 AHEAD_STEP = "lead"
 
 
@@ -41,7 +41,7 @@ def value_column(dataset: Dataset, source: Any) -> Optional[str]:
     ----------
     column: Optional[str]
         列の名前. 前処理で作ったか値の大きさを変えた列と, 先の期の値にずらした正解
-        は, 渡した値とそのまま比べられないので None. データセットに無い列も None
+        は渡した値とそのまま比べられないので None. データセットに無い列も None
     """
     if not isinstance(source, str):
         return None

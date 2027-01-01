@@ -163,7 +163,7 @@ def matching_side(info: dict, output: dict) -> dict:
     side: dict
         dataset.yaml の arrays の target か input (どちらとも形が違えば空)
     """
-    # 式の答えは, 正解でなく入力と同じ形のこともある
+    # 式の答えは正解でなく入力と同じ形のこともある
     arrays = info.get("arrays")
     arrays = arrays if isinstance(arrays, dict) else {}
     side = next((
@@ -390,14 +390,14 @@ def check_array_output(output: dict, scale: Any) -> list[str]:
         or len(set(channels)) != len(channels)
     ):
         errors.append(
-            "output.channels は、output.target_shape のチャンネルの数 "
+            "output.channels は output.target_shape のチャンネルの数 "
             f"({shape[0]}) と同じ数の、重ならない名前の並びにしてください。"
         )
 
     # 実数の配列には型を書かない
     if output.get("dtype") not in (None, COMPLEX_DTYPE):
         errors.append(
-            f"output.dtype は、複素数の配列なら {COMPLEX_DTYPE} にし、実数の"
+            f"output.dtype は複素数の配列なら {COMPLEX_DTYPE} にし、実数の"
             "配列なら書かないでください。"
         )
 
@@ -615,7 +615,7 @@ def array_errors(
         全て 0 なら割れないので NaN) の, 件ごとの float64 の値. 形は
         (件数,) で, by_channel なら (件数, チャンネル). チャンネルの単位が
         違う配列では, 分けない値は大きな数のチャンネルでほぼ決まる.
-        複素数の配列の誤差は, 差の大きさ (絶対値) から求める
+        複素数の配列の誤差は差の大きさ (絶対値) から求める
 
     Raises
     ----------
@@ -678,7 +678,7 @@ def error_means(errors: dict[str, np.ndarray]) -> dict[str, Any]:
     means: dict[str, Any]
         rmse は 2 乗の平均の平方根 (全ての件の全ての位置をまとめた RMSE と
         同じ), 他は件の平均. (件数,) の誤差なら数, (件数, チャンネル) なら
-        チャンネルごとの配列. 相対 L2 誤差は, 求められた件だけの平均 (1 件も
+        チャンネルごとの配列. 相対 L2 誤差は求められた件だけの平均 (1 件も
         無ければ NaN)
     """
     means: dict[str, Any] = {}
@@ -745,9 +745,9 @@ def spread_note(
     large = [name for name, width in zip(channels, widths)
              if width * SPREAD_LIMIT > widths.max()]
     note = (
-        "値のばらつきがチャンネルによって 10 倍以上違うので、全体の RMSE は、"
+        "値のばらつきがチャンネルによって 10 倍以上違うので、全体の RMSE は"
         f"ばらつきの大きいチャンネル ({listed_names(large)}) でほぼ決まります。"
-        + ("他のチャンネルの当たり外れは、チャンネルごとの RMSE で見て"
+        + ("他のチャンネルの当たり外れはチャンネルごとの RMSE で見て"
            "ください。" if by_channels(channels) else
            "他のチャンネルが大きく外れていても、全体の RMSE はほとんど"
            "変わりません。")
@@ -832,8 +832,8 @@ def relative_l2_note(
     if not names:
         return None
     note = (
-        f"{listed_names(names)} の値は、平均がばらつきに比べて 0 から大きく離れています。"
-        "相対 L2 誤差は、いつも平均を返すモデルでも小さくなるので、RMSE か "
+        f"{listed_names(names)} の値は平均がばらつきに比べて 0 から大きく離れています。"
+        "相対 L2 誤差はいつも平均を返すモデルでも小さくなるので、RMSE か "
         "MAE で比べてください。"
     )
 

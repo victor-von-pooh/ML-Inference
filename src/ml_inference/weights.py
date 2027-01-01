@@ -595,7 +595,7 @@ def placement_notes(
         )
     elif not readable:
         notes.append(
-            f"ノード {node} の学習済みの重みは、ライセンスかリビジョンを読めなかった"
+            f"ノード {node} の学習済みの重みはライセンスかリビジョンを読めなかった"
             f"ので ({info.get('source')}) 出どころから読み込み直せるか分からず、"
             "推論パッケージの重みに含めました。元の重みのライセンスを確認してから推論パッケージ"
             "を渡してください。"
@@ -733,7 +733,7 @@ def weight_licenses(info: dict) -> list[dict]:
 
     学習済みのモデルの推論パッケージは ready.license から, 学習した推論パッケージは
     model.pretrained と model.external の記録から作る. 学習した推論パッケージの
-    重みは, 学習済みの重みを元に学習したもの (trained が真). 元の重みにライセンスの
+    重みは学習済みの重みを元に学習したもの (trained が真). 元の重みにライセンスの
     条件があれば, 学習した重みにも及ぶ. model.external の記録はノードの
     weights で重ねた外部の重みのもので, external が真になる
 

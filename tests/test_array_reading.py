@@ -524,7 +524,7 @@ def test_missing_target_reason(tmp_path: Path, bundle: Path) -> None:
 
 def test_names_of_training(tmp_path: Path) -> None:
     """
-    .npz で学習した後の .npz に入力か正解が無いときは, 学習で使った配列の
+    .npz で学習した後の .npz に入力か正解が無いときは学習で使った配列の
     名前で保存し直す案内をすることを確かめる関数
 
     Parameters
@@ -557,7 +557,7 @@ def test_names_of_training(tmp_path: Path) -> None:
 def test_missing_target_column(tmp_path: Path) -> None:
     """
     正解の場所を表の列に書いたフォルダで学習した後のフォルダに, その列が
-    無いときは, 列の名前を案内することを確かめる関数
+    無いときは列の名前を案内することを確かめる関数
 
     Parameters
     ----------
@@ -746,7 +746,7 @@ def test_complex_places(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 正解は, 入力の位相を 90 度回して 2 倍にした波. 入力をそのまま返すモデルの
+    # 正解は入力の位相を 90 度回して 2 倍にした波. 入力をそのまま返すモデルの
     # 予測は, 標準化が大きさだけを直すので, 入力の 2 倍になる
     waves = make_waves(8, 0)
     source = save_npz(tmp_path / "train.npz", x=waves, y=waves * 2j)

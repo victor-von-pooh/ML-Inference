@@ -437,13 +437,13 @@ def conclude(
     classes: list[str]
         分類のクラスの名前
     rules: Optional[dict] = None
-        結論の決め方. min_confidence は, 予測したクラスの確率がこれより
+        結論の決め方. min_confidence は予測したクラスの確率がこれより
         低い行を保留にする (分類だけ). positive と threshold は, positive
         のクラスの確率が threshold 以上の行を positive に, 他の行をもう
         一方のクラスにする (2 クラスの分類だけ. min_confidence とは一緒に
         使えない). bands は {label, upper} の並びで, 値を upper より小さい
         最初の区分の label にする (回帰と予測だけ. upper の小さい順に並べ,
-        最後の区分は upper を書かない). group_by は, 値ごとにも件数と判断
+        最後の区分は upper を書かない). group_by は値ごとにも件数と判断
         の内訳をまとめる列の名前
 
     Returns
@@ -547,7 +547,7 @@ def conclude_segments(prediction: pd.DataFrame, classes: list[str]) -> dict:
         (クラスごとの秒の合計)), sentences, rules (空)
     """
     # 件ごとに 1 度だけ数える (区間ごとの行を件の番号でまとめる). 区間の
-    # 無い件は, 推論した件の区間の列が空の 1 行
+    # 無い件は推論した件の区間の列が空の 1 行
     frame = prediction.copy()
     ok = frame["status"] == OK_STATUS
     frame["decision"] = np.where(ok, "", NO_PREDICTION)

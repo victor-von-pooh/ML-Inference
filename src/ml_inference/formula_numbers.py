@@ -31,7 +31,7 @@ def number_checks(bundle: "Bundle", tensors: list) -> list[dict]:
     式が番号として使う値と, 選べる数を調べる関数
 
     学習の行の番号が 1 つでも範囲を外れる式 (前の行を選ぶ「k - 1」で, 始めの行だけ
-    最後の行を選ぶものなど) は, 書いたとおりの計算とみなして調べない. モデルの出力
+    最後の行を選ぶものなど) は書いたとおりの計算とみなして調べない. モデルの出力
     から決まる番号, 写真などの値から決まる番号, 繰り返しの今の値から決まる番号も調
     べない
 
@@ -180,7 +180,7 @@ def number_places(model: Any) -> list[tuple]:
         count = len(places)
         for tree in (*loop.starts.values(), *loop.nexts.values()):
             visit(tree)
-        # 進める途中の値は, 外で見ると回数の軸が付き, 選べる数を取り違える
+        # 進める途中の値は外で見ると回数の軸が付き, 選べる数を取り違える
         places[count:] = [
             item for item in places[count:]
             if used_names(model, item[1]).isdisjoint(owners)
@@ -233,7 +233,7 @@ def used_names(model: Any, tree: ast.expr) -> set[str]:
     """
     rows, names, rest = model.book.rows, set(), [tree]
     while rest:
-        # 途中の量は, その行の式もたどる
+        # 途中の量はその行の式もたどる
         found = {node.id for node in ast.walk(rest.pop())
                  if isinstance(node, ast.Name)} - names
         names |= found
@@ -351,7 +351,7 @@ def number_message(bundle: "Bundle", tree: ast.expr, size: int) -> str:
     elif any(step.get("op") == ENCODED
              and column in ((step.get("state") or {}).get("categories") or {})
              for step in bundle.dataset.recipe.get("steps") or []):
-        # 種類の名前の列は, 渡した表に番号が無い. 手順の columns は auto のこと
+        # 種類の名前の列は渡した表に番号が無い. 手順の columns は auto のこと
         # や, 書いていないことがあるので, 学習のときに覚えた種類で見る
         message = f"列「{column}」の値が、学習のデータに無い種類か、空です。"
     else:

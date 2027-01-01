@@ -1,7 +1,7 @@
 """
 書いた式で学習した実験から, 学習の後に使う値ごとの推論パッケージをまとめて作る
 
-ML-Found は, 使う値の定義と重みと一覧を実験の formulas/ に残す. 1 つの値を推論
+ML-Found は使う値の定義と重みと一覧を実験の formulas/ に残す. 1 つの値を推論
 パッケージ 1 つにし, 作れなかった値の理由も一覧に残す. 式の中で調整した言語モデ
 ルも, 同じ一覧に 1 行ずつ並べる
 """
@@ -62,7 +62,7 @@ def make_formula_bundles(
             raise FileExistsError(f"{final} は既にあります。")
         if not (final / LIST_FILE).is_file():
             raise FileExistsError(
-                f"{final} は、式の推論パッケージをまとめたディレクトリではない"
+                f"{final} は式の推論パッケージをまとめたディレクトリではない"
                 "ので、上書きしません。"
             )
     source = Path(run).expanduser().resolve()
@@ -216,10 +216,10 @@ def add_language_bundle(
         (place / LIST_FILE).exists()
     ) else []
     if any(item["name"] == name for item in rows):
-        raise ValueError(f"「{name}」は、推論パッケージの一覧に既にあります。")
+        raise ValueError(f"「{name}」は推論パッケージの一覧に既にあります。")
     place.mkdir(parents=True, exist_ok=True)
 
-    # ディレクトリの名前は, 値ごとのものと同じく番号にする
+    # ディレクトリの名前は値ごとのものと同じく番号にする
     row = {"name": name, "formula": formula,
            "bundle": f"text_{len(rows) + 1}", "reason": None}
     try:

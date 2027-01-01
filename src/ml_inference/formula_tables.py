@@ -94,7 +94,7 @@ class TableRows:
         Returns
         ----------
         rows: torch.Tensor
-            つなげた値. 番号は, つなげた後の行の位置を指す
+            つなげた値. 番号はつなげた後の行の位置を指す
         """
         start, stop, _ = index.indices(self.count)
         rows = self.values[start:stop].to(self.dtype)
@@ -193,13 +193,13 @@ def table_inputs(spec: dict, info: dict) -> dict:
     text = f"式「{spec['formula']}」"
     if info.get("kind") != "graph":
         raise ValueError(
-            f"{text}は、頂点の表と辺の表から計算します。渡したデータセットはグラ"
+            f"{text}は頂点の表と辺の表から計算します。渡したデータセットはグラ"
             "フのデータではないので、学習に使ったデータセットを選んでください。"
         )
     if info.get("unit") != "graph":
         raise ValueError(
-            f"{text}は、1 枚のグラフを分けずに使います。この形の式の推論パッケー"
-            "ジは、まだ作れません。"
+            f"{text}は 1 枚のグラフを分けずに使います。この形の式の推論パッケー"
+            "ジはまだ作れません。"
         )
     known = known_values(info)
     unknown = [
@@ -307,7 +307,7 @@ def check_tables(info: dict, tabled: bool) -> list[str]:
     if not tabled:
         if tables is not None:
             errors.append(
-                f"{TABLES} は、1 件が表の何行かになる値を渡す式の推論パッケージだ"
+                f"{TABLES} は 1 件が表の何行かになる値を渡す式の推論パッケージだ"
                 "けに書けます。"
             )
         return errors
@@ -315,7 +315,7 @@ def check_tables(info: dict, tabled: bool) -> list[str]:
         isinstance(item, dict) and "item" in item for item in tables.values()
     ):
         errors.append(
-            f"{TABLES} は、渡す表の名前から、同じ 1 件かを見分ける列 (item) を持"
+            f"{TABLES} は渡す表の名前から、同じ 1 件かを見分ける列 (item) を持"
             "つ辞書にしてください。"
         )
 
@@ -519,7 +519,7 @@ def stretched_items(
     tensors: list[TableRows]
         定義の順の入力
     whole: bool
-        もとが整数だけの列は, 大きさを変えた値も整数にするか
+        もとが整数だけの列は大きさを変えた値も整数にするか
 
     Returns
     ----------
@@ -715,7 +715,7 @@ def skipped_sentences(given: NewGraphs, table: str) -> list[str]:
     """
     計算しなかった件のうち, 答えの表に行の無いものの理由を返す関数
 
-    行のある件の理由は, 表の reason の列にある
+    行のある件の理由は表の reason の列にある
 
     Parameters
     ----------
@@ -804,8 +804,8 @@ def table_sentence(bundle: "Bundle") -> str:
     """
     label = PART_LABELS[bundle.output_info["table"]]
     sentence = (
-        "答えは、グラフ 1 枚ごとに 1 行です。" if label == PART_LABELS[ITEMS]
-        else f"答えは、{label}ごとに 1 行です。行の順は、渡した表のままです。"
+        "答えはグラフ 1 枚ごとに 1 行です。" if label == PART_LABELS[ITEMS]
+        else f"答えは、{label}ごとに 1 行です。行の順は渡した表のままです。"
     )
 
     return sentence

@@ -120,7 +120,7 @@ ARTIFACT_COLUMN = "artifact"
 FILE_FORMS = (*ARRAY_FORMS, "audio")
 
 # 音声の結果に入れる, 出力のサンプリング周波数の項目 (予測の表の
-# sample_rate の列は, 読み込みが作る入力のファイルの周波数)
+# sample_rate の列は読み込みが作る入力のファイルの周波数)
 RATE_KEY = "output_rate"
 
 # 1 件の音のファイルに別々の音が入るときだけ結果に入れる, 音の数の項目
@@ -221,7 +221,7 @@ def infer(
     options: Optional[dict] = None
         読み込みの設定 (学習のときの設定に上書きする)
     batch_size: Optional[int] = None
-        1 回に渡す件数 (省くと 256. 数値の配列は, 1 件の値の数が多いほど
+        1 回に渡す件数 (省くと 256. 数値の配列は 1 件の値の数が多いほど
         減らす)
     device: str = "cpu"
         使うデバイス
@@ -262,8 +262,8 @@ def infer(
         rows) も. 前処理が重複とみなし, 残した行の値で予測した行があれば,
         copied_rows (自分の値が残した行と違う行の数) も. 音声の推論パッケージでは, output_rate (出力の音声の
         サンプリング周波数) も. 式で求めた音のうち, 1 件のファイルに別々の
-        音が入るものは, output_tracks (音の数) も. 数値の配列の推論パッケージで
-        は, output_array (書き出す配列の channel_axis, channels, target_shape. 長さ
+        音が入るものは output_tracks (音の数) も. 数値の配列の推論パッケージで
+        は output_array (書き出す配列の channel_axis, channels, target_shape. 長さ
         の違う件をそろえて学習したときの target_shape は, そろえた長さ.
         複素数の配列なら dtype も) も. 1 つの .npy に並べた時刻ごとに分けて読ん
         だデータでは, output_runs (計算ごとの name, steps (時刻の数), empty (答
@@ -300,7 +300,7 @@ def infer(
 
     # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
     # (陽性のクラスを消した場合は, しきい値も消す. 一緒に使えない陽性の
-    # クラスと確信の下限は, 渡した方を使う)
+    # クラスと確信の下限は渡した方を使う)
     given = dict(rules or {})
     defaults = dict(bundle.info.get("conclusion") or {})
     if given.get("positive") is not None:
@@ -332,7 +332,7 @@ def infer(
     # 列の出力でない推論パッケージは, 推論と件数だけ (ランキングの推論パッケージはユーザーの人数,
     # 群分けの推論パッケージは群の要約, 時間の区間は区間の数とクラスごとの秒の合計,
     # 音声は出力の秒の合計, 数値の配列は値の範囲も). データセットから作った文,
-    # 時間の区間, 音声, 数値の配列の推論パッケージは, 渡したデータの正解と
+    # 時間の区間, 音声, 数値の配列の推論パッケージは渡したデータの正解と
     # 比べた数も
     if not bundle.column_output:
         if given or decision or forecast:
@@ -791,7 +791,7 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
     予測と判断の表は predictions.csv に, 結論と列の型 (column_types) は
     result.yaml に書く. 配列の出力は artifacts/ に npy で, 音声の出力は
     16 bit の wav で書き, 表の artifact の列から指す. グラフの頂点の表と辺の表
-    を渡した結果は, 図に使う頂点の置き場所を graphs.json に書く
+    を渡した結果は図に使う頂点の置き場所を graphs.json に書く
 
     Parameters
     ----------
@@ -872,7 +872,7 @@ def replacing(path: Path) -> Iterator[Path]:
     """
     隣に書いてから置き換えるための, 書く場所を渡す関数
 
-    出来上がった結果は, 書き直している間も読まれる. 直接書くと, 書き始めの空のファ
+    出来上がった結果は書き直している間も読まれる. 直接書くと, 書き始めの空のファ
     イルや書きかけが見える
 
     Parameters

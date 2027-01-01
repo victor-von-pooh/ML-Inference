@@ -2,7 +2,7 @@
 途中の名前に測ったデータを渡す式の推論パッケージ
 
 学習では, 途中の値 (向きから計算した電波など) を式で作るので, データセットが無
-い. 学習の後は, その値を測ったデータを, 配列のファイルか表で受け取る. 学習で見
+い. 学習の後はその値を測ったデータを, 配列のファイルか表で受け取る. 学習で見
 た値の範囲は定義の seen にあり, 範囲の外の件は計算した上で必ず伝える
 """
 from math import isfinite, prod
@@ -317,7 +317,7 @@ def item_array(name: str, item: Mapping, array: np.ndarray) -> np.ndarray:
     shape = tuple(item["shape"][1:])
     if array.dtype.kind not in "biufc":
         raise ValueError(
-            f"{name} に渡した配列は、数の配列ではありません (型は "
+            f"{name} に渡した配列は数の配列ではありません (型は "
             f"{array.dtype})。数だけの配列にして保存し直してください。"
         )
     if array.ndim and not len(array):
@@ -378,7 +378,7 @@ def shape_message(name: str, item: Mapping, array: np.ndarray) -> str:
     else:
         fix = ""
     message = (
-        f"{name} は、1 件が {size_text(shape)}です。{found}先頭の軸に件を並べて"
+        f"{name} は 1 件が {size_text(shape)}です。{found}先頭の軸に件を並べて"
         f"、{wanted} の形で保存してください。{fix}"
     )
 
@@ -465,7 +465,7 @@ def taken_columns(
     unknown = [name for name in chosen if name not in items]
     if unknown:
         raise ValueError(
-            f"{listed(unknown)} は、この式に渡す名前ではありません。渡す名前は "
+            f"{listed(unknown)} はこの式に渡す名前ではありません。渡す名前は "
             f"{listed(items)} です。"
         )
     known, columns = {*map(str, frame.columns)}, {}
@@ -475,7 +475,7 @@ def taken_columns(
         columns[name] = [given] if isinstance(given, str) else [*given]
         if len(columns[name]) != len(usual):
             raise ValueError(
-                f"{name} は、1 件が {size_text(tuple(item['shape'][1:]))}"
+                f"{name} は 1 件が {size_text(tuple(item['shape'][1:]))}"
                 f"{' (複素数)' if is_complex(item) else ''} なので、使う列を "
                 f"{len(usual)} つ、{listed(usual, 4)} の順に選んでください (今は "
                 f"{len(columns[name])} つ)。"
@@ -580,7 +580,7 @@ def read_takes(
     else:
         if options:
             raise ValueError(
-                f"読み込みの設定 ({listed(options)}) は、表を渡すときだけ使えま"
+                f"読み込みの設定 ({listed(options)}) は表を渡すときだけ使えま"
                 "す。配列には渡さないでください。"
             )
         rows = {name: item_array(name, item, arrays[name])
@@ -681,19 +681,19 @@ def compare_values(
         shift = "" if shifted is None else times_text(shifted)
         if shift:
             told.append(
-                f"渡した {name} の大きさは、学習で見た値の{shift}です。単位が違う"
+                f"渡した {name} の大きさは学習で見た値の{shift}です。単位が違う"
                 "可能性があります。"
             )
         if beyond.any():
             told.append(
-                f"渡した {name} のうち {beyond.sum():,} 件は、学習で見た値の範囲"
+                f"渡した {name} のうち {beyond.sum():,} 件は学習で見た値の範囲"
                 "の外です。範囲の外は学習していないので、答えが大きく外れること"
-                f"があります。{range_text(item)}その件は、表の {OUTSIDE} の列に"
+                f"があります。{range_text(item)}その件は表の {OUTSIDE} の列に"
                 f"、{name} が入っています。"
             )
         else:
             within.append(
-                f"渡した {name} は、全て学習で見た値の範囲の中です。"
+                f"渡した {name} は全て学習で見た値の範囲の中です。"
             )
     outside = ["、".join(names) for names in marks]
 
@@ -730,7 +730,7 @@ def seen_gap(
     beyond = torch.cat([gap.outside for gap in gaps]).numpy()
     ratios = torch.cat([gap.ratios for gap in gaps])
 
-    # 全体のずれは, 件ごとの大きさだけを 1 つの数の件とみなして決める
+    # 全体のずれは件ごとの大きさだけを 1 つの数の件とみなして決める
     shift = compare_seen(seen, ratios[:, None] * seen["size_mid"]).shift
 
     return beyond, ratios.numpy(), shift

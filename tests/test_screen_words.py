@@ -3,7 +3,7 @@
 
 使わない語の表は同じフォルダの screen_words.json で, ML-Studio の
 parts/screen-words.json の写し. 写しを直さず, 語を足すときは ML-Studio の
-正を直してから写す. 画面に出る文は, ライブラリの文字列 (docstring と
+正を直してから写す. 画面に出る文はライブラリの文字列 (docstring と
 コメントを除く. エラー, 気付き, ログに出す文) と README. 各アプリの画面の文は,
 各アプリのテストが同じ表の写しで見る
 """

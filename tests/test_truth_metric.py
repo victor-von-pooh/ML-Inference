@@ -320,7 +320,7 @@ def test_segments_without_values(tmp_path: Path) -> None:
 
 def test_segments_without_step(tmp_path: Path) -> None:
     """
-    区間の正解の手順の無いデータセットの推論パッケージは, 区間の表があっても
+    区間の正解の手順の無いデータセットの推論パッケージは区間の表があっても
     比べないことを確かめる関数
 
     Parameters
@@ -611,7 +611,7 @@ def test_text_to_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_truth_step() -> None:
     """
-    渡した番号の並びの続きを書く推論パッケージの文は, 学習のときと同じ
+    渡した番号の並びの続きを書く推論パッケージの文は学習のときと同じ
     比べ方ができない理由を返すことを確かめる関数
 
     Parameters

@@ -55,7 +55,7 @@ def value_faults(
     values: pd.Series
         足す件の, 同じ列の値
     text: bool = False
-        文の列か (空の文は, 学習した値にあっても予測できない)
+        文の列か (空の文は学習した値にあっても予測できない)
 
     Returns
     ----------

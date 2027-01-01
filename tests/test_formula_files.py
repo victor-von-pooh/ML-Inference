@@ -213,7 +213,7 @@ def test_mixed_sounds(tmp_path: Path) -> None:
     assert list(rows["outside"]) == [""] * 5
     assert result["summary"]["outside"] == 0
     assert result["sentences"][0] == (
-        "渡した 混ざった音 は、全て学習で見た値の範囲の中です。"
+        "渡した 混ざった音 は全て学習で見た値の範囲の中です。"
     )
     assert "平均" not in "".join(result["sentences"])
 
@@ -468,7 +468,7 @@ def test_files_described(tmp_path: Path) -> None:
 
 def test_shorter_sound_refused(tmp_path: Path) -> None:
     """
-    途中の値が元の音より短い式は, ファイルから作れないので断ることを確かめる関数
+    途中の値が元の音より短い式はファイルから作れないので断ることを確かめる関数
 
     Parameters
     ----------
@@ -529,5 +529,5 @@ def test_files_refused(tmp_path: Path) -> None:
         {"E": {"spec": layer((6,), (4,)), "inputs": ["並び"]}}
     )
     save_formula(tmp_path, spec)
-    with pytest.raises(ValueError, match="並び は、ファイルで渡せません"):
+    with pytest.raises(ValueError, match="並び はファイルで渡せません"):
         make_bundle(tmp_path / "bundle", spec, dataset, tmp_path / "w.pt")

@@ -274,7 +274,7 @@ def sound_sentences(
     if turned:
         sentences.append(
             f"大きい値で音が割れないように、{turned:,} 件の音を小さくして"
-            f"います。掛けた倍率は、結果の表の {GAIN} の列にあります。"
+            f"います。掛けた倍率は結果の表の {GAIN} の列にあります。"
         )
 
     return sentences

@@ -436,7 +436,7 @@ def test_shortened_numbers_are_undecided(
 
 def test_measured_values_with_exponents(tmp_path: Path) -> None:
     """
-    1.5e+20 のような測った値の列は, どちらの側も同じ桁で書いてあれば, 桁の落ち
+    1.5e+20 のような測った値の列はどちらの側も同じ桁で書いてあれば, 桁の落ち
     た番号とはみなさずに比べることを確かめる関数
 
     Parameters
@@ -579,7 +579,7 @@ def test_number_of_a_row_in_the_evaluation(tmp_path: Path) -> None:
         add_items.TRUSTED.format(8, "id") + add_items.TRUSTED_NEXT[1]
     ]
 
-    # 番号のほかが全て同じ行は, 1 行だけなら偶然もあるので足す
+    # 番号のほかが全て同じ行は 1 行だけなら偶然もあるので足す
     for count, left in ((1, 0), (8, 8)):
         write_lines(source, HEADER, [new_line(1), new_line(2), *same[:count]])
         again = added(case, f"same{count}", source, key_columns=["id"])
