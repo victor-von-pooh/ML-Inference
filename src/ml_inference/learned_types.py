@@ -620,7 +620,7 @@ def learned_marks(
         marks |= np.array([one in learned for one in digests], dtype=bool)
         missing.difference_update(digests)
 
-    # 文字の書き方は, その列に値のある行が 1 つでも合えば正しい. 落ちた 0
+    # 文字の書き方はその列に値のある行が 1 つでも合えば正しい. 落ちた 0
     # と桁は落ちていない行だけが合うことがあるので, 全ての行が合う場合だけ
     sure = readable and whole and all(
         reason is None or marks.all() or (

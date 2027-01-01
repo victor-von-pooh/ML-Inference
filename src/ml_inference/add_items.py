@@ -1837,7 +1837,7 @@ def add_evaluation_items(
     evaluation_options: Optional[dict] = None
         今の評価の読み込みの設定 (set_aside_rows の返した options)
     options: Optional[dict] = None
-        足すデータの読み込みの設定. 列の役割と作り方は, 省くと初めのモデルの
+        足すデータの読み込みの設定. 列の役割と作り方は省くと初めのモデルの
         学習のときと同じ. 画像と領域の組では masks, mask_suffix, groups
         (set_aside_rows と同じ). まとまりごとに分けて学習したモデルがあるか,
         今の評価にまとまりがあれば, groups が要る

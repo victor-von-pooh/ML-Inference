@@ -245,7 +245,7 @@ def test_loudness_is_the_same_in_a_recording(tmp_path: Path) -> None:
 
 def test_parts_without_answers_are_silent(tmp_path: Path) -> None:
     """
-    答えの無い区間は, 隣の区間と重なる所を除いて無音にする. 答えが 1 つも無ければ, 理
+    答えの無い区間は隣の区間と重なる所を除いて無音にする. 答えが 1 つも無ければ, 理
     由を伝えて止まる
     """
     given = make_noise(3 * LENGTH)

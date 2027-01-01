@@ -249,7 +249,7 @@ def test_unknown_values_do_not_change_answers(
 
 @pytest.mark.parametrize("rule, backs", [
     # 半日を 1 期として 14 期前は 7 日前. 予測を出す日の 5 日前の分までしか
-    # 分からないので, 3 日先は, もう 7 日さかのぼって 11 日前の値になる
+    # 分からないので, 3 日先はもう 7 日さかのぼって 11 日前の値になる
     ({"type": "lag", "periods": 14}, [6, 5, 11]),
     # 前の期と同じなら, 分かっている中で一番新しい 5 日前の値
     ({"type": "lag", "periods": 1}, [5, 5, 5]),
@@ -425,7 +425,7 @@ def test_same_place_of_last_cycle(
 
 def test_column_of_predicted_day(tmp_path: Path) -> None:
     """
-    列で書いた今のやり方は, 当てる日の行の値と比べることを確かめる関数
+    列で書いた今のやり方は当てる日の行の値と比べることを確かめる関数
 
     Parameters
     ----------

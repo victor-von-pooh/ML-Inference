@@ -2,7 +2,7 @@
 画像と領域の組の評価に, 後から集めた件を足す
 
 images と masks を並べた新しいフォルダに, 今の評価の組と足す組を置く. 領域の名前は
-画像にそろえる (pair_sides.py と同じ). 件の選び方は, 画像や音声のフォルダと同じ
+画像にそろえる (pair_sides.py と同じ). 件の選び方は画像や音声のフォルダと同じ
 (add_folder_items.py)
 """
 import contextlib
