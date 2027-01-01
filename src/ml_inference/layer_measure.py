@@ -33,11 +33,11 @@ from ml_inference.probes import (
 from ml_inference.ready import folder_options
 from ml_inference.sentences import inner
 
-# 1 度に測る件数の上限. 層の計算と読み取り器の当てはめに掛かる時間を抑える
+# 1 度に測る件数の上限 (計算に掛かる時間を抑える)
 LIMIT = 10000
 
-# 理由の文の中の, 件ごとに違う所 (ファイルの名前と数). 括弧の始めか, コロンの後に
-# ある名前には, 空白が入ることがある
+# 理由の文の中の, 件ごとに違う所 (ファイルの名前と数). 括弧の始めかコロンの
+# 後の名前には, 空白が入ることがある
 NAMED = re.compile(
     r"(?:(?<=[(（])|(?<=: ))[^()（）:、。]+?\.[A-Za-z][A-Za-z0-9]{1,4}\b"
     r"|[^\s(（]+\.[A-Za-z0-9]{2,5}\b|[\d,.]*\d"
@@ -98,8 +98,7 @@ class HubModel:
     def __init__(
         self, model: dict, source: Union[str, Path, Data], options: dict
     ):
-        # 公開のモデルの名前と版, 評価のデータを保存. どの件を学習に使ったかの記録
-        # は無い
+        # 公開のモデルの名前とバージョン, 評価のデータを保存
         self.name = model["name"]
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("公開のモデルの名前 (name) を書いてください。")
@@ -175,9 +174,8 @@ class HubModel:
         Returns
         ----------
         told: dict
-            データの種類 kind, name, revision, 読んだ重みの配布元での変更の番号
-            commit, 音声のモデルが受け取る 1 秒あたりの点の数 rate (音声でなけれ
-            ば None)
+            データの種類 kind, name, revision, 配布元での変更の番号 commit,
+            1 秒あたりの点の数 rate
         """
         told = {"kind": self.data.kind, "name": self.name,
                 "revision": self.revision, "commit": self.commit,
@@ -206,8 +204,8 @@ def read_truth(
     Returns
     ----------
     truth: tuple[np.ndarray, Optional[list[str]], Optional[str]]
-        件ごとの答え (値は float64 で空は NaN, クラスは番号で空は -1), クラスの
-        名前 (値なら None), 陽性のクラスの名前
+        件ごとの答え (値は空が NaN, クラスは番号で空が -1), クラスの名前 (値なら
+        None), 陽性のクラスの名前
 
     Raises
     ----------
@@ -246,7 +244,7 @@ def scored(
     names: list[str]
         指標の名前
     classes: Optional[list[str]]
-        クラスの名前 (値なら None)
+        クラスの名前
     positive: Optional[str]
         陽性のクラス
 
@@ -286,15 +284,13 @@ def check_enough(
     groups: np.ndarray
         測る件のまとまり
     classes: Optional[list[str]]
-        クラスの名前 (値なら None)
+        クラスの名前
     target: str
         読み取る答えの列
     group_column: Optional[str] = None
-        まとまりの列. 使う人が選ばずに決まることがあるので, 数が足りないときの文に
-        名前を出す (同じ中身の件もまとめた後では, 省く)
+        まとまりの列 (数が足りないときの文に名前を出す)
     limit: Optional[int] = None
-        件を選んだときの件数の上限 (選ぶ前の全ての件なら省く). 足りないのが上限の
-        せいかもしれないことを文に出す
+        件を選んだときの件数の上限 (選ぶ前の全ての件なら省く)
 
     Returns
     ----------
@@ -344,86 +340,67 @@ def measure_layers(
     """
     知りたい情報を, モデルのどの層からどれだけ読み取れるかを測る関数
 
-    件を 5 つの組に分け, 1 組ずつ外して当てはめた線形の読み取り器で, 外した組の
-    答えを当てる. 分け方は全ての層で同じ. まとまりが同じ件と, モデルに渡す値が
-    同じ件は同じ組に入れる. 推論パッケージが学習に使った件は読み取り器の当て
-    はめにだけ使い, 測った件に入れない
+    件を 5 つの組に分け, 1 組ずつ外して当てはめた線形の読み取り器で, 外した組の答
+    えを当てる. 分け方は全ての層で同じで, まとまりが同じ件と, モデルに渡す値が同じ
+    件は同じ組. 学習に使った件は当てはめにだけ使う
 
     Parameters
     ----------
     model: dict
-        公開のモデルなら name (Hugging Face の名前か保存した場所) と, 省ける
-        revision (既定は main). 学習したモデルなら bundle (推論パッケージかその
-        ディレクトリ)
+        公開のモデルなら name (Hugging Face の名前か保存した場所) と revision
+        (省ける), 学習したモデルなら bundle
     source: Union[str, Path, Data]
-        評価のデータ. 公開のモデルでは画像, 音声, 文. 推論パッケージでは
-        measure_bundle に渡せるもの. 数の答えはフォルダの直下の表
-        (metadata.csv) の列に書く
+        評価のデータ (公開のモデルでは画像, 音声, 文)
     target: str
         読み取る答えの列 (音の高さ, 話している人など). 推論パッケージの目的変数
-        でなくてよい. クラスのフォルダに分けたデータでは label. 先の時刻の値を当
-        てる推論パッケージでも, 予測する先の時刻でなく, その行の値を読み取る
+        でなくてよい
     metrics: Union[str, Sequence[str]]
         指標の名前の並び. 答えが種類なら accuracy, loss, precision, recall, 数
         なら mae, rmse
     options: Optional[dict] = None
-        評価のデータの読み込みの設定 (推論パッケージでは, 推論パッケージの設定に
-        上書きする)
+        評価のデータの読み込みの設定
     id_column: Union[str, Sequence[str], None] = None
         件の識別子の列 (省くとデータの中の位置)
     group_column: Optional[str] = None
-        まとまり (同じ人の件など) の列. 同じまとまりの件が当てはめと測る側の両方
-        に入ると, 知りたい情報でなく人の違いから当てられる
+        まとまり (同じ人の件など) の列. 当てはめと測る側の両方に入ると, 人の違
+        いから当てられる
     time_column: Optional[str] = None
         件の時刻の列
     positive: Any = None
         precision と recall の陽性のクラス
     untrained: bool = True
-        同じ形で重みが乱数のモデルの層も測るか (時間は 2 倍になる). 自分で書いた部
-        品が, 学習で動く値を重みでなくバッファに持つと, その値は乱数にならない
+        同じ形で重みが乱数のモデルの層も測るか (時間は 2 倍になる)
     seed: int = 0
         乱数の重みの種
     limit: int = LIMIT
-        測る件数の上限 (組の数の 2 倍以上). 超えたら, 識別子で決まる順で間引く.
-        推論パッケージでは, 学習に使っていない件を先に選ぶ
+        測る件数の上限 (組の数の 2 倍以上). 超えたら識別子で決まる順で間引く
     batch_size: int = 32
         1 回に渡す件数の上限
     device: str = "cpu"
         使うデバイス
     progress: Optional[Callable[[int, int], None]] = None
-        終わった手間の数と全ての手間の数を受け取る関数. 前の半分は特徴の計算 (推論
-        パッケージでは, 測る件を選ぶ分も), 後の半分は読み取り器の当てはめ. 初めの
-        0 は公開のモデルを組み立てる前と後に知らせる. 組み立てる間は, 計算に使
-        う数の型と乱数の種がプログラム全体で変わるので, ほかのモデルの計算と重ね
-        ないようにする
+        終わった手間の数と全ての手間の数を受け取る関数. 前の半分は特徴の計算, 後
+        の半分は読み取り器の当てはめ. 公開のモデルを組み立てる前と後に 0 を知らせ
+        るので, その間はほかのモデルの計算と重ねない (数の型と乱数の種が変わる)
 
     Returns
     ----------
     result: dict
-        - layers: 計算の順の, name (層を 1 つに決める名前), node (部品の名前.
-          公開のモデルなら空), layer (中の層の番号. 部品の出口なら None), width
-          (特徴の数), strengths (組ごとの, 重みを小さく保つ強さ), values (指標
-          の名前から, 件ごとの分子 tops と分母 unders)
-        - untrained: 重みが乱数のモデルの, layers と同じ形の並び (測らなければ
-          None)
+        - layers: 計算の順の, name (層を 1 つに決める名前), node (部品の名前),
+          layer (中の層の番号), width (特徴の数), strengths (組ごとの, 重みを小
+          さく保つ強さ), values (指標の名前から, 件ごとの分子 tops と分母 unders)
+        - untrained: 重みが乱数のモデルの, layers と同じ形の並び
         - blind: 中身を見ずに, 答えの平均か割合を答えたときの values
-        - items: 測った件ごとの id, groups, at. values と同じ順
-        - left_out: 測らなかった件の数. failed (読めなかった件), unlabeled (答
-          えの無い件), learned (推論パッケージが学習に使った件)
-        - learned_checked: 学習に使った件かを照らし合わせられたか. 公開のモデル
-          では偽 (何で学習したかの記録が無い)
-        - skipped: 重みを持つのに特徴を取り出せなかった層の, layers の name と同
-          じ形の名前から, 理由
+        - items: 測った件ごとの id, groups, at (values と同じ順)
+        - left_out: 測らなかった件の数. failed, unlabeled, learned の辞書
+        - learned_checked: 学習に使った件かを照らし合わせられたか
+        - skipped: 特徴を取り出せなかった層の名前から, 理由
         - over_limit: 上限を超えたので使わなかった件の数
-        - reasons: 読めなかった理由から件の数 (多い順. 数とファイルの名前だけが
-          違う理由は始めの件の文にまとめる)
+        - reasons: 読めなかった理由から件の数 (多い順)
         - unit, data_version: measure_bundle と同じ
-        - model: 測ったモデル. 公開のモデルなら渡したデータの種類 kind (audio,
-          image, text) と name と revision と, 読んだ重みの配布元での変更の番号
-          commit (保存した場所から読んだら None) と, 音声のモデルが受け取る 1 秒
-          あたりの点の数 rate (音声でなければ None), 推論パッケージなら bundle
-          (場所) と fixed (組み立てるたびに同じ重みを読むので, untrained でも重み
-          の半分以上が乱数にならない部品の名前)
+        - model: 測ったモデル. 公開のモデルなら kind, name, revision, commit,
+          rate, 推論パッケージなら bundle (場所) と fixed (untrained でも重みが
+          乱数にならない部品の名前)
         - classes: 答えの種類の名前 (数なら None)
 
     Raises
@@ -483,8 +460,8 @@ def measure_layers(
         if progress is not None:
             progress(int(2 * count * share), 2 * count)
 
-    # 測る件と, 層ごとの特徴. 公開のモデルでは, 配布元のファイルがそろってから初め
-    # の 0 を知らせる (そろえるのには何分もかかり, その間は計算していない)
+    # 測る件と, 層ごとの特徴 (公開のモデルでは, 配布元のファイルがそろってから初
+    # めの 0 を知らせる)
     first = side.choosing
     places = side.choose(known, ids, limit, batch_size, device,
                          lambda share: tell(first * share / 2))
@@ -530,7 +507,7 @@ def probed(
     truth: np.ndarray
         評価のデータの件ごとの答え
     classes: Optional[list[str]]
-        クラスの名前 (値なら None)
+        クラスの名前
     names: list[str]
         指標の名前
     positive: Optional[str]
@@ -569,8 +546,7 @@ def probed(
     numbers = fold_numbers(groups, ids, None if classes is None else part)
     count = None if classes is None else len(classes)
 
-    # 学習に使った件は当てはめにだけ使って測らない. モデルが答えを覚えている件
-    # の数が混ざると, 新しい件より良く見える
+    # 学習に使った件は当てはめにだけ使う (混ざると新しい件より良く見える)
     shown = ~learned[kept]
     if not shown.any():
         raise ValueError(
@@ -625,8 +601,7 @@ def counted_reasons(reasons: Sequence[str]) -> dict[str, int]:
     Returns
     ----------
     counts: dict[str, int]
-        理由から件の数 (多い順). 長さなどの数とファイルの名前だけが違う理由は,
-        始めの件の文にまとめる
+        理由から件の数 (多い順. 数と名前だけが違う理由はまとめる)
     """
     kinds: dict[str, list] = {}
     for reason in filter(None, reasons):

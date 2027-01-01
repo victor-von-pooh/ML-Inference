@@ -25,19 +25,19 @@ from ml_inference.written import derived_specs
 # 時刻の順で行を分ける分割
 TIME_SPLITS = ("time", "group_time")
 
-# 同じまとまりの行を同じ側に入れる分割 (他の分割に書いてある列は使わない)
+# 同じまとまりの行を同じ側に入れる分割
 GROUP_SPLITS = ("group", "stratified_group")
 
 # 他の行の値を使う前処理の手順. 行を抜き出すと, 前の行が別の行になる
 ROW_ORDER_OPS = ("lag", "lead", "neighbor_rows", *SHAPE_OPS)
 
-# 取り分けた 2 つの側 (結果の辞書の鍵と, ファイルやフォルダの名前の終わり)
+# 取り分けた 2 つの側 (辞書の鍵と, 名前の終わり)
 SIDES = ("evaluation", "rest")
 
-# ファイルとフォルダの名前の長さの上限 (多くのファイルシステムに共通のバイト数)
+# ファイルとフォルダの名前の長さの上限 (バイト数)
 MAX_NAME_BYTES = 255
 
-# 表のモデルなのに, 1 つの表のファイルでないデータを渡したときの理由の文
+# 1 つの表のファイルでないデータを渡したときの理由の文
 NOT_TABLE = (
     "データが 1 つの表のファイルではないので、評価に使う行を取り分けられま"
     "せん。"
@@ -151,8 +151,7 @@ def not_numbers(values: pd.Series, spec: dict) -> np.ndarray:
     """
     数と比べる条件にかける値のうち, 数にできないものを返す関数
 
-    「不明」のような値は条件に合わない値として 2 つのどちらかに入るが,
-    本当の答えは分からない
+    「不明」のような値は条件に合わない側に入るが, 本当の答えは分からない
 
     Parameters
     ----------
@@ -180,9 +179,8 @@ def written_labels(
     """
     評価の行に, 元の値の代わりに書く正解を返す関数
 
-    正解の列は書いてある値のまま予測と比べるので, 目的変数を条件で 2 つに
-    分けたのなら, 分けた後の値を書いておく. 表記をそろえるなど, 他の手順で
-    クラスの名前が変わった場合も同じ
+    正解の列は書いてある値のまま予測と比べるので, 手順でクラスの名前が
+    変わるなら, 変わった後の値を書いておく
 
     Parameters
     ----------
@@ -196,8 +194,7 @@ def written_labels(
     Returns
     ----------
     labels: dict[str, np.ndarray]
-        目的変数の名前から, 行ごとの正解の文字 (決められない行は None).
-        元の値のままでよい目的変数は含まない
+        目的変数の名前から, 行ごとの正解の文字 (決められない行は None)
     """
     steps = rewriting_steps(bundle) if bundle.form == "class" else []
     made = {str(spec.get("name")): spec for spec in derived_specs(options)}
@@ -224,8 +221,7 @@ def repeated_marks(bundle: Bundle, frame: pd.DataFrame) -> np.ndarray:
     """
     学習のときに前処理が重複として落とした行を返す関数
 
-    会員ごとに最初の 1 行だけを残す前処理では, 2 行目からは学習のときの
-    テスト用に入らない. 評価に入れると, 1 人を何件にも数えてしまう
+    落とした行を評価に入れると, 1 人を何件にも数えてしまう
 
     Parameters
     ----------
@@ -249,8 +245,8 @@ def repeated_marks(bundle: Bundle, frame: pd.DataFrame) -> np.ndarray:
     if all(spec["op"] != DEDUPLICATE for spec in steps):
         return repeated
 
-    # 目的変数の値の無い行は重複を落とす前に除かれているので, 会員の最初の
-    # 行に正解が無ければ 2 行目が残る
+    # 目的変数の値の無い行は重複を落とす前に除かれている (会員の最初の行に
+    # 正解が無ければ 2 行目が残る)
     known = np.all([
         [not is_blank(value) for value in frame[name]]
         for name in bundle.targets
@@ -322,11 +318,9 @@ def picked_places(
     NotSetAside
         評価に使う行が無い場合
     """
-    # 学習にも検証にも使わず, 測れる行を, つながる行ごと評価に入れる. つな
-    # がる行に測れない行があっても, 測るときに外れるだけなので一緒に入れる
-    # (最新の月の正解がまだ無いまとまりを残りに入れると, 評価の行が無くなっ
-    # てしまう. 前の行の値を使う次のモデルのためにも, まとまりの行は揃えて
-    # おく). 学習に使った行とつながる行と, 測れる行とつながらない行は残りに
+    # 学習にも検証にも使わず測れる行を, つながる行ごと評価に入れる (まとまり
+    # の行は揃えておく. 正解がまだ無い最新の月の行を残りに入れると, 評価の行が
+    # 無くなる). 学習に使った行とつながる行と, 測れる行とつながらない行は残りに
     # 入れる
     free = ~learned
     linked = [*codes, *repeats]
@@ -339,19 +333,15 @@ def picked_places(
             f"できないか、{same}の{unit}が残りの側にあるためです。"
         )
 
-    # 重複の中では, 測る行だけを評価に入れる. 落とした行も入れると, 学習の
-    # ときは 1 件だった会員を何件にも数えてしまう (重複を落としてから lag を
-    # 作る次のモデルでは, 予測に使う行も読む順で変わる). 外した行を残りに
-    # 入れると, 評価の会員の行で次のモデルが学習してしまうので, どちらにも
-    # 入れない
+    # 重複の中では測る行だけを評価に入れる (落とした行も入れると, 1 件だった
+    # 会員を何件にも数えてしまう). 外した行はどちらにも入れない
     spare = np.zeros(len(held), dtype=bool)
     for numbers in repeats:
         spare |= ~counted & (np.bincount(numbers) > 1)[numbers]
 
-    # 欠損や条件の手順で先に落ちた行も, 評価で測る会員の行なら残りに入れ
-    # ない. 次のモデルがその手順を外すと, 評価の会員の行で学習してしまう.
-    # 評価の行を選んだ後に外すのは, 選ぶときにつなぐと, 落ちた行のまとまりが
-    # 学習に使われているだけで, 測れる行まで評価から外れるため
+    # 先に落ちた行も, 評価で測る会員の行なら残りに入れない (次のモデルがその
+    # 手順を外すと, 評価の会員の行で学習してしまうため). 評価の行を選んだ後に
+    # 外すのは, 先につなぐと測れる行まで評価から外れるため
     near = near_rows(held & counted, wide)
     places = {"evaluation": np.flatnonzero(held & ~spare),
               "rest": np.flatnonzero(~held & ~near)}
@@ -366,15 +356,13 @@ def side_names(path: Path) -> dict[str, str]:
     Parameters
     ----------
     path: Path
-        問題の元のデータ (churn.csv や churn.xlsx や, 画像のフォルダ pets)
+        問題の元のデータ (churn.csv や画像のフォルダ pets)
 
     Returns
     ----------
     names: dict[str, str]
-        evaluation と rest の名前. 表は CSV のファイルの名前
-        (churn_evaluation.csv と churn_rest.csv), フォルダはフォルダの名前
-        (pets_evaluation と pets_rest). 長すぎて書けなければ, 元の名前の
-        終わりを縮める. 残りの側からもう一度取り分けても, _rest は重ねない
+        evaluation と rest の名前 (churn_evaluation.csv, pets_evaluation
+        など). 長すぎれば元の名前の終わりを縮め, _rest は重ねない
     """
     # フォルダの名前の「.」から後は拡張子ではない
     folder = path.is_dir()

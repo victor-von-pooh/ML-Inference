@@ -19,9 +19,7 @@ INFO_KEYS = (
     "attribution", "credit"
 )
 
-# 分からない理由 (unknown_reason) の文を出せない場合の, 確認の手順.
-# unknown_reason を持たない古い推論パッケージと, 理由の表を持たない古い
-# ML-ModelControl で使う
+# 分からない理由 (unknown_reason) の文を出せない場合の, 確認の手順
 UNKNOWN_STEPS = "配布元のページでライセンスを確認する。"
 
 
@@ -30,8 +28,7 @@ def reason_texts() -> tuple[dict[str, str], dict[str, str]]:
     入っている ML-ModelControl の, 分からない理由の文と確認の手順の表を返す
     関数
 
-    表は使うときに読む (表を持たない古い ML-ModelControl でも, このモジュール
-    を読み込めるように)
+    表は使うときに読む (表を持たない古い ML-ModelControl でも読み込めるように)
 
     Parameters
     ----------
@@ -62,16 +59,15 @@ def node_keys(state: dict, node: str) -> list[str]:
     state: dict
         state_dict
     node: str
-        ノードの名前 (部分モデルの中のノードは <外のノード>.<中のノード>.
-        式の定義のノードは <モデル>.<ノード>)
+        ノードの名前 (部分モデルの中は <外のノード>.<中のノード>, 式は
+        <モデル>.<ノード>)
 
     Returns
     ----------
     keys: list[str]
         ノードの重みのキー (並べた順)
     """
-    # ML-ModelControl のモデルのノードの保存場所 (nodes の下. 部分モデルの
-    # 中は外のノードの nodes の下. 式の定義では models.<モデル> の下)
+    # ML-ModelControl でのノードの重みのキーの先頭
     parts = node.split(".")
     head = f"models.{parts.pop(0)}." if any(
         key.startswith("models.") for key in state
@@ -126,11 +122,8 @@ def node_items(spec: dict) -> dict[str, tuple[dict, bool]]:
     ----------
     items: dict[str, tuple[dict, bool]]
         ノードの名前ごとの, ノードの定義と外部の重み (weights) を重ねるか.
-        部分モデルの中のノードは <外のノード>.<中のノード> (ML-ModelControl
-        の外部の重みの報告と同じ). 外のノードが weights を持つ場合も重ねる
-        とする. どのノードも sub.<名前> で参照しない部分モデルと, 外側の
-        部分モデルを中に含む循環は辿らない. 式の定義では, モデルごとの定義の
-        ノードを <モデル>.<ノード> で返す
+        名前は部分モデルの中が <外のノード>.<中のノード>, 式が
+        <モデル>.<ノード>. 外のノードが weights を持つ場合も重ねるとする
     """
     if is_formula(spec):
         items = {
@@ -140,7 +133,7 @@ def node_items(spec: dict) -> dict[str, tuple[dict, bool]]:
         }
         return items
 
-    # 本体から sub.<名前> の参照を順に辿る (同じ部分モデルも使うノードごと)
+    # 本体から sub.<名前> の参照を順に辿る (循環は辿らない)
     subgraphs = spec.get("subgraphs")
     subgraphs = subgraphs if isinstance(subgraphs, dict) else {}
     items = {}
@@ -177,13 +170,13 @@ def layers_weights(spec: dict, node: str) -> bool:
     spec: dict
         モデルの定義
     node: str
-        ノードの名前 (部分モデルの中のノードは <外のノード>.<中のノード>)
+        ノードの名前
 
     Returns
     ----------
     layered: bool
-        ノードか, 部分モデルの外のノードが weights を持つか (出どころの重み
-        の上に重ねて読むので, 出どころから読み直した重みと違う)
+        ノードか外のノードが weights を持つか (重ねると出どころから読み直した
+        重みと違う)
     """
     # 外のノードも含めた weights の有無
     found = node_items(spec).get(node)
@@ -203,15 +196,13 @@ def lookup_pretrained(
     spec: dict
         モデルの定義
     given: Optional[dict]
-        ノードの名前 (部分モデルの中のノードは <外のノード>.<中のノード>)
-        ごとの pretrained_info の形の情報 (渡せばそれを使い, None なら
+        ノードの名前ごとの pretrained_info の形の情報 (None なら
         ML-ModelControl の pretrained_info で読む)
 
     Returns
     ----------
     infos: dict
-        学習済みの重みを読むノードごとの情報 (一番上のノード, 部分モデルの
-        中のノードの順)
+        学習済みの重みを読むノードごとの情報
     notes: list[str]
         読めなかったことの注意
 
@@ -281,9 +272,8 @@ def external_info(weights: dict, fetch: bool) -> Optional[dict]:
     """
     ノードの weights で重ねる外部の重みについて, ライセンスの情報を返す関数
 
-    ML-ModelControl にある, 外部の重みの報告 (weights_report の license) を
-    作る関数を, そのまま呼ぶ (分類はこのライブラリで作り直さない). 重みの
-    ファイルは読まない
+    ML-ModelControl の weights_report の license を作る関数をそのまま呼ぶ
+    (分類をこのライブラリで作り直さないため). 重みのファイルは読まない
 
     Parameters
     ----------
@@ -295,13 +285,11 @@ def external_info(weights: dict, fetch: bool) -> Optional[dict]:
     Returns
     ----------
     info: Optional[dict]
-        pretrained_info の形の情報 (unit が学習済みの重みを読まない部品なら
-        None. 読めなかったものは unknown, 理由 (unknown_reason) は
-        not_read, model は定義に書いたパスか保存場所の名前)
+        pretrained_info の形の情報 (学習済みの重みを読まない部品なら None.
+        読めなかったものは status が unknown, unknown_reason が not_read)
     """
-    # path は使う人の書いたライセンス (無ければ local_file), hub は配布元,
-    # unit は pretrained_info. 関数の無い古い ML-ModelControl とエラーは
-    # 読めなかったもの
+    # path は使う人の書いたライセンス, hub は配布元, unit は pretrained_info.
+    # 古い ML-ModelControl とエラーは読めなかったもの
     unit = weights.get("unit")
     try:
         if "path" in weights:
@@ -348,11 +336,10 @@ def external_records(spec: dict, fetch: bool) -> list[dict]:
     Returns
     ----------
     records: list[dict]
-        weights を持つノードごとの記録 (一番上のノード, 部分モデルの中の
-        ノードの順). node, kind (path, hub, unit) と INFO_KEYS の項目
+        weights を持つノードごとの記録. node, kind (path, hub, unit) と
+        INFO_KEYS の項目
     """
-    # weights を自分で持つノードだけが対象 (外のノードが重ねた中のノードは,
-    # 外のノードの記録に含まれる)
+    # weights を自分で持つノードだけが対象 (中のノードは外の記録に含まれる)
     records = []
     for node, (item, _) in node_items(spec).items():
         weights = item.get("weights")
@@ -384,7 +371,7 @@ def check_shared(nodes: dict, given: dict) -> None:
     Parameters
     ----------
     nodes: dict
-        node_items の返す, ノードの名前ごとの定義と重ねるか
+        node_items の返すノードの名前ごとの定義と重ねるか
     given: dict
         ノードの名前ごとの渡した情報
 
@@ -418,26 +405,24 @@ def unchecked_notes(
     """
     ライセンスを確かめずに推論パッケージに写す学習済みの重みの注意を返す関数
 
-    ノードの weights の hub か unit から読んだ外部の重みは, 置き方を決めずに
-    学習した重みとして推論パッケージに写るため. 情報を渡したときに渡さなかった部分
-    モデルの中の学習済みの部品も, 置き方を決めずに写るため
+    hub か unit から読んだ外部の重みと, 情報を渡さなかった部分モデルの中の
+    学習済みの部品は, 置き方を決めずに推論パッケージへ写るため
 
     Parameters
     ----------
     spec: dict
         モデルの定義
     noted: set[str]
-        置き方の注意で既にライセンスを確かめるよう書いたノードの名前
-        (外部の重みの注意から除く)
+        置き方の注意で既に書いたノードの名前 (外部の重みの注意から除く)
     looked: Optional[set[str]]
-        情報を渡したノードの名前 (None なら全てのノードの情報を読んだ)
+        情報を渡したノードの名前 (None なら全て読んだ)
 
     Returns
     ----------
     notes: list[str]
-        注意の文 (部分モデルの中と外部の重みで 1 文ずつ. 無ければ空)
+        注意の文 (部分モデルの中と外部の重みで 1 文ずつ)
     """
-    # 本体と, 本体から辿れる部分モデルのノード (中は「外のノード.ノード」)
+    # 本体と, 本体から辿れる部分モデルのノード
     nested = []
     external = []
     for node, (item, _) in node_items(spec).items():
@@ -483,8 +468,7 @@ def inner_pretrained(item: dict) -> bool:
     ----------
     loads: bool
         pretrained_info が None でない場合と, 読めなかった場合は True
-        (入っている ML-ModelControl に pretrained_info が無い場合と,
-        部分モデルの部品は False)
+        (pretrained_info の無い ML-ModelControl と, 部分モデルの部品は False)
     """
     # ネットワークを使わずに, 重みを読む部品かだけを見る
     unit = item.get("unit")
@@ -519,12 +503,10 @@ def pin_spec(spec: dict, infos: dict) -> dict:
     Returns
     ----------
     pinned: dict
-        revision の引数を持つ部品で, 写せない重みのリビジョンを pinned_revision に
-        替えた定義 (元の定義は変えない. 部分モデルの中のノードは部分モデル
-        の定義を替えるので, その部分モデルを使う全てのノードに当たる)
+        写せない重みのリビジョンを pinned_revision に替えた定義 (元の定義は
+        変えない)
     """
-    # 写せない重みで, リビジョンの識別子が分かり, 部品が revision を受け取るもの
-    # (部品が登録簿に無ければ固定しない)
+    # 写せない重みで, リビジョンが分かり, 部品が revision を受け取るものだけ
     pinned = copy.deepcopy(spec)
     items = node_items(pinned)
     for node, info in infos.items():
@@ -566,12 +548,12 @@ def placement_notes(
     readable: bool
         ライセンスとバージョンの識別子を読めたか
     layered: bool
-        定義のノードが外部の重み (weights) を重ねるか
+        外部の重み (weights) を重ねるか
 
     Returns
     ----------
     notes: list[str]
-        注意の文 (再配布できる重みと, 重みをコピーしない推論パッケージは空)
+        注意の文 (再配布できる重みは空)
     """
     # 除いたノードは出どころ, 残したノードは残した理由
     notes: list[str] = []
@@ -624,10 +606,9 @@ def place_weights(
     state: dict
         渡した重み (学習した state_dict)
     fresh: dict
-        外部の重みを読まずに定義から組み立てた直後の state_dict (出どころ
-        の重み)
+        定義から組み立てた直後の state_dict (出どころの重み)
     copy_weights: bool
-        重みを推論パッケージに写すか (コピーしない場合は除かない)
+        重みを推論パッケージに写すか
     spec: dict
         モデルの定義 (外部の重みを重ねるノードは出どころから読まない)
 
@@ -636,7 +617,7 @@ def place_weights(
     records: list[dict]
         ノードごとの記録 (inference.yaml の model.pretrained)
     kept: dict
-        推論パッケージに写す重み (出どころから読むノードを除いたもの)
+        推論パッケージに写す重み
     notes: list[str]
         注意の文
     """
@@ -691,7 +672,7 @@ def license_entry(
     name: str
         重みの名前
     trained: bool
-        推論パッケージの重みが, この重みを元に学習したものか
+        この重みを元に学習したか
 
     Returns
     ----------
@@ -699,9 +680,8 @@ def license_entry(
         node, name, trained, license, status, unknown_reason, reason,
         steps, basis, url, source, attribution, credit
     """
-    # 分類の分からないものは unknown. 理由の文と手順は ML-ModelControl の表
-    # から読み, 表に無い unknown_reason (古い記録, 古い ML-ModelControl) は
-    # 配布元で確認する手順だけ
+    # 理由の文と手順は ML-ModelControl の表から読み, 表に無い unknown_reason
+    # は配布元で確認する手順だけ
     names, texts = reason_texts()
     status = record.get("status")
     if status not in LICENSE_STATUS_NAMES:
@@ -731,11 +711,9 @@ def weight_licenses(info: dict) -> list[dict]:
     """
     推論パッケージが使う学習済みの重みのライセンスを, 重みごとにまとめる関数
 
-    学習済みのモデルの推論パッケージは ready.license から, 学習した推論パッケージは
-    model.pretrained と model.external の記録から作る. 学習した推論パッケージの
-    重みは学習済みの重みを元に学習したもの (trained が真). 元の重みにライセンスの
-    条件があれば, 学習した重みにも及ぶ. model.external の記録はノードの
-    weights で重ねた外部の重みのもので, external が真になる
+    学習済みのモデルの推論パッケージは ready.license から, 学習した推論
+    パッケージは model.pretrained と model.external の記録から作る. 元の重み
+    にライセンスの条件があれば, 学習した重みにも及ぶ
 
     Parameters
     ----------
@@ -745,12 +723,10 @@ def weight_licenses(info: dict) -> list[dict]:
     Returns
     ----------
     entries: list[dict]
-        重みごとの license_entry の結果に external (ノードの weights で
-        重ねた外部の重みか) を足したもの (記録した学習済みの重みが無ければ空.
-        空はライセンスを確認する重みが無いという意味ではない)
+        重みごとの license_entry の結果に external (weights で重ねた外部の
+        重みか) を足したもの. 空でもライセンスを確認する重みが無いとは限らない
     """
-    # 学習済みのモデルは出どころ, モデル, 重みの名前. クレジットの例は
-    # ML-ModelControl の値のまま (torchvision などは None)
+    # 学習済みのモデルは出どころ, モデル, 重みの名前
     ready = info.get("ready")
     if isinstance(ready, dict):
         license = ready.get("license")
@@ -764,7 +740,7 @@ def weight_licenses(info: dict) -> list[dict]:
         return entries
 
     # 学習した推論パッケージはノードごと. 学習済みの部品の重みの後に, 重ねた
-    # 外部の重み (model.external の無い古い推論パッケージは無し)
+    # 外部の重み
     model = info.get("model")
     model = model if isinstance(model, dict) else {}
     entries = []

@@ -31,7 +31,7 @@ def split_outputs(
     bundle: Bundle
         推論パッケージ
     dataset: Dataset
-        分割の表を持つデータセット
+        データセット
     split: str
         分割の名前
     rows: int
@@ -40,8 +40,7 @@ def split_outputs(
     Returns
     ----------
     outputs: tuple[dict, np.ndarray]
-        decode の列 (行の順につないだもの) と, 目的の値 (回帰は元の単位,
-        分類はクラスの番号)
+        decode の列と, 目的の値 (回帰は元の単位, 分類はクラスの番号)
     """
     # 256 行ずつ推論してつなぐ
     _, y = dataset.arrays(split)
@@ -78,8 +77,8 @@ def adjusted_levels(count: int) -> np.ndarray:
     levels: np.ndarray
         1 % から 99 % に対応する, ずらした水準 (0 から 100)
     """
-    # 中央 (50 %) からの離れを (n + 1) / n 倍に広げる (中央は動かさない.
-    # 量の判断の τ = 0.5 が偏らないように)
+    # 中央 (50 %) からの離れを (n + 1) / n 倍に広げる (τ = 0.5 が偏らない
+    # ように中央は動かさない)
     q = np.asarray(LEVELS, dtype=float) / 100
     levels = np.clip(0.5 + (q - 0.5) * (count + 1) / count, 0.0, 1.0) * 100
 
@@ -90,8 +89,7 @@ def coverage_spread(
     prediction: np.ndarray, answers: np.ndarray, kind: str
 ) -> float:
     """
-    片方の半分で求めた 90 % の幅が, もう片方の半分を予測の水準ごとに
-    どれだけ均等に覆うかを求める関数
+    片方の半分で求めた 90 % の幅が, もう片方の半分を均等に覆うかを求める関数
 
     Parameters
     ----------
@@ -105,8 +103,7 @@ def coverage_spread(
     Returns
     ----------
     spread: float
-        水準の 4 つの区間ごとの覆う割合と 90 % のずれの平均 (小さいほど
-        良い. 2 つの半分を入れ替えた平均)
+        水準の 4 つの区間ごとの覆う割合と 90 % のずれの平均 (小さいほど良い)
     """
     # 偶数番と奇数番の行に分けて, 互いに確かめる
     errors = np.log(answers / prediction) if kind == "relative" else (
@@ -176,9 +173,8 @@ def residual_quantiles(
     Returns
     ----------
     quantiles: dict
-        absolute (差の分位点), relative (比の対数の分位点. 予測か実際の
-        値に正でないものがあれば None), kind (使う形. 両方あれば, 半分で
-        求めた幅が残りの半分を予測の水準ごとに均等に覆う方)
+        absolute (差の分位点), relative (比の対数の分位点. 正でない値が
+        あれば None), kind (使う形)
     """
     # 行の少ない場合の補正をした分位点
     levels = adjusted_levels(len(answers))
@@ -290,8 +286,7 @@ def class_calibration(
     Returns
     ----------
     result: tuple[dict, Optional[str]]
-        calibration の結果と, 測ったクラス (2 クラスは 2 つ目のクラス,
-        3 クラス以上は None (予測したクラス))
+        calibration の結果と, 測ったクラス (3 クラス以上は None)
     """
     # 2 クラスは当たりの確率, 他は予測したクラスの確率
     classes = np.asarray(bundle.classes)
@@ -311,33 +306,29 @@ def fit_column_calibration(
     bundle: Bundle, dataset: Dataset, method: str
 ) -> dict[str, Any]:
     """
-    分類の推論パッケージの確率の補正を, 検証用の分割で当てはめる関数
+    分類の確率の補正を, 検証用の分割で当てはめる関数
 
     Parameters
     ----------
     bundle: Bundle
-        作っている推論パッケージ (まだ補正を持たないもの)
+        作っている推論パッケージ
     dataset: Dataset
-        分割の表を持つデータセット
+        データセット
     method: str
         補正の選び方 (platt か isotonic)
 
     Returns
     ----------
     calibrate: dict[str, Any]
-        推論パッケージの calibrate (method, split, rows, classes (クラスごとの当て
-        はめた値), before と after (補正の前と後の検証用のずれ ece と
-        テスト用のずれ test_ece. テスト用の分割が無ければ test_ece は
-        None)). 補正は bundle.info にもかける
+        推論パッケージの calibrate (method, split, rows, classes, before,
+        after). 補正は bundle.info にもかける
 
     Raises
     ----------
     ValueError
-        目的の列か検証用の分割が無い場合, 検証用の分割に出ないクラスが
-        ある場合, Platt 法の傾きが 0 以下になった場合
+        目的の列か検証用の分割が無い場合と, 補正を当てはめられない場合
     """
-    # 当てはめるのは検証用の分割だけ (学習用は学習に使ったので確率が
-    # 当たりすぎて見える)
+    # 当てはめるのは検証用の分割だけ (学習用は確率が当たりすぎて見える)
     frames = dataset.frames or {}
     if not dataset.target or "valid" not in frames or len(
         frames["valid"]
@@ -368,21 +359,21 @@ def split_eces(
     bundle: Bundle, dataset: Dataset, rows: int
 ) -> dict[str, Any]:
     """
-    検証用とテスト用の分割で, 今の推論パッケージの確率のずれ (ECE) を求める関数
+    検証用とテスト用の分割で, 確率のずれ (ECE) を求める関数
 
     Parameters
     ----------
     bundle: Bundle
         推論パッケージ
     dataset: Dataset
-        分割の表を持つデータセット
+        データセット
     rows: int
         検証用の分割で推論する行の数
 
     Returns
     ----------
     eces: dict[str, Any]
-        ece (検証用) と test_ece (テスト用. テスト用の分割が無ければ None)
+        ece (検証用) と test_ece (テスト用. 分割が無ければ None)
     """
     # 測り方は予測誤差の記録 (class_calibration) と同じ
     frames = dataset.frames or {}
@@ -403,22 +394,20 @@ def measure_uncertainty(
     bundle: Bundle, dataset: Dataset
 ) -> Optional[dict[str, Any]]:
     """
-    推論パッケージの予測誤差を, 検証用の分割で測ってテスト用の分割で確かめる
-    関数
+    予測誤差を, 検証用の分割で測ってテスト用の分割で確かめる関数
 
     Parameters
     ----------
     bundle: Bundle
         作っている推論パッケージ
     dataset: Dataset
-        分割の表を持つデータセット
+        データセット
 
     Returns
     ----------
     uncertainty: Optional[dict[str, Any]]
-        split, rows と, 回帰は予測誤差の分位点とテスト用で幅が覆った割合
-        (coverage), 分類は確率の当たり具合 (calibration) とテスト用の
-        ずれ (test_ece). 目的の値の無いデータセットは None
+        split, rows と, 回帰は予測誤差の分位点と coverage, 分類は
+        calibration と test_ece. 目的の値の無いデータセットは None
     """
     # 検証用の分割 (無ければ学習用)
     if not dataset.target or not dataset.frames:
@@ -452,8 +441,7 @@ def measure_uncertainty(
                 lower, upper = interval(got_prediction, quantiles, low, high)
                 inside = (truth >= lower) & (truth <= upper)
                 uncertainty["coverage"][name] = float(inside.mean())
-            # 片側の点ごとに, テスト用の実際の値がそれ以下だった割合 (量の
-            # 判断は 1 つの分位点を使うので)
+            # 片側の点ごとに, テスト用の実際の値がそれ以下だった割合
             uncertainty["test_below"] = [
                 float((truth <= interval(got_prediction, quantiles, level,
                                          level)[1]).mean())
@@ -461,10 +449,8 @@ def measure_uncertainty(
             ]
         return uncertainty
 
-    # 分類は確率の当たり具合. 2 クラスは 2 つ目のクラスの確率で測る
-    # (判断に使う当たりの確率. 予測したクラスの確率では, 少ない当たりの
-    # 低い確率の区間のずれが折り返して見えない), 3 クラス以上は予測した
-    # クラスの確率で測る
+    # 分類は確率の当たり具合. 2 クラスは 2 つ目のクラスの確率で測る (予測
+    # したクラスの確率では, 低い確率の区間のずれが折り返して見えないため)
     uncertainty["calibration"], uncertainty["calibration_of"] = (
         class_calibration(bundle, columns, answers)
     )

@@ -12,14 +12,13 @@ def lag_sources(bundle: Bundle) -> dict[str, tuple[str, int]]:
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     sources: dict[str, tuple[str, int]]
-        作る列の名前から (元の列, 最も新しい値が何期前か). ずらした列
-        (<列>_lag<幅>) は幅, 移動平均の列 (<列>_mean<幅> と, gap が 1 で
-        なければ <列>_mean<幅>_gap<gap>) は gap
+        作る列の名前から (元の列, 最も新しい値が何期前か). ずらした列は幅,
+        移動平均の列は gap
     """
     # 列の名前の付け方は ML-EDA の lag の手順と同じ
     sources: dict[str, tuple[str, int]] = {}
@@ -49,12 +48,11 @@ def lag_columns(
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
     given: Iterable[str] = ()
         数えない元の列 (段をつないだ推論で, 前の段の予測から受け取る列)
     within: Optional[int] = None
         渡すと, ずらす幅 (移動平均は gap) がこの数以下の列だけを返す
-        (count 行を足すとき, 足した行が最後の行の値を読む列)
 
     Returns
     ----------
@@ -85,7 +83,7 @@ def newest_lag(
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
     given: Iterable[str] = ()
         数えない元の列 (段をつないだ推論で, 前の段の予測から受け取る列)
 
@@ -93,9 +91,7 @@ def newest_lag(
     ----------
     lag: Optional[int]
         学習に使う列ごとに何期前かを数えた中で一番小さい値. lag の手順が
-        作る列はずらした幅か gap, 他の列は 0 と数える. 表と時系列でない
-        推論パッケージ, 学習に使う列が分からない推論パッケージ, 数える列が
-        無い (全て given から作る) 推論パッケージは None
+        作る列はずらした幅か gap, 他の列は 0 と数える. 数えられなければ None
     """
     # 表と時系列の推論パッケージだけ
     dataset = bundle.dataset
@@ -129,13 +125,12 @@ def time_lag(bundle: Bundle) -> Optional[dict]:
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     spec: Optional[dict]
-        時刻でずらす最初の lag の手順. 時刻でずらす lag が無い場合, freq
-        の無い lag がある場合, lag どうしで freq が違う場合は None
+        時刻でずらす最初の lag の手順 (使えなければ None)
     """
     # 時刻の列と 1 つ分の間隔が要る (行でずらすと先の行の時刻が決まらない)
     dataset = bundle.dataset
@@ -143,8 +138,8 @@ def time_lag(bundle: Bundle) -> Optional[dict]:
     timed = [s for s in steps if s.get("op") == "lag" and s.get("time")]
     if not timed or any(not s.get("freq") for s in timed):
         return None
-    # (間隔の違う lag が 2 つ以上あると, newest_lag の期の数で行を足すと
-    # 間隔の短い lag が足した行の写した値を読むので, 足さない)
+    # (間隔の違う lag が 2 つ以上あると, 短い lag が足した行の写した値を
+    # 読むので足さない)
     try:
         steps_of = {pd.to_timedelta(s["freq"]) for s in timed}
     except ValueError:
@@ -164,26 +159,22 @@ def future_rows(
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ (時刻でずらす lag の time, freq, by を使う)
+        推論パッケージ (時刻でずらす lag の time, freq, by を使う)
     frame: pd.DataFrame
         渡したデータ
     count: int
         系列ごとに足す行の数
     columns: Optional[Iterable[str]] = None
         最後の行で空でないことを確かめる列 (省くと lag_columns(bundle,
-        within=count). 段をつないだ推論では, 全ての段の lag_columns を
-        合わせて渡す)
+        within=count))
 
     Returns
     ----------
     extended: pd.DataFrame
         渡したデータの後ろに足した行を並べた表 (行の名前は 0 から). 足した
         行の時刻は系列の最後の時刻から freq ずつ進め, 他の列は系列の最後の
-        行の値 (blank_future で空に戻す). 時刻でずらす lag が無いか, 時刻の
-        列が無ければ渡したデータのまま. 最後の行で, モデルが lag で読む元の
-        列 (columns) の値が空の系列には足さない (使う人が先の日の行を空の
-        まま書き足していた場合など. 足した行の答えがその空を読んで出て
-        しまうため)
+        行の値 (blank_future で空に戻す). 最後の行で columns の値が空の系列
+        には足さない (足した行の答えがその空を読んでしまうため)
     """
     # 時刻でずらす lag と, 渡したデータの時刻の列
     extended = frame.reset_index(drop=True)
@@ -211,8 +202,7 @@ def future_rows(
     )
     known = times.notna()
     lasts = times[known].groupby(keys[known]).idxmax()
-    # (モデルが lag で読む元の列が最後の行で空なら, その系列には足さない)
-    # (空の文字と空白だけの文字も空とみなす)
+    # (lag で読む元の列が最後の行で空なら, その系列には足さない)
     wanted = lag_columns(bundle, within=count) if columns is None else (
         columns
     )
@@ -223,10 +213,9 @@ def future_rows(
         not is_blank(extended.loc[row, sources]) for row in lasts
     ]] if sources else lasts
 
-    # 最後の行を写して時刻を進める. 他の列 (目的変数も) は最後の行の値の
-    # まま. count が newest_lag 以下ならモデルはこの値を読まない. 写すのは,
-    # 前処理の欠損を除く手順で行が落ちないようにするため. 時刻の列が文字で,
-    # どの時刻も 0 時ちょうどなら, 足す行の時刻は日付だけで書く
+    # 最後の行を写して時刻を進める. 写すのは, 前処理の欠損を除く手順で行が
+    # 落ちないようにするため. 時刻の列が文字で, どの時刻も 0 時ちょうどなら,
+    # 足す行の時刻は日付だけで書く
     daily = bool((times[known] == times[known].dt.normalize()).all())
     added = []
     for row in lasts.tolist():
@@ -316,7 +305,7 @@ def time_keys(bundle: Bundle) -> list[str]:
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------

@@ -1,10 +1,8 @@
 """
 今のやり方と簡単なやり方を, 先の期を予測する推論パッケージと同じ期間で測る
 
-モデルは予測を出す時点で分かっている値だけから先の期を当てる. 比べる相手だけが
-まだ分からない値を使うと, 使えるモデルを使えないと言ってしまう. そこで, 相手の答え
-も予測を出した行ごとに, その時点で分かっている値だけから作り, モデルと同じ正解と
-比べる
+比べる相手だけがまだ分からない値を使うと, 使えるモデルを使えないと言ってしまう.
+そこで相手の答えも, 予測を出した時点で分かっている値だけから作る
 """
 from pathlib import Path
 from typing import Any, Optional, Sequence, Union
@@ -26,8 +24,8 @@ from ml_inference.recent import (
 )
 from ml_inference.written import read_times
 
-# 簡単なやり方の種類. usual は系列ごとの, ふだんの値 (USUAL_VALUES のどれか) を
-# いつも答える. season は前の周期の同じ所 (前の週の同じ曜日など) と同じ値を答える
+# 簡単なやり方の種類. usual は系列ごとのふだんの値をいつも答え, season は前の
+# 周期の同じ所 (前の週の同じ曜日など) と同じ値を答える
 USUAL, SEASON = "usual", "season"
 USUAL_VALUES = ("mean", "median")
 
@@ -37,8 +35,7 @@ def past_answers(
     available_lag: int
 ) -> tuple[np.ndarray, list[int]]:
     """
-    前の期の値を使う今のやり方の答えを, 予測を出す時点で分かっている値だけから
-    作る関数
+    前の期の値を使う今のやり方の答えを, 分かっている値だけから作る関数
 
     Parameters
     ----------
@@ -56,8 +53,8 @@ def past_answers(
     Returns
     ----------
     found: tuple[np.ndarray, list[int]]
-        (評価のデータの行の数, 予測の数) の答え (作れなければ NaN) と, 先の期
-        ごとの, 当てる期から数えて何期前の値か (平均なら空)
+        (評価のデータの行の数, 予測の数) の答え (作れなければ NaN) と, 先の
+        期ごとの何期前の値か (平均なら空)
     """
     name = form.targets[0]
     rule = {
@@ -65,8 +62,8 @@ def past_answers(
         "by": rule.get("by") or by,
         "freq": rule.get("freq") or f"{int(form.step.total_seconds())}s",
     }
-    # 何期前の分まで分かっているかは, モデルの 1 期で数える. 決まりに違う長さの
-    # freq が書いてあると, 決まりの期で数えてはまだ分からない値を使ってしまう
+    # 何期前まで分かっているかはモデルの 1 期で数える (決まりの freq で数えると
+    # まだ分からない値を使ってしまう)
     freq, unknown = pd.to_timedelta(rule["freq"]), form.step * available_lag
     if rule["type"] == "mean":
         # 予測を出す時点で 1 度だけ求め, どの先の期にも同じ値を答える
@@ -75,9 +72,8 @@ def past_answers(
         answers = np.column_stack([values] * len(form.shifts))
         return answers, []
 
-    # 当てる期の k 期前がまだ分からなければ, 分かっている値になるまで k 期ずつ
-    # さかのぼる. 分かっている中で一番新しい値に替えると, 前の週の同じ曜日と比べる
-    # つもりが違う曜日の値になり, 相手が弱くなってモデルが実際より良く見えるため
+    # まだ分からなければ, 分かっている値になるまで k 期ずつさかのぼる. 一番
+    # 新しい値に替えると違う曜日の値になり, 相手が弱くなるため
     cycle = freq * int(rule["periods"])
     parts, backs = [], []
     for shift in form.shifts:
@@ -100,8 +96,7 @@ def series_values(
     form: Ahead, until: pd.Timestamp
 ) -> pd.DataFrame:
     """
-    予測するデータの行ごとの時刻, 系列, 目的の値と, 簡単なやり方を決めるのに
-    使える値かを返す関数
+    予測するデータの行ごとの時刻, 系列, 目的の値と, 使える値かを返す関数
 
     Parameters
     ----------
@@ -122,7 +117,7 @@ def series_values(
     ----------
     table: pd.DataFrame
         data の行の順の time, series (系列の番号), value, known (until までの
-        値で, 学習と同じ前処理で除く休業日などの行ではないか)
+        値で, 前処理で除く行ではないか)
     """
     frame = data.frame.reset_index(drop=True)
     columns = series_columns(lead_step(bundle))
@@ -143,8 +138,7 @@ def series_values(
 
 def season_periods(table: pd.DataFrame, step: pd.Timedelta) -> int:
     """
-    目的の値が何期ごとに繰り返すかを, データの分析 (ml_eda.profile) が周期の
-    候補を求めるのと同じ決まりで返す関数
+    目的の値が何期ごとに繰り返すかを, データの分析と同じ決まりで返す関数
 
     Parameters
     ----------
@@ -164,15 +158,15 @@ def season_periods(table: pd.DataFrame, step: pd.Timedelta) -> int:
         return 1
     longest = known["series"].value_counts(sort=False).idxmax()
     values = known[known["series"] == longest].groupby("time")["value"].mean()
-    # 分析は行の数で数えるので, 休業日などの抜けた期を詰めると, 7 日ごとの
-    # 繰り返しが 6 期ごとになる. 平均で埋めて, 暦の間隔で数える
+    # 分析は行の数で数えるので, 抜けた期を詰めると 7 日ごとの繰り返しが 6 期
+    # ごとになる. 平均で埋めて暦の間隔で数える
     values = values.resample(step, origin="start").mean()
     values = values.fillna(values.mean())
     spread = float(values.std(ddof=0))
     if spread == 0:
         return 1
-    # 種類の少ない整数の列は分析が分類の値とみなして周期を求めない. 自己相関の
-    # 変わらない範囲で, 整数でない値にして渡す
+    # 種類の少ない整数の列は分析が分類とみなすので, 自己相関の変わらない範囲で
+    # 整数でない値にして渡す
     scaled = (values - values.min()) / spread + 0.5
     found = profile(Data("timeseries", pd.DataFrame({
         "time": scaled.index, "value": scaled.to_numpy(),
@@ -254,9 +248,8 @@ def period_answers(
     Returns
     ----------
     made: tuple[np.ndarray, Optional[int], list[int]]
-        (found の行の数, 予測の数) の答え (作れなければ NaN), 何期ごとの
-        繰り返しと見たか (season だけ), 先の期ごとの, 何期前の値か (season と
-        lag だけ)
+        (found の行の数, 予測の数) の答え (作れなければ NaN), 繰り返しの期の
+        数 (season だけ), 先の期ごとの何期前の値か (season と lag だけ)
     """
     form, lines, periods = found.form, found.lines, None
     shape = (len(lines), len(form.shifts))
@@ -270,8 +263,8 @@ def period_answers(
         aims = shifted_places(bundle, data, places)[lines]
         return np.where(aims >= 0, values[aims], np.nan), None, []
 
-    # 簡単なやり方は学習に使った時期の値から決める. 期間の中の値で決めると,
-    # モデルの知らない値を相手だけが使うことになる
+    # 簡単なやり方は学習に使った時期の値から決める (期間の中の値を使うと相手
+    # だけがモデルの知らない値を使うことになる)
     if answers["type"] in (USUAL, SEASON):
         table = series_values(bundle, rows, data, places, form,
                               found.until - form.step * available_lag)
@@ -300,33 +293,25 @@ def measure_period_answers(
     available_lag: int = 1
 ) -> list[dict]:
     """
-    今のやり方や簡単なやり方の答えを, 推論パッケージと同じ期間の同じ正解と
-    比べ, 1 件ごとの数を返す関数
+    今のやり方や簡単なやり方の答えを, 推論パッケージと同じ正解と比べる関数
 
-    件の数え方, 識別子, まとまりは measure_bundle に period を渡したときと同じ
-    なので, 推論パッケージの結果と同じ件どうしで差を数えられる. 推論はしない
+    件の数え方と識別子は measure_bundle に period を渡したときと同じなので,
+    同じ件どうしで差を数えられる. 推論はしない
 
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        比べる推論パッケージかそのディレクトリ (何期先の何を予測するかと,
-        前処理で除くためにどの行を正解にしないかを読む)
+        比べる推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data]
         評価のデータ (measure_bundle に渡すものと同じ)
     answers: Sequence[Any]
         比べる相手の並び. 1 つの相手は次のどれか
-        - {"type": "usual", "value": "mean" か "median"}. 系列 (店など) ごと
-          に, 学習に使った時期の値の平均か中央値をいつも答える
-        - {"type": "season"}. 前の周期の同じ所と同じ値を答える. 周期は学習に
-          使った時期の値からデータの分析 (ml_eda.profile) と同じ決まりで求め,
-          はっきりした繰り返しが無ければ直前の値と同じにする
-        - 今のやり方の決まりの辞書 (current_from_baseline の baseline). lag は
-          当てる期の k 期前で, まだ分からなければ, 分かっている値になるまで k 期
-          ずつさかのぼる. mean は分かっている値のうち新しいほうから k 期の
-          平均で, どの先の期にも同じ値. column は当てる期の行の値なので, 予測を
-          出す時点までに決めた値の列を選ぶ
-        - いつも同じ値. 1 期先から N 期先の全てを予測するなら, 先の期ごとの
-          並びでもよい
+        - {"type": "usual", "value": "mean" か "median"}: 系列ごとの, 学習に
+          使った時期の平均か中央値
+        - {"type": "season"}: 前の周期の同じ所と同じ値
+        - 今のやり方の決まりの辞書 (current_from_baseline の baseline). lag,
+          mean, column が使える (column は予測を出す時点までに決めた値の列)
+        - いつも同じ値 (先の期ごとの並びでもよい)
     metrics: Union[str, Sequence[str]]
         指標の名前の並び (mae, rmse)
     period: dict
@@ -338,24 +323,22 @@ def measure_period_answers(
     id_column: Union[str, Sequence[str], None] = None
         件の識別子の列 (measure_bundle と同じ)
     available_lag: int = 1
-        予測を出す時点で, 目的の値が何期前の分まで分かっているか. 予測を出す日の
-        値がもう分かっているなら 0, 前の日の分までなら 1
+        予測を出す時点で, 目的の値が何期前の分まで分かっているか (その日の値が
+        分かっているなら 0)
 
     Returns
     ----------
     results: list[dict]
         answers の順の, period を渡した measure_bundle と同じ形の結果. 答えを
         作れなかった件は left_out の failed に入る. ほかに次の 2 つ
-        - periods: season が何期ごとの繰り返しと見たか (繰り返しが無ければ 1.
-          season でなければ None)
-        - backs: season と lag の, 先の期ごとの, 当てる期から数えて何期前の値と
-          比べたか (ほかは空). 決まりに freq があれば, その間隔で数える
+        - periods: season の繰り返しの期の数 (season でなければ None)
+        - backs: season と lag の, 先の期ごとの何期前の値か (ほかは空)
 
     Raises
     ----------
     ValueError
-        測れない指標の場合, 正解の列が 1 つに決まらない場合, 答えの数が予測する
-        期の数と違う場合, 今のやり方の決まりを使えない場合
+        測れない指標, 正解の列が 1 つに決まらない, 答えの数が予測する期の数と
+        違う, 今のやり方の決まりを使えない場合
     NoRecentPeriod
         渡した period を, この推論パッケージに使えない場合
     """

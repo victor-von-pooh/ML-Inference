@@ -1,8 +1,8 @@
 """
 式で求めた値を, 渡したデータの, 件と組にした配列の値と比べる部分
 
-点群の 1 点ずつの圧力のような値はデータセットの正解の配列でなく, 件と組にした配列に入っ
-ている. 点群では, 手順をかける前の全ての点の値と, 渡した点の順に比べる
+点群の 1 点ずつの圧力のような値は, 正解の配列でなく件と組にした配列に入っている.
+点群では, 手順をかける前の全ての点の値と渡した点の順に比べる
 """
 from typing import TYPE_CHECKING, Any
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 # 渡したデータが, 推論したときと違うときの理由の文
 MOVED = "渡したデータが、推論したときと違うので、正解と比べていません。"
 
-# 答えの配列の無い表 (書き出した結果を読んだものなど) を渡されたときの理由の文
+# 答えの配列の無い表を渡されたときの理由の文
 NO_OUTPUT = (
     "予測の表に求めた値 (output の列) が無いので、正解と比べていません (infer か "
     "predict の表を渡してください)。"
@@ -45,8 +45,8 @@ def value_names(dataset: Dataset, name: str, count: int) -> list[str]:
     Returns
     ----------
     names: list[str]
-        点群のファイルの列から集めた値なら, 列の名前. ほかは, 1 つなら入力データの名前で,
-        2 つ以上なら「値 1」から
+        点群のファイルの列から集めた値なら列の名前. ほかは, 1 つなら入力データ
+        の名前で, 2 つ以上なら「値 1」から
     """
     read = (dataset.info.get("source") or {}).get("paired_arrays") or []
     inside = next((item.get("columns_inside") for item in read
@@ -77,13 +77,12 @@ def read_target(
     truth: dict
         比べた配列の記録 (paired_truth)
     whole: bool
-        点群の点ごとの値で, 渡した全ての点の値を返すか (False なら, 学習と同じ手順が
-        選んだ点の値)
+        渡した全ての点の値を返すか (False なら学習と同じ手順が選んだ点の値)
 
     Returns
     ----------
     target: np.ndarray
-        学習の 1 件と同じ並びの配列 (点ごとの値は (点の数, 1 点の値の数))
+        学習の 1 件と同じ並びの配列
 
     Raises
     ----------
@@ -135,7 +134,7 @@ def item_errors(
     Raises
     ----------
     ValueError
-        形が違うか, 正解に数でない値がある場合 (理由の文をそのまま比べない理由にする)
+        形が違うか, 正解に数でない値がある場合
     """
     estimate = np.asarray(answer)
     if estimate.shape != target.shape:
@@ -144,7 +143,7 @@ def item_errors(
             f"(正解は {target.shape}、答えは {estimate.shape})。"
         )
     if pointed:
-        # 位置が数でない点には答えが無い. 残りを, 値の軸を先頭にして比べる
+        # 位置が数でない点には答えが無いので, 残りを値の軸を先頭にして比べる
         known = np.isfinite(estimate).all(axis=1)
         estimate, target = estimate[known].T, target[known].T
     else:
@@ -184,12 +183,12 @@ def paired_scores(
     data: Data
         渡したデータ
     whole: bool
-        点群の答えが, 渡した全ての点の順に並んでいるか
+        答えが, 渡した全ての点の順に並んでいるか
 
     Returns
     ----------
     errors: list[dict]
-        件ごとの array_errors の結果 (全体と, 1 点の値が 2 つから 8 つなら値ごと)
+        件ごとの array_errors の結果
     names: list[str]
         値の名前
 

@@ -25,12 +25,11 @@ from ml_inference.ready import (
 )
 from ml_inference.units import check_units
 
-# モデルの入力と出力の名前 (ML-Quest のクラスタリングの骨組みと, ML-ModelControl
-# の同梱の例 contrastive_encoder と同じ)
+# モデルの入力と出力の名前 (ML-Quest の骨組みと同じ)
 FEATURE_INPUT = "x"
 EMBEDDING_OUTPUT = "embedding"
 
-# 実験の中の成果物 (ML-Quest のクラスタリングの骨組みが書く名前)
+# 実験の中の成果物 (骨組みが書く名前)
 CENTERS_FILE = "group_centers.json"
 ASSIGNMENT_FILE = "group_assignments.csv"
 STABILITY_FILE = "evaluations/group_stability.json"
@@ -43,15 +42,14 @@ ASSIGNMENT_COLUMNS = ("group", "split")
 # 群の安定性の行の指標 (それぞれに _baseline と _diff が付く)
 STABILITY_METRICS = ("ari", "ari_min", "silhouette")
 
-# 群の要約の行の, 群を作る列でない鍵と, 全ての行の行の group (ML-EDA の
-# describe_groups と骨組みの群の要約と同じ)
+# 群の要約の行の, 群を作る列でない鍵と, 全ての行の group
 SUMMARY_KEYS = ("group", "rows", "share", "stability")
 ALL_ROWS = "全体"
 
-# 種類の列の欠けた値を 1 つの種類にする文字 (骨組みと同じ)
+# 種類の列の欠けた値を 1 つの種類にする文字
 MISSING = "(欠損)"
 
-# 群の安定性の数え方の名前 (骨組みの STABILITY_NAMES と同じ)
+# 群の安定性の数え方の名前
 STABILITY_NAMES = {"seed": "種を変えて作り直す",
                    "sample": "標本を変えて作り直す"}
 
@@ -59,7 +57,7 @@ STABILITY_NAMES = {"seed": "種を変えて作り直す",
 GROUP_KEYS = ("centers", "k", "columns", "features", "width", "id", "rows",
               "stability", "summary", "check", "far")
 
-# group.far の欄 (分位点, 距離を数えた学習の行の数, 群ごとの距離の上限)
+# group.far の欄
 FAR_KEYS = ("quantile", "rows", "thresholds")
 
 # 群ごとの距離の上限にする, 学習の行の距離の分位点
@@ -68,8 +66,7 @@ FAR_QUANTILE = 0.99
 # 群の中心から遠い行の目印の列
 FAR_COLUMN = "far"
 
-# 上限と比べるときの幅 (割合と絶対の値. 一度に渡す件数やデバイスで変わる
-# 埋め込みの丸めの差で, 上限ちょうどの学習の行に目印を付けないため)
+# 上限と比べるときの幅 (丸めの差で上限ちょうどの行に目印を付けないため)
 FAR_TOLERANCE = (1e-6, 1e-9)
 
 # 学習の表を渡さずに作った推論パッケージの注意
@@ -94,8 +91,7 @@ NOT_FINITE = "埋め込みに数でない値があります。"
 # 群ごとに返す代表の行の既定の件数
 REPRESENTATIVES = 3
 
-# 学習済みの埋め込みの群分けの, 行を見分ける列と群の要約の列 (ML-EDA の画像の
-# 読み込みの表の列. 写真の場所と, 幅と高さの画素の数)
+# 学習済みの埋め込みの群分けの, 行を見分ける列と群の要約の列
 READY_ID = "path"
 READY_COLUMNS = ("width", "height")
 
@@ -225,9 +221,8 @@ def read_centers(path: Path) -> dict:
     Returns
     ----------
     found: dict
-        k, encoding (列の符号化. 学習済みの埋め込みは None), ready (埋め込みを
-        作った学習済みのモデル. 列の符号化は None), centers ((群の数, 幅) の
-        float64 の配列)
+        k, encoding (列の符号化), ready (埋め込みを作った学習済みのモデル),
+        centers ((群の数, 幅) の float64 の配列)
 
     Raises
     ----------
@@ -317,9 +312,9 @@ def ready_centers(path: Path) -> bool:
     Returns
     ----------
     ready: bool
-        読める辞書で ready を持てば True (形のエラーは read_centers で)
+        読める辞書で ready を持てば True
     """
-    # 読めないファイルは学習した符号化器のものとしての確認
+    # 読めないファイルは学習した符号化器のものとみなす
     try:
         loaded = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -469,8 +464,7 @@ def summary_of(evaluation: dict, k: int, names: list) -> tuple[list, list]:
     Returns
     ----------
     found: tuple[list, list]
-        行のコピー (群の番号の順と, 最後に全体) と, 群を作る列の名前
-        (群の要約の列の順)
+        行のコピー (群の番号の順と最後に全体) と, 群を作る列の名前
 
     Raises
     ----------
@@ -498,7 +492,7 @@ def summary_of(evaluation: dict, k: int, names: list) -> tuple[list, list]:
 
 def check_group_info(info: dict) -> list[str]:
     """
-    群分けの推論パッケージ (バージョン 9, 10, 16, 17) の形を確かめる関数
+    群分けの推論パッケージの形を確かめる関数
 
     Parameters
     ----------
@@ -584,8 +578,7 @@ def check_group_info(info: dict) -> list[str]:
 
 def check_ready_group(info: dict) -> list[str]:
     """
-    学習済みの埋め込みの群分けの推論パッケージ (バージョン 10 と 17) の ready と group を確かめる
-    関数
+    学習済みの埋め込みの群分けの推論パッケージの ready と group を確かめる関数
 
     Parameters
     ----------
@@ -597,8 +590,7 @@ def check_ready_group(info: dict) -> list[str]:
     errors: list[str]
         エラーの一覧 (無ければ空)
     """
-    # ready が要り, 重みは出どころから. 符号化した行の幅を持たず, 行を
-    # 見分ける列と群の要約の列は画像の読み込みの表の列
+    # ready が要り, 重みは出どころから
     if info.get("ready") is None:
         return [f"バージョン {info.get('format_version')} の推論パッケージには ready (学習済みの"
                 "モデルの出どころと前処理) が必要です。"]
@@ -635,7 +627,7 @@ def check_far(far: Any, k: Any) -> list[str]:
     errors: list[str]
         エラーの一覧 (無ければ空)
     """
-    # 分位点, 行の数, 群の数の長さの上限の並び (行の無い群は null)
+    # 分位点, 行の数, 群ごとの上限の並び
     if not isinstance(far, dict):
         return ["group.far は quantile、rows、thresholds の辞書にしてください。"]
     errors = []
@@ -678,8 +670,8 @@ def check_group_spec(spec: dict, features: int) -> None:
     Raises
     ----------
     ValueError
-        入力が x の 1 つでない場合, 出力に embedding が無い場合, 入力の
-        形の最後の大きさが符号化した行の幅と違う場合
+        入力が x の 1 つでない場合, 出力に embedding が無い場合, 入力の形が
+        違う場合
     """
     # 入力は行の特徴の 1 つ, 出力に埋め込み
     inputs = list(spec.get("inputs") or {})
@@ -715,7 +707,7 @@ def category_text(value: Any) -> str:
     Returns
     ----------
     text: str
-        文字 (欠けた値は MISSING. 骨組みと同じ)
+        文字 (欠けた値は MISSING)
     """
     # 欠けた値も 1 つの種類
     text = MISSING if pd.isna(value) else str(value)
@@ -739,9 +731,8 @@ def encode_rows(
     Returns
     ----------
     encoded: tuple[np.ndarray, list[str]]
-        (行の数, 符号化した行の幅) の float32 (数の列は標準化して欠けた
-        値は 0, 種類の列は値ごとの 0 と 1. 学習用に無い値は全て 0) と,
-        行ごとの割り当てない理由 (割り当てる行は空)
+        (行の数, 符号化した行の幅) の float32 と, 行ごとの割り当てない理由
+        (割り当てる行は空)
     """
     # 数の列で, 欠けでないのに数にできない値の行は割り当ての外
     reasons = [""] * len(frame)
@@ -787,8 +778,7 @@ def embed(
     device: str
         使うデバイス
     named: bool = True
-        出力が名前の辞書 (embedding を使う) か. 学習済みのモデルの埋め込みは
-        False (出力が埋め込み)
+        出力が名前の辞書 (embedding を使う) か
 
     Returns
     ----------
@@ -798,8 +788,7 @@ def embed(
     Raises
     ----------
     ValueError
-        出力が埋め込みを持つ名前の辞書でない場合と, 埋め込みが 2 次元で
-        ない場合
+        出力に埋め込みが無い場合と, 埋め込みが 2 次元でない場合
     """
     # まとまりごとの埋め込みの出力
     parts = []
@@ -869,7 +858,7 @@ def read_table(
     source: Any
         表のファイル, 表, 表の ML-EDA の Data
     options: Optional[dict]
-        ファイルの読み込みの設定 (load_data に渡す. loader も書ける)
+        ファイルの読み込みの設定 (load_data に渡す)
     what: str
         エラーメッセージに使う表の呼び名
 
@@ -930,8 +919,8 @@ def assign_frame(
     Returns
     ----------
     assigned: tuple[list[str], np.ndarray, np.ndarray]
-        行ごとの割り当てない理由 (割り当てた行は空), 群の番号 (割り当て
-        ない行は -1), 距離 (割り当てない行は NaN)
+        行ごとの割り当てない理由 (割り当てた行は空), 群の番号と距離
+        (割り当てない行は -1 と NaN)
 
     Raises
     ----------
@@ -978,9 +967,9 @@ def assign_kept(
     Returns
     ----------
     assigned: tuple[np.ndarray, np.ndarray]
-        群の番号 (割り当てない件は -1) と距離 (割り当てない件は NaN)
+        群の番号と距離 (割り当てない件は -1 と NaN)
     """
-    # 割り当てる件だけの埋め込み (数でない埋め込みの件は割り当ての外)
+    # 割り当てる件だけの埋め込み
     labels = np.full(len(features), -1, dtype=np.int64)
     distance = np.full(len(features), math.nan)
     keep = np.array([not r for r in reasons], dtype=bool)
@@ -1023,15 +1012,14 @@ def assign_images(
     Returns
     ----------
     assigned: tuple[pd.DataFrame, list[str], np.ndarray, np.ndarray]
-        読み込みの表 (path など), 写真ごとの割り当てない理由 (読めない
-        画像も), 群の番号, 距離
+        読み込みの表 (path など), 写真ごとの割り当てない理由, 群の番号, 距離
 
     Raises
     ----------
     ValueError
         画像のファイルかディレクトリでない場合と, 読めない場合
     """
-    # 写真の読み込み (読めない画像は理由付きで割り当ての外)
+    # 写真の読み込み (読めない画像は割り当ての外)
     frame, images, reasons = read_images(source,
                                          bundle.info["ready"]["preprocess"])
     labels, distance = assign_kept(bundle, images, reasons, batch_size,
@@ -1053,11 +1041,9 @@ def predict_group(
     bundle: Bundle
         群分けの推論パッケージ
     source: Any
-        表のファイル, 表, 表の ML-EDA の Data (学習済みの埋め込みは画像の
-        ファイルかディレクトリ)
+        表のファイル, 表, 表の Data (学習済みの埋め込みは画像)
     options: Optional[dict] = None
-        ファイルの読み込みの設定 (load_data に渡す. 学習済みの埋め込みは使え
-        ない)
+        ファイルの読み込みの設定 (load_data に渡す)
     batch_size: int = 256
         1 回に渡す行の数
     device: str = "cpu"
@@ -1066,16 +1052,15 @@ def predict_group(
     Returns
     ----------
     result: pd.DataFrame
-        元の列 (学習済みの埋め込みは画像の読み込みの表. 予測の列と同じ名前は
-        「(入力)」付き) と, status, reason, group (Int64), distance と,
-        遠さの上限を持つ推論パッケージは far (真偽値)
+        元の列 (予測の列と同じ名前は「(入力)」付き) と, status, reason,
+        group (Int64), distance と, 上限を持つ推論パッケージは far
 
     Raises
     ----------
     ValueError
         表 (学習済みの埋め込みは画像) でない場合と, 群を作る列が無い場合
     """
-    # 表 (学習済みの埋め込みは写真) の読み込みと割り当て
+    # 表か写真の読み込みと割り当て
     if bundle.from_ready:
         if options:
             raise ValueError(
@@ -1127,10 +1112,10 @@ def far_marks(
     Returns
     ----------
     marks: np.ndarray
-        距離が群の上限 t の少し外 (t × (1 + 1e-6) + 1e-9) より大きい行が
-        True (割り当てない行と, 上限の無い群の行は False)
+        距離が群の上限に丸めの差の幅を足した値より大きい行が True (割り当てない行と, 上限の
+        無い群の行は False)
     """
-    # 群ごとの上限に丸めの差の幅を足した値 (上限が無ければ無限) との比べ
+    # 群ごとの上限に幅を足した値との比べ
     relative, absolute = FAR_TOLERANCE
     limits = np.array([math.inf if t is None
                        else float(t) * (1 + relative) + absolute
@@ -1166,33 +1151,29 @@ def frame_columns(bundle: Bundle) -> list[str]:
 
 def run_sources(run: Union[str, Path]) -> dict:
     """
-    群分けの実験のディレクトリ (学習済みの埋め込みは成果物のディレクトリ) から,
-    推論パッケージに要るものを読む関数
+    群分けの実験のディレクトリから, 推論パッケージに要るものを読む関数
 
     Parameters
     ----------
     run: Union[str, Path]
-        ML-Found の実験のディレクトリか, 骨組みが学習済みの埋め込みの群分けの
-        成果物を書いたディレクトリ
+        ML-Found の実験か, 骨組みの成果物のディレクトリ
 
     Returns
     ----------
     sources: dict
-        weights, spec (学習済みの埋め込みは None), centers_file (写すファイル),
-        centers (read_centers), ready (埋め込みを作った学習済みのモデル. 列の
-        符号化は None), id, assignments, stability, summary, columns, run
-        (実験の状態. 学習済みの埋め込みは None)
+        weights, spec, centers_file (写すファイル), centers (read_centers),
+        ready (埋め込みを作った学習済みのモデル), id, assignments,
+        stability, summary, columns, run (実験の状態)
 
     Raises
     ----------
     ValueError
-        実験のディレクトリでない場合, 重みか定義が無い場合, 成果物の形が
-        違う場合
+        実験のディレクトリでない場合, 重みか定義が無い場合, 成果物の形が違う
+        場合
     FileNotFoundError
         成果物が無い場合
     """
-    # 重みと定義 (仮のモデルで学習した実験には定義が無い. 学習済みの埋め込みは
-    # 重みも定義も出どころから)
+    # 重みと定義 (学習済みの埋め込みは, 重みも定義も出どころから)
     root = Path(run).expanduser().resolve()
     if not root.is_dir():
         raise ValueError(f"実験のディレクトリ {root} がありません。")
@@ -1207,8 +1188,7 @@ def run_sources(run: Union[str, Path]) -> dict:
             "は推論パッケージにできません)。定義を置いて学習し直してください。"
         )
 
-    # 列の符号化 (か学習済みのモデル) と群の中心, 割り当て, 群の安定性と
-    # 群の要約
+    # 列の符号化と群の中心, 割り当て, 群の安定性, 群の要約
     centers = read_centers(root / CENTERS_FILE)
     k = centers["k"]
     key, assignments = read_assignments(root / ASSIGNMENT_FILE, k)
@@ -1239,15 +1219,14 @@ def assign_data(
     bundle: Bundle, data: Any, options: Optional[dict], batch_size: int
 ) -> tuple[str, pd.DataFrame, np.ndarray, np.ndarray]:
     """
-    学習の表 (学習済みの埋め込みは群に分けた写真) を推論パッケージで割り当て直す関数
+    学習の表を推論パッケージで割り当て直す関数
 
     Parameters
     ----------
     bundle: Bundle
         作っている推論パッケージ
     data: Any
-        学習に使った表 (ファイル, 表, 表の Data. 学習済みの埋め込みは群に分けた
-        写真のディレクトリ)
+        学習に使った表 (学習済みの埋め込みは群に分けた写真のディレクトリ)
     options: Optional[dict]
         ファイルの読み込みの設定
     batch_size: int
@@ -1256,11 +1235,10 @@ def assign_data(
     Returns
     ----------
     assigned: tuple[str, pd.DataFrame, np.ndarray, np.ndarray]
-        エラーメッセージに使う呼び名, 表 (学習済みの埋め込みは読めた写真の読み込みの
-        表), 群の番号 (割り当てない行は -1), 距離 (割り当てない行は NaN)
+        エラーメッセージに使う呼び名, 表, 群の番号 (割り当てない行は -1),
+        距離 (割り当てない行は NaN)
     """
-    # 学習済みの埋め込みは読めた写真だけ (骨組みの割り当ての表も読めた写真
-    # だけ)
+    # 学習済みの埋め込みは読めた写真だけ
     if bundle.from_ready:
         what = "グループに分けた写真"
         frame, reasons, labels, distance = assign_images(bundle, data,
@@ -1344,10 +1322,10 @@ def far_of(
     Returns
     ----------
     far: Optional[dict]
-        quantile, rows (距離を数えた行の数), thresholds (群ごとの上限.
-        行の無い群は None) の辞書. 割り当てた行が無ければ None
+        quantile, rows (距離を数えた行の数), thresholds (群ごとの上限) の
+        辞書. 割り当てた行が無ければ None
     """
-    # 群ごとの距離の分位点 (並べた距離のうち分位点以上で最も小さい値)
+    # 群ごとの距離の分位点
     kept = labels >= 0
     if not kept.any():
         return None
@@ -1371,7 +1349,7 @@ def place_far(info: dict, far: Optional[dict], data: Any) -> None:
     Parameters
     ----------
     info: dict
-        作っている推論パッケージの説明 (バージョン 9 か 10. 上限があればバージョン 16 か 17 にする)
+        作っている推論パッケージの説明 (上限があればバージョンを上げる)
     far: Optional[dict]
         far_of の結果
     data: Any
@@ -1381,7 +1359,7 @@ def place_far(info: dict, far: Optional[dict], data: Any) -> None:
     ----------
     None
     """
-    # 上限が無ければバージョン 9 か 10 のままで, 理由は注意に
+    # 上限が無ければバージョンはそのままで, 理由は注意に
     if far is None:
         info["notes"].append(
             NO_FAR if data is None else
@@ -1405,46 +1383,34 @@ def make_group_bundle(
     batch_size: int = 256, license: Optional[dict] = None
 ) -> dict:
     """
-    新しい行 (学習済みの埋め込みは写真) を群に割り当てる推論パッケージを, 群分けの実験
-    (学習済みの埋め込みは骨組みの成果物) から作る関数
+    新しい行を群に割り当てる推論パッケージを, 群分けの実験から作る関数
 
-    モデルはエンコードした行の特徴を入力 x で受け, 埋め込み embedding
-    を出すもの. 写真を群に分けるときは, 学習済みのモデルの埋め込みを使う
+    モデルは, エンコードした行の特徴 x から埋め込み embedding を出すもの
 
     Parameters
     ----------
     path: Union[str, Path]
         作るディレクトリ
     run: Union[str, Path]
-        ML-Found の実験のディレクトリ (final_model.pt, model_spec.yaml,
-        group_centers.json, group_assignments.csv, evaluations の
-        group_stability.json と group_summary.json を使い, 実験の状態を
-        記録する). 学習済みの埋め込みは ready を持つ group_centers.json と
-        他の 3 つの成果物のディレクトリ
+        ML-Found の実験か, 骨組みの成果物のディレクトリ
     name: Optional[str] = None
         推論パッケージの名前 (省略するとディレクトリの名前)
     data: Any = None
-        学習に使った表 (学習済みの埋め込みは群に分けた写真のディレクトリ.
-        渡すと割り当て直して実験の割り当てと比べ, 遠さの上限を持つ
-        バージョン 16 (学習済みの埋め込みはバージョン 17) の推論パッケージを
-        作る. 上限は学習に使った行から群の中心までの距離を群ごとに測った
-        99 % 点)
+        学習に使った表 (学習済みの埋め込みは群に分けた写真のディレクトリ).
+        渡すと割り当て直して実験の割り当てと比べ, 群ごとの距離の上限を持つ
+        推論パッケージを作る
     options: Optional[dict] = None
-        data のファイルの読み込みの設定 (load_data に渡す. 学習済みの埋め込み
-        は使えない)
+        data のファイルの読み込みの設定 (load_data に渡す)
     copy_weights: bool = True
-        重みを推論パッケージに写すか (コピーしない場合は絶対パスで指す. 学習済みの埋め込みは
-        いつもコピーしない)
+        重みを推論パッケージに写すか (写さなければ絶対パスで指す)
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     pretrained: Optional[dict] = None
-        ノードの名前ごとの重みのライセンスの情報 (make_bundle と同じ. 学習済み
-        の埋め込みは license)
+        ノードの名前ごとの重みのライセンスの情報 (make_bundle と同じ)
     batch_size: int = 256
         1 回に渡す行の数
     license: Optional[dict] = None
-        学習済みのモデルの重みのライセンスの情報 (make_ready_bundle と同じ.
-        学習済みの埋め込みだけ)
+        学習済みのモデルの重みのライセンスの情報 (make_ready_bundle と同じ)
 
     Returns
     ----------
@@ -1454,8 +1420,8 @@ def make_group_bundle(
     Raises
     ----------
     FileExistsError
-        ディレクトリが既にあり, overwrite が False の場合と, 推論パッケージではない
-        ディレクトリを上書きしようとした場合
+        ディレクトリが既にあり overwrite が False の場合と, 推論パッケージ
+        でない場合
     FileNotFoundError
         成果物が無い場合
     ValueError
@@ -1567,8 +1533,7 @@ def make_group_bundle(
             "check": None,
         }
 
-        # 学習の表を渡した場合は, 割り当て直しと実験の割り当ての比べと,
-        # 群ごとの距離の上限
+        # 学習の表を渡した場合は, 割り当て直しの比べと群ごとの距離の上限
         far = None
         if data is not None:
             building.cache["group_encoding"] = centers["encoding"]
@@ -1600,8 +1565,7 @@ def make_ready_group(
     license: Optional[dict], batch_size: int
 ) -> dict:
     """
-    学習済みの埋め込みの群分けの推論パッケージ (バージョン 10. 写真を渡せばバージョン 17) を, 骨組みの
-    成果物から作る関数
+    学習済みの埋め込みの群分けの推論パッケージを, 骨組みの成果物から作る関数
 
     Parameters
     ----------
@@ -1612,8 +1576,7 @@ def make_ready_group(
     name: Optional[str]
         推論パッケージの名前 (省略するとディレクトリの名前)
     data: Any
-        群に分けた写真のディレクトリ (渡すと割り当て直して比べ, 群ごとの
-        距離の上限を求める)
+        群に分けた写真のディレクトリ (渡すと割り当て直して比べる)
     license: Optional[dict]
         重みのライセンスの情報 (省略すると pretrained_info で読む)
     batch_size: int
@@ -1627,9 +1590,8 @@ def make_ready_group(
     Raises
     ----------
     ValueError
-        出どころ, モデル, 重みの名前が無い場合, 重みの hash が群の中心を
-        作ったものと違う場合, 埋め込みを取り出せない場合, 埋め込みの幅が
-        群の中心と違う場合
+        出どころ, モデル, 重みの名前が無い場合と, 重みの hash や埋め込みが
+        群の中心と合わない場合
     """
     # 出どころの重みの説明, 1 つのノードの定義, 出どころの重みの hash
     wanted = sources["ready"]
@@ -1709,8 +1671,7 @@ def make_ready_group(
             },
         }
 
-        # 写真を渡した場合は, 割り当て直しと骨組みの割り当ての比べと群
-        # ごとの距離の上限 (読んだ重みのモデルのまま)
+        # 写真を渡した場合は, 割り当て直しの比べと群ごとの距離の上限
         far = None
         if data is not None:
             building = Bundle(path=writing, info=info, spec=spec,
@@ -1760,8 +1721,7 @@ def check_group_bundle(bundle: Bundle) -> None:
     ValueError
         定義, 列の符号化, 群の中心の大きさが group の欄と違う場合
     """
-    # 群の数, 列, 符号化した行の幅, 埋め込みの幅 (学習済みの埋め込みは
-    # 埋め込みを作った学習済みのモデル)
+    # 群の数, 列, 符号化した行の幅, 埋め込みの幅
     group = bundle.info["group"]
     found = read_centers(inside(bundle.path, group["centers"]))
     if bundle.from_ready:
@@ -1806,8 +1766,8 @@ def check_ready_centers(bundle: Bundle, found: dict) -> None:
     Raises
     ----------
     ValueError
-        群の中心が学習済みの埋め込みのものでない場合, 群の数と幅が group と
-        違う場合, 埋め込みを作った学習済みのモデルと重みが推論パッケージと違う場合
+        群の中心が学習済みの埋め込みのものでない場合と, 推論パッケージと
+        合わない場合
     """
     # 群の数と幅, 出どころとモデルの名前, 重みの hash
     group = bundle.info["group"]
@@ -1852,7 +1812,7 @@ def frame_column(
     Returns
     ----------
     column: pd.Series
-        元の値 (予測の列と同じ名前の列は「(入力)」付きの列から)
+        元の値 (予測の列と同じ名前の列は「(入力)」付き)
 
     Raises
     ----------
@@ -1879,13 +1839,12 @@ def group_summary(
     bundle: Union[str, Path, Bundle]
         群分けの推論パッケージかそのディレクトリ
     prediction: pd.DataFrame
-        predict の表 (read_result で読んだ表も)
+        predict の表
 
     Returns
     ----------
     rows: list[dict]
-        群の番号の順の行と, 最後に全体の行 (stability は学習のときの群の
-        値. 割り当てた行が無ければ空)
+        群の番号の順の行と, 最後に全体の行 (割り当てた行が無ければ空)
 
     Raises
     ----------
@@ -1902,8 +1861,7 @@ def group_summary(
     if done.empty:
         return []
 
-    # 一時の名前の列で作る ML-EDA の群の要約 (数の列は数, 種類の列は
-    # 文字. 欠けは欠けのまま)
+    # 一時の名前の列で作る ML-EDA の群の要約
     numeric = READY_COLUMNS if bundle.from_ready else (
         bundle.cache["group_encoding"]["numeric"]
     )
@@ -1925,7 +1883,7 @@ def group_summary(
     found = describe_groups(Data(kind="table", frame=frame),
                             columns=list(temporary.values()), labels=labels)
 
-    # 群の番号の順の並び (行の無い群も. 安定性は学習のときの群の値)
+    # 群の番号の順の並び (行の無い群も)
     back = {short: name for name, short in temporary.items()}
     given = {row["group"]: row for row in found["groups"]}
     learned = {row["group"]: row.get("stability")
@@ -1955,10 +1913,9 @@ def plain_value(value: Any) -> Any:
     Returns
     ----------
     plain: Any
-        欠けは None, 真偽値と数はそのまま (numpy の値は Python の値),
-        他は文字
+        欠けは None, 真偽値と数はそのまま, 他は文字
     """
-    # 欠け, numpy の値, 真偽値と数, 他 (並びの値は文字)
+    # 欠け, numpy の値, 真偽値と数, 他
     if pd.api.types.is_scalar(value) and pd.isna(value):
         return None
     if isinstance(value, np.generic):
@@ -1982,16 +1939,15 @@ def group_representatives(
     bundle: Union[str, Path, Bundle]
         群分けの推論パッケージかそのディレクトリ
     prediction: pd.DataFrame
-        predict の表 (read_result で読んだ表も)
+        predict の表
     count: int = REPRESENTATIVES
         群ごとの代表の行の件数の上限
 
     Returns
     ----------
     groups: list[dict]
-        群の番号の順の group と rows (row (予測の表の行の位置),
-        distance, values (群を作る列の元の値. 学習済みの埋め込みは写真の
-        場所 path も)) の辞書. 割り当てた行が無ければ空
+        群の番号の順の group と rows (row (予測の表の行の位置), distance,
+        values (群を作る列の元の値)) の辞書. 割り当てた行が無ければ空
 
     Raises
     ----------
@@ -2059,14 +2015,13 @@ def group_far(
     bundle: Union[str, Path, Bundle]
         群分けの推論パッケージかそのディレクトリ
     prediction: pd.DataFrame
-        predict の表 (read_result で読んだ表も)
+        predict の表
 
     Returns
     ----------
     far: Optional[dict]
         quantile, rows (目印の付いた行の数), groups (群の番号の順の group,
-        rows (群の目印の付いた行の数), threshold (群の距離の上限)) の辞書.
-        遠さの上限を持たない推論パッケージは None
+        rows, threshold) の辞書. 上限を持たない推論パッケージは None
 
     Raises
     ----------
@@ -2145,7 +2100,7 @@ def stability_sentence(stability: dict) -> str:
         作り直し方と回数, 調整ランド指数 (ARI) の平均と最も低い値, シルエット
         係数と比べる相手の値
     """
-    # 骨組みの数え方の名前 (知らない名前はそのまま)
+    # 骨組みの数え方の名前
     method = STABILITY_NAMES.get(str(stability.get("method")),
                                  str(stability.get("method")))
     baseline = stability.get("baseline") or "比べる相手"
@@ -2176,9 +2131,8 @@ def conclude_groups(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     Returns
     ----------
     conclusion: dict
-        frame (decision を足した表. 割り当てた行は空, しなかった行は
-        予測なし), summary (rows, predicted, skipped, k, groups,
-        representatives, stability, far), sentences, rules (空)
+        frame (decision を足した表), summary (rows, predicted, skipped, k,
+        groups, representatives, stability, far), sentences, rules (空)
     """
     # 割り当てたかと, 群ごとの行の数
     frame = prediction.copy()
@@ -2220,14 +2174,14 @@ def group_of_bundle(bundle: Bundle) -> Optional[dict]:
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     group: Optional[dict]
         group の欄のコピー (群分けの推論パッケージでなければ None)
     """
-    # 画面が群の安定性と学習のときの群の要約を出すためのコピー
+    # 画面が群の安定性と要約を出すためのコピー
     if not bundle.from_group:
         return None
     group = copy.deepcopy(bundle.info["group"])

@@ -2,9 +2,8 @@
 番号で表の行や種類を選ぶ式 (計算した温度の表から, 時刻と場所の番号で 1 つの値を
 選ぶものなど) に渡す, 番号の確認
 
-新しい表の番号が選べる範囲を外れると, 1 行だけでも全ての計算が止まり, -1 では最後
-の値が返る. 番号として使う所と選べる数を推論パッケージを作るときに残し, 合わない行
-だけを, 理由を付けて計算から外す
+番号が選べる範囲を外れると, 1 行だけでも全ての計算が止まる. 番号として使う所と
+選べる数を残し, 合わない行だけを, 理由を付けて計算から外す
 """
 import ast
 import copy
@@ -30,17 +29,15 @@ def number_checks(bundle: "Bundle", tensors: list) -> list[dict]:
     """
     式が番号として使う値と, 選べる数を調べる関数
 
-    学習の行の番号が 1 つでも範囲を外れる式 (前の行を選ぶ「k - 1」で, 始めの行だけ
-    最後の行を選ぶものなど) は, 書いたとおりの計算とみなして調べない. モデルの出力
-    から決まる番号, 写真などの値から決まる番号, 繰り返しの今の値から決まる番号も調
-    べない
+    学習の行の番号が 1 つでも範囲を外れる式は, 書いたとおりの計算とみなして
+    調べない
 
     Parameters
     ----------
     bundle: Bundle
-        表の列の式の推論パッケージ (行ごとに計算できるもの)
+        推論パッケージ (行ごとに計算できるもの)
     tensors: list
-        定義の順の, 学習の全ての行の入力 (column_tensors の値)
+        定義の順の, 学習の全ての行の入力
 
     Returns
     ----------
@@ -83,7 +80,7 @@ def number_reasons(
     Parameters
     ----------
     bundle: Bundle
-        表の列の式の推論パッケージ
+        推論パッケージ
     values: dict[str, np.ndarray]
         入力の名前から, 全ての行の値
     reasons: list[str]
@@ -120,8 +117,7 @@ def number_places(model: Any) -> list[tuple]:
     """
     式の中で, 番号として使う所を集める関数
 
-    種類の名前から絵を作る式のように, 列が繰り返しの中だけに出てくることがあるので,
-    繰り返しの始めの値と次の値の式もたどる
+    列が繰り返しの中だけに出てくることがあるので, 繰り返しの始めの値と次の値の式もたどる
 
     Parameters
     ----------
@@ -131,8 +127,8 @@ def number_places(model: Any) -> list[tuple]:
     Returns
     ----------
     places: list[tuple]
-        番号の式, 選ばれる値か種類の数の式, [ ] の中の並びと何番目か (種類の数な
-        ら None). 中で先に計算するものから順に並べる
+        番号の式, 選ばれる値か種類の数の式, [ ] の中の並びと何番目か. 中で先に
+        計算するものから順に並べる
     """
     places, seen, loops, owners = [], set(), [], model.book.owners
 
@@ -200,7 +196,7 @@ def is_direct(model: Any, tree: ast.expr, files: set[str]) -> bool:
     tree: ast.expr
         番号の式
     files: set[str]
-        写真などのファイルを受け取る入力の名前
+        ファイルを受け取る入力の名前
 
     Returns
     ----------
@@ -217,7 +213,7 @@ def is_direct(model: Any, tree: ast.expr, files: set[str]) -> bool:
 
 def used_names(model: Any, tree: ast.expr) -> set[str]:
     """
-    式と, その中で使う途中の量の式に出てくる名前を集める関数
+    式と, 途中の量の式に出てくる名前を集める関数
 
     Parameters
     ----------
@@ -244,7 +240,7 @@ def used_names(model: Any, tree: ast.expr) -> set[str]:
 
 def axis_of(items: list, order: int, ndim: int) -> int:
     """
-    [ ] の中の何番目かの番号が, どの軸から選ぶかを返す関数
+    [ ] の中の番号が, どの軸から選ぶかを返す関数
 
     Parameters
     ----------
@@ -275,12 +271,12 @@ def part_value(
     bundle: "Bundle", tree: ast.expr, tensors: list
 ) -> torch.Tensor:
     """
-    推論パッケージの式の一部の値を計算する関数
+    式の一部の値を計算する関数
 
     Parameters
     ----------
     bundle: Bundle
-        式の推論パッケージ
+        推論パッケージ
     tree: ast.expr
         式の一部の構文木
     tensors: list
@@ -331,7 +327,7 @@ def number_message(bundle: "Bundle", tree: ast.expr, size: int) -> str:
     Parameters
     ----------
     bundle: Bundle
-        表の列の式の推論パッケージ
+        推論パッケージ
     tree: ast.expr
         番号の式
     size: int
@@ -351,8 +347,8 @@ def number_message(bundle: "Bundle", tree: ast.expr, size: int) -> str:
     elif any(step.get("op") == ENCODED
              and column in ((step.get("state") or {}).get("categories") or {})
              for step in bundle.dataset.recipe.get("steps") or []):
-        # 種類の名前の列は渡した表に番号が無い. 手順の columns は auto のこと
-        # や, 書いていないことがあるので, 学習のときに覚えた種類で見る
+        # 種類の名前の列は渡した表に番号が無い. 手順の columns は auto や省略の
+        # ことがあるので, 学習で覚えた種類で見る
         message = f"列「{column}」の値が、学習のデータに無い種類か、空です。"
     else:
         message = f"列「{column}」の番号は、{allowed}にしてください。"
@@ -367,14 +363,14 @@ def number_column(bundle: "Bundle", tree: ast.expr) -> Optional[str]:
     Parameters
     ----------
     bundle: Bundle
-        表の列の式の推論パッケージ
+        推論パッケージ
     tree: ast.expr
         番号の式
 
     Returns
     ----------
     column: Optional[str]
-        列の名前 (列の値を使って計算した番号なら None)
+        列の名前 (計算した番号なら None)
     """
     # k[:, 0] のように, 1 つの列の軸を外しただけのものは同じ値
     if isinstance(tree, ast.Subscript):

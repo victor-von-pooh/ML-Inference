@@ -2,9 +2,8 @@
 表の列から値を求める式 (面積と駅からの距離から家賃を返すモデルなど) の推論
 パッケージ
 
-式が使う列だけを新しい表に求める. 学習の表にはあって新しい表には無い列 (これから
-知りたい家賃など) は, 式が使わなければ無くても空でもよい. 学習のときだけ使った次
-の行の値も作らないので, 今の 1 行だけからでも計算できる
+式が使う列だけを新しい表に求める. 式が使わない列は, 無くても空でもよい. 学習の
+ときだけ使った次の行の値も作らないので, 今の 1 行だけからでも計算できる
 """
 from dataclasses import replace
 from math import prod
@@ -27,7 +26,7 @@ if TYPE_CHECKING:
 # 表の列を持つデータの種類
 TABLE_KINDS = ("table", "timeseries")
 
-# ほかの列や行の値を読まない手順 (使わない列が無くても, 残りの列の値は同じ)
+# ほかの列や行の値を読まない手順 (使わない列が無くても残りは同じ)
 ALONE_STEPS = ("drop_columns", "drop_missing", "drop_duplicates",
                "normalize_text", "filter_rows", "condition", "cast", "impute",
                "clip", "log", "standardize", "minmax", "one_hot",
@@ -36,16 +35,16 @@ ALONE_STEPS = ("drop_columns", "drop_missing", "drop_duplicates",
 # 続けて記録した表の, 前後の行の値を並べる手順
 NEIGHBOR_STEP = "neighbor_rows"
 
-# 写真や音声のフォルダを読んだ表の, ファイルの場所の列
+# フォルダを読んだ表の, ファイルの場所の列
 FILE_COLUMN = "path"
 
-# 日時を分ける手順が作る部分の既定 (ML-EDA の公開の名前に無いので, 写して持つ)
+# 日時を分ける手順が作る部分の既定 (公開の名前に無いので写して持つ)
 DATE_PARTS = ("year", "month", "day", "weekday", "hour")
 
 # 列の値を別の大きさの数に変える手順
 SCALING_STEPS = ("clip", "log", "standardize", "minmax")
 
-# 学習で行を絞るのに使ったが, 渡した表に無い列の並びを書く, 結果の表の attrs の鍵
+# 学習で行を絞るのに使ったが表に無い列を書く, attrs の鍵
 UNCHECKED = "unchecked_columns"
 
 # 文に並べる列の名前の数
@@ -75,8 +74,7 @@ def is_columns(info: dict) -> bool:
 
 def is_beside(info: dict) -> bool:
     """
-    ファイルの中身に組にしたものや表の列を足したデータセットか, 表に文の列を足した
-    データセットかを返す関数
+    ファイルに組の相手か表の列を, 表に文の列を足したデータセットかを返す関数
 
     Parameters
     ----------
@@ -107,7 +105,7 @@ def is_filed(info: dict) -> bool:
     Returns
     ----------
     filed: bool
-        先頭の入力データが表か時系列でなければ True (入力データの記録が無ければ False)
+        先頭の入力データが表か時系列でなければ True
     """
     materials = info.get("materials") or []
     filed = bool(materials) and materials[0]["kind"] not in TABLE_KINDS
@@ -127,9 +125,8 @@ def known_columns(dataset: Dataset) -> set[str]:
     Returns
     ----------
     names: set[str]
-        列の名前. ファイルのデータでは, 一緒に置いた表の列 (ロボットの実演の記録
-        では, 状態や操作の列, 配列では, 一緒に入れた 1 件に 1 つの値の列) と, 前処
-        理の手順に書いてある列 (読み込みが付ける, ファイルの大きさや指紋の列など)
+        列の名前. ファイルのデータでは, 一緒に置いた表の列と, 前処理の手順に書
+        いてある列
     """
     source = dataset.info.get("source") or {}
     if dataset.info.get("kind", "table") in TABLE_KINDS:
@@ -139,7 +136,7 @@ def known_columns(dataset: Dataset) -> set[str]:
         source.get("metadata") or {}
     ).get("columns") or []}
     if source.get("demonstrations") or source.get("array_kinds"):
-        # 実演の記録と配列の値の列は, ファイルと一緒に置いた表のものではない
+        # 実演の記録と配列の値の列は, 一緒に置いた表のものではない
         written = dataset.info.get("written") or {}
         names |= {str(name) for name in written.get("columns") or {}}
     for step in dataset.recipe.get("steps") or []:
@@ -164,8 +161,7 @@ def column_inputs(spec: dict, dataset: Dataset) -> dict:
     Returns
     ----------
     inputs: dict
-        入力の名前から, source (column) と columns (列の名前の並び. 前後の何行
-        かの値を並べた入力では, 行の順に何本も)
+        入力の名前から, source (column) と columns (列の名前の並び)
 
     Raises
     ----------
@@ -222,8 +218,7 @@ def used_columns(bundle: "Bundle") -> list[str]:
     Returns
     ----------
     names: list[str]
-        重なりの無い列の名前 (前後の行の値を並べる入力では, 並べる行がどの件かの
-        列も)
+        重なりの無い列の名前 (並べる行がどの件かの列も)
     """
     inputs = bundle.info["inputs"]
     names = [*dict.fromkeys([
@@ -247,8 +242,7 @@ def place_columns(bundle: "Bundle") -> dict[str, str]:
     Returns
     ----------
     places: dict[str, str]
-        列の名前から, 元の列の名前 (前後の行の値を並べる入力が無ければ空). 元の列
-        は写真の場所などで, 新しいデータでは行の番号に替える
+        列の名前から, 元の列の名前
     """
     made: dict[str, str] = {}
     for step in bundle.dataset.recipe.get("steps") or []:
@@ -280,7 +274,7 @@ def numbered_rows(bundle: "Bundle", frame: pd.DataFrame) -> pd.DataFrame:
     Returns
     ----------
     result: pd.DataFrame
-        替えた表 (前後の行の値を並べる入力が無ければ, 渡した表のまま)
+        替えた表
     """
     places = {*place_columns(bundle).values()}
     result = frame.assign(**{
@@ -292,7 +286,7 @@ def numbered_rows(bundle: "Bundle", frame: pd.DataFrame) -> pd.DataFrame:
 
 def numbered_split(bundle: "Bundle", frame: pd.DataFrame) -> pd.DataFrame:
     """
-    前処理を済ませた分割の, 並べる行がどの件かの列を, 分割の中の行の番号に替える関数
+    分割の, 並べる行がどの件かの列を, 行の番号に替える関数
 
     Parameters
     ----------
@@ -341,7 +335,7 @@ def chosen_columns(step: dict) -> list[str]:
     Returns
     ----------
     names: list[str]
-        列の名前 (省いたか auto なら空)
+        列の名前
     """
     names = listed(step.get("columns"))
     names = [] if names == ["auto"] else names
@@ -377,7 +371,7 @@ def without_columns(step: dict, lost: set[str]) -> dict:
         Returns
         ----------
         value: Any
-            除いた値 (並びでも辞書でもなければ, そのまま)
+            除いた値
         """
         if isinstance(value, list):
             return [one for one in value if one not in lost]
@@ -435,7 +429,7 @@ def made_columns(step: dict) -> dict[str, str]:
     Returns
     ----------
     made: dict[str, str]
-        作る列の名前から, 元の列の名前 (同じ名前の列を変えるだけの手順は空)
+        作る列の名前から, 元の列の名前
     """
     op, state, made = step["op"], step.get("state") or {}, {}
     if op == NEIGHBOR_STEP:
@@ -461,8 +455,7 @@ def source_columns(steps: list[dict], names: list[str]) -> list[str]:
     """
     式が使う列と, それを作るのに使う列の名前を返す関数
 
-    前の行の種類を 0 と 1 の列にしたときのように, 手順を続けて作った列も, 元の表
-    の列までさかのぼる
+    手順を続けて作った列も, 元の表の列までさかのぼる
 
     Parameters
     ----------
@@ -491,8 +484,8 @@ def used_neighbors(
     """
     前後の行の値を並べる手順から, 式が使わない行の値を作る分を除く関数
 
-    動きのモデルは次の行の値を正解にして学ぶが, 学習した後に渡すのは今の行だけ.
-    使わない値まで作ると, 次の行が無い最後の行を計算できない
+    学習した後に渡すのは今の行だけ. 使わない値まで作ると, 次の行が無い最後の行
+    を計算できない
 
     Parameters
     ----------
@@ -523,7 +516,7 @@ def used_neighbors(
             gone |= {*made, *listed(step.get("run"))}
             continue
 
-        # 使う行の値は表にある列の全てで作る (学習と同じ条件で行を除く)
+        # 使う行の値は表にある列の全てで作る (学習と同じ条件)
         sources = {column for column, _ in used.values()}
         columns = [name for name in listed(step["columns"])
                    if name in sources or name not in gone]
@@ -536,8 +529,8 @@ def used_neighbors(
             "state": {**(step.get("state") or {}), "columns": columns}
         })
 
-        # 前後の行が無い行を, 表に無い列で見分けて除いていたら, 使う列で見分け
-        # る. 残すと, 0 と 1 の列が全て 0 になるなどして, そのまま計算される
+        # 前後の行が無い行を, 表に無い列で見分けていたら使う列で見分ける (残す
+        # とそのまま計算される)
         watched = {
             lacks[name] for later in steps[place:]
             if later["op"] == "drop_missing"
@@ -556,9 +549,8 @@ def without_blanks(bundle: "Bundle", frame: pd.DataFrame) -> pd.DataFrame:
     """
     式が使わない列のうち, 値の無い行があるものを新しい表から除く関数
 
-    これから決める操作の列を空にした表のように, 答えに関わらない列が空の行も,
-    その列が無い表と同じに計算する. 残すと, 学習で欠損のある行を除いた手順が,
-    計算できる行まで除く
+    答えに関わらない列が空の行も, その列が無い表と同じに計算する. 残すと, 欠損
+    のある行を除いた手順が, 計算できる行まで除く
 
     Parameters
     ----------
@@ -570,13 +562,13 @@ def without_blanks(bundle: "Bundle", frame: pd.DataFrame) -> pd.DataFrame:
     Returns
     ----------
     result: pd.DataFrame
-        除いた表 (ほかの列や行の値を読む手順があれば, 渡した表のまま)
+        除いた表
     """
     steps = bundle.dataset.recipe.get("steps") or []
     if any(step["op"] not in (*ALONE_STEPS, NEIGHBOR_STEP) for step in steps):
         return frame
 
-    # 行を絞る列と, 前後の行を見分ける列は空ならその行を計算しない
+    # 行を絞る列と前後の行を見分ける列は, 空ならその行を計算しない
     needed = source_columns(steps, [
         *used_columns(bundle), *(step["column"] for step in steps
                                  if step["op"] == "filter_rows"),
@@ -622,7 +614,7 @@ def used_only(
     gone = known_columns(dataset) - given
     truths = {str(name) for name in dataset.truth_names()}
 
-    # 使わない前後の行の値は作らない. それを読む後の手順からも除く
+    # 使わない前後の行の値と, それを読む後の手順は除く
     alone = all(step["op"] in (*ALONE_STEPS, NEIGHBOR_STEP)
                 for step in steps)
     sources, lost = source_columns(steps, names), gone - truths
@@ -759,7 +751,7 @@ def row_numbers(columns: Any, rows: list[str]) -> np.ndarray:
     Parameters
     ----------
     columns: Any
-        列の名前から, 行の番号の並び (表か辞書. 行が無ければ欠損)
+        列の名前から, 行の番号の並び (表か辞書)
     rows: list[str]
         並べる行がどの件かの列
 
@@ -815,7 +807,7 @@ def side_names(offsets: list[int]) -> list[str]:
     Returns
     ----------
     names: list[str]
-        「前の 2 行」のような言葉 (使わない側は入れない)
+        「前の 2 行」のような言葉
     """
     names = [f"{word}の {count} 行" for word, count in (
         ("前", -min(offsets)), ("後", max(offsets))
@@ -836,13 +828,12 @@ def rows_sentence(bundle: "Bundle") -> str:
     Returns
     ----------
     sentence: str
-        文 (前後の行の値を並べる入力が無ければ空. 表では, 足りない行があれば計算
-        しない理由で伝わるので, 端の行の値を使うときだけ)
+        文
     """
     table = bundle.kind in TABLE_KINDS
     names = used_columns(bundle) if table else place_columns(bundle)
 
-    # 足りない行があると計算しないものと, 同じ回の端の行の値を繰り返すもの
+    # 足りない行があると計算しないものと, 端の行の値を繰り返すもの
     needed, held = [0], [0]
     for step in bundle.dataset.recipe.get("steps") or []:
         if step["op"] == NEIGHBOR_STEP:
@@ -877,7 +868,7 @@ def rows_sentence(bundle: "Bundle") -> str:
             "習したときと違う値になります。"
         )
 
-    # フォルダのファイルは名前の順に読むので, 桁がそろわないと時刻の順にならない
+    # ファイルは名前の順に読むので, 桁がそろわないと時刻の順にならない
     if files and FILE_COLUMN in names.values():
         sentence += (
             "フォルダのファイルは名前の順に読むので、2 の前に 10 が来ないように"
@@ -891,8 +882,7 @@ def neighbor_reasons(
     dataset: Dataset, frame: pd.DataFrame, shaped: bool, reasons: list[str]
 ) -> list[str]:
     """
-    続けて記録した前後の行が足りずに計算しない行の理由を, 何行を一緒に渡せばよ
-    いかの文に替える関数
+    前後の行が足りずに計算しない行の理由を, 何行渡せばよいかの文に替える関数
 
     Parameters
     ----------
@@ -915,14 +905,14 @@ def neighbor_reasons(
     if not steps or not any(map(missing_reason, reasons)):
         return reasons
 
-    # 元の値が欠けた行と区別するために, 値を 1 に替えて前後の行を並べる
+    # 元の値が欠けた行と分けるため, 値を 1 に替えて前後の行を並べる
     short = np.zeros((2, len(frame)), dtype=int)
     for step in steps:
         name = listed(step["columns"])[0]
         made = {neighbor_name(name, offset): offset
                 for offset in listed(step.get("offsets", [1]))}
 
-        # 写真のフォルダに置いた表では, 時刻も文字で読むので, 数にする手順もかける
+        # フォルダに置いた表では時刻も文字で読むので, 数にする手順もかける
         clocks = listed(step.get("time"))
         casts = [{**cast, "columns": clocks, "state": {"columns": clocks}}
                  for cast in dataset.recipe["steps"] if cast["op"] == "cast"
@@ -961,7 +951,7 @@ def scaling_sentence(dataset: Dataset) -> str:
     Returns
     ----------
     sentence: str
-        文 (大きさを変える手順が無ければ空)
+        文
     """
     names, steps = {}, {}
     for step in dataset.recipe.get("steps") or []:
@@ -989,7 +979,7 @@ def scaling_sentence(dataset: Dataset) -> str:
 
 def unchecked_sentence(names: Optional[list[str]]) -> str:
     """
-    学習で行を絞った条件に合うかを確かめていないことを伝える文を返す関数
+    行を絞った条件に合うかを確かめていないと伝える文を返す関数
 
     Parameters
     ----------
@@ -999,7 +989,7 @@ def unchecked_sentence(names: Optional[list[str]]) -> str:
     Returns
     ----------
     sentence: str
-        文 (無ければ空)
+        文
     """
     if not names:
         return ""

@@ -1,9 +1,8 @@
 """
 音声の出力. 出力の波形を正解と比べる SI-SDR と, 波形の wav への書き出し
 
-SI-SDR は雑音の除去のように入力も出力も音声の課題で, 判定に使う数.
-推論の段階 (truth_metric) と学習のスクリプト (ML-Quest の音声の出力の
-部品) が同じ関数で数える
+SI-SDR は雑音の除去のような課題で判定に使う数. 推論の段階と学習の
+スクリプトが同じ関数で数える
 """
 import wave
 from pathlib import Path
@@ -11,8 +10,7 @@ from typing import Any, Union
 
 import numpy as np
 
-# 0 での割り算と 0 の対数を避けるために足す小さな値 (無音の推定と無音の
-# 正解は -80 dB)
+# 0 での割り算と 0 の対数を避けるために足す小さな値
 SI_SDR_EPS = 1e-8
 
 # wav に書く 1 サンプルのバイトの数 (16 bit の PCM) と, 最大の値
@@ -27,7 +25,7 @@ def waveform_array(values: Any) -> np.ndarray:
     Parameters
     ----------
     values: Any
-        numpy の配列にできる波形 (勾配を持つテンソルと GPU のテンソルも)
+        numpy の配列にできる波形 (テンソルも)
 
     Returns
     ----------
@@ -49,26 +47,23 @@ def si_sdr(estimates: Any, targets: Any) -> np.ndarray:
     Parameters
     ----------
     estimates: Any
-        (件数, ..., サンプル数) の推定の波形 (numpy の配列にできるもの.
-        テンソルも)
+        (件数, ..., サンプル数) の推定の波形
     targets: Any
         estimates と同じ形の正解の波形
 
     Returns
     ----------
     values: np.ndarray
-        (件数,) の float64 の SI-SDR (dB. 大きいほど正解に近い). 1 件の
-        波形はチャンネルごとに平均を引いてから 1 本につなぎ, 推定のうち
-        正解の定数倍で表せる成分と, 残りの成分の強さの比を dB にする
-        (チャンネルごとの音量の違いも残りに入る). 残りの強さと比に小さな
-        値を足すので, 推定が正解と同じでも有限の値で, 無音の推定と無音の
-        正解は -80 dB
+        (件数,) の float64 の SI-SDR (dB. 大きいほど正解に近い). 1 件の波形は
+        チャンネルごとに平均を引いてから 1 本につなぎ, 正解の定数倍で表せる
+        成分と残りの成分の強さの比を dB にする. 強さと比に小さな値を足すので,
+        推定が正解と同じでも有限の値で, 無音どうしは -80 dB
 
     Raises
     ----------
     ValueError
-        2 つの形が違う場合, 1 件が波形でない (次元が 2 より少ない) 場合,
-        件かサンプルが無い場合, 数でない値がある場合
+        形が違うか, 1 件が波形でないか, 件かサンプルが無いか, 数でない値が
+        ある場合
     """
     # 同じ形の, 件の軸とサンプルの軸を持つ波形
     estimate = waveform_array(estimates)
@@ -120,8 +115,7 @@ def write_wav(path: Union[str, Path], waveform: Any, rate: int) -> Path:
     path: Union[str, Path]
         書くファイル
     waveform: Any
-        (チャンネル数, サンプル数) の -1 から 1 の値の波形 (範囲の外は
-        端の値にする)
+        (チャンネル数, サンプル数) の -1 から 1 の値の波形 (外は端の値)
     rate: int
         サンプリング周波数
 
@@ -133,8 +127,7 @@ def write_wav(path: Union[str, Path], waveform: Any, rate: int) -> Path:
     Raises
     ----------
     ValueError
-        波形が (チャンネル数, サンプル数) でない場合, 数でない値がある
-        場合, サンプリング周波数が正の整数でない場合
+        波形の形が違うか, 数でない値があるか, 周波数が正の整数でない場合
     """
     # 2 次元の数の波形と, 正の整数の周波数
     samples = np.asarray(waveform, dtype=np.float64)

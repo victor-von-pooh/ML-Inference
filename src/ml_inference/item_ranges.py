@@ -1,9 +1,8 @@
 """
-写真, 音, 数値の配列をそのまま渡すモデルで, 学習した件の値の範囲を推論パッケージに
-残し, 渡したデータの値が範囲の外かを伝える部分
+写真, 音, 数値の配列をそのまま渡すモデルで, 学習した件の値の範囲を残し, 渡された
+値が範囲の外かを伝える部分
 
-測るときも, 新しいデータを渡されたときも, 読み込みと前処理を済ませた, モデルに渡す
-値で比べる. 学習に使ったデータセットには, 前処理の後の値だけが入っているため
+データセットには前処理の後の値だけが入っているので, いつもモデルに渡す値で比べる
 """
 import json
 from pathlib import Path
@@ -20,18 +19,16 @@ from ml_inference.formula_takes import compare_values
 if TYPE_CHECKING:
     from ml_inference.bundle import Bundle
 
-# 測った範囲を置く, 推論パッケージの dataset の中のファイル. 無くても推論できるの
-# で, 推論パッケージのバージョンは変えない
+# 測った範囲を置くファイル (無くても推論できるのでバージョンは変えない)
 RANGES_FILE = "ranges.json"
 
 # ファイルの形のバージョン. 違うバージョンのファイルは読まない
 RANGES_VERSION = 1
 
-# 範囲を測るデータの種類. 文のトークンの番号は大きさを比べる値ではない
+# 範囲を測るデータの種類 (文のトークンの番号は大きさを比べない)
 MEASURED_KINDS = ("image", "audio", "array")
 
-# 測る件数の上限と, 1 度に読む件数. 件数の多いデータセットでも, 推論パッケージを
-# 作る時間が延びないようにする
+# 測る件数の上限と, 1 度に読む件数 (作る時間が延びないように)
 MEASURED, CHUNK = 1024, 64
 
 
@@ -47,8 +44,8 @@ def measured_places(bundle: "Bundle") -> dict[str, str]:
     Returns
     ----------
     places: dict[str, str]
-        中身の出どころ (先頭の入力データは items, 足した分はその名前) から, 文に書く
-        呼び名. 途中の値をファイルで渡す入力は別に範囲を持つので除く
+        中身の出どころ (先頭の入力データは items, 足した分はその名前) から,
+        文に書く呼び名. 途中の値をファイルで渡す入力は除く
     """
     if bundle.dataset is None or bundle.from_near:
         return {}
@@ -69,7 +66,7 @@ def spread_starts(total: int) -> list[int]:
     """
     測る件の, 読み始めの位置を返す関数
 
-    件数が上限より多ければ, 並び順の片寄りに寄らないように, 全体から同じ間隔で取る
+    件数が上限より多ければ, 片寄らないように全体から同じ間隔で取る
 
     Parameters
     ----------
@@ -99,13 +96,13 @@ def write_ranges(bundle: "Bundle", dataset: Any, folder: Path) -> None:
     dataset: Any
         学習に使ったデータセット (ML-EDA の Dataset)
     folder: Path
-        書くディレクトリ (推論パッケージの dataset)
+        書くディレクトリ
 
     Returns
     ----------
     None
     """
-    # 推論パッケージのモジュールはこのモジュールを読むので, 使うときに読み込む
+    # 推論パッケージのモジュールがこのモジュールを読むので, 使うときに読み込む
     from ml_inference.bundle import split_sources, train_split
 
     split = train_split(dataset)
@@ -152,8 +149,8 @@ def read_ranges(bundle: "Bundle") -> dict[str, dict]:
     Returns
     ----------
     inputs: dict[str, dict]
-        中身の出どころから, name (呼び名), shape, dtype, seen (値の範囲). ファイル
-        の無い, 前に作った推論パッケージでは空
+        中身の出どころから, name (呼び名), shape, dtype, seen (値の範囲).
+        ファイルの無い推論パッケージでは空
     """
     if bundle.dataset is None:
         return {}

@@ -2,9 +2,8 @@
 式でつないだモデル (ML-ModelControl の定義のバージョン 4) の推論パッケージ
 
 画像を縮めて戻す G(E(image)) のように, 学習したモデルを式でつないだ値 1 つを,
-推論パッケージ 1 つにする. データの読み込みと前処理はほかの推論パッケージと
-同じ道を使い, ここには, 式の定義から入力と答えの形を決める部分と, 式を計算する
-部分だけを置く
+推論パッケージ 1 つにする. ここには, 式の定義から入力と答えの形を決める部分と,
+式を計算する部分だけを置く
 """
 import json
 import math
@@ -51,8 +50,7 @@ from ml_inference.value_truth import VALUE_FORMS, value_column
 if TYPE_CHECKING:
     from ml_inference.bundle import Bundle
 
-# ML-Found の実験の中の, 使う値の定義と重みのディレクトリ, 一覧のファイルと, その
-# 形のバージョン
+# ML-Found の実験の中の, 式のディレクトリ, 一覧のファイル, 形のバージョン
 FORMULA_DIR, INDEX_FILE, INDEX_VERSION = "formulas", "index.json", 1
 
 # 式の推論パッケージの答えの形
@@ -62,8 +60,7 @@ FORMULA_FORMS = ("image", "vector", "array", "audio", "point_cloud",
 # 式の中の名前に渡す, 1 件の中身と正解の, データセットの中の名前
 CONTENT, TRUTH = "x", "y"
 
-# 値を変える 1 件ごとの前処理. 入力と同じものを求める式では, 答えも前処理の後の
-# 値になる
+# 値を変える 1 件ごとの前処理
 CHANGING_STEPS = ("normalize", "coarsen_array", "standardize_array",
                   "normalize_cloud", "pretrained_feature_extractor",
                   "pretrained_image_processor")
@@ -71,11 +68,10 @@ CHANGING_STEPS = ("normalize", "coarsen_array", "standardize_array",
 # 定義の ui の中の, 学習で正解とそのまま比べた値であることの記録
 COMPARED = "truth"
 
-# 同じく, 件と組にした配列 (点群の点ごとの値など) とそのまま比べた値であることの記録
+# 同じく, 件と組にした配列とそのまま比べた値であることの記録
 PAIRED = "paired_truth"
 
-# 正解の配列の値を変えない正解の手順 (軸の並びと格子の細かさをそろえる. 比べると
-# きは渡された正解も同じ手順でそろえる)
+# 正解の配列の値を変えない正解の手順
 SAME_VALUE_STEPS = ("align_array", "coarsen_array")
 
 # 件と組にした配列と比べる, 答えの形
@@ -84,20 +80,16 @@ PAIRED_FORMS = ("array", "vector")
 # 件どうしで計算する式かを確かめる件数と, 同じとみなす差の割合
 CHECKED_ITEMS, CLOSE = 4, 1e-4
 
-# 1 件の答えから取り出す形の種類ごとの軸の数 (立体の表面, 平面の形の輪郭) と, 比べ
-# る記号
+# 形の種類ごとの軸の数と, 比べる記号
 SHAPE_AXES = {"surface": 3, "outline": 2}
 RELATIONS = ("==", "<=", ">=", "<", ">")
 
-# 答えに効かない座標かを確かめるときに計算する点の数の上限と, 途中の値の数の上限 (1
-# 点の一番大きい途中の値の数 × 点の数). 点ごとに画像や立体を作る式では, 32 点を一度
-# に計算するとメモリが足りなくなる. 32 x 32 の画像を作るモデルは 32 点のまま, 24 x
-# 24 x 24 の立体を作るモデルは 4 点になる
+# 効かない座標を確かめるときの, 点の数の上限と途中の値の数の上限 (点ごとに
+# 画像や立体を作る式では, 32 点を一度に計算するとメモリが足りないため)
 CHECKED_POINTS, CHECKED_VALUES = 32, 2 ** 20
 
-# 1 回に計算する件数を決める, 途中の値の数の上限 (1 件の一番大きい途中の値の数 ×
-# 件数). 60 x 80 画素の写真を, 光線ごとに 64 点を見て描く式で 8 枚になり, メモリは
-# 1 GB ほど
+# 1 回に計算する件数を決める, 途中の値の数の上限 (1 件の一番大きい途中の値の
+# 数 × 件数)
 MADE_VALUES = 2 ** 26
 
 # 乱数を引く PyTorch の関数
@@ -179,14 +171,12 @@ def run_index(run: Path) -> dict:
     Returns
     ----------
     index: dict
-        weights (重みのファイルの名前か None) と formulas (値ごとの name,
-        formula, spec, reason)
+        weights と formulas
 
     Raises
     ----------
     ValueError
-        一覧の無い実験の場合, 読めない場合, ファイルの名前がディレクトリの外を
-        指す場合
+        一覧が無い場合, 読めない場合, 名前がディレクトリの外を指す場合
     """
     file = run / FORMULA_DIR / INDEX_FILE
     if not file.is_file():
@@ -219,8 +209,7 @@ def run_weights(run: Path) -> Optional[Path]:
     Returns
     ----------
     weights: Optional[Path]
-        重みのファイル (測った値から見つけた式のように, 重みの要る式が無い
-        実験なら None)
+        重みのファイル
     """
     name = run_index(run).get("weights")
     weights = None if name is None else run / FORMULA_DIR / name
@@ -235,7 +224,7 @@ def refuse_options(options: Mapping[str, Any]) -> None:
     Parameters
     ----------
     options: Mapping[str, Any]
-        make_bundle に渡された設定 (UNUSED_OPTIONS の名前ごと)
+        make_bundle に渡された設定
 
     Returns
     ----------
@@ -283,14 +272,12 @@ def formula_fields(spec: dict, dataset: Dataset) -> tuple[dict, dict]:
     spec: dict
         式の定義
     dataset: Dataset
-        データセット (説明とレシピを読む. 座標の式, 測ったデータを渡す式と, デー
-        タセットを渡さなかった入力の無い式では, 中身の無いもの)
+        データセット
 
     Returns
     ----------
     kinds: dict
-        role (入力の無い式は generate), output, target (式の答えに正解は無いの
-        で None)
+        role, output, target
     inputs: dict
         入力ごとの出どころ
 
@@ -340,15 +327,12 @@ def formula_inputs(spec: dict, dataset: Dataset) -> dict:
     Returns
     ----------
     inputs: dict
-        入力の名前から, source (items) と, 足した入力データなら material. 表の列を
-        受け取る入力では, column_inputs の結果. 前後の行の値を並べる入力では,
-        rows (並べる行がどの件かの列の並び) も
+        入力の名前から, source, material, rows など
 
     Raises
     ----------
     ValueError
-        まだ推論パッケージにできない式の場合, どの値かが分からない入力がある
-        場合, 1 件の形がデータセットと違う場合
+        まだ推論パッケージにできない式の場合と, データセットと合わない場合
     """
     # 入力データが 1 つのデータセットの中身は x
     info = dataset.info
@@ -373,8 +357,8 @@ def formula_inputs(spec: dict, dataset: Dataset) -> dict:
         inputs = column_inputs(spec, dataset)
         return inputs
 
-    # 足した入力データを受ける入力には, 入力データの名前も書く. ファイルで測った値を渡す入力
-    # は件の形がデータと違ってよい
+    # 足した入力データを受ける入力には, 入力データの名前も書く (ファイルで
+    # 渡す値は, 件の形がデータと違ってよい)
     filed, inputs = filed_inputs(spec), {}
     for name, item in spec["inputs"].items():
         if name in placed:
@@ -405,8 +389,7 @@ def refuse_formula(
     kinds: Mapping[str, str]
         データセットの中の名前から, データの種類
     columns: bool
-        表の列だけを持つデータセットか (入力の出どころは column_inputs が確か
-        める)
+        表の列だけを持つデータセットか
 
     Returns
     ----------
@@ -415,8 +398,8 @@ def refuse_formula(
     Raises
     ----------
     ValueError
-        座標とデータの両方を使う式, 正解を使う式, 表に画像などを足したデータの
-        式の場合と, どの値かが分からない入力がある場合
+        まだ推論パッケージにできない式の場合と, どの値かが分からない入力が
+        ある場合
     """
     text, items = f"式「{spec['formula']}」", spec["inputs"]
     places = [name for name, item in items.items() if "low" in item]
@@ -429,8 +412,7 @@ def refuse_formula(
     if columns:
         return
 
-    # 正解の無い新しいデータで, 正解の代わりに別の値を渡さない. 表の列とほかの値を
-    # 混ぜた並びはどの値かが決まらない
+    # 正解の無い新しいデータで, 正解の代わりに別の値を渡さない
     sources = {name: source if isinstance(source, str) else None
                for name, item in items.items()
                for source in [item.get("source")]}
@@ -467,7 +449,7 @@ def check_shape(name: str, item: dict, known: Optional[tuple]) -> None:
     name: str
         入力の名前
     item: dict
-        定義の入力 (先頭が件の軸の shape を持つ)
+        定義の入力
     known: Optional[tuple]
         データセットの 1 件の形 (分からなければ None)
 
@@ -507,7 +489,7 @@ def value_item(spec: dict) -> tuple[tuple, str]:
     Raises
     ----------
     ValueError
-        式の値の形が定義に無い場合, 1 件ごとの値でない場合, 値が無い形の場合
+        値の形が定義に無い場合と, 1 件ごとの値でない場合
     """
     item = next(iter((spec.get("outputs") or {}).values()), None)
     if item is None:
@@ -516,8 +498,7 @@ def value_item(spec: dict) -> tuple[tuple, str]:
             "outputs に、値の shape を書いてください。"
         )
 
-    # 値の先頭の長さが, 入力の仮の件数と同じか. 入力の無い式では, 値の先頭が
-    # 仮の件数 (件数と一緒に変わるかは, 作ってから確かめる)
+    # 値の先頭の長さが, 入力の仮の件数と同じか
     first = next(iter((spec.get("inputs") or {}).values()), item)
     if not item["shape"] or item["shape"][0] != first["shape"][0]:
         raise ValueError(joined_text(spec))
@@ -560,21 +541,20 @@ def formula_output(spec: dict, dataset: Dataset) -> dict:
     """
     式の定義から, 推論パッケージの出力の欄を決める関数
 
-    正解の形は使わない. 答えは正解と同じものとは限らない (画像を縮めた数の並び
-    など) ため
+    正解の形は使わない. 答えは正解と同じものとは限らないため
 
     Parameters
     ----------
     spec: dict
         式の定義
     dataset: Dataset
-        データセット (説明とレシピを読む)
+        データセット
 
     Returns
     ----------
     output: dict
-        form と, 1 件の形 (shape). 数値の配列なら shape の代わりに
-        channel_axis, channels, target_shape で, 複素数なら dtype も
+        form と shape (数値の配列は shape の代わりに channel_axis, channels,
+        target_shape. 複素数は dtype も)
     """
     shape, dtype = value_item(spec)
     kind, rated = dataset.info.get("kind"), any(
@@ -594,9 +574,8 @@ def formula_output(spec: dict, dataset: Dataset) -> dict:
     elif len(shape) == 2 and shape[1] == 3 and shape not in valued and (
         kind == "pointcloud" or shape[0] > 3 and "pointcloud" in kinds
     ):
-        # 写真と点群の組では, 写真から作った点の集まりも点群. 3 行 3 列は向きを
-        # 表す行列のことが多いので, 点の集まりとはみなさない. 点ごとに 3 つの値 (面
-        # にかかる力など) を持つデータでは, それと同じ形の答えは点の位置でなく値
+        # 3 行 3 列は向きの行列のことが多いので点の集まりとみなさない. 点ごとに
+        # 3 つの値を持つデータでは, 同じ形の答えは点の位置でなく値
         output = {"form": "point_cloud", "shape": [*shape]}
     elif kind == "audio" and rated and shape == item_shape(dataset.info):
         # 入力と同じ長さの波形だけが, 音として書ける (周波数が分かるため)
@@ -648,10 +627,7 @@ def array_fields(
     Returns
     ----------
     output: dict
-        form, channel_axis, channels, target_shape と, 複素数なら dtype.
-        渡す配列か正解の配列と同じ形の値は, その配列の元の軸の並びで書き出す
-        (両方と同じ形なら, 渡す配列の並び).
-        ほかの値は式の値の並びのまま書き出す
+        form, channel_axis, channels, target_shape (複素数は dtype も)
     """
     # 正解の配列を入れていないデータでは, target は空
     arrays = info.get("arrays") or {}
@@ -684,7 +660,7 @@ def check_formula_info(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     errors = []
     output = info.get("output")
@@ -698,8 +674,7 @@ def check_formula_info(info: dict) -> list[str]:
     if info.get("procedure") is not None:
         errors.append("式の推論パッケージは procedure を持てません。")
 
-    # データセットが無いのは座標か測ったデータだけを受け取る式と, 何も受け取ら
-    # ない式だけ
+    # データセットが無いのは, データを受け取らない式だけ
     inputs = info.get("inputs")
     sources = [
         item.get("source") for item in inputs.values()
@@ -762,13 +737,13 @@ def formula_version(
     spec: dict
         式の定義
     versions: tuple[int, int, int, int]
-        ほかの式, 測った値を渡す式, 前後の行の値を渡す式, 1 件が表の何行かになる
-        値を渡す式のバージョン
+        ほかの式, 測った値を渡す式, 前後の行の値を渡す式, 1 件が表の何行かに
+        なる値を渡す式のバージョン
 
     Returns
     ----------
     version: int
-        バージョン (測った値と前後の行の値の両方を渡す式は, 前後の行の方)
+        バージョン
     """
     version = versions[3 if is_tabled(spec) else 2 if is_near(spec)
                        else int(is_measured(spec))]
@@ -787,7 +762,7 @@ def check_formula_bundle(
     bundle: Bundle
         読んだ推論パッケージ
     versions: tuple[int, int, int, int]
-        式の推論パッケージのバージョン (formula_version に渡すもの)
+        式の推論パッケージのバージョン
 
     Returns
     ----------
@@ -796,7 +771,7 @@ def check_formula_bundle(
     Raises
     ----------
     ValueError
-        バージョンと定義が合わない場合と, 項目が定義から決まるものと違う場合
+        バージョンと項目が定義と合わない場合
     """
     number = bundle.info["format_version"]
     wanted = formula_version(bundle.spec, versions) if (
@@ -812,9 +787,8 @@ def check_formula_bundle(
     if not bundle.from_formula:
         return
 
-    # 座標か測ったデータだけを受け取る式はデータセットを持たず, データを受け取る
-    # 式は必ず持つ. 何も受け取らない式は答えの形を決めるためだけに使うので,
-    # どちらでもよい
+    # データを受け取る式はデータセットを必ず持つ (何も受け取らない式は
+    # どちらでもよい)
     if not is_draws(bundle.spec) and (
         is_points(bundle.spec) or bundle.from_takes
     ) != (bundle.info.get("dataset") is None):
@@ -833,7 +807,7 @@ def check_formula_bundle(
     )
     outputs = [kinds["output"]]
     if bundle.dataset is not None and point_materials(bundle.dataset):
-        # 点ごとに 3 つの値の答えを, 点の位置と書いていたときに作ったもの
+        # 点ごとに 3 つの値の答えを, 点の位置と書いていたときのもの
         outputs.append({"form": "point_cloud",
                         "shape": [*value_item(bundle.spec)[0]]})
     wrong = [name for name, same in (
@@ -865,13 +839,12 @@ def formula_seed(bundle: "Bundle", seed: Optional[int]) -> Optional[int]:
     Returns
     ----------
     settled: Optional[int]
-        種 (渡されなければ 0. 乱数を引かない式なら None)
+        種 (乱数を引かない式なら None)
 
     Raises
     ----------
     ValueError
-        乱数を引かない式に種を渡された場合と, 新しい値を作れない, 入力の無い式の
-        場合
+        乱数を引かない式に種を渡された場合と, 新しい値を作れない式の場合
     """
     if is_draws(bundle.spec):
         check_draws(bundle.spec, bundle.model().needs)
@@ -891,15 +864,14 @@ def used_state(state: Mapping, expected: Mapping) -> dict:
     """
     重みのファイルから, 式で使うものだけを取り出す関数
 
-    1 つの実験の式は 1 つの重みのファイルを一緒に使うので, ほかの式のモデルの
-    重みも入っている
+    1 つの実験の式は重みのファイルを一緒に使うので, ほかの式の重みも入る
 
     Parameters
     ----------
     state: Mapping
         重みのファイルの中身
     expected: Mapping
-        定義から組み立てたモデルの state_dict
+        組み立てたモデルの state_dict
 
     Returns
     ----------
@@ -1027,7 +999,7 @@ def formula_value(
     model: Any
         式でつないだモデル
     tensors: list
-        定義の順の入力 (先頭が件の軸. 入力の無い式なら空)
+        定義の順の入力
     count: int
         件数
     generator: Optional[torch.Generator]
@@ -1052,25 +1024,22 @@ def run_formula(
     """
     式の値を, 答えが変わらない分け方で計算する関数
 
-    1 件の計算が大きい式で, 何十件も渡してもメモリが足りるように, 最初の 1 件で
-    途中の値の大きさを見てから, 1 回に渡す件数を決める. 1 件が表の何行かになる値
-    を渡す式では, 件ごとに大きさが違うので, 計算するたびに決め直す
+    1 回に渡す件数は, 途中の値の大きさから決める (メモリが足りるように)
 
     Parameters
     ----------
     bundle: Bundle
         式の推論パッケージ
     tensors: list
-        定義の順の入力 (入力の無い式なら空. 1 件が表の何行かになる値は
-        TableRows)
+        定義の順の入力
     count: int
-        件数 (1 以上)
+        件数
     batch_size: int
         1 回に渡す件数の上限
     device: str
         使うデバイス
     seed: Optional[int] = None
-        乱数の種 (省略すると推論パッケージの種)
+        乱数の種
 
     Returns
     ----------
@@ -1080,12 +1049,10 @@ def run_formula(
     Raises
     ----------
     ValueError
-        乱数の種の有る無しが式と合わない場合, 値の先頭に件が並ばない場合, 式の
-        値の形が, 定義に書いた形と違う場合
+        乱数の種, 値の先頭, 値の形が定義と合わない場合
     """
-    # 件どうしで計算する式は全ての件を一度に渡す. 件ごとに乱数を引く式は件数
-    # を増やしても前の件の答えが変わらないように 1 件ずつ. 全ての件で同じ乱数を使
-    # う式は最初に引いた値を使い回す
+    # 件どうしで計算する式は一度に, 件ごとに乱数を引く式は 1 件ずつ渡す
+    # (件数を増やしても前の件の答えが変わらないようにするため)
     model = bundle.model()
     settled = bundle.info["model"].get("seed")
     if ("generator" in model.needs) != (settled is not None):
@@ -1141,8 +1108,8 @@ def is_whole(model: Mapping[str, Any]) -> bool:
     """
     渡した件を必ず一度に計算する式かを返す関数
 
-    引く乱数が件数に依らない式は引いた値を使い回せば分けて計算できる. 古い読む
-    側は値を使い回さないので, whole は true のまま書き, shared_draws を足す
+    引く乱数が件数に依らない式は, 引いた値を使い回せば分けて計算できる. 古い
+    読む側は使い回さないので, whole は true のまま書き, shared_draws を足す
 
     Parameters
     ----------
@@ -1165,24 +1132,21 @@ def mixes_items(
     """
     一緒に渡した件で答えが変わる式かを, 見本で確かめる関数
 
-    見本の値が全て同じ大きさにそろっていると, 件どうしの計算が見えないことが
-    ある (全体の最大値で割る式など). 件ごとに大きさを変えた値でも確かめる. 入力
-    の無い式では, 引いた乱数の大きさを変える
+    値がそろっていると件どうしの計算が見えないので, 大きさを変えても確かめる
 
     Parameters
     ----------
     bundle: Bundle
         式の推論パッケージ
     tensors: list
-        定義の順の, 何件かの見本の入力 (入力の無い式なら空)
+        定義の順の, 何件かの見本の入力
     shared: bool = False
-        引いた乱数を全ての件で使い回すか (件数で変わる乱数を引く式なら, 答えも変
-        わるとみなす)
+        引いた乱数を全ての件で使い回すか
 
     Returns
     ----------
     mixed: bool
-        変わるなら True (1 件しか無くて確かめられないときも)
+        変わるなら True (確かめられないときも)
     """
     if is_draws(bundle.spec):
         with Draws() as drawn:
@@ -1212,8 +1176,8 @@ def mixes_items(
         formula_value(bundle.model(), resized, count,
                       None if seed is None else make_generator(seed))
     except Exception:
-        # 表の行や種類を選ぶ番号は, 小数にすると計算できない. いつも整数に直す
-        # と, 同じ整数が並ぶ列で件どうしの計算を見落とすので, このときだけにする
+        # 表の行や種類を選ぶ番号は小数にすると計算できないので整数に直す.
+        # いつも直すと件どうしの計算を見落とすので, 失敗したときだけ
         resized = [whole_items(new, old)
                    for new, old in zip(resized, tensors)]
     mixed = any(changes_together(bundle, given, count, shared=shared)
@@ -1226,20 +1190,19 @@ def whole_items(resized: torch.Tensor, tensor: torch.Tensor) -> torch.Tensor:
     """
     大きさを変えた値のうち, もとが整数だけの列を, もとの範囲の中の整数にする関数
 
-    表の列は番号も小数の型で渡る. もとの範囲に収めるのは 3 から始まる番号から
-    3 を引いて使うような式で, 負の番号にしないため
+    もとの範囲に収めるのは, 番号から定数を引いて使う式で負の番号にしないため
 
     Parameters
     ----------
     resized: torch.Tensor
         件ごとに大きさを変えた値
     tensor: torch.Tensor
-        もとの値 (先頭が件の軸)
+        もとの値
 
     Returns
     ----------
     numbers: torch.Tensor
-        整数だけの列を直した値 (ほかの列は resized のまま)
+        整数だけの列を直した値
     """
     if not tensor.is_floating_point():
         return resized
@@ -1256,9 +1219,7 @@ def mixes_made(
     """
     一緒に渡した件で答えが変わる式かを, 作った値だけで確かめる関数
 
-    見本の無い式では, 作った値が本当のデータと違うために, 計算できなかったり,
-    答えが数にならなかったりする (決まった形の行列だけを受け取る式など). 違い
-    を確かめられないときは, 変わるとみなす
+    作った値では計算できないことがあるので, 確かめられないときは変わるとみなす
 
     Parameters
     ----------
@@ -1296,8 +1257,7 @@ def whole_made(spec: dict, tensors: list) -> list[torch.Tensor]:
     """
     範囲の中の乱数のうち, 番号かもしれない値を整数にする関数
 
-    定義には, 学習で見た値が整数だけだったかが無い. 番号なら範囲の両端も整数になる
-    ので, それで見分ける
+    定義には学習で見た値が整数だけだったかが無いので, 範囲の両端で見分ける
 
     Parameters
     ----------
@@ -1309,7 +1269,7 @@ def whole_made(spec: dict, tensors: list) -> list[torch.Tensor]:
     Returns
     ----------
     numbers: list[torch.Tensor]
-        両端が整数の値を丸めたもの (ほかの値は元のまま)
+        両端が整数の値を丸めたもの
     """
     numbers = [
         tensor.round() if tensor.is_floating_point() and all(
@@ -1333,13 +1293,13 @@ def changes_together(
     bundle: Bundle
         式の推論パッケージ
     tensors: list
-        定義の順の, 何件かの入力 (入力の無い式なら空)
+        定義の順の, 何件かの入力
     count: int
         件数
     given: Sequence[torch.Tensor] = ()
         引く順に, 乱数の代わりに使う値
     shared: bool = False
-        1 件ずつの計算でも, 一度に計算したときに引いた乱数をそのまま使うか
+        1 件ずつでも, 一度に計算したときの乱数を使うか
 
     Returns
     ----------
@@ -1361,8 +1321,7 @@ def changes_together(
     with Draws(given) as drawn:
         together = value_of(tensors, count)
 
-    # 1 件ずつの計算でも, 一度に計算したときと同じ乱数を使う. shared でなければ件
-    # ごとの乱数を取り出すので, 1 つの乱数を全ての件で使う式では違いになる
+    # 1 件ずつの計算でも, 一度に計算したときと同じ乱数を使う
     size = together.abs().nan_to_num(0.0, 0.0, 0.0).max()
     for index in range(count):
         picked = slice(index, index + 1)
@@ -1380,9 +1339,7 @@ def changes_together(
             [value.shape for value in single.values]
             != [value.shape for value in drawn.values]
         ):
-            # randint(件数, 件数) のように, 件数で範囲が変わる整数の乱数. 値を
-            # 替えて比べると違いが見えない. 使い回せるのは件数で大きさが変わら
-            # ない乱数だけ
+            # 件数で範囲が変わる整数の乱数 (替えて比べると違いが見えない)
             return True
         if not torch.isclose(
             alone, together[picked], rtol=0.0, atol=CLOSE * float(size),
@@ -1397,8 +1354,7 @@ def checked_points(bundle: "Bundle", seed: Optional[int]) -> int:
     """
     答えに効かない座標かを確かめるときに, 一度に計算する点の数を決める関数
 
-    答えが数 1 つでも, 途中で画像や立体を作る式があるので, 少ない点で 1 回計算して,
-    途中の値の大きさから決める
+    少ない点で 1 回計算し, 途中の値の大きさから決める
 
     Parameters
     ----------
@@ -1427,13 +1383,12 @@ def settle_places(bundle: "Bundle") -> dict:
     """
     渡しても答えが変わらない座標を確かめ, その列を空にした inputs を返す関数
 
-    式の書き方から見分けた後, 効かないとした座標を別の値に替えて計算し直す. 答
-    えが変わった座標は見分け方に漏れがあったとみなして, 列を求める座標に戻す
+    効かないとした座標を替えて計算し直し, 変わった座標は求める座標に戻す
 
     Parameters
     ----------
     bundle: Bundle
-        座標の式の推論パッケージ (乱数の種を決めた後)
+        座標の式の推論パッケージ
 
     Returns
     ----------
@@ -1462,7 +1417,7 @@ def settle_places(bundle: "Bundle") -> dict:
         Returns
         ----------
         value: torch.Tensor
-            式の値 (比べられるように, 全て複素数)
+            式の値
         """
         value = formula_value(
             model, [*{**points, **replaced}.values()], count,
@@ -1494,8 +1449,7 @@ def settle_places(bundle: "Bundle") -> dict:
 
         return changed
 
-    # 計算するときは, 効かない座標を全て範囲の下の端にする. まとめて替えて変わ
-    # るなら, どれが効くかを 1 つずつ調べる
+    # 効かない座標は範囲の下の端にし, まとめて替えて変わるなら 1 つずつ調べる
     free, before = free_places(model, items), value_with({})
     rest = [name for name in items if name not in free]
     while rest and matters(rest):
@@ -1525,7 +1479,7 @@ def number_columns(bundle: "Bundle", outputs: np.ndarray) -> dict:
     Returns
     ----------
     columns: dict
-        値の名前 (2 個以上なら番号も付ける) から, 件ごとの数. 個数が多ければ空
+        値の名前から, 件ごとの数
     """
     name, width = formula_name(bundle.spec), outputs.shape[1]
     if width > COLUMN_LIMIT:
@@ -1562,8 +1516,7 @@ def written_formula(spec: dict) -> str:
     """
     結果に出す, 使う人が書いた式を返す関数
 
-    画面は範囲を分けた点を並べる長い式に書き換えて渡すことがある. 定義の ui に,
-    書き換える前の式が残る
+    画面が式を書き換えて渡すことがあり, 前の式は定義の ui に残る
 
     Parameters
     ----------
@@ -1573,7 +1526,7 @@ def written_formula(spec: dict) -> str:
     Returns
     ----------
     text: str
-        書き換える前の式 (書き換えていなければ, 定義の式)
+        書き換える前の式
     """
     hints = spec.get("ui")
     given = hints.get("formula") if isinstance(hints, dict) else None
@@ -1594,8 +1547,7 @@ def value_axes(spec: dict) -> list[dict]:
     Returns
     ----------
     axes: list[dict]
-        答えの後ろの軸の順の, name (座標の名前), low と high (範囲), count (等間
-        隔に並ぶ点の数). 定義の ui に無いか, 答えの形と合わなければ空
+        答えの後ろの軸の順の name, low, high, count
     """
     hints = spec.get("ui")
     rows = hints.get("axes") if isinstance(hints, dict) else None
@@ -1626,7 +1578,7 @@ def axes_sentence(spec: dict) -> str:
     Returns
     ----------
     sentence: str
-        文 (1 件の答えが範囲全体の図にならなければ空)
+        文 (図にならなければ空)
     """
     axes = value_axes(spec)
     if not axes:
@@ -1653,7 +1605,6 @@ def value_notes(spec: dict) -> list[str]:
     """
     書いた式と, 計算する値の違いを伝える文を返す関数
 
-    件を先頭に移した, 条件の代わりに左右の差を返す, 値を使わないデータを外したなど.
     ML-Found が, 定義の ui に画面に出せる文で残す
 
     Parameters
@@ -1664,7 +1615,7 @@ def value_notes(spec: dict) -> list[str]:
     Returns
     ----------
     notes: list[str]
-        文 (無ければ空)
+        文
     """
     hints = spec.get("ui")
     rows = hints.get("notes") if isinstance(hints, dict) else None
@@ -1679,8 +1630,7 @@ def compared_truth(bundle: "Bundle") -> Optional[dict]:
     """
     式で求めた値を, 学習で正解とそのまま比べていれば, その記録を返す関数
 
-    式の値は正解と同じものとは限らないので, 学習で小さくした差の相手が正解のときだ
-    け, 渡したデータの正解と比べる
+    式の値は正解と同じとは限らないので, 差の相手が正解のときだけ比べる
 
     Parameters
     ----------
@@ -1690,11 +1640,8 @@ def compared_truth(bundle: "Bundle") -> Optional[dict]:
     Returns
     ----------
     truth: Optional[dict]
-        定義の ui に ML-Found が残した truth (data (正解の, 式で使う名前) と
-        compared (比べた式の名前)). 1 件に 1 つの数を表の列と比べていれば, source
-        (データの中の名前) と column (渡すデータの列の名前) も. 記録が無いか, 値の
-        1 件の形が正解と違うか, 渡したデータの 1 件ごとの値でないか (乱数や座標から
-        作る値など), 正解の値を前処理で変えて学習していれば None
+        定義の ui に ML-Found が残した truth の data と compared (表の列と
+        比べていれば source と column も)
     """
     hints = bundle.spec.get("ui")
     truth = hints.get(COMPARED) if isinstance(hints, dict) else None
@@ -1730,10 +1677,8 @@ def paired_truth(bundle: "Bundle") -> Optional[dict]:
     Returns
     ----------
     truth: Optional[dict]
-        定義の ui に ML-Found が残した paired_truth (data (式で使う名前), compared
-        (比べた式の名前), source (データの中の名前)) と, column (渡すデータの, 配列の
-        場所の列). 記録が無いか, 値の 1 件の形が配列と違うか, 渡したデータの 1 件ごと
-        の値でないか, 配列の値を前処理で変えて学習していれば None
+        定義の ui に ML-Found が残した paired_truth の data, compared,
+        source と, column
     """
     hints = bundle.spec.get("ui")
     truth = hints.get(PAIRED) if isinstance(hints, dict) else None
@@ -1768,11 +1713,8 @@ def shape_hint(spec: dict) -> Optional[dict]:
     Returns
     ----------
     hint: Optional[dict]
-        ML-Found が定義の ui に残した, form (surface か outline), relation (比べ
-        る記号), cell (x, y, z の順の 1 マスの大きさ). 答えが座標の範囲全体の図な
-        ら, cell の代わりに axes (x, y, z の順の, 座標の name と範囲の low と
-        high). 形を取り出す式でないか, 読めない書き方か, 答えの形と合わなければ
-        None
+        ML-Found が定義の ui に残した form, relation, cell (答えが座標の
+        範囲全体の図なら, cell の代わりに axes)
     """
     hints = spec.get("ui")
     hint = hints.get("shape") if isinstance(hints, dict) else None
@@ -1850,9 +1792,8 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        何を計算したか, 答えが範囲全体の図になるなら図の軸, 書いた式と計算する値
-        の違い, 渡す件か作る件数で答えが変わるか, 乱数の種, 渡したデータか学習に
-        使ったデータと正解の前処理の後の値であること, 目標の写真に何を渡すか
+        何を計算したか, 図の軸, 書いた式との違い, 答えが渡す件で変わるか,
+        乱数の種, 前処理の後の値であること, 目標の写真に何を渡すか
     """
     spec, model = bundle.spec, bundle.info["model"]
     name, formula = formula_name(spec), written_formula(spec)
@@ -1951,16 +1892,19 @@ def formula_of_bundle(bundle: "Bundle") -> dict:
     Returns
     ----------
     formula: dict
-        name (求める値の名前), formula (使う人が書いた式), whole (渡した件を一
-        度に計算するか), seed (乱数の種. 引かない式なら None), sentences (結果
-        に添える文). 1 件の答えが範囲全体の図になる式だけ, axes (value_axes の
-        図の軸) も. 1 件の答えから立体や図面のファイルを作れる式だけ, shape
-        (shape_hint の書き方) も. 座標の式だけ, points (points_of の座標の説明)
-        も. 表の行ごとの値を渡す式だけ, tables (told_tables の表の説明) も. 測っ
-        たデータを渡す式だけ, takes_of の takes と sample も. 測った値を音や画像
-        のファイルで渡す式だけ, takes (files_of の説明) も. 渡したデータに正解の
-        配列があれば比べる式だけ, truth (compared_truth の記録) も. 件と組にした配
-        列があれば比べる式だけ, paired_truth (paired_truth の記録) も
+        - name, formula: 求める値の名前と, 使う人が書いた式
+        - whole: 渡した件を一度に計算するか
+        - seed: 乱数の種 (引かない式なら None)
+        - sentences: 結果に添える文
+
+        式の種類に当てはまるときだけ, 次も入る.
+
+        - axes: value_axes の図の軸
+        - shape: shape_hint の書き方
+        - points: points_of の座標の説明
+        - tables: told_tables の表の説明
+        - takes, sample: takes_of か files_of の説明
+        - truth, paired_truth: compared_truth と paired_truth の記録
     """
     model, axes = bundle.info["model"], value_axes(bundle.spec)
     shape, truth = shape_hint(bundle.spec), compared_truth(bundle)

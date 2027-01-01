@@ -4,8 +4,7 @@ import sys
 import types
 from typing import TYPE_CHECKING, Any
 
-# 型の検査と IDE が定義に飛べるように, 公開の名前を読む (動かすときは
-# 読まない)
+# 型の検査と IDE が定義に飛べるように, 公開の名前を読む (動かすときは読まない)
 if TYPE_CHECKING:
     from ml_inference.actions import actions_of
     from ml_inference.add_items import add_evaluation_items
@@ -94,9 +93,8 @@ if TYPE_CHECKING:
     from ml_inference.weights import weight_licenses
     from ml_inference.widen import widen_evaluation
 
-# 公開の名前と, その名前を持つモジュール. 読むのは初めて使うとき
-# (名前の表 (ml_inference.names) だけを使う画面のアプリが, PyTorch を
-# 読まずに使えるように)
+# 公開の名前と, その名前を持つモジュール. 名前の表だけを使う画面のアプリが
+# PyTorch を読まずに済むよう, 初めて使うときに読む
 SOURCES = {
     "actions_of": "ml_inference.actions",
     "add_evaluation_items": "ml_inference.add_items",
@@ -375,9 +373,8 @@ def __getattr__(name: str) -> Any:
     value: Any
         名前の値
     """
-    # 公開の名前でなければサブモジュール (ml_inference.ranking.X のように
-    # 属性で読む書き方を, 全てを読んでいた頃と同じく使えるように). どちらでも
-    # なければ属性の無いエラー
+    # 公開の名前でなければサブモジュール (属性で読む書き方も使えるように).
+    # どちらでもなければ属性の無いエラー
     if name in SOURCES:
         value = getattr(import_module(SOURCES[name]), name)
     elif find_spec(f"{__name__}.{name}") is not None:
@@ -411,13 +408,11 @@ def __dir__() -> list[str]:
 class Package(types.ModuleType):
     def __getattribute__(self, name: str) -> Any:
         """
-        関数と同じ名前のサブモジュール (predict など) を読んだ後も, その名前で
-        関数を返す関数
+        関数と同じ名前のサブモジュールを読んだ後も, その名前で関数を返す関数
 
-        サブモジュールを読むと, import の仕組みがパッケージの同じ名前に
-        サブモジュールを置くため. 置いてある値がそのサブモジュールのときだけ
-        関数に替え, 他の値 (mock.patch や monkeypatch で差し替えた関数など)
-        はそのまま返す
+        サブモジュールを読むと, import の仕組みが同じ名前にサブモジュールを
+        置くため. 置いてある値がそのサブモジュールのときだけ関数に替え, 他の値
+        (差し替えた関数など) はそのまま返す
 
         Parameters
         ----------

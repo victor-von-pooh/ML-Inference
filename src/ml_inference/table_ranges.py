@@ -1,8 +1,8 @@
 """
 渡した表の列を, 学習に使った行の値の範囲と比べ, 外れた行と列を伝える部分
 
-範囲はデータセットの説明の written から読む. 前処理をかける前の値で, 学習用の分
-割に残った行だけから取ったもの. 検証用とテスト用の行の値は入っていない
+範囲はデータセットの説明の written から読む. 前処理をかける前の, 学習用の分割に
+残った行だけの値
 """
 from numbers import Real
 from typing import TYPE_CHECKING, Iterable, Optional
@@ -18,17 +18,15 @@ from ml_inference.formula_takes import number_text
 if TYPE_CHECKING:
     from ml_inference.bundle import Bundle
 
-# 範囲の幅の何倍を超えて外れたら伝えるか. 学習で 1 つの値しか無かった列は値の大
-# きさの何倍か. 式のモデルの途中の値を比べるとき (ML-ModelControl) と同じ境目にし,
-# 渡し方で答えが変わらないようにする
+# 範囲の幅の何倍を超えて外れたら伝えるか (1 つの値しか無かった列は値の大きさの
+# 何倍か). 渡し方で答えが変わらないよう ML-ModelControl と同じ境目にする
 SPREAD_MARGIN = 0.25
 END_MARGIN = 0.1
 
-# 名前を書く列の数. 列が何十本もある表で文が長くなりすぎないように, 残りは数だけ
-# を書く
+# 名前を書く列の数 (文が長くなりすぎないよう, 残りは数だけを書く)
 SHOWN = 3
 
-# 範囲を比べる列の型. 文字の型は前処理で数に直す列だけ範囲 (min と max) がある
+# 範囲を比べる列の型 (文字は前処理で数に直す列だけ min と max がある)
 NUMBERS = ("integer", "float", "text")
 
 # 文字を数に直す, 型の変換の手順の行き先
@@ -41,16 +39,15 @@ def number_range(
     """
     列の記録から, 学習に使った値の範囲を読む関数
 
-    種類の番号や 0 と 1 の列は, 大きさを比べる値ではないので範囲とみなさない. 値の
-    種類が少ない列は値が並べて書いてあるので, 整数だけなら番号とみなす
+    種類の番号や 0 と 1 の列は大きさを比べる値ではないので, 範囲とみなさない.
+    値の種類が少なく整数だけの列は番号とみなす
 
     Parameters
     ----------
     entry: dict
         列の記録 (written の columns の 1 つ)
     spelled: bool = False
-        前処理で数に直して使う, 文字で読んだ列か. 写真などと一緒に置いた表の列は,
-        数でも文字のまま読まれ, 値の種類が少なければ文字で並べてある
+        前処理で数に直して使う, 文字で読んだ列か
 
     Returns
     ----------
@@ -84,8 +81,8 @@ def column_ranges(bundle: "Bundle") -> dict[str, tuple[float, float]]:
     Returns
     ----------
     ranges: dict[str, tuple[float, float]]
-        列の名前から, 一番小さい値と大きい値. 値の記録が無いデータセットと, 表の列
-        を受け取らない推論パッケージでは空
+        列の名前から, 一番小さい値と大きい値. 値の記録が無いデータセットと,
+        表の列を受け取らない推論パッケージでは空
     """
     if bundle.dataset is None:
         return {}
@@ -121,8 +118,8 @@ def compare_columns(
     """
     渡した表の列を, 学習に使った値の範囲と比べる関数
 
-    範囲の幅の SPREAD_MARGIN 倍を超えて外れた値だけを外とする. 学習に使っていない
-    だけの普通の行でも, 端の値を少し超えることは多いため
+    普通の行でも端の値を少し超えることは多いので, 範囲の幅の SPREAD_MARGIN 倍を
+    超えて外れた値だけを外とする
 
     Parameters
     ----------
@@ -136,7 +133,7 @@ def compare_columns(
     Returns
     ----------
     outside: list[list[str]]
-        行ごとの, 範囲の外の列. 外れ方の大きい順 (計算しなかった行は空)
+        行ごとの, 範囲の外の列 (外れ方の大きい順)
     told: list[str]
         範囲の外の行があることを伝える文 (無ければ空)
     """
@@ -150,7 +147,7 @@ def compare_columns(
     ])
     low, high = np.array([ranges[name] for name in names]).T
 
-    # 学習で 1 つの値しか無かった列は, 幅の代わりに値の大きさで比べる
+    # 1 つの値しか無かった列は, 幅の代わりに値の大きさで比べる
     width = np.where(high > low, high - low,
                      np.abs(high) * END_MARGIN / SPREAD_MARGIN)
     beyond = np.maximum(low - values, values - high)
@@ -165,7 +162,7 @@ def compare_columns(
     if not order:
         return outside, []
 
-    # 外れ方の大きい列から, 学習の範囲と, 渡した外れた値を並べる
+    # 外れ方の大きい列から, 学習の範囲と外れた値を並べる
     parts = []
     for place in order[:SHOWN]:
         seen = values[out[:, place], place]

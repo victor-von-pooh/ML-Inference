@@ -1,11 +1,9 @@
 """
 CSV に書いてある文字と, 列の種類
 
-CSV には列の型が書かれていないので, 「01」「02」のような番号の列は「本部」の
-ような文字の行が 1 つでもあれば文字の列に, 無ければ数の列になる. 学習のときに
-文字だった列が推論のときに数になると, 「01」が 1 になり, モデルは知らない値として
-受け取る. 前処理が覚えた値から学習のときの種類を見分け, 数のままでは覚えた値に
-合わず, 書いてある文字なら合う値がある列を, 文字の列に戻す
+CSV には列の型が書かれていないので, 「01」のような番号の列が文字の列にも数の列
+にもなる. 学習で文字だった列が推論で数になると, モデルは知らない値として受け取る.
+前処理が覚えた値から見分けて文字の列に戻す
 """
 import re
 import tempfile
@@ -22,9 +20,8 @@ from ml_inference.bundle import Bundle
 # 列ごとの値の並びを覚える前処理の手順 (値は文字にして覚えている)
 CATEGORY_OPS = ("one_hot", "label_encode")
 
-# 列の値を元のまま残す前処理の手順 (欠けた値を埋めるか, 書き方をそろえるだけの
-# 手順と, 値を別の列に書く手順を含む). ほかの手順が書き換えた列の値からは, 元の列
-# の種類が分からない
+# 列の値を元のまま残す前処理の手順. ほかの手順が書き換えた列の値からは, 元の列の
+# 種類が分からない
 KEEPING_OPS = (
     "drop_columns", "drop_missing", "drop_duplicates", "filter_rows",
     "impute", "normalize_text", "datetime_parts", "lag", "lead",
@@ -32,8 +29,8 @@ KEEPING_OPS = (
 )
 
 
-# 学習のときに文字だった列. values は前処理が覚えた値, tidied はその前に文字の
-# 書き方をそろえる手順があるか
+# 学習のときに文字だった列. values は前処理が覚えた値, tidied は書き方をそろえる
+# 手順があるか
 class WordColumn(NamedTuple):
     values: frozenset[str]
     tidied: bool
@@ -86,7 +83,7 @@ def is_number(column: pd.Series) -> bool:
 
 def derived_specs(options: dict) -> list[dict]:
     """
-    読み込みの設定のうち, 条件から列を作る設定を並びにして返す関数
+    条件から列を作る設定を並びにして返す関数
 
     Parameters
     ----------
@@ -141,8 +138,7 @@ def written_texts(path: Path, data: Data, options: dict) -> pd.DataFrame:
     Returns
     ----------
     texts: pd.DataFrame
-        文字の表 (CSV でないか, 行の数か列の数が合わなければ空の表. 条件から
-        作る列は無い)
+        文字の表 (CSV でないか, 行と列の数が合わなければ空の表)
     """
     # 読み込みが決めた区切り文字と文字コードで, 同じ行から読む
     sep = data.source.get("sep")
@@ -183,8 +179,7 @@ def through_loader(frame: pd.DataFrame, options: dict) -> Data:
     """
     メモリーの表を, ML-EDA の読み込みに通す関数
 
-    日時や桁区切りの数に変える関数は ML-EDA の公開の名前に無い. 決まりを
-    写すとずれるので, 表を一時のファイルに書いて読み込みに変えてもらう
+    ML-EDA の公開の名前に無い決まりを写すとずれるので, 一時のファイルに書く
 
     Parameters
     ----------
@@ -241,7 +236,7 @@ def read_times(column: pd.Series) -> pd.Series:
 
 def file_texts(path: Path, data: Data, options: dict) -> pd.DataFrame:
     """
-    CSV に書かれている文字を, 推論パッケージの読み込みで読んだ行の順に返す関数
+    CSV に書かれている文字を, 読み込みで読んだ行の順に返す関数
 
     Parameters
     ----------
@@ -278,8 +273,7 @@ def is_word(value: str) -> bool:
     Returns
     ----------
     word: bool
-        数として読めないか, 数にしてから覚えると違う文字になる (01, 1.0,
-        1E5 など) なら True
+        数として読めないか, 覚えると違う文字になる (01, 1.0 など) なら True
     """
     # 整数は桁が多くてもそのまま覚え, 整数の値の小数は整数の文字で覚える
     if re.fullmatch(r"-?[1-9][0-9]*|0", value):
@@ -314,7 +308,7 @@ def listed_names(value: Any) -> list[str]:
 
 def changed_columns(spec: dict) -> list[str]:
     """
-    前処理の手順が, 元と違う値に書き換える列の名前を返す関数
+    手順が元と違う値に書き換える列の名前を返す関数
 
     Parameters
     ----------
@@ -338,10 +332,9 @@ def changed_columns(spec: dict) -> list[str]:
 
 def word_columns(bundle: Bundle) -> dict[str, WordColumn]:
     """
-    学習のときに, 文字の列だったと分かる列を返す関数
+    学習のときに文字の列だったと分かる列を返す関数
 
-    前処理が覚えた値のうち, 元の列に初めから入っていた値だけから決める. 前の
-    手順が入れた「不明」や「多い」は, 数の列にも入る
+    元の列に初めから入っていた値だけから決める (手順が入れた値は数の列にも入る)
 
     Parameters
     ----------
@@ -380,7 +373,7 @@ def word_columns(bundle: Bundle) -> dict[str, WordColumn]:
 
 def lost_words(bundle: Bundle, data: Data) -> dict[str, WordColumn]:
     """
-    学習のときは文字の列で, 今は数として読まれた列を返す関数
+    学習では文字の列で, 今は数として読まれた列を返す関数
 
     Parameters
     ----------
@@ -406,11 +399,9 @@ def read_words(
     column: pd.Series, texts: pd.Series, found: WordColumn
 ) -> pd.Series:
     """
-    数として読まれた列に, 書いてある文字なら前処理が覚えた値に合う値があれば,
-    文字の列に戻す関数
+    数として読まれた列を, 覚えた値に合う値があれば文字の列に戻す関数
 
-    数と文字が混ざると, 並べ替えや行を絞る手順で, 数のまま残った値だけが別の値
-    として扱われる. 1 つでも替える値があれば, 残りの値も文字にする
+    数と文字が混ざると別の値として扱われるので, 残りの値も文字にする
 
     Parameters
     ----------
@@ -440,8 +431,7 @@ def read_words(
 
 def as_words(bundle: Bundle, data: Data, texts: pd.DataFrame) -> Data:
     """
-    学習のときは文字の列で, 今は数として読まれた列を, 前処理が覚えた値に合う
-    ように読み直す関数
+    数として読まれた列を, 前処理が覚えた値に合うように読み直す関数
 
     Parameters
     ----------

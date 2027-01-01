@@ -1,6 +1,6 @@
 """
-表を整える手順 (行の集計, 記録の無い日の 0 埋め) のあるレシピの推論で,
-整えた後の表をそろえる関数と, 前処理をかける関数
+表を整える手順のあるレシピの推論で, 整えた後の表をそろえる関数と, 前処理を
+かける関数
 """
 from typing import Any, Optional
 
@@ -8,17 +8,14 @@ import numpy as np
 import pandas as pd
 from ml_eda import STEP_NAMES
 
-# 表を整える手順 (ML-EDA のレシピの先頭にだけ置ける. 推論でも行の数が
-# 変わる)
+# 表を整える手順 (レシピの先頭にだけ置ける. 推論でも行の数が変わる)
 SHAPE_OPS = ("aggregate_rows", "fill_dates")
 
-# 整えた記録を入れるキーの名前 (Data.source と予測の表の attrs. 中身は
-# 手順の名前, 入力の行の数, 整えた後の行の数)
+# 整えた記録を入れるキーの名前 (中身は手順の名前, 入力の行の数, 整えた後の
+# 行の数)
 SHAPED = "shaped"
 
-# 重複とみなした行のうち, 自分と違う行の値で予測した行の数を入れるキーの
-# 名前 (予測の表の attrs と infer の結果. 無いか, ML-EDA が古くて数えられ
-# なければ入れない)
+# 重複とみなした行のうち, 自分と違う行の値で予測した行の数を入れるキーの名前
 COPIED = "copied_rows"
 
 # 重複を除く手順のあるレシピで, ML-EDA が古いときに止める文
@@ -29,8 +26,8 @@ OLD_ML_EDA = (
 )
 
 
-# ML-EDA が古く, 正しい予測にならない場合のエラー. 行の値のせいで起きた前処理
-# の失敗と分けて, 行ごとの理由に替えずに止める
+# ML-EDA が古く正しい予測にならない場合のエラー. 前処理の失敗と分けて, 行ごと
+# の理由に替えずに止める
 class OldMlEda(ValueError):
     pass
 
@@ -42,7 +39,7 @@ def shape_steps(dataset: Any) -> list[str]:
     Parameters
     ----------
     dataset: Any
-        ML-EDA の Dataset (レシピを持たなければ空)
+        ML-EDA の Dataset
 
     Returns
     ----------
@@ -76,16 +73,15 @@ def shape_table(
     Returns
     ----------
     shaped: tuple[pd.DataFrame, Optional[dict]]
-        整えた表 (行の名前は 0 からの位置. 手順が無ければ入力の表のまま)
-        と, 整えた記録 (steps, input, rows. 手順が無ければ None)
+        整えた表 (行の名前は 0 からの位置) と, 整えた記録 (steps, input,
+        rows. 手順が無ければ None)
 
     Raises
     ----------
     ValueError
         表を整える手順が失敗した場合 (ML-EDA のエラー)
     """
-    # 手順の無いレシピは表に触らない (ML-EDA の shape が無い古いものでも
-    # 動くように)
+    # 手順の無いレシピは表に触らない (古い ML-EDA でも動くように)
     ops = shape_steps(dataset)
     if not ops:
         shaped: tuple[pd.DataFrame, Optional[dict]] = (frame, None)
@@ -100,8 +96,7 @@ def shape_table(
 
 def separate_rows(dataset: Any) -> bool:
     """
-    重複を除く手順があっても, 推論では行ごとに自分の値で予測するレシピかを
-    返す関数
+    推論では行ごとに自分の値で予測するレシピかを返す関数
 
     Parameters
     ----------
@@ -112,8 +107,7 @@ def separate_rows(dataset: Any) -> bool:
     ----------
     separate: bool
         後ろに過去の値の列 (lag) を作る手順の無い, 重複を除く手順があれば
-        True. 全て lag の前なら, 学習のときと過去の値をそろえるために, 重複
-        とみなした行は残した行の値で予測する (ML-EDA が古くても同じ)
+        True
     """
     ops = [spec["op"] for spec in dataset.recipe.get("steps") or []]
     last = max((place for place, op in enumerate(ops) if op == "lag"),
@@ -146,8 +140,7 @@ def transform_shaped(
     Raises
     ----------
     OldMlEda
-        行ごとに自分の値で予測するレシピ (separate_rows) で, ML-EDA が古い
-        場合
+        separate_rows のレシピで, ML-EDA が古い場合
     ValueError
         前処理をかけられない場合 (ML-EDA のエラー)
     """
@@ -157,8 +150,8 @@ def transform_shaped(
     else:
         result = dataset.transform(frame)
 
-    # 重複とみなした行を自分の値で返す ML-EDA は, copied を必ず付ける (番号
-    # が 0.1.0 のものには両方あるので, 番号では見分けない)
+    # 重複とみなした行を自分の値で返す ML-EDA は copied を必ず付ける (番号
+    # 0.1.0 には両方あるので, 番号では見分けない)
     if "copied" not in result.attrs and separate_rows(dataset):
         raise OldMlEda(OLD_ML_EDA)
 
@@ -171,9 +164,8 @@ def copied_marks(
     """
     前処理が重複とみなし, 自分と違う行の値で予測する行を返す関数
 
-    重複を除いてから過去の値の列 (lag) を作るレシピでは, 過去の値を学習の
-    ときとそろえるために推論でも重複を除き, 除いた行は残した行の値で予測
-    する
+    重複を除いてから過去の値の列 (lag) を作るレシピでは, 推論でも重複を除き,
+    除いた行は残した行の値で予測する
 
     Parameters
     ----------
@@ -209,7 +201,7 @@ def note_copied(result: pd.DataFrame, marks: np.ndarray) -> None:
     Parameters
     ----------
     result: pd.DataFrame
-        予測の表 (status の列を持つ. attrs を書き換える)
+        予測の表 (attrs を書き換える)
     marks: np.ndarray
         copied_marks の結果 (予測の表の行ごと)
 
@@ -233,9 +225,9 @@ def check_row_marks(
     Parameters
     ----------
     record: Optional[dict]
-        予測の表の整えた記録 (整えていなければ確かめない)
+        予測の表の整えた記録
     values: Any
-        行ごとに渡した並び (None なら確かめない)
+        行ごとに渡した並び
     rows: int
         予測の表の行の数
     what: str
@@ -248,7 +240,7 @@ def check_row_marks(
     Raises
     ----------
     ValueError
-        整えた表で, 並びの数が整えた後の行の数と違う場合
+        並びの数が整えた後の行の数と違う場合
     """
     # 渡した表の行の数で作った並びは, 整えた後の行と合わない
     if not record or values is None or isinstance(values, str):

@@ -30,17 +30,16 @@ from ml_inference.shaped import (
 from ml_inference.units import check_units
 from ml_inference.uplift import read_json
 
-# 実験の中の成果物 (ML-Quest の需要の予測と発注の学習のスクリプトが
-# 書く名前)
+# 実験の中の成果物 (学習のスクリプトが書く名前)
 ESTIMATOR_FILE = "demand_estimator.json"
 RECIPE_FILE = "demand_recipe.yaml"
 EVALUATION_FILE = "evaluations/demand_{split}.json"
 
-# 読める需要の決め方の成果物のバージョンと, 行の id を書かないレシピの行の id の列
+# 読める成果物のバージョンと, 行の id の既定の列
 ESTIMATOR_VERSION = 1
 ROW_ID = "row_id"
 
-# 需要の決め方の成果物の鍵と, モデルの名前の鍵と, 学習用の分割の要約の鍵
+# 成果物の鍵, モデルの名前の鍵, 学習用の分割の要約の鍵
 ESTIMATOR_KEYS = ("format_version", "recipe", "orders", "features",
                   "product", "date", "units", "stock", "id", "horizon",
                   "interval", "levels", "shortage_cost", "holding_cost",
@@ -48,32 +47,26 @@ ESTIMATOR_KEYS = ("format_version", "recipe", "orders", "features",
 MODEL_NAMES = ("input", "quantiles")
 TRAIN_KEYS = ("rows", "products", "demand_mean")
 
-# 発注の判断の 2 つの損の名前. 持ち主は ML-Quest の DECISION_FIELD_NAMES.
-# ML-Inference は ML-Quest に依存できないのでコピーを置き, 両方を入れた
-# 環境で ML-Quest のテスト (tests/test_names.py) が同じことを確かめる
+# 発注の判断の 2 つの損の名前 (持ち主は ML-Quest で, 依存できないのでコピー)
 COST_NAMES = {"shortage_cost": "品切れの損", "holding_cost": "売れ残りの損"}
 
-# 実験の評価の損 (order_cost) の名前. 持ち主は ML-Quest の METRIC_NAMES.
-# COST_NAMES と同じくコピーを置く. 文の差は ML-Quest の order_cost_diff と
-# 同じ向き (選んだ発注の損 − 前の期間と同じ数にしたときの損). 差が小さい
-# ほど, 選んだ発注の損が小さい
+# 実験の評価の損 (order_cost) の名前 (COST_NAMES と同じくコピー)
 ORDER_COST_NAME = "発注の損"
 
-# 発注の数の表の, 商品の id と日付の列の他の列と, 空にならない数の列
+# 発注の数の表の, 役割の列を除いた列と, 空にならない数の列
 ORDERS_COLUMNS = ("split", "stock", "quantile", "order", "previous",
                   "demand")
 ORDERS_NUMBERS = ("quantile", "order")
 
-# 実験の評価を写す分割と, 評価の行の鍵 (null にもなる鍵も含む順)
+# 実験の評価を写す分割と, 評価の行の鍵
 EVALUATION_SPLITS = ("valid", "test")
 EVALUATION_KEYS = ("rows", "products", "mae", "pinball_loss", "order_cost",
                    "baseline_cost", "order_cost_saving", "order_cost_ratio",
                    "capped")
 NULLABLE_KEYS = ("order_cost_ratio",)
 
-# 評価の行の新しい列の名前と, 対応する古い列の名前 (order_cost_baseline は
-# baseline_cost と同じ値. order_cost_diff は order_cost − baseline_cost で,
-# order_cost_saving の符号を逆にした値)
+# 評価の行の新しい列の名前 (order_cost_baseline は baseline_cost と同じ値,
+# order_cost_diff は order_cost_saving の符号を逆にした値)
 EVALUATION_BASELINE = "order_cost_baseline"
 EVALUATION_DIFF = "order_cost_diff"
 
@@ -83,11 +76,10 @@ DEMAND_KEYS = ("estimator", "recipe", "features", "product", "date",
                "output", "shortage_cost", "holding_cost", "max_order",
                "rows", "train", "evaluations", "check")
 
-# 推論パッケージを作るときに予測を確かめる 0 の行の数
+# 予測を確かめる 0 の行の数
 PROBE_ROWS = 2
 
-# 予測の表に足す列 (分位点の列 q:<水準> も), 発注の判断が足す列, 同じ名前
-# の元の列を「(入力)」にする列 (結論の decision も)
+# 予測の表に足す列, 発注の判断が足す列, 「(入力)」を付ける列
 DEMAND_FRAME_COLUMNS = ("status", "reason", "order_date", "on_hand",
                         "previous_demand", "prediction")
 DECISION_COLUMNS = ("action", "quantile", "order", "capped",
@@ -116,7 +108,7 @@ def quantile_name(level: float) -> str:
     Returns
     ----------
     name: str
-        q:<水準> (列の予測の分布の推論パッケージと同じ書き方)
+        q:<水準>
     """
     # 短い表記の水準
     name = f"{QUANTILE_MARK}{float(level):g}"
@@ -136,7 +128,7 @@ def is_added(name: Any) -> bool:
     Returns
     ----------
     added: bool
-        足す列か分位点の列 (q: で始まる) の名前なら True
+        足す列か分位点の列の名前なら True
     """
     # 決まった名前と分位点の列
     added = name in ADDED_COLUMNS or str(name).startswith(QUANTILE_MARK)
@@ -171,14 +163,14 @@ def column_in(name: Optional[str], prediction: pd.DataFrame) -> Optional[str]:
     Parameters
     ----------
     name: Optional[str]
-        元の列の名前 (無ければ None)
+        元の列の名前
     prediction: pd.DataFrame
         predict_demand の表
 
     Returns
     ----------
     found: Optional[str]
-        予測の表の列の名前 (「(入力)」付きも. 表に無ければ None)
+        予測の表の列の名前 (表に無ければ None)
     """
     # 足す列と同じ名前の元の列の「(入力)」付きの名前
     if name is None:
@@ -191,7 +183,7 @@ def column_in(name: Optional[str], prediction: pd.DataFrame) -> Optional[str]:
 
 def positive_cost(value: Any) -> bool:
     """
-    商品 1 つあたりの損 (有限の正の数) かを確かめる関数
+    商品 1 つあたりの損が有限の正の数かを確かめる関数
 
     Parameters
     ----------
@@ -211,21 +203,21 @@ def positive_cost(value: Any) -> bool:
 
 def check_order_values(values: dict, where: str) -> list[str]:
     """
-    品切れの損, 売れ残りの損, 発注の数の上限のエラーを一覧で返す関数
+    損と発注の数の上限のエラーを一覧で返す関数
 
     Parameters
     ----------
     values: dict
-        shortage_cost, holding_cost, max_order を持つ辞書
+        shortage_cost, holding_cost, max_order の辞書
     where: str
-        エラーメッセージに使う項目の頭 (空の文字も)
+        エラーメッセージに使う項目の頭
 
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
-    # 2 つの損は正の数, 上限は 0 以上の数 (どれも省けない)
+    # 2 つの損は正の数, 上限は 0 以上の数 (省けない)
     errors = []
     for key, label in COST_NAMES.items():
         if not positive_cost(values.get(key)):
@@ -257,9 +249,9 @@ def check_levels(levels: Any, where: str) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
-    # 0 より大きく 1 より小さい数の, 小さい順の並び (モデルの出力の順)
+    # 0 より大きく 1 より小さい数の, 小さい順の並び
     good = isinstance(levels, list) and levels and all(
         is_level(level) for level in levels
     ) and all(
@@ -275,7 +267,7 @@ def check_levels(levels: Any, where: str) -> list[str]:
 
 def check_columns(estimator: dict) -> list[str]:
     """
-    需要の決め方の成果物の列のエラーを一覧で返す関数
+    成果物の列のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -285,9 +277,9 @@ def check_columns(estimator: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
-    # 予測に使う列と, 商品の id, 日付, 売れた数, 行の id, 在庫の数の列
+    # 予測に使う列と, 役割の列
     features = estimator["features"]
     errors = []
     if not isinstance(features, list) or not features or not all(
@@ -320,7 +312,7 @@ def check_columns(estimator: dict) -> list[str]:
 
 def check_estimator(estimator: Any) -> list[str]:
     """
-    需要の決め方の成果物 (demand_estimator.json) のエラーを一覧で返す関数
+    需要の決め方の成果物 (demand_estimator.json) のエラーを返す関数
 
     Parameters
     ----------
@@ -330,7 +322,7 @@ def check_estimator(estimator: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # バージョン, 鍵, 列, ファイルの名前
     if not isinstance(estimator, dict):
@@ -392,7 +384,7 @@ def read_estimator(path: Path) -> dict:
     FileNotFoundError
         ファイルが無い場合
     ValueError
-        JSON でない場合と, 形が違う場合
+        JSON でないか形が違う場合
     """
     # JSON の外の NaN と Infinity もエラー
     if not path.is_file():
@@ -407,7 +399,7 @@ def read_estimator(path: Path) -> dict:
 
 def read_recipe(path: Path, estimator: dict) -> dict:
     """
-    需要の記録の表のレシピのコピーを読んで確かめる関数
+    レシピのコピーを読んで確かめる関数
 
     Parameters
     ----------
@@ -426,8 +418,7 @@ def read_recipe(path: Path, estimator: dict) -> dict:
     FileNotFoundError
         ファイルが無い場合
     ValueError
-        需要の記録の表のレシピでない場合と, 役割の列か期間が需要の決め方と
-        食い違う場合
+        レシピでない場合と, 需要の決め方と食い違う場合
     """
     # 手順の並びを持つ, task が demand のレシピ
     if not path.is_file():
@@ -473,15 +464,15 @@ def read_orders(path: Path, estimator: dict) -> pd.DataFrame:
     Returns
     ----------
     orders: pd.DataFrame
-        商品の id の列 (文字), 日付の列 (日ごとの日時), split, stock,
-        quantile, order, previous, demand の表
+        商品の id, 日付, split, stock, quantile, order, previous,
+        demand の列の表
 
     Raises
     ----------
     FileNotFoundError
         ファイルが無い場合
     ValueError
-        列が違う場合と, 数の列が数でない場合と, 日付が読めない場合
+        列か値が決まりに合わない場合
     """
     # 商品の id は文字 (先頭の 0 などを残すため)
     if not path.is_file():
@@ -497,7 +488,7 @@ def read_orders(path: Path, estimator: dict) -> pd.DataFrame:
         )
     orders[date] = parse_days(orders[date], f"{path} の {date}")
 
-    # 空にならない数の列と, 空にもなる在庫, 前の期間, 先の期間
+    # 空にならない数の列と, 空にもなる列
     for name in ORDERS_COLUMNS[1:]:
         values = pd.to_numeric(orders[name], errors="coerce")
         numbers = values.to_numpy(dtype=np.float64)
@@ -523,9 +514,8 @@ def old_columns(row: Any) -> Any:
     Returns
     ----------
     found: Any
-        古い列 (baseline_cost, order_cost_saving) が 2 つとも無く, 新しい
-        列 (order_cost_baseline, order_cost_diff) の 2 つがどちらも数の
-        辞書なら, 古い列を足したコピー. それ以外はそのまま返す
+        新しい列だけを持つ辞書なら, 古い列 (baseline_cost,
+        order_cost_saving) を足したコピー. 他はそのまま
     """
     # 古い列のある行と, 読み替えられない行
     if not isinstance(row, dict) or (
@@ -546,7 +536,7 @@ def old_columns(row: Any) -> Any:
 
 def read_evaluations(root: Path) -> dict:
     """
-    実験の需要の予測と発注の数の評価を読む関数
+    実験の評価を読む関数
 
     Parameters
     ----------
@@ -557,12 +547,9 @@ def read_evaluations(root: Path) -> dict:
     ----------
     evaluations: dict
         分割の名前から rows, products, mae, pinball_loss, order_cost,
-        baseline_cost, order_cost_saving, order_cost_ratio (無ければ
-        None), capped (評価の無い分割は無い). 新しい列の名前
-        (order_cost_baseline, order_cost_diff) の評価は古い列の名前に
-        読み替える
+        baseline_cost, order_cost_saving, order_cost_ratio, capped
     """
-    # ML-Found の evaluations の形の最初の行 (形の違う評価は写さずに除外)
+    # ML-Found の evaluations の形の最初の行 (形が違う評価は除外)
     evaluations = {}
     for split in EVALUATION_SPLITS:
         path = root / EVALUATION_FILE.format(split=split)
@@ -585,7 +572,7 @@ def read_evaluations(root: Path) -> dict:
 
 def run_sources(run: Union[str, Path]) -> dict:
     """
-    需要の予測と発注の実験のディレクトリから, 推論パッケージに要るものを読む関数
+    実験のディレクトリから, 推論パッケージに要るものを読む関数
 
     Parameters
     ----------
@@ -596,13 +583,12 @@ def run_sources(run: Union[str, Path]) -> dict:
     ----------
     sources: dict
         root, estimator, recipe_file, recipe, orders, evaluations,
-        weights, spec, run (実験の状態)
+        weights, spec, run
 
     Raises
     ----------
     ValueError
-        実験のディレクトリでない場合, 重みか定義が無い場合, 成果物の形が
-        違う場合
+        実験のディレクトリか重みか定義が無い場合と, 形が違う場合
     FileNotFoundError
         成果物が無い場合
     """
@@ -638,7 +624,7 @@ def run_sources(run: Union[str, Path]) -> dict:
 
 def check_demand_info(info: dict) -> list[str]:
     """
-    バージョン 14 の推論パッケージの demand の欄と, 役割と出力の形を確かめる関数
+    推論パッケージの demand の欄と, 役割と出力の形を確かめる関数
 
     Parameters
     ----------
@@ -648,7 +634,7 @@ def check_demand_info(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 欄, 役割, 出力の形
     demand = info.get("demand")
@@ -683,7 +669,7 @@ def check_demand_info(info: dict) -> list[str]:
 
 def check_demand_spec(spec: dict, names: dict) -> None:
     """
-    需要のモデルの定義の入力と出力が約束に合うかを確かめる関数
+    モデルの定義の入力と出力が約束に合うかを確かめる関数
 
     Parameters
     ----------
@@ -699,8 +685,7 @@ def check_demand_spec(spec: dict, names: dict) -> None:
     Raises
     ----------
     ValueError
-        入力が成果物の入力の名前の 1 つでない場合と, 分位点の出力の名前が
-        無い場合
+        入力か分位点の出力が約束と違う場合
     """
     # 入力は前処理の後の行の 1 つ, 出力に分位点の予測
     inputs = list(spec.get("inputs") or {})
@@ -724,7 +709,7 @@ def demand_dataset(root: Path, recipe: dict, estimator: dict) -> Dataset:
     Parameters
     ----------
     root: Path
-        推論パッケージ (か実験) のディレクトリ
+        推論パッケージか実験のディレクトリ
     recipe: dict
         当てはめた値を含むレシピ
     estimator: dict
@@ -733,10 +718,9 @@ def demand_dataset(root: Path, recipe: dict, estimator: dict) -> Dataset:
     Returns
     ----------
     dataset: Dataset
-        分割の表を持たないデータセット (transform だけに使う. 目的の列は
-        ML-EDA の書き出しと同じ先の期間の合計の列)
+        分割の表を持たないデータセット
     """
-    # 売れた数, 商品の id, 日付, 在庫の数, 行の id の列は前処理の手順の外
+    # 役割の列は前処理の手順の外
     info = {"kind": "table", "task": "demand", "target": "demand",
             "features": [{"name": name} for name in estimator["features"]]}
     dataset = Dataset(path=root, info=info, frames={}, recipe=recipe)
@@ -749,7 +733,7 @@ def raw_quantiles(
     device: str
 ) -> np.ndarray:
     """
-    前処理の後の行をモデルに渡し, 分位点の予測をまとまりごとに求める関数
+    モデルに渡して分位点の予測をまとまりごとに求める関数
 
     Parameters
     ----------
@@ -769,17 +753,14 @@ def raw_quantiles(
     Returns
     ----------
     values: np.ndarray
-        (件数, 水準の数) の float64 の予測 (負の値は 0 に切り, 行ごとに
-        小さい順に並べ直す. 数でない値を含む行は nan)
+        (件数, 水準の数) の float64 の予測 (負の値は 0, 行ごとに小さい順. 数でない行は nan)
 
     Raises
     ----------
     ValueError
-        名前の辞書の出力に分位点の名前が無い場合と, 予測の形が (件数,
-        水準の数) でない場合
+        出力に分位点の名前が無い場合と, 予測の形が違う場合
     """
-    # 出力が 1 つの定義のテンソルと, 名前の辞書の分位点 (float32 から
-    # float64 へ)
+    # 出力が 1 つの定義のテンソルと, 辞書の分位点
     found = []
     model = model.to(device)
     try:
@@ -834,8 +815,7 @@ def parse_days(values: pd.Series, name: str) -> pd.Series:
     Raises
     ----------
     ValueError
-        数か真偽値の列の場合と, 欠けたか読めないか 0 時の他の時刻のある値が
-        ある場合
+        数か真偽値の列の場合と, 値が決まりに合わない場合
     """
     # 数は日付として読まない (ML-EDA の需要の記録の表と同じ決まり)
     if pd.api.types.is_bool_dtype(values) or (
@@ -876,15 +856,14 @@ def table_keys(bundle: Bundle, frame: pd.DataFrame) -> tuple:
     Returns
     ----------
     found: tuple
-        行ごとの商品の id (文字) の Series と, 日の Series
+        商品の id (文字) と日の Series
 
     Raises
     ----------
     ValueError
-        商品の id か日付の列が無い場合, 商品の id が欠けた行か, 日付を読め
-        ない行か, 同じ商品の同じ日の行がある場合
+        商品の id か日付の列が無い場合と, 値が決まりに合わない場合
     """
-    # 商品の id と日付の列 (どちらも全ての行で要る)
+    # 商品の id と日付の列 (全ての行で要る)
     demand = bundle.info["demand"]
     for key, label in (("product", "商品の id"), ("date", "日付")):
         if demand[key] not in frame.columns:
@@ -897,7 +876,7 @@ def table_keys(bundle: Bundle, frame: pd.DataFrame) -> tuple:
         )
     days = parse_days(frame[demand["date"]], demand["date"])
 
-    # 同じ商品の同じ日の行はどちらを使うか決められない
+    # 同じ商品の同じ日の行は使う行を決められない
     keys = products.astype(str)
     twins = int(pd.DataFrame({"p": keys, "d": days}).duplicated().sum())
     if twins:
@@ -926,8 +905,7 @@ def stock_values(
     Returns
     ----------
     found: tuple[np.ndarray, np.ndarray, Optional[str]]
-        float64 の在庫の数 (在庫の数の列が無い推論パッケージと表は 0), 読めた行の
-        目印, 使った在庫の数の列の名前 (無ければ None)
+        float64 の在庫の数, 読めた行の目印, 使った列の名前
     """
     # 在庫の数の列が無い推論パッケージか表は 0
     name = bundle.info["demand"]["stock"]
@@ -946,7 +924,7 @@ def previous_sums(
     positions: np.ndarray
 ) -> np.ndarray:
     """
-    発注を決める行ごとに, 前の期間の売れた数の合計を返す関数
+    行ごとに前の期間の売れた数の合計を返す関数
 
     Parameters
     ----------
@@ -955,7 +933,7 @@ def previous_sums(
     frame: pd.DataFrame
         日ごとの記録の表
     keys: pd.Series
-        行ごとの商品の id (文字)
+        行ごとの商品の id
     days: pd.Series
         行ごとの日
     positions: np.ndarray
@@ -964,10 +942,9 @@ def previous_sums(
     Returns
     ----------
     sums: np.ndarray
-        前の horizon 日の売れた数の合計 (1 日でも行か読める売れた数が
-        無ければ nan)
+        前の horizon 日の合計 (揃わなければ nan)
     """
-    # 売れた数の列 (無ければ全て nan) と, 商品と日から行の位置
+    # 売れた数の列と, 商品と日から行の位置
     demand = bundle.info["demand"]
     sums = np.full(len(positions), math.nan)
     if demand["units"] not in frame.columns:
@@ -975,7 +952,7 @@ def previous_sums(
     units, good = number_values(frame[demand["units"]], 0.0, False)
     where = {(key, day): row for row, (key, day) in enumerate(zip(keys, days))}
 
-    # 前の horizon 日 (発注を決める日を含まない) が全て揃う行の合計
+    # 前の horizon 日が全て揃う行の合計
     for number, row in enumerate(positions):
         found = [where.get((keys[row], days[row] - pd.Timedelta(days=step)))
                  for step in range(1, int(demand["horizon"]) + 1)]
@@ -1008,8 +985,7 @@ def position_quantiles(
     Returns
     ----------
     found: tuple[np.ndarray, list[str], np.ndarray]
-        (行の数, 水準の数) の分位点 (予測しない行は nan), 行ごとの予測
-        しない理由 (する行は空の文字), 行ごとの在庫の数
+        (行の数, 水準の数) の分位点, 行ごとの予測しない理由, 在庫の数
     """
     # 日ごとの全ての行の前処理 (過去の売れた数の列を日ごとにずらすため)
     x, lost = row_features(bundle.cache["demand_dataset"], frame)
@@ -1042,17 +1018,16 @@ def level_values(levels: list, values: np.ndarray, tau: float) -> np.ndarray:
     Parameters
     ----------
     levels: list
-        分位点の水準 (小さい順)
+        分位点の水準
     values: np.ndarray
-        (行の数, 水準の数) の分位点 (行ごとに小さい順)
+        (行の数, 水準の数) の分位点
     tau: float
         求める水準
 
     Returns
     ----------
     found: np.ndarray
-        行ごとの τ の分位点 (隣の 2 つの水準の間は直線で補い, 学んだ水準の
-        範囲の外は端の水準の値)
+        行ごとの τ の分位点 (水準の間は直線で補い, 外は端の水準の値)
     """
     # 端の水準の外
     points = [float(level) for level in levels]
@@ -1083,20 +1058,20 @@ def row_costs(
     demand: np.ndarray
         行ごとの需要
     supply: np.ndarray
-        行ごとの売れる数 (発注の数. 在庫を含む場合は在庫 + 発注の数)
+        行ごとの売れる数 (在庫 + 発注の数)
     shortage: float
-        1 つ足りないときの損
+        品切れの損
     holding: float
-        1 つ余ったときの損
+        売れ残りの損
 
     Returns
     ----------
     short: np.ndarray
-        足りない数 max(需要 - 発注の数, 0)
+        max(需要 - 発注の数, 0)
     excess: np.ndarray
-        余った数 max(発注の数 - 需要, 0)
+        max(発注の数 - 需要, 0)
     cost: np.ndarray
-        shortage × 足りない数 + holding × 余った数
+        shortage × short + holding × excess
     """
     # 足りない数と余った数は片方だけが正 (ML-Found の order_cost と同じ)
     short = np.clip(demand - supply, 0.0, None)
@@ -1111,34 +1086,32 @@ def expected_costs(
     holding: float
 ) -> np.ndarray:
     """
-    予測した分位点の分布での, 行ごとの見込みの損を数える関数
+    行ごとの見込みの損を数える関数
 
     Parameters
     ----------
     levels: list
-        分位点の水準 (小さい順)
+        分位点の水準
     values: np.ndarray
-        (行の数, 水準の数) の分位点 (行ごとに小さい順)
+        (行の数, 水準の数) の分位点
     supply: np.ndarray
         行ごとの在庫 + 発注の数
     shortage: float
-        1 つ足りないときの損
+        品切れの損
     holding: float
-        1 つ余ったときの損
+        売れ残りの損
 
     Returns
     ----------
     cost: np.ndarray
-        行ごとの損の, 分位点の関数 (水準の間は直線, 外は端の水準の値) で
-        決まる需要の分布での期待値
+        行ごとの損の, 予測した需要の分布での期待値
     """
-    # 水準 u の区間ごとの, 分位点の関数の両端 (端の外は平らな区間)
+    # 水準の区間ごとの, 分位点の関数の両端
     points = [0.0, *[float(level) for level in levels], 1.0]
     ends = np.concatenate([values[:, :1], values, values[:, -1:]], axis=1)
     cost = np.zeros(len(values))
 
-    # 区間の中で損は需要の直線の 1 つか 2 つの部分 (売れる数を超える点で
-    # 分ける) なので, 台形で正しく積む
+    # 区間の中の損は売れる数を超える点で分かれる直線なので, 台形で積む
     for low, high, start, end in zip(points, points[1:], ends.T,
                                      ends.T[1:]):
         width = high - low
@@ -1166,7 +1139,7 @@ def best_orders(
     Parameters
     ----------
     levels: list
-        分位点の水準 (小さい順)
+        分位点の水準
     values: np.ndarray
         (行の数, 水準の数) の分位点
     stock: np.ndarray
@@ -1174,27 +1147,24 @@ def best_orders(
     tau: float
         水準 τ (shortage / (shortage + holding))
     shortage: float
-        1 つ足りないときの損
+        品切れの損
     holding: float
-        1 つ余ったときの損
+        売れ残りの損
     max_order: float
         発注の数の上限
 
     Returns
     ----------
     found: dict
-        quantile (τ の分位点), order (0 から上限の間の整数の発注の数),
-        capped (上限が無ければ上限を超える数を発注した目印),
-        expected_cost (発注した後の見込みの損)
+        quantile (τ の分位点), order, capped, expected_cost
     """
-    # τ の分位点から在庫を引いた数の切り捨てと切り上げ (0 より下は 0)
+    # τ の分位点から在庫を引いた数の切り捨てと切り上げ
     quantile = level_values(levels, values, tau)
     wanted = quantile - stock
     low = np.clip(np.floor(wanted), 0, None)
     high = np.clip(np.ceil(wanted), 0, None)
 
-    # 見込みの損の小さい方 (同じなら少ない方) と, 上限での切り (損は発注の
-    # 数の凸な関数なので, 上限を超えるなら上限が上限の中で最も良い)
+    # 見込みの損の小さい方と, 上限での切り (損は凸なので超えるなら上限)
     low_cost = expected_costs(levels, values, stock + low, shortage, holding)
     high_cost = expected_costs(levels, values, stock + high, shortage,
                                holding)
@@ -1221,7 +1191,7 @@ def baseline_orders(
     Parameters
     ----------
     previous: np.ndarray
-        行ごとの前の期間の売れた数の合計 (無ければ nan)
+        行ごとの前の期間の売れた数の合計
     stock: np.ndarray
         行ごとの在庫の数
     max_order: float
@@ -1230,8 +1200,7 @@ def baseline_orders(
     Returns
     ----------
     orders: np.ndarray
-        前の期間の合計から在庫を引き, 四捨五入して 0 から上限の間に収めた
-        数 (前の期間の合計が無ければ nan)
+        前の期間の合計から在庫を引き, 四捨五入して 0 から上限に収めた数
     """
     # 発注の判断と同じ在庫と上限の扱い
     rounded = np.floor(previous - stock + 0.5)
@@ -1247,9 +1216,9 @@ def tau_of(shortage: Any, holding: Any) -> tuple[float, Decimal]:
     Parameters
     ----------
     shortage: Any
-        1 つ足りないときの損
+        品切れの損
     holding: Any
-        1 つ余ったときの損
+        売れ残りの損
 
     Returns
     ----------
@@ -1266,22 +1235,21 @@ def tau_of(shortage: Any, holding: Any) -> tuple[float, Decimal]:
 
 def pinball_loss(actual: Any, quantiles: Any, levels: Any) -> dict:
     """
-    需要の予測と発注の pinball loss を数える関数
+    pinball loss を数える関数
 
     Parameters
     ----------
     actual: Any
-        行ごとの実際の値 (0 以上) の 1 次元の並び
+        行ごとの実際の値の 1 次元の並び
     quantiles: Any
         (行の数, 水準の数) の分位点の予測
     levels: Any
-        分位点の水準 (0 より大きく 1 より小さい) の 1 次元の並び
+        分位点の水準の 1 次元の並び
 
     Returns
     ----------
     found: dict
-        levels (列 level と loss. 水準ごとの loss の平均), mean (全ての行と
-        水準の loss の平均)
+        levels (水準ごとの loss の平均), mean (全ての loss の平均)
 
     Raises
     ----------
@@ -1320,29 +1288,26 @@ def order_cost(
     baseline: Any = None
 ) -> dict:
     """
-    需要の予測と発注の発注の数の見込みの損を数える関数
+    発注の数の見込みの損を数える関数
 
     Parameters
     ----------
     demand: Any
-        行ごとの実際の需要 (0 以上) の 1 次元の並び
+        行ごとの実際の需要の 1 次元の並び
     order: Any
-        行ごとの売れる数 (在庫の数 + 発注の数. 0 以上) の 1 次元の並び
+        行ごとの売れる数 (在庫の数 + 発注の数) の 1 次元の並び
     shortage_cost: Any
-        1 つ足りないときの損 (正の数)
+        品切れの損
     holding_cost: Any
-        1 つ余ったときの損 (正の数)
+        売れ残りの損
     baseline: Any = None
-        比べる売れる数 (在庫の数 + 比べる発注の数. 0 以上) の並び (None
-        は比べない)
+        比べる売れる数の並び (None は比べない)
 
     Returns
     ----------
     found: dict
-        items (shortage, excess, cost と, 比べる場合は baseline_cost),
-        total, baseline_total, saving, ratio (比べない場合と baseline_total
-        が 0 の場合の比は nan. 比べない場合の baseline_total と saving も
-        nan)
+        items (shortage, excess, cost, baseline_cost), total,
+        baseline_total, saving, ratio (数えられなければ nan)
 
     Raises
     ----------
@@ -1407,7 +1372,7 @@ def predict_demand(
     bundle: Bundle
         需要の推論パッケージ
     source: Any
-        日ごとの記録の表のファイル, 表, 表の ML-EDA の Data
+        日ごとの記録の表のファイルか表
     options: Optional[dict] = None
         ファイルの読み込みの設定 (load_data に渡す)
     batch_size: int = 256
@@ -1418,18 +1383,15 @@ def predict_demand(
     Returns
     ----------
     result: pd.DataFrame
-        商品ごとの発注を決める日の行の元の列 (足す列と同じ名前は「(入力)」
-        付き) と, status, reason, order_date, on_hand, previous_demand,
-        prediction, q:<水準>
+        商品ごとの発注を決める日の行の元の列と, status, reason,
+        order_date, on_hand, previous_demand, prediction, q:<水準>
 
     Raises
     ----------
     ValueError
-        表でない場合と, 商品の id と日付の列か前処理に要る列が無いか, 値が
-        決まりに合わない場合
+        表でない場合と, 要る列が無いか値が決まりに合わない場合
     """
-    # 表の読み込みと表を整える手順, 整えた後の表の商品ごとの最も遅い日の
-    # 行 (表の商品の順)
+    # 表の読み込みと, 商品ごとの最も遅い日の行 (表の商品の順)
     frame = read_table(source, options, "需要を予測する表")
     frame, record = shape_table(bundle.cache["demand_dataset"], frame)
     keys, days = table_keys(bundle, frame)
@@ -1444,7 +1406,7 @@ def predict_demand(
     previous = previous_sums(bundle, frame, keys, days, positions)
     ok = np.array([not r for r in reasons], dtype=bool)
 
-    # 元の列の後ろに予測の列 (同じ名前の元の列は「(入力)」)
+    # 元の列の後ろに予測の列
     levels = bundle.output_info["quantiles"]
     picked = frame.iloc[positions].reset_index(drop=True)
     result = picked.rename(columns={c: frame_name(c)
@@ -1479,7 +1441,7 @@ def order_check(
     bundle: Bundle
         作っている推論パッケージ
     data: Any
-        学習に使った元の日ごとの記録の表 (ファイル, 表, 表の Data)
+        学習に使った元の日ごとの記録の表
     options: Optional[dict]
         ファイルの読み込みの設定
     sources: dict
@@ -1493,7 +1455,7 @@ def order_check(
         rows, agreement, max_diff, pinball_loss (比べられなければ None) と
         注意の文
     """
-    # 商品の id と日付の列と, 実験の行と同じ商品と日の元の行
+    # 商品の id と日付の列と, 実験の行と同じ元の行
     estimator = sources["estimator"]
     frame = read_table(data, options, "元の表")
     missing = [estimator[key] for key in ("product", "date")
@@ -1582,7 +1544,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
     ValueError
         予測が (件数, 水準の数) の数でない場合
     """
-    # 予測の形の確認 (raw_quantiles の中) と, 値が数かの確認
+    # 予測の形と値が数かの確認
     levels = bundle.output_info["quantiles"]
     values = raw_quantiles(
         bundle.model(), np.zeros((PROBE_ROWS, width), dtype=np.float32),
@@ -1650,23 +1612,19 @@ def make_demand_bundle(
     path: Union[str, Path]
         作るディレクトリ
     run: Union[str, Path]
-        ML-Found の実験のディレクトリ (demand_estimator.json,
-        demand_recipe.yaml, demand_orders.csv, evaluations の
-        demand_<分割>.json, final_model.pt, model_spec.yaml を使い, 実験
-        の状態を記録する)
+        ML-Found の実験のディレクトリ
     name: Optional[str] = None
-        推論パッケージの名前 (省略するとディレクトリの名前)
+        推論パッケージの名前 (省略はディレクトリの名前)
     data: Any = None
-        学習に使った元の日ごとの記録の表 (渡すと発注の数を決めて実験の
-        発注の数と比べる)
+        学習に使った元の日ごとの記録の表 (渡すと実験の発注の数と比べる)
     options: Optional[dict] = None
-        data のファイルの読み込みの設定 (load_data に渡す)
+        data の読み込みの設定 (load_data に渡す)
     copy_weights: bool = True
-        重みを推論パッケージに写すか (コピーしない場合は絶対パスで指す)
+        重みを推論パッケージに写すか
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     pretrained: Optional[dict] = None
-        ノードの名前ごとの重みのライセンスの情報 (make_bundle と同じ)
+        重みのライセンスの情報 (make_bundle と同じ)
     batch_size: int = 256
         1 回に渡す行の数
 
@@ -1678,8 +1636,8 @@ def make_demand_bundle(
     Raises
     ----------
     FileExistsError
-        ディレクトリが既にあり, overwrite が False の場合と, 推論パッケージではない
-        ディレクトリを上書きしようとした場合
+        既にあるディレクトリが推論パッケージでないか, overwrite が False
+        の場合
     FileNotFoundError
         成果物が無い場合
     ValueError
@@ -1705,7 +1663,7 @@ def make_demand_bundle(
         spec_dict, sources["weights"], pretrained, copy_weights
     )
 
-    # 隣の一時ディレクトリに作り, 確かめてから入れ替え
+    # 一時ディレクトリに作り, 確かめてから入れ替え
     writing = final.with_name(f".{final.name}.writing")
     if writing.exists():
         shutil.rmtree(writing)
@@ -1755,7 +1713,7 @@ def make_demand_bundle(
             "demand": section,
         }
 
-        # 0 の行の予測と, 元の表で決めた発注の数と実験の発注の数の比べ
+        # 0 の行の予測と, 実験の発注の数との比べ
         building = Bundle(path=writing, info=info, spec=spec_dict,
                           dataset=empty)
         building.cache["demand_estimator"] = estimator
@@ -1785,7 +1743,7 @@ def make_demand_bundle(
 
 def check_demand_bundle(bundle: Bundle) -> None:
     """
-    需要の推論パッケージの成果物を確かめて cache に置く関数
+    成果物を確かめて cache に置く関数
 
     Parameters
     ----------
@@ -1801,7 +1759,7 @@ def check_demand_bundle(bundle: Bundle) -> None:
     FileNotFoundError
         成果物のコピーが無い場合
     ValueError
-        成果物の形が違う場合と, 成果物と推論パッケージの欄が食い違う場合
+        成果物の形が違う場合と, 推論パッケージの欄と食い違う場合
     """
     # 需要の決め方とレシピのコピー (推論パッケージの外はエラー)
     demand = bundle.info["demand"]
@@ -1848,8 +1806,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        分割ごとの誤差, pinball loss, 見込みの損の比べの文 (無ければ,
-        分位点の予測を見て確かめる文)
+        分割ごとの誤差, pinball loss, 見込みの損の比べの文
     """
     # 評価の無い実験の, 分位点の予測を見る文
     if not evaluations:
@@ -1887,9 +1844,9 @@ def stock_sentence(
     Returns
     ----------
     sentence: Optional[str]
-        在庫の数の列が無い推論パッケージか表の文 (在庫の数の列を使えば None)
+        在庫の数の列が無いことを述べる文 (使えれば None)
     """
-    # 推論パッケージに在庫の数の列が無いか, 表に在庫の数の列が無い
+    # 推論パッケージか表に在庫の数の列が無い
     name = bundle.info["demand"]["stock"]
     if name is None:
         sentence = "在庫の数の列が無いので、在庫は 0 として数える。"
@@ -1915,10 +1872,9 @@ def conclude_demand(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     Returns
     ----------
     conclusion: dict
-        frame (decision を足した表. 予測した行は空, しなかった行は予測
-        なし), summary (rows, predicted, skipped, id, product, date,
-        stock, horizon, levels, dates, prediction, previous, train,
-        evaluations), sentences, rules (空)
+        frame (decision を足した表), summary (rows, predicted, skipped,
+        id, product, date, stock, horizon, levels, dates, prediction,
+        previous, train, evaluations), sentences, rules (空)
     """
     # 予測したかと, 0.5 の分位点と前の期間の合計
     demand = bundle.info["demand"]
@@ -1949,7 +1905,7 @@ def conclude_demand(bundle: Bundle, prediction: pd.DataFrame) -> dict:
         "evaluations": copy.deepcopy(demand["evaluations"]),
     }
 
-    # 件数, 発注を決める日, 予測, 前の期間, 在庫, 実験の評価の文
+    # 件数, 日, 予測, 前の期間, 在庫, 評価の文
     head = (f"{summary['rows']:,} 商品のうち {summary['predicted']:,} 商品の"
             f"先の {summary['horizon']} 日の需要の分位点を予測した (発注を"
             "決める日は商品ごとの表の最後の日)")
@@ -1986,7 +1942,7 @@ def conclude_demand(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
 def check_order_decision(decision: dict) -> list[str]:
     """
-    需要の推論パッケージの発注の判断の決め方のエラーを一覧で返す関数
+    発注の判断の決め方のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -1996,10 +1952,9 @@ def check_order_decision(decision: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
-    # 発注の判断の型と書ける項目 (type, shortage_cost, holding_cost,
-    # max_order)
+    # 発注の判断の型と書ける項目
     if decision.get("type") != "order":
         return ["需要の推論パッケージの意思決定は発注の判断 (type: order) だけです。"]
     errors = [
@@ -2033,7 +1988,7 @@ def decision_notes(
     Returns
     ----------
     notes: list[str]
-        分布の前提, 水準, 学んだ水準の外, 在庫, 比べの前提の文
+        分布, 水準, 在庫, 比べの前提の文
     """
     # 予測した分布と損の前提, 水準と上限
     levels = bundle.output_info["quantiles"]
@@ -2082,8 +2037,7 @@ def decision_sentences(summary: dict) -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        発注する行の数と見込みの損, 前の期間との比べ, 上限で切った行, 決め
-        ない行の文
+        発注する行の数, 見込みの損, 比べ, 上限, 決めない行の文
     """
     # 発注する行の数と見込みの損
     sentences = [
@@ -2127,7 +2081,7 @@ def decide_order(
     bundle: Bundle
         需要の推論パッケージ
     prediction: pd.DataFrame
-        predict_demand の表 (か conclude_demand の表)
+        predict_demand か conclude_demand の表
     decision: dict
         {type: order, shortage_cost, holding_cost, max_order}
 
@@ -2138,8 +2092,8 @@ def decide_order(
         baseline_order, baseline_cost を足した表), summary (rows,
         undecided, ordered, total, capped, level, used_level, outside,
         expected_cost, compared, compared_cost, baseline_cost, saving,
-        ratio, shortage_cost, holding_cost, max_order), sentences, notes
-        (前提), decision (使った決め方)
+        ratio, shortage_cost, holding_cost, max_order), sentences,
+        notes, decision
 
     Raises
     ----------
@@ -2180,7 +2134,7 @@ def decide_order(
     action[rows] = best["order"] > 0
     capped[rows] = best["capped"]
 
-    # 前の期間と同じ数の発注 (前の期間の合計のある行)
+    # 前の期間と同じ数の発注 (合計のある行)
     previous = prediction["previous_demand"].to_numpy(dtype=np.float64)
     compared = rows[np.isfinite(previous[rows])]
     columns["baseline_order"][compared] = baseline_orders(
@@ -2198,7 +2152,7 @@ def decide_order(
     for key in ("expected_cost", "baseline_order", "baseline_cost"):
         frame[key] = columns[key]
 
-    # 要約 (比は前の期間と同じ数の発注の損が 0 なら無し)
+    # 要約
     points = [decimal_of(level) for level in levels]
     baseline = float(columns["baseline_cost"][compared].sum())
     policy = float(columns["expected_cost"][compared].sum())
@@ -2222,7 +2176,7 @@ def decide_order(
         "max_order": decision["max_order"],
     }
 
-    # 前提, 発注する行の数と見込みの損の文 (前提は notes にも)
+    # 前提と, 発注する行の数と見込みの損の文
     notes = decision_notes(bundle, prediction, decision, exact)
     sentences = [*notes, *decision_sentences(summary)]
     result = {"frame": frame, "summary": summary, "sentences": sentences,
@@ -2233,19 +2187,19 @@ def decide_order(
 
 def demand_of_bundle(bundle: Bundle) -> Optional[dict]:
     """
-    需要の推論パッケージの demand の欄を, 説明の形で返す関数
+    demand の欄を説明の形で返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     demand: Optional[dict]
-        demand の欄のコピーと水準 levels (需要の推論パッケージでなければ None)
+        demand の欄のコピーと水準 levels (他の推論パッケージは None)
     """
-    # 画面が水準, 損, 上限と実験の評価を出すためのコピー
+    # 画面が水準, 損, 上限, 評価を出すためのコピー
     if not bundle.from_demand:
         return None
     demand = copy.deepcopy(bundle.info["demand"])

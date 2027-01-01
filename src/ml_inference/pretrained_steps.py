@@ -10,10 +10,8 @@ from ml_modelcontrol import get_unit
 # コミットのハッシュ (Hugging Face の revision を固定した値)
 HASH_PATTERN = re.compile(r"[0-9a-f]{40}")
 
-# transformers の入れ方 (学習済みのモデルの前処理で書き出した推論パッケージに必要).
-# extra の名前ではなくパッケージを挙げる. ML-Inference を submodule の path
-# や git から入れたアプリの環境では, extra の形で入れ直しても何も入らない
-# ため. 中身は extra huggingface と同じ
+# transformers の入れ方. extra の名前ではなくパッケージを挙げる (submodule の
+# path や git から入れた環境では, extra の形で入れ直しても何も入らないため)
 PRETRAINED_INSTALL = 'pip install "transformers>=4.40" "sentencepiece>=0.2"'
 
 
@@ -29,9 +27,7 @@ def model_steps(recipe: dict) -> list[dict]:
     Returns
     ----------
     steps: list[dict]
-        当てはめた状態 (state) に model を持つ手順 (手順の名前では選ばない.
-        今は pretrained_tokenizer, pretrained_feature_extractor,
-        pretrained_image_processor)
+        当てはめた状態 (state) に model を持つ手順 (手順の名前では選ばない)
     """
     # 当てはめた状態にモデルの名前を残した手順 (足した入力データの手順も)
     steps = [
@@ -81,17 +77,15 @@ def model_nodes(spec: dict, records: Optional[list] = None) -> list[dict]:
     spec: dict
         モデルの定義
     records: Optional[list] = None
-        推論パッケージの model.pretrained の記録 (推論パッケージの定義は,
-        写さない重みの revision を固定したものに替えてあるため, 記録に残る
-        元の値で比べる)
+        推論パッケージの model.pretrained の記録 (定義の revision は固定した
+        ものに替わっているので, 記録の元の値で比べる)
 
     Returns
     ----------
     nodes: list[dict]
-        定義の一番上のノードのうち, 部品の引数に model_name と revision の
-        両方があるものの {node, model, revision, recorded, written}.
-        recorded は記録の revision で比べたか, written は定義の revision
-        (記録と食い違うときだけ. 食い違えば定義の値で比べる)
+        部品の引数に model_name と revision の両方がある, 一番上のノードの
+        {node, model, revision, recorded, written}. recorded は記録の
+        revision で比べたか, written は食い違う定義の revision
     """
     # 記録に残った revision と, 固定した revision
     kept = {
@@ -144,7 +138,7 @@ def is_hash(revision: Any) -> bool:
     Returns
     ----------
     pinned: bool
-        40 文字の 16 進数なら True (ブランチの名前, None, 他は False)
+        40 文字の 16 進数なら True
     """
     # 小文字の 16 進数の 40 文字だけ
     pinned = isinstance(revision, str) and bool(
@@ -166,8 +160,7 @@ def is_local(model: Any) -> bool:
     Returns
     ----------
     local: bool
-        今あるディレクトリか, 絶対パス, ./ や ../ や ~ で始まるパスなら
-        True (推論する環境にディレクトリが無い場合も, パスの形で分かる)
+        今あるディレクトリか, 絶対パス, ./ や ../ や ~ で始まるパスなら True
     """
     # パスの形と, 今あるディレクトリ
     local = isinstance(model, str) and (
@@ -215,8 +208,7 @@ def revision_mismatch(node: dict, op: Any, revision: Any) -> str:
     Returns
     ----------
     text: str
-        何と何が違ったかの文 (記録の値で比べたときは, 推論パッケージを作った
-        ときの定義の値だと書く. 今の定義は固定したものに替わっているため)
+        何と何が違ったかの文
     """
     # 記録の値か, 今の定義の値か
     value = revision_text(node["revision"])
@@ -250,14 +242,13 @@ def compare_sources(
     records: Optional[list] = None
         推論パッケージの model.pretrained の記録 (作るときは None)
     reading: bool = False
-        推論パッケージを読むときか (止めるときの案内を, 定義を直すことでは
-        なく, 学習し直して作り直すことにする. 重みはもう合わないため)
+        推論パッケージを読むときか (案内を, 定義を直すことではなく学習し直す
+        ことにする)
 
     Returns
     ----------
     messages: list[str]
-        リビジョンを確かめられない組と, 記録と定義の revision が食い違う
-        ノードの警告の文 (無ければ空)
+        リビジョンを確かめられない組と, revision が食い違うノードの警告の文
 
     Raises
     ----------
@@ -340,7 +331,7 @@ def installed_transformers() -> Optional[str]:
     Returns
     ----------
     version: Optional[str]
-        バージョン (入っていなければ None. 読み込まずに調べる)
+        バージョン (入っていなければ None)
     """
     # パッケージの情報だけを読む (transformers の読み込みは重いため)
     try:
@@ -369,7 +360,7 @@ def version_messages(recipe: dict) -> list[str]:
     Raises
     ----------
     ValueError
-        学習済みのモデルの手順があり, 今の環境に transformers が無い場合
+        学習済みのモデルの手順があり, transformers が無い場合
     """
     # 学習済みのモデルの手順は transformers が無ければかけられない
     steps = model_steps(recipe)
@@ -398,15 +389,14 @@ def source_warnings(
     spec: dict, recipe: dict, records: Optional[list], notes: list
 ) -> list[str]:
     """
-    推論パッケージを読むときに, 前処理と重みのモデルを比べ, 警告を返す
-    関数
+    推論パッケージを読むときに, 前処理と重みのモデルを比べて警告を返す関数
 
     Parameters
     ----------
     spec: dict
-        推論パッケージのモデルの定義
+        モデルの定義
     recipe: dict
-        推論パッケージにコピーしたレシピ
+        コピーしたレシピ
     records: Optional[list]
         model.pretrained の記録
     notes: list
@@ -420,11 +410,9 @@ def source_warnings(
     Raises
     ----------
     ValueError
-        名前かリビジョンが違う組がある場合と, 学習済みのモデルの手順があるのに
-        transformers が無い場合
+        名前かリビジョンが違う組がある場合と, transformers が無い場合
     """
-    # transformers の有無を先に. リビジョンを確かめられない組 (作るときに
-    # 書いたものを除く) と transformers のバージョン
+    # transformers の有無を先に見る. 作るときに書いた警告は出し直さない
     versions = version_messages(recipe)
     messages = [
         message for message in compare_sources(

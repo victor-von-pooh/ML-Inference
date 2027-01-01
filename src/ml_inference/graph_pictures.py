@@ -1,9 +1,8 @@
 """
 グラフごとの答えを図で見るための, 頂点の置き場所と辺のつながり
 
-答えの表だけでは, どの頂点とどの頂点がつながっているかが分からない. 始めの何枚か
-のグラフについて, 頂点の置き場所と辺の両端を, 結果のフォルダに残す. 置き場所を推
-論のときに決めておくのはいつ開いても同じ図にするため
+頂点の置き場所と辺の両端を, 結果のフォルダに残す. 置き場所を推論のときに決めて
+おくのは, いつ開いても同じ図にするため
 """
 import json
 from pathlib import Path
@@ -15,18 +14,16 @@ import pandas as pd
 import yaml
 from ml_eda import NewGraphs
 
-# 図の中身を入れる, 予測の表の attrs と結果の辞書の鍵. 結果の説明 (result.yaml) に
-# ファイルの名前と枚数を書く項目と, ファイルの名前と, 形のバージョン
+# 図の中身を入れる鍵, 結果の説明に書く項目, ファイルの名前, 形のバージョン
 PICTURES = "graph_pictures"
 RECORD = "graphs"
 FILE = "graphs.json"
 FORMAT_VERSION = 1
 
-# 図を残すグラフの枚数と, 1 枚の頂点と辺の数の上限 (これより多いと, 丸と線が重なっ
-# て読めない)
+# 図を残すグラフの枚数と, 1 枚の頂点と辺の数の上限 (多いと丸と線が重なって読めない)
 MOST_GRAPHS, MOST_NODES, MOST_EDGES = 20, 300, 3_000
 
-# 読み込みの設定の名前から, 学習したデータセットの列の役割
+# 読み込みの設定の名前から, 列の役割
 OPTION_ROLES = {"from_column": "from", "to_column": "to",
                 "node_column": "node"}
 
@@ -39,11 +36,10 @@ FOUND_NODE = "node"
 # 整数の後ろの .0 (欠けた値のある列を書き出すと付く)
 WHOLE = re.compile(r"(-?\d+)\.0+")
 
-# 置き場所を直す回数の上限と, やめてよい動きの大きさ (辺 1 本の長さを 1 とする)
+# 置き場所を直す回数の上限と, やめてよい動きの大きさ
 STEPS, SETTLED = 60, 1e-3
 
-# 初めの置き場所で, 同じ所に重なった頂点を離す幅と, 離す向きを変えていく角度 (同じ
-# 向きが続かない黄金角)
+# 重なった頂点を離す幅と, 離す向きを変えていく角度 (同じ向きが続かない黄金角)
 APART, TURN = 0.02, np.pi * (3 - 5 ** 0.5)
 
 # つながっていない部分を並べるときの, 間の幅と, 全体の縦に対する横の長さ
@@ -107,7 +103,7 @@ def first_places(hops: np.ndarray) -> np.ndarray:
     Parameters
     ----------
     hops: np.ndarray
-        頂点の組ごとの, 間の辺の数 (全てつながっているもの)
+        頂点の組ごとの, 間の辺の数
 
     Returns
     ----------
@@ -138,12 +134,12 @@ def settled_places(hops: np.ndarray) -> np.ndarray:
     Parameters
     ----------
     hops: np.ndarray
-        頂点の組ごとの, 間の辺の数 (全てつながっているもの)
+        頂点の組ごとの, 間の辺の数
 
     Returns
     ----------
     places: np.ndarray
-        頂点ごとの横と縦 (辺 1 本の長さがおよそ 1. 一番長い向きが横)
+        頂点ごとの横と縦 (辺 1 本の長さがおよそ 1)
     """
     count = len(hops)
     if count == 1:
@@ -238,8 +234,7 @@ def picture_of(
     Returns
     ----------
     picture: dict[str, Any]
-        names, x, y (頂点の順), from と to (辺の順の, 頂点の番号. 頂点の表に無い
-        頂点を指す辺は None)
+        names, x, y (頂点の順), from と to (辺の順の, 頂点の番号)
     """
     spots: dict[Optional[str], int] = {}
     for number, name in enumerate(names):
@@ -282,17 +277,16 @@ def graph_pictures(
     table: str
         答えの表の名前
     info: dict
-        学習したグラフのデータセットの dataset.yaml の中身
+        データセットの dataset.yaml の中身
     options: Mapping[str, Any]
         学習のときと違う列の名前
 
     Returns
     ----------
     pictures: dict[str, Any]
-        format_version, table (答えの表), count (渡したグラフの枚数), graphs (グ
-        ラフごとの name, 計算しなかった理由 reason, 頂点と辺の数 nodes と edges.
-        図にできる大きさなら, 答えの表の行の番号 rows と, picture_of の結果
-        picture も. グラフ 1 枚ごとの答えなら, rows は大きさによらず入れる)
+        format_version, table, count (渡したグラフの枚数), graphs (グラフ
+        ごとの name, reason, nodes, edges と, 図にできる大きさなら rows と
+        picture)
     """
     columns = {"node": FOUND_NODE, **info["source"]["name_columns"]}
     columns.update({role: options[name] for name, role in OPTION_ROLES.items()
@@ -357,7 +351,7 @@ def kept_pictures(result: Mapping[str, Any]) -> Optional[dict[str, Any]]:
     Returns
     ----------
     pictures: Optional[dict[str, Any]]
-        graph_pictures の結果 (無ければ None. 読んだ結果は読んだフォルダの図)
+        graph_pictures の結果 (無ければ None)
     """
     pictures = result.get(PICTURES)
     if pictures is None and result.get(RECORD) and result.get("directory"):
@@ -378,9 +372,9 @@ def read_graph_pictures(path: Union[str, Path]) -> Optional[dict[str, Any]]:
     Returns
     ----------
     pictures: Optional[dict[str, Any]]
-        graph_pictures の結果 (図の無い結果と, 新しいバージョンの図は None)
+        graph_pictures の結果 (図が無いか新しいバージョンなら None)
     """
-    # 前の結果の図が残っていても使わないように, 結果の説明に書いたものだけを読む
+    # 結果の説明に書いたものだけを読む (前の結果の図を使わないように)
     root = Path(path).expanduser()
     note, file = root / "result.yaml", root / FILE
     if not note.is_file() or not file.is_file():

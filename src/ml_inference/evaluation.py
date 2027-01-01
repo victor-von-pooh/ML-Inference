@@ -1,11 +1,10 @@
 """
 評価のデータを, 推論パッケージに依らない並びで, 書かれた値のまま読む
 
-表の読み込みは推論パッケージの設定によって行を時刻の順に並べ替える. 並べ
-替えた後の位置を件の識別子にすると, 別のモデルで測ったときに違う件に同じ
-識別子が付く. そこで評価のデータはファイルに書かれた順のまま読み, 識別子,
-まとまり, 時刻, データの中身の印をこの並びから決める. CSV は数に見える文字を
-数に変えて読まれる (001 が 1 になる) ので, 書かれた文字も一緒に読む
+表の読み込みは推論パッケージの設定によって行を並べ替えるので, 並べ替えた後の位
+置を件の識別子にすると, 別のモデルで測ったときに違う件に同じ識別子が付く. そこで
+評価のデータはファイルに書かれた順のまま読む. CSV は数に見える文字を数に変えて読
+まれる (001 が 1 になる) ので, 書かれた文字も一緒に読む
 """
 import hashlib
 import json
@@ -29,8 +28,7 @@ from ml_inference.written import (
     derived_names, group_key, is_number, read_times, written_texts
 )
 
-# 並びや列の役割だけを決める読み込みの設定 (行の並びを変えるか, 列を足す
-# ので, ファイルの順のまま読むときは使わない)
+# 並びや列の役割だけを決める読み込みの設定 (ファイルの順に読むときは使わない)
 ROLE_OPTIONS = ("time_column", "text_column")
 
 # 画像のフォルダの直下に置くラベルの表の拡張子
@@ -42,26 +40,23 @@ GROUP_ROLE = "まとまり"
 # 識別子の列が複数のときに, 値の間に入れる文字
 ID_SEPARATOR = " / "
 
-# 0 で始まる番号 (001 など. 数にすると先頭の 0 が消える. 0.5 は含まない)
+# 0 で始まる番号 (001 など. 数にすると先頭の 0 が消える)
 ZERO_LED = re.compile(r"\s*[+-]?0\d")
 
-# 年から書いた日付. 時刻だけの文字 (10:30) は読んだ日の日付が付き, 番号
-# (1-2-3) も日付に読めるので, 値の書き方をそろえる列はこの形だけにする
+# 年から書いた日付 (時刻や番号も日付に読めるので, この形だけ)
 YEAR_FIRST = re.compile(r"\s*\d{4}\s*[-/年]\s*\d")
 
-# 小数で 1 ずつ数えられる整数の上限. これより大きい番号は小数で読まれると下の
-# 桁が落ち, 別の番号と同じ値になる
+# 小数で 1 ずつ数えられる整数の上限 (これより大きい番号は下の桁が落ちる)
 LARGEST = 2 ** 53
 
 
 class MissingColumnError(ValueError):
     def __init__(self, name: str, what: str) -> None:
-        # 親クラスのコンストラクタを呼び出す (別のプロセスへ渡せるように
-        # 引数をそのまま保存)
+        # 親クラスのコンストラクタを呼び出す (別のプロセスへ渡せるように, 引数を保存)
         super(MissingColumnError, self).__init__(name, what)
 
-        # 評価のデータに無い列の名前と, 列の役割の名前を保存. 呼ぶ側はどの役割の
-        # 列が無いかで, その列を使わずに測り直すかを決める
+        # 評価のデータに無い列の名前と, 列の役割の名前を保存 (呼ぶ側はこれで測
+        # り直すかを決める)
         self.name, self.what = name, what
 
     def __str__(self) -> str:
@@ -103,13 +98,13 @@ def zero_led(value: Any) -> bool:
 
 @dataclass
 class EvaluationRows:
-    # 評価のデータの表 (渡されたときの並びのまま. 行の名前は 0 からの位置)
+    # 評価のデータの表 (渡されたときの並びのまま)
     frame: pd.DataFrame
     # 数える単位の名前
     unit: str
     # データの中身の印 (sha256 の 16 進の文字)
     version: str = ""
-    # CSV に書かれている文字 (frame と同じ行と列の名前. CSV でなければ空)
+    # CSV に書かれている文字 (CSV でなければ空)
     texts: pd.DataFrame = field(default_factory=pd.DataFrame)
 
     def written(self, name: str) -> pd.Series:
@@ -142,8 +137,7 @@ class EvaluationRows:
         Returns
         ----------
         words: pd.Series
-            行ごとの文字 (空の値は None. 書かれた文字が分からない表の数は,
-            整数の小数を整数の文字にしたもの)
+            行ごとの文字 (空の値は None)
         """
         known = name in self.texts.columns
         column = (self.texts if known else self.frame)[name]
@@ -177,20 +171,19 @@ class EvaluationRows:
 
 def kept_zeros(column: pd.Series, text: Optional[pd.Series]) -> pd.Series:
     """
-    数として読まれた列に 0 で始まる番号があれば, 書かれている文字に戻す関数
+    数として読まれた 0 で始まる番号を, 書かれている文字に戻す関数
 
     Parameters
     ----------
     column: pd.Series
         読んだ列
     text: Optional[pd.Series]
-        同じ行の, CSV に書かれている文字 (分からなければ None)
+        同じ行の, CSV に書かれている文字
 
     Returns
     ----------
     kept: pd.Series
-        1 つでも 0 で始まる番号があれば, 全ての値を書かれている文字にした
-        列 (空の値は None). 無ければ渡した列のまま
+        0 で始まる番号があれば全ての値を文字にした列 (無ければ渡した列のまま)
     """
     if text is None or not is_number(column) or not any(
         map(zero_led, text)
@@ -212,13 +205,12 @@ def exact_numbers(column: pd.Series, text: Optional[pd.Series]) -> pd.Series:
     column: pd.Series
         読んだ列
     text: Optional[pd.Series]
-        同じ行の, CSV に書かれている文字 (分からなければ None)
+        同じ行の, CSV に書かれている文字
 
     Returns
     ----------
     exact: pd.Series
-        読み直した列 (小数の列でないか, 書かれた文字が分からないか, 桁区切り
-        などを読み込みが直した列なら, 渡した列のまま)
+        読み直した列 (読み直せない列なら, 渡した列のまま)
     """
     if text is None or not pd.api.types.is_float_dtype(column):
         return column
@@ -250,8 +242,7 @@ def is_dated(column: pd.Series) -> bool:
     dated: bool
         日時として扱う列か
     """
-    # 全ての値で判定する (選んだ値で判定すると, 同じ中身でも印が変わり
-    # うるため)
+    # 全ての値で判定する (選んだ値では同じ中身でも印が変わりうるため)
     dated = bool(readable_as_datetime(column, None))
 
     return dated
@@ -293,9 +284,8 @@ def plain_column(column: pd.Series) -> pd.Series:
     Returns
     ----------
     plain: pd.Series
-        日時の型と, 年から書いた日付の文字は time_name の文字 (日時として
-        読めない値は元のまま), 空か空白だけの文字は欠損. 他の値はそのまま
-        (整数と小数の違いは ML-EDA の row_digests がそろえる)
+        日時と, 年から書いた日付の文字は time_name の文字, 空か空白だけの文字
+        は欠損. 他の値はそのまま
     """
     # CSV では文字, parquet では日時になる列を同じ文字に
     timed = pd.api.types.is_datetime64_any_dtype(column)
@@ -339,8 +329,7 @@ def plain_rows(rows: EvaluationRows, names: Sequence[str]) -> pd.DataFrame:
     Returns
     ----------
     plain: pd.DataFrame
-        列ごとに plain_column をかけた表 (0 で始まる番号は書かれている文字,
-        小数は書かれた値のとおり)
+        列ごとに plain_column をかけた表
     """
     plain = pd.DataFrame({
         name: plain_column(
@@ -363,7 +352,7 @@ def rounded(column: pd.Series) -> np.ndarray:
     Returns
     ----------
     marks: np.ndarray
-        行ごとの真偽値 (小数の列でなければ全て偽)
+        行ごとの真偽値
     """
     if not pd.api.types.is_float_dtype(column):
         return np.zeros(len(column), dtype=bool)
@@ -386,8 +375,7 @@ def exact_rows(rows: EvaluationRows, names: Sequence[str]) -> pd.DataFrame:
     Returns
     ----------
     exact: pd.DataFrame
-        plain_rows の表. 桁が落ちた番号のある列は書かれている文字にする (文字
-        が分からなければ, 数のまま)
+        plain_rows の表. 桁が落ちた番号のある列は書かれている文字にする
     """
     exact = plain_rows(rows, names)
     for name in names:
@@ -411,8 +399,7 @@ def rows_version(rows: EvaluationRows, made: Sequence[Any] = ()) -> str:
     Returns
     ----------
     version: str
-        列の名前と, 行の順の全ての値の sha256 (16 進の 64 文字). 列の順は
-        見ない. 行の順は識別子に位置を使うので見る
+        列の名前と, 行の順の全ての値の sha256 (列の順は見ない)
     """
     # 書き方をそろえた値の指紋を行の順につなぐ
     names = sorted(name for name in rows.frame.columns if name not in made)
@@ -438,9 +425,8 @@ def path_version(path: Path) -> str:
     Returns
     ----------
     version: str
-        ファイルごとの, フォルダからの場所と中身の sha256 (16 進の 64
-        文字). フォルダの置き場所は見ない. 名前が「.」で始まるファイルと
-        フォルダは除く (OS がフォルダを開いただけで作るため)
+        ファイルごとの, フォルダからの場所と中身の sha256. 名前が「.」で始まる
+        ファイルとフォルダは除く (OS が作るため)
     """
     # 1 つのファイルは名前も見ない
     if path.is_file():
@@ -559,7 +545,7 @@ def table_rows(
     ValueError
         読めない場合と, 同じ名前の列がある場合
     """
-    # 推論パッケージで読めた形式が分かれば, 判定より確か
+    # 読めた形式が分かれば, 判定より確か
     loader = loaded.source.get("loader") if (
         loaded is not None and loaded.kind in TABLE_KINDS
     ) else None
@@ -574,8 +560,8 @@ def labeled_frame(path: Path, data: Data, options: dict) -> pd.DataFrame:
     """
     画像のフォルダの表に, 直下のラベルの表に書いてある正解を足す関数
 
-    推論の読み込みは表に無い画像も予測するために, ラベルの表を使わない.
-    正解を読むときは, 学習のデータを読むときと同じく使う
+    推論の読み込みは表に無い画像も予測するためにラベルの表を使わないが, 正解を
+    読むときは学習のデータと同じく使う
 
     Parameters
     ----------
@@ -589,8 +575,8 @@ def labeled_frame(path: Path, data: Data, options: dict) -> pd.DataFrame:
     Returns
     ----------
     frame: pd.DataFrame
-        件の並びは変えず, クラスのフォルダが無くラベルの表がある場合だけ,
-        正解の列 label を足した表 (表に行の無い画像は None)
+        件の並びは変えず, クラスのフォルダが無くラベルの表がある場合だけ正解の
+        列 label を足した表 (表に行の無い画像は None)
     """
     frame = named_frame(data.frame)
     if data.source.get("loader") != IMAGE_LOADER or not path.is_dir() or (
@@ -628,10 +614,9 @@ def evaluation_rows(
         評価のデータ (ファイルかフォルダの場所, 表, ML-EDA で読んだデータ,
         書き出したデータセットの分割)
     options: Optional[dict] = None
-        評価のデータの読み込みの設定 (場所を渡した場合だけ使う)
+        評価のデータの読み込みの設定
     loaded: Optional[Data] = None
-        推論パッケージの読み込みで読んだ同じデータ (画像や音声のフォルダを
-        2 度読まないため. 書き出した分割では必ず渡す)
+        推論パッケージの読み込みで読んだ同じデータ (2 度読まないため)
 
     Returns
     ----------
@@ -658,7 +643,7 @@ def evaluation_rows(
         rows.version = rows_version(rows)
         return rows
 
-    # ML-EDA で読んだデータ (文の長さと語の数は, 読み込みが足した列)
+    # ML-EDA で読んだデータ
     if isinstance(source, Data):
         frame = named_frame(source.frame)
         if source.kind in (*TABLE_KINDS, "text"):
@@ -688,7 +673,7 @@ def evaluation_rows(
         rows.version = rows_version(rows, derived_names(given))
         return rows
 
-    # 画像や音声のフォルダ (場所の順に並び, 推論パッケージでは変わらない)
+    # 画像や音声のフォルダ (場所の順に並ぶ)
     if loaded is None:
         loader = chosen_loader(path, None, given)
         try:
@@ -801,7 +786,7 @@ def item_groups(
     rows: EvaluationRows
         評価のデータ
     group_column: Optional[str]
-        まとまりの列 (無ければ None)
+        まとまりの列
 
     Returns
     ----------
@@ -833,12 +818,12 @@ def item_times(
     rows: EvaluationRows
         評価のデータ
     time_column: Optional[str]
-        時刻の列 (無ければ None)
+        時刻の列
 
     Returns
     ----------
     times: list[Optional[str]]
-        行ごとの ISO 8601 の文字 (列が無いか, 空の値なら None)
+        行ごとの ISO 8601 の文字
 
     Raises
     ----------

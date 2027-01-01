@@ -2,11 +2,9 @@
 画像か音声のフォルダの評価に, 後から集めた件を足す
 
 今の評価のファイルを同じ場所と名前で新しいフォルダに置き, 足す件のファイルを加え
-る. ラベルの表と metadata.csv があれば, 足す件の行を後ろに書く. 学習に使った件は,
-名前や形式が違っても中身で見分ける. 画質を落として保存し直したファイルは中身では
-見分けられないので, 学習に渡したデータか今の評価に同じ場所と名前のファイルがあれば
-足さず, 別の場所に同じ名前のファイルがあれば足して知らせる. 件の選び方は表と同じ
-(add_rules.py). 足さない理由の文は add_item_reasons.py
+る. 直下の表があれば, 足す件の行を後ろに書く. 学習に使った件は, 名前や形式が違って
+も中身で見分け, 中身で見分けられないファイルは場所と名前で照らす. 件の選び方は表と
+同じ (add_rules.py). 足さない理由の文は add_item_reasons.py
 """
 import os
 import unicodedata
@@ -52,7 +50,7 @@ from ml_inference.side_rules import (
     written_labels
 )
 
-# 読み込みが残す, 直下の表の記録の名前 (used_tables の順)
+# 読み込みが残す, 直下の表の記録の名前
 TABLES = ("label_table", "metadata")
 
 # 理由の文での, 書いた評価の呼び方
@@ -118,9 +116,9 @@ class FolderTable:
 class AddedFolder:
     # 足すデータの件ごとの, 今の評価の並びに置く場所
     paths: list[str]
-    # 今の評価の列に合わせた表 (path と label は, 置いた後に読まれる値)
+    # 今の評価の列に合わせた表
     rows: EvaluationRows
-    # 今の評価と, 足すデータの, 直下の表 (TABLES の名前から)
+    # 今の評価と足すデータの直下の表
     before: dict[str, FolderTable]
     after: dict[str, FolderTable]
     # 正解をクラスのフォルダの名前で決めるか
@@ -141,8 +139,7 @@ def folder_tables(folder: ReadFolder) -> dict[str, FolderTable]:
     Returns
     ----------
     tables: dict[str, FolderTable]
-        TABLES の名前から表. metadata.csv がラベルの表でもあるなら, ラベルの
-        表だけに入れる
+        TABLES の名前から表
 
     Raises
     ----------
@@ -172,8 +169,7 @@ def class_level(folder: ReadFolder) -> Optional[int]:
     Returns
     ----------
     level: Optional[int]
-        0 からの段 (train と test などの, クラスでない段を飛ばした後の位置).
-        フォルダの名前がクラスでなければ None
+        0 からの段
     """
     source, frame = folder.data.source, folder.rows.frame
     listed = (source.get("metadata") or {}).get("columns") or []
@@ -205,8 +201,8 @@ def placed_paths(before: Sequence[str], paths: Sequence[str]) -> list[str]:
     Returns
     ----------
     placed: list[str]
-        件ごとの場所. フォルダの名前の濁点の書き方だけが今の評価と違えば,
-        今の評価の書き方にする (別のクラスとして読まれないように)
+        件ごとの場所 (濁点の書き方だけが違うフォルダは, 別のクラスとして読まれ
+        ないように今の評価の書き方にする)
     """
     known = {unicodedata.normalize("NFC", str(folder)): folder
              for path in before for folder in PurePosixPath(path).parents}
@@ -271,7 +267,7 @@ def plain_columns(table: FolderTable) -> list[str]:
     Returns
     ----------
     names: list[str]
-        列の名前 (ファイルの場所とラベルの列は, 名前が違っても役割で合わせる)
+        列の名前 (場所とラベルの列は名前が違っても役割で合わせる)
     """
     names = [name for name in table.texts.columns
              if name not in (table.file, table.columns.get(LABEL))]
@@ -300,8 +296,8 @@ def fitted_folder(before: ReadFolder, folder: ReadFolder) -> AddedFolder:
     NotSetAside
         直下の表の行と件の対応を決められない場合
     ValueError
-        置き方が違う場合, クラスのフォルダの外にファイルがある場合と, 今の評価に
-        ある列が無い場合
+        置き方が違う場合, クラスのフォルダの外にファイルがある場合, 列が無い
+        場合
     """
     tables = []
     for one, data in ((before, EVALUATION), (folder, ADDED)):
@@ -311,8 +307,8 @@ def fitted_folder(before: ReadFolder, folder: ReadFolder) -> AddedFolder:
     paths = placed_paths(before.paths, folder.paths)
     frame = folder.rows.frame.assign(path=paths)
 
-    # 1 つのクラスだけを足すフォルダからは, 読み込みはクラスを読まない. 今の
-    # 評価と同じ段のフォルダの名前をクラスにする
+    # 1 つのクラスだけのフォルダからはクラスを読まないので, 今の評価と同じ段の
+    # フォルダの名前を使う
     level = class_level(before)
     if level is not None:
         folders = [PurePosixPath(path).parts[:-1] for path in paths]
@@ -347,9 +343,8 @@ def name_codes(names: Iterable[str]) -> np.ndarray:
     Returns
     ----------
     codes: np.ndarray
-        件ごとの番号. 形式を変えて保存し直したファイルも見つけるために, 拡張子は
-        比べない. 大文字と小文字だけが違う名前は同じファイルになる場所がある
-        ので同じとみなす
+        件ごとの番号. 形式を変えたファイルも見つけるために拡張子は比べず, 大文
+        字と小文字の違いも同じとみなす
     """
     codes = key_codes([
         str(PurePosixPath(place_key(name)).with_suffix("")).casefold()
@@ -386,7 +381,7 @@ def unread_files(folder: ReadFolder) -> list[str]:
                  and Path(name).suffix.lower() in extensions]
         left += [path for path in paths if path not in read]
 
-    # フォルダの中を指すリンクを通して読んだファイルは, 場所の名前が違う
+    # 中を指すリンクを通して読んだファイルは, 場所の名前が違う
     real = {os.path.realpath(root / path) for path in read} if left else set()
     places = sorted(path for path in left if (root / path).is_file()
                     and os.path.realpath(root / path) not in real)
@@ -428,16 +423,16 @@ def key_marks(
     Parameters
     ----------
     columns: pd.DataFrame
-        学習に渡したデータ, 今の評価, 足すデータの順につないだ, 同じ人や物を表す
-        列 (書いてある文字. 列は無くてもよい)
+        学習に渡したデータ, 今の評価, 足すデータの順につないだ, 同じ人や物を表
+        す列
     start: int
         足す件の始まりの位置
 
     Returns
     ----------
     found: tuple[list[np.ndarray], dict[str, np.ndarray]]
-        列ごとの件の番号 (値が空の件は, どの件とも違う番号) と, 列の名前から,
-        足す件のうち, 値が空か, 前からある値と同じ番号かを言い切れない件
+        列ごとの件の番号 (値が空の件は違う番号) と, 列の名前から, 同じ番号かを
+        言い切れない足す件
     """
     codes, unsure = [], {}
     for name in columns:
@@ -460,8 +455,7 @@ def side_marks(
     model: Model
         比べるモデル
     learned: np.ndarray
-        学習に渡したデータ, 今の評価, 足すデータの順の, 件ごとの学習か検証に
-        使ったか
+        学習に渡したデータ, 今の評価, 足すデータの順の, 学習か検証に使ったか
     sizes: Sequence[int]
         学習に渡したデータと今の評価の, 件の数
     contents: list[np.ndarray]
@@ -469,10 +463,9 @@ def side_marks(
     links: list[np.ndarray]
         同じ人や物の件の番号
     repeats: Sequence[np.ndarray] = ()
-        前処理が重複とみなす件の番号 (deduplicated_codes の 1 つ目)
+        deduplicated_codes の 1 つ目
     wide: Sequence[np.ndarray] = ()
-        deduplicated_codes の 2 つ目 (repeats で同じ番号の件は, こちらでも
-        同じ番号)
+        deduplicated_codes の 2 つ目
 
     Returns
     ----------
@@ -544,8 +537,7 @@ def column_texts(
     Returns
     ----------
     column: pd.Series
-        件の順の, 書いてある文字 (読み込みはラベルの表のほかの列を読まない
-        ので, 表から読む)
+        件の順の, 書いてある文字
     """
     if name in folder.rows.frame.columns:
         return folder.rows.frame[name]
@@ -576,8 +568,8 @@ def item_answers(
     Returns
     ----------
     found: tuple[dict[str, np.ndarray], dict[str, set]]
-        目的変数の名前から, 件ごとの正解の名前 (決められない件は None) と, 今の
-        評価とモデルの答えにあるクラス (クラスを予測しなければ空の辞書)
+        目的変数の名前から, 件ごとの正解の名前 (決められない件は None) と, 今
+        の評価とモデルの答えにあるクラス
     """
     labels: dict[str, np.ndarray] = {}
     classes: dict[str, set] = {}
@@ -585,7 +577,7 @@ def item_answers(
         return labels, classes
     known = class_names(bundle)
 
-    # 数と比べて分ける手順は「不明」が 1 つでもあると列の全てにかけられない
+    # 数と比べて分ける手順は「不明」が 1 つあると列の全てにかけられない
     frame = added.rows.frame.copy()
     for spec in rewriting_steps(bundle):
         if spec["op"] == "condition":
@@ -666,8 +658,7 @@ def step_example(
     bundle: Bundle, frame: pd.DataFrame, place: str, index: int
 ) -> str:
     """
-    重複を落とす前の前処理をかけられない件を, 原因の列と値も入れて例の文にする
-    関数
+    前処理をかけられない件を, 原因の列と値も入れて例の文にする関数
 
     Parameters
     ----------
@@ -685,7 +676,7 @@ def step_example(
     text: str
         場所と列と値 (1 つの列に決まらなければ, 場所だけ)
     """
-    # 前からある件の値に替えるとかけられるようになる列が, 原因の列
+    # 前からある件の値に替えるとかけられる列が, 原因の列
     item = frame.iloc[[index]]
     for name in frame.columns:
         if is_stepped(bundle, item.assign(**{name: [frame[name].iloc[0]]})):
@@ -698,8 +689,7 @@ def step_marks(
     bundle: Bundle, frame: pd.DataFrame, start: int
 ) -> tuple[list[np.ndarray], list[np.ndarray], np.ndarray, np.ndarray]:
     """
-    前処理が重複とみなす件に同じ番号を付け, 重複として落とす件と, 重複かを決め
-    られない件も返す関数
+    前処理が重複とみなす件の番号と, 落とす件と, 決められない件を返す関数
 
     Parameters
     ----------
@@ -713,15 +703,15 @@ def step_marks(
     Returns
     ----------
     found: tuple[list[np.ndarray], list[np.ndarray], np.ndarray, np.ndarray]
-        deduplicated_codes の 2 通りの番号, repeated_marks の真偽値と, 重複を
-        落とす前の前処理をかけられない足す件 (どの件とも重複しないとみなす)
+        deduplicated_codes の 2 通りの番号, repeated_marks の真偽値と, 前処理
+        をかけられない足す件
 
     Raises
     ----------
     NotSetAside
         前からある件に, 前処理をかけられない場合
     """
-    # 1 件でもかけられないと, 全ての件にかけられないので, その件を除いてかけ直す
+    # 1 件でもかけられないと全てにかけられないので, その件を除いてかけ直す
     places, count = list(range(len(frame))), len(frame)
     try:
         try:
@@ -748,7 +738,7 @@ def step_marks(
 
 def read_trained(model: Model, group: Optional[str]) -> ReadFolder:
     """
-    モデルの学習に渡したフォルダを読み, 学習に使った件を全て見分ける関数
+    学習に渡したフォルダを読み, 学習に使った件を見分ける関数
 
     Parameters
     ----------
@@ -783,8 +773,7 @@ def check_group(
     model: Model, folder: ReadFolder, group: Optional[str], data: str
 ) -> None:
     """
-    まとまりごとに分けて学習したモデルのまとまりの列が, データにあるかを確かめる
-    関数
+    まとまりの列が, データにあるかを見る関数
 
     Parameters
     ----------
@@ -793,7 +782,7 @@ def check_group(
     folder: ReadFolder
         読んだフォルダ
     group: Optional[str]
-        まとまりの列の名前 (まとまりで分けていなければ None)
+        まとまりの列の名前
     data: str
         読んだデータの, 理由の文での呼び方
 
@@ -873,8 +862,8 @@ def compare_items(
     marks = side_marks(model, learned, sizes, contents, links, repeats, wide)
     marks["repeated"] = marks["repeated"] | repeated
 
-    # 中身は違うのに, もうあるファイルと, 場所と名前か, 名前だけが同じ件. 月ごと
-    # のフォルダの連番も同じ名前になるので, 名前だけなら足して知らせる
+    # 中身は違うのに, もうあるファイルと場所と名前か, 名前だけが同じ件 (名前
+    # だけなら足して知らせる)
     paths = [*trained.paths, *before.paths, *added.paths]
     alike = first_twins(name_codes(paths), start)
     named = first_twins(name_codes(
@@ -952,8 +941,8 @@ def place_longer_tables(
     for name, old in added.before.items():
         new = added.after[name]
 
-        # ファイルの名前だけで指すと, 別のフォルダに同じ名前の件が増えたときに
-        # 決まらなくなるので, フォルダからの場所で書く
+        # ファイルの名前だけでは件が決まらなくなることがあるので, フォルダから
+        # の場所で書く
         rows = old.items >= 0
         whole = old.texts[rows].assign(**{
             old.file: [before.paths[item] for item in old.items[rows]]
@@ -979,17 +968,17 @@ def check_longer(
     labels: dict[str, np.ndarray]
 ) -> None:
     """
-    書いたフォルダを測ると, 学習に使った件が無く, 前からある件も足した件も同じ
-    場所と中身と列の値と正解で読まれることを確かめる関数
+    書いたフォルダに学習に使った件が無く, 場所と中身と値と正解が変わらないかを
+    確かめる関数
 
     Parameters
     ----------
     model: Model
         比べるモデル
     before: ReadFolder
-        今の評価を, このモデルで読んだもの
+        今の評価
     folder: ReadFolder
-        足すデータを, このモデルで読んだもの
+        足すデータ
     added: AddedFolder
         今の評価に合わせた, 足すデータ
     target: Path
@@ -1018,7 +1007,7 @@ def check_longer(
                 bundle, bundle.dataset.info["source"]["loader"], target, given
             )
     except ValueError as error:
-        # フォルダが増えてクラスと読まれ, 表の label の列と重なる場合など
+        # フォルダが増えてクラスと読まれる場合など
         raise NotSetAside(MOVED) from error
     if again.learned.any():
         raise NotAdded(LEARNED.format(model.place), model.position)
@@ -1065,7 +1054,7 @@ def add_folders(
     evaluation_options: dict, options: dict, keys: Sequence[str], result: dict
 ) -> dict:
     """
-    足す件を選び, 今の評価と同じ置き方の新しいフォルダに書いて確かめる関数
+    足す件を選び, 今の評価と同じ置き方のフォルダに書いて確かめる関数
 
     Parameters
     ----------
@@ -1097,13 +1086,11 @@ def add_folders(
     NotSetAside
         件を足せない場合
     ModelDataError
-        学習に渡したデータを読めないか, 要る列が無い場合と, 正解の列が今の評価
-        に無い場合
+        学習に渡したデータを読めないか, 要る列が無い場合
     ValueError
-        今の評価か足すデータを読めない場合と, 置き方か列かクラスの名前が今の
-        評価と違う場合
+        今の評価か足すデータを読めない場合と, 置き方や列が今の評価と違う場合
     """
-    # 前処理がモデルごとに違うので, 中身の指紋はモデルごとに求める
+    # 前処理がモデルごとに違うので, 指紋もモデルごとに求める
     reads, found = [], []
     for model in models:
         bundle, group = model.bundle, group_name(model.bundle)
@@ -1152,7 +1139,7 @@ def add_folders(
     labels = {name: values for findings in found
               for name, values in findings.labels.items()}
 
-    # 今の評価のファイルは同じ場所に, 足す件のファイルはその並びに置く
+    # 今の評価は同じ場所に, 足す件はその並びに置く
     target = directory / added_name(evaluation)
     whole = np.arange(len(before.paths))
     place_files(before, target, whole)

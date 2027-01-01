@@ -1,13 +1,11 @@
 """
 モデルの途中の値から, 知りたい情報をどれだけ読み取れるかを測る
 
-1 件ごとの値の並び (ある層の特徴など) から答えを当てる, 線形の簡単な読み取り
-器を当てはめ, 当てはめに使っていない件で当てる. 読み取り器が簡単なほど, 当た
-った分は読み取り器が学んだものでなく, 渡した値に入っていた情報とみなせる.
+線形の簡単な読み取り器を当てはめ, 使っていない件で当てる. 読み取り器が簡単な
+ほど, 当たった分は渡した値に入っていた情報とみなせる.
 
-件を組に分け, 1 組ずつ外して当てはめるので, 全ての件を 1 回ずつ測れる. 同じ人
-の件や中身の同じ件が両側に入ると, 答えを覚えるだけで当たるので, まとまりは
-分けない
+件を組に分け, 1 組ずつ外して当てはめる. 同じ人の件や中身の同じ件は, 答えを
+覚えるだけで当たるので分けない
 """
 import hashlib
 from dataclasses import dataclass
@@ -20,23 +18,22 @@ from torch import nn, optim
 # 件を分ける組の数
 FOLDS = 5
 
-# 読み取り器の重みを小さく保つ強さの候補 (強い順). 特徴の数が件数より多くても
-# 当てはめ過ぎないように, 当てはめに使う件の中で選ぶ
+# 読み取り器の重みを小さく保つ強さの候補 (強い順. 使う件の中で選ぶ)
 STRENGTHS = (100.0, 10.0, 1.0, 0.1, 0.01, 0.001, 0.0001)
 
-# クラスの読み取り器の当てはめを繰り返す回数の上限と, 終える傾きの大きさ. 強さを
-# 選ぶときは, 強さごとの外れの大きさを比べられれば足りるので, 粗く終える
+# クラスの読み取り器の繰り返しの上限と, 終える傾きの大きさ (強さを選ぶときは
+# 粗く終える)
 STEPS = 200
 SLOPE = 1e-7
 ROUGH = 1e-4
 
-# 確率の下限 (正解の確率が 0 でも, 強さを選ぶ数を無限大にしないため)
+# 確率の下限 (強さを選ぶ数を無限大にしないため)
 SMALLEST = 1e-12
 
 
 @dataclass
 class ReadOut:
-    # 値なら件ごとの予測 (件数,), クラスなら件ごとの確率 (件数, クラスの数)
+    # 値なら予測 (件数,), クラスなら確率 (件数, クラスの数)
     guesses: np.ndarray
     # 組ごとの, 選んだ強さ
     strengths: list[float]
@@ -49,13 +46,12 @@ def joined_groups(*keys: Sequence[Optional[Hashable]]) -> np.ndarray:
     Parameters
     ----------
     *keys: Sequence[Optional[Hashable]]
-        件ごとの名前の並び (同じ人の番号, 中身の指紋など). None はどの件とも
-        同じでない
+        件ごとの名前の並び (None はどの件とも同じでない)
 
     Returns
     ----------
     groups: np.ndarray
-        件ごとの, まとまりの始めの件の位置
+        件ごとの, まとまりの始めの位置
     """
     # 名前ごとに始めの件へつなぎ, つながった先をまとめる
     count = len(keys[0]) if keys else 0
@@ -86,8 +82,7 @@ def fold_numbers(
     """
     まとまりを分けずに, 件を組に分ける関数
 
-    件の並びと乱数には依らず, 渡した件の名前とまとまりとクラスだけで決まる. 読め
-    ない件がモデルで違えば, 組も変わる
+    件の並びと乱数には依らず, 渡した件の名前とまとまりとクラスだけで決まる
 
     Parameters
     ----------
@@ -96,7 +91,7 @@ def fold_numbers(
     names: Sequence[str]
         件ごとの識別子 (重ならない文字)
     classes: Optional[np.ndarray] = None
-        件ごとのクラスの番号. 渡すと, どの組にも同じ割合で入れる
+        件ごとのクラスの番号 (渡すとどの組にも同じ割合で入れる)
     folds: int = FOLDS
         組の数
 
@@ -105,7 +100,7 @@ def fold_numbers(
     numbers: np.ndarray
         件ごとの組の番号 (0 から)
     """
-    # まとまりの名前は中の件の識別子の最も小さいもの
+    # まとまりの名前は中の識別子の最も小さいもの
     members: dict[int, list[int]] = {}
     for place, group in enumerate(groups.tolist()):
         members.setdefault(group, []).append(place)
@@ -202,7 +197,7 @@ def fit_classes(
     slope: float = SLOPE
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """
-    クラスを読み取る線形の式 (ロジスティック回帰) を当てはめる関数
+    クラスを読み取る線形の式を当てはめる関数
 
     Parameters
     ----------
@@ -215,18 +210,17 @@ def fit_classes(
     strength: float
         重みを小さく保つ強さ
     start: Optional[tuple[torch.Tensor, torch.Tensor]] = None
-        同じ件に, 1 つ強い強さで当てはめた式. ここから始めると速い
+        1 つ強い強さで当てはめた式 (ここから始めると速い)
     slope: float = SLOPE
         当てはめを終える傾きの大きさ
 
     Returns
     ----------
     fitted: tuple[torch.Tensor, torch.Tensor]
-        重み (特徴, クラスの数) と切片 (クラスの数,). 当てはめる件に無いクラス
-        の切片は確率が 0 になる -inf
+        重み (特徴, クラスの数) と切片 (クラスの数,). 無いクラスの切片は -inf
     """
-    # 当てはめる件にあるクラスだけで解く (無いクラスの切片はどこまでも下がり,
-    # 収束しないため). 始まりは中身を見ずにクラスの割合を答える式
+    # 当てはめる件にあるクラスだけで解く (無いクラスの切片は収束しない). 始まり
+    # は中身を見ずにクラスの割合を答える式
     known, labels = torch.unique(y, return_inverse=True)
     if start is None:
         weight = torch.zeros(x.shape[1], len(known), dtype=x.dtype)
@@ -339,7 +333,7 @@ class Splits:
         Returns
         ----------
         found: tuple[torch.Tensor, torch.Tensor, tuple]
-            大きさをそろえた特徴, 正解, 外した組にも同じそろえ方をするための数
+            大きさをそろえた特徴, 正解, 外した組にも同じそろえ方をする数
         """
         # 外した組の件は大きさをそろえる数を決めるときも見ない
         rows = torch.cat([places for fold, places in enumerate(self.folds)
@@ -367,9 +361,8 @@ class Splits:
         part: torch.Tensor
             組の件の特徴
         """
-        # 残りの件でほぼ一定の特徴が 1 件だけ大きく外れると, その 1 件で層の数が
-        # 決まってしまう. 残りの件の値の幅の 1 つ分外までに収める. とても大きな値が
-        # まれに出る答えでは, 正しい件も収めて, その件の外れが大きくなることがある
+        # 残りの件でほぼ一定の特徴が 1 件だけ大きく外れると決まってしまうので,
+        # 残りの件の値の幅の 1 つ分外までに収める
         center, factor, low, high = ruler
         part = (self.x[self.folds[fold]] - center) * factor
         width = high - low
@@ -382,9 +375,9 @@ def strength_losses(
     splits: Splits, classes: Optional[int], strengths: Sequence[float]
 ) -> np.ndarray:
     """
-    組ごとに, その組を見ずに, 強さの候補の外れの大きさを求める関数
+    組ごとに, その組を見ずに強さの候補の外れを求める関数
 
-    2 つの組を外して当てはめ, 片方の組を測るための強さを, もう片方で選ぶ
+    2 つの組を外して当てはめ, 片方を測る強さをもう片方で選ぶ
 
     Parameters
     ----------
@@ -417,8 +410,8 @@ def strength_losses(
                 ]
         return totals
 
-    # 外れが大きくなった所でやめずに, 全ての強さを試す. 答えがばらつきの小さい向き
-    # にある特徴では, いちど悪くなった後の弱い強さで初めて読み取れる
+    # 外れが大きくなった所でやめずに全ての強さを試す (悪くなった後の弱い強さで
+    # 初めて読み取れることがある)
     for first, second in pairs:
         inside, y, ruler = splits.rest({first, second})
         inside, fitted = inside.float(), None
@@ -441,12 +434,12 @@ def read_out(
     """
     全ての件の答えを, その件の組を外して当てはめた読み取り器で求める関数
 
-    重みを小さく保つ強さも, 測る組を見ずに, 残りの組の中で選ぶ
+    強さも測る組を見ずに, 残りの組の中で選ぶ
 
     Parameters
     ----------
     features: np.ndarray
-        件ごとの特徴 (件数, 特徴). どれも有限の数
+        件ごとの特徴 (件数, 特徴. どれも有限の数)
     truth: np.ndarray
         件ごとの正解 (値か, クラスの番号)
     numbers: np.ndarray
@@ -510,8 +503,7 @@ def blind_guesses(
     Returns
     ----------
     guesses: np.ndarray
-        ほかの組の正解の平均か, ほかの組でのクラスの割合 (read_out の guesses
-        と同じ形)
+        ほかの組の正解の平均か, クラスの割合 (read_out の guesses と同じ形)
     """
     guesses = np.zeros(len(truth) if classes is None else (
         len(truth), classes

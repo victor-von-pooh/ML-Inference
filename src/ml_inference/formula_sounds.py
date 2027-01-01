@@ -1,8 +1,8 @@
 """
 式で求めた値を音として書き, 学習と違う周波数の音に気付くための部分
 
-数の並びだけからは, 音かどうかもサンプリング周波数も分からない. ML-Found が, 学
-習に使った音のデータから決めて実験に残すので, それを推論パッケージに写す
+数の並びだけでは音かも周波数も分からないので, ML-Found が実験に残した決まりを
+推論パッケージに写す
 """
 from typing import TYPE_CHECKING, Any, Mapping, Optional
 
@@ -12,8 +12,7 @@ import pandas as pd
 if TYPE_CHECKING:
     from ml_inference.bundle import Bundle
 
-# 推論パッケージの出力の欄のうち, 求めた音の書き方の項目 (サンプリング周波数, サ
-# ンプルの並ぶ軸, チャンネルを別々の音とみなすか)
+# 求めた音の書き方の項目 (周波数, サンプルの並ぶ軸, チャンネルを別々とみなすか)
 SOUND_KEYS = ("rate", "axis", "apart")
 
 # 予測の表の, 音が割れないように掛けた倍率の列
@@ -34,7 +33,7 @@ def is_count(value: Any, least: int) -> bool:
     Returns
     ----------
     counted: bool
-        整数で, least 以上なら True
+        整数で least 以上なら True
     """
     counted = isinstance(value, int) and not isinstance(value, bool) and (
         value >= least
@@ -48,25 +47,25 @@ def add_sounds(
     sound: Optional[Mapping], rates: Optional[Mapping]
 ) -> tuple[dict, dict]:
     """
-    推論パッケージの出力と入力の欄に, 音の決まりを足す関数
+    出力と入力の欄に, 音の決まりを足す関数
 
     Parameters
     ----------
     output: dict
-        式の定義から決めた出力の欄
+        定義から決めた出力の欄
     inputs: dict
-        式の定義から決めた入力の欄
+        定義から決めた入力の欄
     item: tuple[tuple, str]
         式の値の 1 件の形と型
     sound: Optional[Mapping]
         値を音として書く決まり (SOUND_KEYS の項目. 音でなければ None)
     rates: Optional[Mapping]
-        入力の名前から, 学習に使った音のサンプリング周波数 (無ければ None)
+        入力の名前から, 学習に使った音の周波数 (無ければ None)
 
     Returns
     ----------
     output: dict
-        音として書く値なら, form が audio で shape と SOUND_KEYS を持つ欄
+        音なら form が audio で shape と SOUND_KEYS を持つ欄
     inputs: dict
         周波数の分かる入力に rate を足した欄
 
@@ -134,7 +133,7 @@ def sound_output(item: tuple[tuple, str], sound: Mapping) -> dict:
 
 def kept_sound(bundle: "Bundle") -> Optional[dict]:
     """
-    推論パッケージの出力の欄から, 音として書く決まりを取り出す関数
+    出力の欄から, 音として書く決まりを取り出す関数
 
     Parameters
     ----------
@@ -156,7 +155,7 @@ def kept_sound(bundle: "Bundle") -> Optional[dict]:
 
 def kept_rates(inputs: Mapping) -> dict:
     """
-    推論パッケージの入力の欄から, 学習に使った音の周波数を取り出す関数
+    入力の欄から, 学習に使った音の周波数を取り出す関数
 
     Parameters
     ----------
@@ -200,7 +199,7 @@ def sound_columns(values: np.ndarray, output: Mapping) -> dict:
     """
     式で求めた値を, WAV に書ける 1 件ごとの波形の列にする関数
 
-    WAV は -1 から 1 を超えると音が割れるので, 超えた件は全体を小さくする
+    -1 から 1 を超えると音が割れるので, 超えた件は全体を小さくする
 
     Parameters
     ----------
@@ -212,8 +211,7 @@ def sound_columns(values: np.ndarray, output: Mapping) -> dict:
     Returns
     ----------
     columns: dict
-        output (1 件ごとの (チャンネル, サンプル) の波形), seconds (秒),
-        gain (掛けた倍率. 小さくしなかった件は 1) の列
+        output (1 件ごとの波形), seconds (秒), gain (掛けた倍率) の列
 
     Raises
     ----------
@@ -257,8 +255,7 @@ def sound_sentences(
     Returns
     ----------
     sentences: list[str]
-        音を小さくした件の数と, 1 つのファイルに別々の音が入ることの文 (どちら
-        も無ければ空)
+        音を小さくした件の数と, 別々の音が入ることの文 (無ければ空)
     """
     if kept_sound(bundle) is None:
         return []
@@ -284,20 +281,20 @@ def heard_rate(
     bundle: "Bundle", material: Optional[str] = None
 ) -> Optional[int]:
     """
-    渡された音が, 学習と同じサンプリング周波数かを比べる相手を返す関数
+    渡された音の周波数を比べる相手を返す関数
 
     Parameters
     ----------
     bundle: Bundle
         推論パッケージ
     material: Optional[str] = None
-        足した入力データの名前 (先頭の入力データなら None)
+        足した入力データの名前 (先頭なら None)
 
     Returns
     ----------
     rate: Optional[int]
-        学習に使った音の周波数 (分からないときと, 学習と同じ前処理が周波数を
-        そろえるときは None)
+        学習に使った音の周波数 (分からないときと, 前処理が周波数をそろえる
+        ときは None)
     """
     if not bundle.from_formula:
         return None
@@ -320,12 +317,12 @@ def rate_gap(item: Any, rate: Optional[int]) -> str:
     """
     音の周波数が学習と違うときの, 計算しない理由を返す関数
 
-    長さが同じでも, 学習した音と高さも速さも違う音として読むことになる
+    長さが同じでも, 高さも速さも違う音として読むことになる
 
     Parameters
     ----------
     item: Any
-        読み込んだ 1 件 (音なら, samples と sample_rate の辞書)
+        読み込んだ 1 件 (音なら samples と sample_rate の辞書)
     rate: Optional[int]
         学習に使った音の周波数 (比べなければ None)
 

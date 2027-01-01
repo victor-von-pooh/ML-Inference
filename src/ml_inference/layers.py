@@ -1,8 +1,8 @@
 """
 公開のモデルに評価のデータを通し, 全ての層の, 1 件に 1 つの特徴を集める
 
-層の番号と特徴のまとめ方は公開のモデルの部品 (hf.AudioFeatures など) に layer
-を書いたときと同じ. ここで比べて選んだ番号はそのままモデルの定義に書ける
+層の番号と特徴のまとめ方は, 公開のモデルの部品に layer を書いたときと同じ. 選んだ
+番号はそのままモデルの定義に書ける
 """
 import json
 from dataclasses import dataclass, field
@@ -28,8 +28,7 @@ FEATURE_UNITS = {
     "text": "hf.TextFeatures",
 }
 
-# 同じ形の件がたまるのを待つ間に持つ, 件数 (1 回に渡す件数の何倍か) と値の数の
-# 上限. 長さが全て違う音でも, 全ての中身をメモリに持たない
+# 同じ形の件がたまるのを待つ間に持つ, 件数と値の数の上限
 WAITING_TIMES = 4
 WAITING_VALUES = 2 ** 26
 
@@ -58,8 +57,7 @@ LIST_WAIT = 10
 
 @dataclass
 class LayerValues:
-    # 層の名前から, 部品の名前 (公開のモデルそのものなら空) と, 中の層の番号 (部品
-    # の出口なら None)
+    # 層の名前から, 部品の名前と中の層の番号
     parts: dict[str, tuple[str, Optional[int]]] = field(default_factory=dict)
     # 層の名前から, 件ごとの特徴 (渡した件の数, 特徴). 読めなかった件は 0
     trained: dict[str, np.ndarray] = field(default_factory=dict)
@@ -79,8 +77,7 @@ class LayerSide:
         device: str = "cpu",
         progress: Optional[Callable[[int, int], None]] = None
     ):
-        # 件数, 学習したモデルと (比べるなら) 重みが乱数のモデル, 特徴を取り出す関
-        # 数, デバイス, 進み具合を受け取る関数を保存
+        # 件数, モデル, 特徴を取り出す関数, デバイス, 進み具合を知らせる関数を保存
         self.count = count
         self.models = [model.to(device) for model in models]
         self.compute = compute
@@ -189,9 +186,9 @@ def layer_name(part: str, number: Optional[int]) -> str:
     Parameters
     ----------
     part: str
-        部品の名前 (公開のモデルそのものなら空)
+        部品の名前
     number: Optional[int]
-        中の層の番号 (部品の出口なら None)
+        中の層の番号
 
     Returns
     ----------
@@ -207,12 +204,12 @@ def layer_name(part: str, number: Optional[int]) -> str:
 
 def gathered_layers(side: LayerSide) -> LayerValues:
     """
-    集め終えた特徴を, どの件でも取り出せた層だけにして返す関数
+    集めた特徴を, どの件でも取り出せた層だけにして返す関数
 
     Parameters
     ----------
     side: LayerSide
-        全ての件を計算した後の入れ物
+        計算した後の入れ物
 
     Returns
     ----------
@@ -222,9 +219,9 @@ def gathered_layers(side: LayerSide) -> LayerValues:
     Raises
     ----------
     ValueError
-        計算できた件があるのに, 特徴を取り出せる層が 1 つも無い場合
+        特徴を取り出せる層が 1 つも無い場合
     """
-    # 件を分けて渡した回の一部でだけ取り出せなかった層は, 数がそろわないので除く
+    # 一部の回でだけ取り出せなかった層は, 数がそろわないので除く
     found = side.found
     for name in found.skipped:
         for store in (found.parts, found.trained, found.untrained):
@@ -243,8 +240,8 @@ class PublicModel:
         self, name: str, kind: str, revision: str = "main",
         ready: Optional[Callable[[], None]] = None
     ):
-        # モデルの名前, データの種類, リビジョンを保存. ready は配布元のファイル
-        # がそろって, 組み立て始める前に呼ぶ関数
+        # モデルの名前, データの種類, リビジョンを保存. ready は組み立てる前に
+        # 呼ぶ関数
         if kind not in FEATURE_UNITS:
             raise ValueError(
                 "公開のモデルの層を測れるのは画像、音声、文のデータだけです。"
@@ -253,12 +250,10 @@ class PublicModel:
             )
         self.name, self.kind, self.revision = name, kind, revision
 
-        # 読んだ重みの, 配布元での変更の番号 (保存した場所から読むと None). 版の名
-        # 前 main が指すものは, 後で変わることがある
+        # 読んだ重みの, 配布元での変更の番号 (保存した場所から読むと None)
         self.commit: Optional[str] = None
 
-        # 前処理に要る値. 音はモデルが学習した標本化の周波数にそろえる. 文は,
-        # モデルが 1 度に読める長さまで使う
+        # 前処理に要る値. 音は標本化の周波数, 文は 1 度に読める長さ
         self.rate: Optional[int] = None
         self.tokenizer: Any = None
         self.most: Optional[int] = None
@@ -282,8 +277,7 @@ class PublicModel:
         if ready is not None:
             ready()
         if problem is not None:
-            # 名前の間違いか, データに合わない種類のモデルか, 設定が無いかは部品
-            # を組み立てると分かる (理由だけが要るので, 重みの場所は取らない)
+            # 名前の間違いや合わない種類は, 部品を組み立てると分かる
             with torch.device("meta"):
                 self.build(pretrained=False)
             raise ValueError(
@@ -306,7 +300,7 @@ class PublicModel:
         Raises
         ----------
         Exception
-            設定を読めない場合 (読むライブラリの例外のまま)
+            設定を読めない場合
         """
         library = import_module("transformers")
         options = {"revision": self.revision, "trust_remote_code": False}
@@ -325,8 +319,8 @@ class PublicModel:
             self.tokenizer = library.AutoTokenizer.from_pretrained(
                 self.name, **options
             )
-            # 語の表のファイルが無いと, 印だけ (語の頭の印 ▁ が入ることもある) の
-            # 表ができて, どの語も同じ番号になる
+            # 語の表のファイルが無いと, 印だけの表ができて, どの語も同じ番号
+            # になる
             marks = set(self.tokenizer.all_special_tokens)
             if all(word in marks or not word.strip("▁")
                    for word in self.tokenizer.get_vocab()):
@@ -342,7 +336,7 @@ class PublicModel:
         Parameters
         ----------
         pretrained: bool = True
-            配布元の重みを読むか. False なら, 同じ形で重みが乱数のモデル
+            配布元の重みを読むか
         seed: int = 0
             重みの乱数の種
 
@@ -354,10 +348,10 @@ class PublicModel:
         Raises
         ----------
         ValueError
-            モデルを読めない場合と, データの種類に合わないモデルの場合
+            モデルを読めない場合と, 種類に合わないモデルの場合
         """
-        # 番号を 1 つ書いておくと, 途中の層を選べないモデルは計算を始める前に止ま
-        # る. 取り出すのは書いた番号に依らず全ての層
+        # 番号を 1 つ書くと, 層を選べないモデルは計算の前に止まる. 取り出すのは
+        # 全ての層
         params: dict = {"model_name": self.name, "revision": self.revision,
                         "pretrained": pretrained, "layer": 1}
         shape: list = [1, 1]
@@ -406,18 +400,17 @@ class PublicModel:
         """
         1 件の中身を, 部品に渡す形にする関数
 
-        長さや大きさはそろえない (切ったり無音を足したりすると, 情報が減る)
+        長さや大きさはそろえない (切ると情報が減るため)
 
         Parameters
         ----------
         item: Any
-            読んだ中身 (音, 画像, 文)
+            読んだ中身
 
         Returns
         ----------
         array: np.ndarray
-            音は (標本の数,), 画像は 0 から 1 の (3, 高さ, 幅), 文は番号とマスク
-            の (2, 長さ)
+            音は (標本の数,), 画像は (3, 高さ, 幅), 文は (番号とマスクの 2, 長さ)
 
         Raises
         ----------
@@ -456,10 +449,8 @@ def fetch_files(
     """
     公開のモデルの設定と重みのファイルを, 組み立てる前に手元にそろえる関数
 
-    重みが大きいと何分もかかる. 組み立てる間は, 計算に使う数の型と乱数の種がプロ
-    グラム全体で変わるので, 呼ぶ側がほかの計算を止められるように分けておく. 重み
-    が手元に無いまま組み立てると, ほかの計算を止めたまま取り直すことになるので, こ
-    こで断る. 前に取った重みがあれば, 配布元につながらなくても使える
+    重みが大きいと何分もかかる. 組み立てる間は計算に使う数の型と乱数の種がプログラム
+    全体で変わるので, 呼ぶ側がほかの計算を止められるように分けておく
 
     Parameters
     ----------
@@ -525,9 +516,9 @@ def has_weights(folder: Path, choices: Sequence[str]) -> bool:
     Parameters
     ----------
     folder: Path
-        1 つの版のファイルの置き場所 (取り終えたファイルだけがある)
+        1 つの版のファイルの置き場所
     choices: Sequence[str]
-        重みのファイルの名前 (選ぶ順)
+        重みのファイルの名前
 
     Returns
     ----------
@@ -539,8 +530,7 @@ def has_weights(folder: Path, choices: Sequence[str]) -> bool:
     if file is None:
         ready = False
     elif file.suffix == ".json":
-        # 分けて保存した重みは, 一覧に書かれたファイルが全てあるか (一覧が壊れてい
-        # れば, そろっていない)
+        # 分けて保存した重みは, 一覧のファイルが全てあるか
         try:
             parts = set(json.loads(file.read_text())["weight_map"].values())
         except (ValueError, TypeError, KeyError, AttributeError):
@@ -566,7 +556,7 @@ def read_commit(name: str, revision: str) -> Optional[str]:
     Returns
     ----------
     commit: Optional[str]
-        番号 (保存した場所から読んだ場合と, 分からない場合は None)
+        番号 (分からなければ None)
     """
     if Path(name).is_dir():
         return None
@@ -592,8 +582,7 @@ def is_japanese(told: Any) -> bool:
     Returns
     ----------
     fits: bool
-        句点のある文なら True. 英語の文にもファイルの名前のかなが入るので, かな
-        では決めない
+        句点のある文なら True (英語の文にもかなが入るので, かなでは決めない)
     """
     fits = "。" in str(told)
 
@@ -612,7 +601,7 @@ def unread_reason(error: Exception) -> str:
     Returns
     ----------
     reason: str
-        理由. 画像や音を読むライブラリの英語の文は, 日本語に言い直す
+        理由 (ライブラリの英語の文は日本語に言い直す)
     """
     reason = (
         f"中身を読めません ({inner(error)})。" if is_japanese(error) else
@@ -634,7 +623,7 @@ def finite_rows(found: dict[Any, torch.Tensor]) -> np.ndarray:
     Returns
     ----------
     finite: np.ndarray
-        件ごとの真偽値 (層が無ければ空)
+        件ごとの真偽値
     """
     if not found:
         return np.zeros(0, dtype=bool)
@@ -667,17 +656,16 @@ def public_layers(
     seed: int = 0
         乱数の重みの種
     batch_size: int = 32
-        1 回に渡す件数の上限. 長さか大きさが同じ件だけを一緒に渡す
+        1 回に渡す件数の上限
     device: str = "cpu"
         使うデバイス
     progress: Optional[Callable[[int, int], None]] = None
-        終わった件数と全ての件数を受け取る関数. モデルを組み立て終えたときにも 0
-        件と知らせる
+        終わった件数と全ての件数を受け取る関数 (組み立て終えたときは 0 件)
 
     Returns
     ----------
     found: LayerValues
-        places の順の, 層ごとの特徴と読めなかった理由
+        層ごとの特徴と読めなかった理由
 
     Raises
     ----------
@@ -703,7 +691,7 @@ def public_layers(
             torch.from_numpy(np.stack([array for _, array in rows]))
         ])
 
-    # 読みながら, 同じ形の件がたまるか, 待っている件が増えたら, 件の多い形から計算
+    # 同じ形の件がたまるか待つ件が増えたら, 件の多い形から計算
     for spot, place in enumerate(places):
         try:
             array = model.prepare(data.load_item(int(place)))

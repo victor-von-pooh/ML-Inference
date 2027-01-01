@@ -2,8 +2,8 @@
 調整した言語モデルに, 渡した文の続き (問いへの返事など) を書かせる推論パッケージ
 
 学習の後に書かせた文と同じ文になるように, 番号の付け方, 長さの上限, 終わりの印,
-重みの型を, 学習のときのまま残す. 公開のモデルの重みと, LoRA で足した重みは足し
-合わせない. 足し合わせると, 丸めの差で違う文になることがあるため
+重みの型を, 学習のときのまま残す. 公開のモデルの重みと LoRA の重みは, 丸めの差で
+違う文になるので足し合わせない
 """
 import ast
 import datetime as dt
@@ -32,8 +32,7 @@ from ml_inference.hub_files import copy_hub_settings
 from ml_inference.pretrained_steps import PRETRAINED_INSTALL
 from ml_inference.units import check_units
 
-# 推論パッケージの中の, LoRA で足した重みのファイルと, 文を番号にする決まりと文の
-# 書き方の設定を置くディレクトリ, その設定のファイル
+# LoRA で足した重みのファイルと, tokenizer と文の書き方の設定を置く所
 LORA_FILE, TOKENIZER_DIR = "lora.pt", "tokenizer"
 SETTINGS_FILE = "generation_config.json"
 
@@ -41,11 +40,10 @@ SETTINGS_FILE = "generation_config.json"
 LANGUAGE_KEYS = ("column", "columns", "chat", "system", "max_tokens",
                  "new_tokens", "ends", "lora", "tokenizer", "check")
 
-# 2 つ以上の列をつなぐときに, 間に挟む空の行と, つないだ文の列の名前の区切り
+# つなぐときに間に挟む空の行と, 列の名前の区切り
 JOINT, NAME_JOINT = "\n\n", ", "
 
-# 作るときに, 学習のコードが書いた文と比べる件数の上限. CPU では大きなモデルが 1
-# 件に何分もかかるので, 少しだけ比べる
+# 学習のコードが書いた文と比べる件数の上限 (CPU は 1 件に何分もかかる)
 CHECKED_TEXTS, CPU_TEXTS = 8, 2
 
 # 長さの上限で書き終えた行の目印を入れる, 結果の表の列
@@ -90,7 +88,7 @@ LOST_COLUMNS = (
     "渡してください。渡された表の列は、{given} です。"
 )
 
-# 進みを受け取れない推論パッケージに, 進みを受け取る関数を渡したときの文
+# 進みを受け取れない推論パッケージに progress を渡したときの文
 NOT_COUNTED = (
     "進みを受け取る関数 (progress) は、言語モデルの推論パッケージだけに渡せます。"
 )
@@ -103,8 +101,8 @@ class WrittenText(NamedTuple):
 
 
 class LoraLayer(nn.Module):
-    # 全結合の層に, 学習で足した 2 つの小さな行列の積を足す層. 元の層の重みに足し
-    # 込まず, 学習のときと同じ順に計算する
+    # 全結合の層に, 学習で足した 2 つの小さな行列の積を足す層 (元の重みに足し込
+    # まず, 学習と同じ順に計算する)
     def __init__(
         self, base: nn.Module, down: torch.Tensor, up: torch.Tensor,
         scale: float
@@ -171,47 +169,39 @@ def make_language_bundle(
     pretrained: Optional[dict] = None, overwrite: bool = False
 ) -> dict:
     """
-    学習を終えた言語モデルから, 続きの文を書かせる推論パッケージを作る関数
+    言語モデルから, 続きの文を書かせる推論パッケージを作る関数
 
     Parameters
     ----------
     path: Union[str, Path]
         作るディレクトリ
     spec: Union[str, Path, dict]
-        モデルの定義 (文を書ける Hugging Face の部品を 1 つ持つもの) かそのファ
-        イル
+        モデルの定義 (文を書ける部品を 1 つ持つもの) かそのファイル
     network: nn.Module
-        定義から組み立てて学習したモデル. LoRA を足したものは足したまま渡す
+        定義から組み立てて学習したモデル (LoRA は足したまま渡す)
     tokenizer: Any
         学習に使った Hugging Face の tokenizer
     column: Union[str, Sequence[str]]
-        学習で問いに使った列の名前. 推論で渡す表でも, 同じ名前の列を読む. 2 つ
-        以上の列をつないで問いにしたなら, つないだ順に並べた列の名前 (つなぎ方
-        は joined_text)
+        学習で問いに使った列の名前 (2 つ以上つないだなら, つないだ順の並び)
     chat: bool
-        文をモデルの対話の書き方で, ユーザーの発言として渡すか. False なら, 文の
-        すぐ後の続きを書く
+        文をユーザーの発言として渡すか (False なら文のすぐ後の続きを書く)
     max_tokens: int
-        渡す文のトークンの数の上限 (これより長い行は書かない)
+        渡す文のトークンの数の上限
     new_tokens: int
         1 件に書かせるトークンの数の上限
     system: Optional[str] = None
-        文だけを渡されたときに, 先頭に置く system の発言 (学習した会話の全てに同
-        じ発言があったとき)
+        文だけを渡されたときに, 先頭に置く system の発言
     ends: Optional[Iterable[int]] = None
         出たら書き終えるトークンの番号 (省くと tokenizer の終わりの印)
     written: Iterable[Mapping[str, Any]] = ()
-        学習のコードが, 学習の後に書かせた文 (text に渡した文か発言の並び, reply
-        に書いた文). 先頭の何件かを推論パッケージでも書かせ, 同じ文になるかを残
-        す. 学習したモデルのある機器と CPU の両方で比べる. 違う文になっても, 注意
-        に残して作る
+        学習の後に書かせた文 (text は渡した文, reply は書いた文). 先頭の何件か
+        を書かせ直して比べる (違う文になっても, 注意に残して作る)
     run: Union[str, Path, None] = None
-        ML-Found の実験のディレクトリ (状態を記録する)
+        ML-Found の実験のディレクトリ
     name: Optional[str] = None
-        推論パッケージの名前 (省略するとディレクトリの名前)
+        推論パッケージの名前
     pretrained: Optional[dict] = None
-        ノードの名前ごとの重みのライセンスの情報 (省略すると pretrained_info で
-        読む)
+        ノードの名前ごとの重みのライセンスの情報
     overwrite: bool = False
         既にある推論パッケージを上書きするか
 
@@ -223,11 +213,10 @@ def make_language_bundle(
     Raises
     ----------
     FileExistsError
-        ディレクトリが既にあり, overwrite が False の場合と, 推論パッケージでない
-        場合
+        ディレクトリが既にあり overwrite が False の場合と, 推論パッケージでな
+        い場合
     ValueError
-        文を書けるモデルが定義に無い場合, 足した重みの形が分からない場合, 設定の
-        値が合わない場合
+        文を書けるモデルが定義に無い場合と, 重みの形や設定の値が合わない場合
     """
     # 置き換えられるのは前に作った推論パッケージだけ
     final = Path(path).expanduser().resolve()
@@ -268,8 +257,7 @@ def make_language_bundle(
         shutil.rmtree(writing)
     writing.mkdir(parents=True)
     try:
-        # 再配布できない公開の重みは写さず, 使うときに配布元から読む (決まりは, ほ
-        # かの推論パッケージと同じ)
+        # 再配布できない公開の重みは写さず, 使うときに配布元から読む
         weights = writing / "final_model.pt"
         torch.save(state, weights)
         spec_dict, records, kept, notes, external = plan_weights(
@@ -397,8 +385,8 @@ def is_lora(module: nn.Module) -> bool:
     Returns
     ----------
     lora: bool
-        元の層と, 足した 2 つの行列と, 倍率を持てば True. 推論の環境には, 学習の
-        ときだけに要る peft が無いことがあるので, 型で比べない
+        元の層と, 足した 2 つの行列と, 倍率を持てば True (推論の環境に peft が
+        無いことがあるので, 型で比べない)
     """
     lora = all(hasattr(module, key) for key in (
         "base_layer", "lora_A", "lora_B", "scaling"
@@ -421,7 +409,7 @@ def split_state(network: nn.Module) -> tuple[dict, dict]:
     state: dict
         LoRA を足す前の名前から重み (cpu)
     layers: dict
-        層の名前から, down と up (足した行列) と scale (倍率) (LoRA が無ければ空)
+        層の名前から, down と up (足した行列) と scale (倍率)
 
     Raises
     ----------
@@ -452,8 +440,8 @@ def split_state(network: nn.Module) -> tuple[dict, dict]:
         }
         added |= own
 
-    # 入力と出力で同じ重みを使うモデルは, 写した後も同じ重みのままにする (2 つに
-    # 分けると, ファイルが大きくなるため)
+    # 入力と出力で同じ重みを使うモデルは, 写した後も同じままにする (分けるとフ
+    # ァイルが大きくなるため)
     state: dict[str, torch.Tensor] = {}
     copied: dict[tuple, torch.Tensor] = {}
     for key, value in network.state_dict().items():
@@ -469,7 +457,7 @@ def split_state(network: nn.Module) -> tuple[dict, dict]:
 
 def fit_vocabulary(network: nn.Module, state: Mapping) -> None:
     """
-    語彙の数を変えて学習したモデルに, 組み立てたモデルの語彙の数を合わせる関数
+    組み立てたモデルの語彙の数を, 学習したモデルに合わせる関数
 
     Parameters
     ----------
@@ -498,7 +486,7 @@ def finish_model(bundle: Bundle, network: nn.Module) -> None:
     Parameters
     ----------
     bundle: Bundle
-        言語モデルの推論パッケージ
+        推論パッケージ
     network: nn.Module
         元の重みを読んだモデル (このモデル自身を書き換える)
 
@@ -559,12 +547,12 @@ def read_tokenizer(bundle: Bundle) -> Any:
     Parameters
     ----------
     bundle: Bundle
-        言語モデルの推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     tokenizer: Any
-        tokenizer (2 回目からは, 読んだものを使う)
+        tokenizer
     """
     if "tokenizer" not in bundle.cache:
         place = inside(bundle.path, bundle.info["language"]["tokenizer"])
@@ -611,17 +599,17 @@ def asked_talk(value: Any) -> tuple[Optional[list[dict]], str]:
     Returns
     ----------
     messages: Optional[list[dict]]
-        役割の名前をそろえた発言. 最後の assistant の発言は, これから書く返事な
-        ので除く (発言の並びでないか, 使えなければ None)
+        役割の名前をそろえた発言. 最後の assistant の発言は, これから書く返事
+        なので除く (使えなければ None)
     reason: str
-        使えない理由 (使えるか, 発言の並びでなければ空)
+        使えない理由
     """
     if not is_conversation(value):
         broken = isinstance(value, str) and seems_talk(value)
         return None, BROKEN_TALK if broken else ""
 
-    # 使えない並びの決まりは学習のデータを読むときと同じにする. 読む関数は答え
-    # のある会話だけを受け取るので, 答えの無い会話には仮の答えを足す
+    # 決まりは学習のデータと同じにする. 読む関数は答えのある会話だけを受け取る
+    # ので, 答えの無い会話には仮の答えを足す
     talk = read_conversation(value)
     if talk.cut or talk.fault == "answer":
         talk = read_conversation([
@@ -665,7 +653,7 @@ def number_text(
     tokenizer: Any, language: Mapping[str, Any], value: Any
 ) -> tuple[list[int], str]:
     """
-    渡した文か発言の並びを, 学習のときと同じ決まりで番号の並びにする関数
+    渡した文か発言の並びを, 学習と同じ決まりで番号の並びにする関数
 
     Parameters
     ----------
@@ -681,7 +669,7 @@ def number_text(
     ids: list[int]
         番号の並び (書かない行は空)
     reason: str
-        書かない理由 (書けるなら空)
+        書かない理由
     """
     talk, reason = asked_talk(value)
     if language.get("columns") and (talk is not None or reason):
@@ -693,8 +681,8 @@ def number_text(
     if talk is None and (value is None or not str(value).strip()):
         return [], EMPTY_TEXT
     if language["chat"]:
-        # 発言の前後の空白は, 学習のときと同じく除く. 文のすぐ後の続きを書くとき
-        # は空白にも意味があるので残す
+        # 発言の前後の空白は学習と同じく除く. 文の続きは空白に意味があるので
+        # 残す
         text = spoken_text(tokenizer, talk or asked_once(
             str(value).strip(), language["system"]
         ))
@@ -703,8 +691,8 @@ def number_text(
     else:
         text = str(value)
 
-    # 始まりの印も, 対話の書き方が付ける. 文の続きを書くときは, 文の終わりの印を
-    # 除く (残すと, 続きでなく次の文を書き始める)
+    # 始まりの印は対話の書き方も付ける. 文の続きを書くときは文の終わりの印を
+    # 除く (残すと次の文を書き始める)
     ids = list(tokenizer(
         text, add_special_tokens=not language["chat"]
     )["input_ids"])
@@ -724,7 +712,7 @@ def joined_text(cells: Iterable[Any]) -> str:
     """
     1 つの行の, いくつかの列の文を, 空の行を挟んで 1 つの文につなぐ関数
 
-    学習のコードも同じつなぎ方をする. 変えると, 学習のときと違う文を渡してしまう
+    学習のコードも同じつなぎ方をする. 変えると学習と違う文を渡してしまう
 
     Parameters
     ----------
@@ -734,8 +722,7 @@ def joined_text(cells: Iterable[Any]) -> str:
     Returns
     ----------
     text: str
-        それぞれの前後の空白を除いてつないだ文. 欠けた値と空の文は飛ばすので, 全
-        て空なら空の文
+        前後の空白を除いてつないだ文 (欠けた値と空の文は飛ばす)
     """
     parts = ["" if pd.api.types.is_scalar(cell) and pd.isna(cell)
              else str(cell).strip() for cell in cells]
@@ -759,8 +746,7 @@ def joined_texts(language: Mapping[str, Any], frame: pd.DataFrame
     Returns
     ----------
     texts: pd.Series
-        行ごとの文. 列は名前で合わせるので, 並びは違ってよい. つないだ文の列
-        (名前は language の column) だけがある表なら, その文
+        行ごとの文
 
     Raises
     ----------
@@ -792,7 +778,7 @@ def asked_once(text: str, system: Optional[str]) -> list[dict]:
     text: str
         文
     system: Optional[str]
-        先頭に置く system の発言 (無ければ None)
+        先頭に置く system の発言
 
     Returns
     ----------
@@ -819,7 +805,7 @@ def spoken_text(tokenizer: Any, messages: list[dict]) -> Optional[str]:
     Returns
     ----------
     text: Optional[str]
-        返事の始まりまでの文字 (書き方が受け付けない並びなら None)
+        返事の始まりまでの文字
     """
     # 受け付けない並びのエラーは, モデルごとの書き方の中で起きる
     from jinja2 import TemplateError
@@ -838,13 +824,12 @@ def write_text(bundle: Bundle, model: Any, ids: list[int]) -> WrittenText:
     """
     番号の並び 1 つの, 続きの文を書かせる関数
 
-    件どうしをまとめて計算すると, 丸めの差で, 一緒に渡した件によって違う文になる
-    ことがあるので, 1 件ずつ書かせる
+    まとめて計算すると丸めの差で違う文になることがあるので, 1 件ずつ書かせる
 
     Parameters
     ----------
     bundle: Bundle
-        言語モデルの推論パッケージ
+        推論パッケージ
     model: Any
         文を書けるモデル (使うデバイスに移したもの)
     ids: list[int]
@@ -887,8 +872,7 @@ def room(model: Any, ids: list[int]) -> int:
     Returns
     ----------
     count: int
-        書けるトークンの数 (長さの決まりが分からなければ, 渡した長さに依らず大き
-        な数)
+        書けるトークンの数
     """
     longest = getattr(model.config, "max_position_embeddings", None)
     count = 2 ** 31 if longest is None else int(longest) - len(ids)
@@ -903,9 +887,8 @@ def compared_texts(
     """
     学習のコードが書いた文と, 推論パッケージが書く文を比べる関数
 
-    GPU で学習したモデルは同じ推論パッケージでも, CPU では丸めの差で違う文を書
-    くことがある. 推論パッケージの中身が正しいかは学習と同じ機器で, 使うときに同
-    じ文になるかは CPU で確かめる
+    CPU では丸めの差で違う文を書くことがあるので, 中身が正しいかは学習と同じ機
+    器で, 使うときに同じ文になるかは CPU で確かめる
 
     Parameters
     ----------
@@ -919,10 +902,9 @@ def compared_texts(
     Returns
     ----------
     check: Optional[dict]
-        device (学習と同じ機器の名前), count (その機器で比べた件数), same (同じ
-        文だった件数), cpu (CPU で比べた count と same. 学習も CPU なら None),
-        reason (比べられなかった件の理由. 無ければ None). 比べる件を渡さなければ
-        None
+        device (学習と同じ機器), count (比べた件数), same (同じ文だった件数),
+        cpu (CPU の count と same), reason (比べられなかった理由). 比べる件を渡
+        さなければ None
     """
     rows = list(islice(written, CHECKED_TEXTS))
     if not rows:
@@ -971,7 +953,7 @@ def same_texts(
     same: int
         同じ文だった件数
     reason: Optional[str]
-        比べられなかった件の理由 (無ければ None)
+        比べられなかった件の理由
     """
     texts = pd.Series([row["text"] for row in rows], dtype=object)
     columns, keep, reasons = write_rows(bundle, texts, device)
@@ -994,7 +976,7 @@ def check_notes(check: Optional[Mapping[str, Any]]) -> list[str]:
     Returns
     ----------
     notes: list[str]
-        注意の文 (全て同じか, 比べていなければ空)
+        注意の文
     """
     if check is None:
         return []
@@ -1033,14 +1015,14 @@ def write_rows(
     Parameters
     ----------
     bundle: Bundle
-        言語モデルの推論パッケージ
+        推論パッケージ
     values: pd.Series
         文か発言の並びの列
     device: str
         使うデバイス
     progress: Optional[Callable[[int, int], Any]] = None
-        書き始める前と 1 件を書き終えるたびに, 書き終えた件数と, 書く行の件数
-        を渡して呼ぶ関数. False を返すと, 残りの行を飛ばす
+        1 件を書き終えるたびに, 書き終えた件数と書く行の件数を渡して呼ぶ関数
+        (False を返すと残りの行を飛ばす)
 
     Returns
     ----------
@@ -1081,8 +1063,8 @@ def free_memory(device: Union[str, torch.device]) -> None:
     """
     使い終わった GPU のメモリを, OS に返す関数
 
-    PyTorch は使い終わったメモリを次に使うために持ち続ける. 返さないと, 学習の
-    後に推論パッケージを作る所で, 学習の間よりも多くのメモリが要る
+    PyTorch はメモリを持ち続けるので, 返さないと推論パッケージを作る所で, 学習
+    の間よりも多くのメモリが要る
 
     Parameters
     ----------
@@ -1109,14 +1091,14 @@ def language_of_bundle(bundle: Bundle) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        言語モデルの推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     language: dict
-        column, chat, system, max_tokens, new_tokens, check (inference.yaml の
-        language と同じ) と, 問いに使う列の並び (columns. 2 つ以上なら, その順
-        につなぐ), 画面に出す説明の文 (sentences)
+        inference.yaml の language と同じ column, chat, system, max_tokens,
+        new_tokens, check と, 問いに使う列の並び (columns), 画面に出す説明の文
+        (sentences)
     """
     keys = ("column", "chat", "system", "max_tokens", "new_tokens", "check")
     language = {key: bundle.info["language"][key] for key in keys}
@@ -1149,19 +1131,19 @@ def language_of_bundle(bundle: Bundle) -> dict:
 
 def language_sentences(bundle: Bundle, prediction: pd.DataFrame) -> list[str]:
     """
-    結果に添える, 途中で止めたかと, 途中で切れた文があるかの文を返す関数
+    結果に添える, 途中で止めたかと切れた文があるかの文を返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        言語モデルの推論パッケージ
+        推論パッケージ
     prediction: pd.DataFrame
         predict の表
 
     Returns
     ----------
     sentences: list[str]
-        画面の文 (止めておらず, 切れた文も無ければ空)
+        画面の文
     """
     left = int((prediction["reason"] == STOPPED).sum())
     sentences = [
@@ -1191,7 +1173,7 @@ def check_language(language: Any, joined: bool) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     if not isinstance(language, dict):
         return ["language は辞書にしてください。"]

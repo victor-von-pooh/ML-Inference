@@ -1,10 +1,8 @@
 """
 評価のデータの型を学習のときの型に合わせて, 学習に使った件と照らす
 
-元の行の指紋は値の型で変わる. 同じ行でも, 日付が文字か日時の型か, 001 が
-文字か数か, 桁の多い小数を CSV から読んだかで一致しなくなる. 学習のときの
-列の型は記録に無いので, 読み込みの記録から分かる型か, ありうる型の全てに
-変えて照らし, それでも確かめられない場合を見分ける
+元の行の指紋は値の型で変わるので, 同じ行でも型が違うと一致しない. 学習の
+ときの列の型は記録に無いので, ありうる型の全てに変えて照らす
 """
 import io
 import itertools
@@ -26,14 +24,13 @@ from ml_inference.written import is_number, read_times, through_loader
 # 日時を文字で持つ形式
 TEXT_LOADERS = ("csv", "json")
 
-# 型の組み合わせを必ず試す数と, それを超えて試すときの, 組み合わせの数と行の
-# 数の積の上限 (10 秒ほど). 行が少なくても, 組み合わせの数は MIN_ROWS 行の
-# ときまで
+# 型の組み合わせを必ず試す数と, 組み合わせの数と行の数の積の上限 (10 秒ほど.
+# 行が少なくても MIN_ROWS 行のときまで)
 MAX_FORMS = 32
 MAX_DIGESTS = 10_000_000
 MIN_ROWS = 10_000
 
-# 日付のある文字 (時刻だけの文字は, 読んだ日の日付が付くので照らせない)
+# 日付のある文字 (時刻だけの文字は読んだ日の日付が付くので照らせない)
 DATE_PART = re.compile(r"\d\s*[-/年]\s*\d")
 
 
@@ -53,8 +50,8 @@ def trained_as_time(source: dict, name: str) -> Optional[bool]:
     timed: Optional[bool]
         日時の型なら True, 文字なら False (記録から決まらなければ None)
     """
-    # 設定なしの読み込みは日時として読める列を全て日時にし, 時刻の列を
-    # 選んだ読み込みはその列だけ, 表として読む設定は 1 つも変えない
+    # 設定なしなら読める列を全て日時にし, 時刻の列を選んだならその列だけ,
+    # 表として読む設定なら 1 つも変えない
     options = source.get("options") or {}
     chosen = options.get("time_column")
     if "loader" not in source:
@@ -105,7 +102,7 @@ def day_numbers(times: pd.Series) -> Optional[pd.Series]:
     Returns
     ----------
     numbers: Optional[pd.Series]
-        数の列 (空の値は NaN. 時刻や時差のある列と, 空の列は None)
+        数の列 (時刻や時差のある列と空の列は None)
     """
     known = times.dropna()
     if known.empty or known.dt.tz is not None or not (
@@ -129,7 +126,7 @@ def numbered_days(column: pd.Series) -> Optional[pd.Series]:
     Returns
     ----------
     times: Optional[pd.Series]
-        日時の列 (空の値は欠損. 日付として読めない数があれば None)
+        日時の列 (日付として読めない数があれば None)
     """
     known = column.dropna()
     if known.empty or not known.between(10000101, 99991231).all() or not (
@@ -158,7 +155,7 @@ def shortest(column: pd.Series) -> pd.Series:
     Returns
     ----------
     values: pd.Series
-        float64 の列 (0.1 を float32 にした 0.10000000149 は 0.1 に戻る)
+        float64 の列 (0.10000000149 は 0.1 に戻る)
     """
     values = pd.Series(
         [float(str(value)) for value in column.to_numpy()],
@@ -201,8 +198,7 @@ def narrow_features(bundle: Bundle) -> list[str]:
     Returns
     ----------
     names: list[str]
-        前処理の後も float32 の入力の列 (前処理で落とした列は, 記録に型が
-        無いので分からない)
+        前処理の後も float32 の入力の列 (落とした列は分からない)
     """
     names = [str(item["name"]) for item in bundle.dataset.info["features"]
              if str(item.get("dtype")) == "float32"]
@@ -214,7 +210,7 @@ def date_forms(
     column: pd.Series, timed: Optional[bool], same: bool, numbered: bool
 ) -> tuple[list[pd.Series], Optional[str]]:
     """
-    日時として読める列を, 学習のときにありえた型に変える関数
+    日時として読める列を, ありえた型に変える関数
 
     Parameters
     ----------
@@ -257,20 +253,20 @@ def dated_forms(
     column: pd.Series, timed: Optional[bool]
 ) -> list[pd.Series]:
     """
-    20250101 の形の数の列を, 学習のときにありえた日付の型に変える関数
+    20250101 の形の数の列を, ありえた日付の型に変える関数
 
     Parameters
     ----------
     column: pd.Series
         数の列
     timed: Optional[bool]
-        日付なら日時の型だったか (trained_as_time の結果)
+        trained_as_time の結果
 
     Returns
     ----------
     forms: list[pd.Series]
-        日時の列と, 2025-01-01 の文字の列のうちありえたもの (日付として
-        読めない数があれば空の並び)
+        日時の列と 2025-01-01 の文字の列のうちありえたもの (日付として読め
+        ない数があれば空)
     """
     days = numbered_days(column)
     if days is None:
@@ -286,7 +282,7 @@ def column_forms(
     column: pd.Series, text: Optional[pd.Series], bundle: Bundle, same: bool
 ) -> tuple[list[pd.Series], Optional[str]]:
     """
-    列の値を, 学習のときにありえた型に変える関数
+    列の値を, ありえた型に変える関数
 
     Parameters
     ----------
@@ -302,9 +298,8 @@ def column_forms(
     Returns
     ----------
     found: tuple[list[pd.Series], Optional[str]]
-        ありえた型の列と, 型を戻せたとは言い切れない理由 (writing は日時を
-        文字にした書き方, zeros は落ちた先頭の 0, digits は float32 にして
-        落ちた桁. 言い切れるなら None)
+        ありえた型の列と, 型を戻せたとは言い切れない理由 (writing, zeros,
+        digits のどれか. 言い切れるなら None)
     """
     # 同じ CSV どうしなら, 日付の書き方は学習のときと同じとみなす
     name = str(column.name)
@@ -321,8 +316,7 @@ def column_forms(
         if kept is not column:
             return [column, kept], None
 
-        # 数になった番号の先頭に 0 があったかは分からない (CSV で学習した
-        # 列と, 数のまま学習に使った列は数)
+        # 数になった番号の先頭に 0 があったかは分からない
         values = column.dropna().to_numpy(dtype=np.float64)
         lost = (
             source.get("loader") != "csv" and not same and text is None
@@ -363,7 +357,7 @@ def number_features(bundle: Bundle) -> list[str]:
     Returns
     ----------
     names: list[str]
-        型を変える手順のかかっていない, 数の列
+        型を変える手順のかかっていない数の列
     """
     changed = {
         name for spec in bundle.dataset.recipe.get("steps", [])
@@ -384,7 +378,7 @@ def number_readings(
     narrow: list[str]
 ) -> tuple[list[dict], bool]:
     """
-    小数の列を, 学習のときにありえた読み方で読み直す関数
+    小数の列を, ありえた読み方で読み直す関数
 
     pandas 3.0 までの CSV の読み込みは, 桁の多い小数の最後の桁がずれる
 
@@ -402,9 +396,7 @@ def number_readings(
     Returns
     ----------
     found: tuple[list[dict], bool]
-        列の名前から読み直した列への辞書の並び (正確な値と, 学習のデータが
-        CSV なら最後の桁のずれた値. 評価の側だけが float32 の列があれば,
-        短い小数に戻した値も) と, ずれた値を作れたか
+        列の名前から読み直した列への辞書の並びと, ずれた値を作れたか
     """
     names = [name for name in frame.columns
              if pd.api.types.is_float_dtype(frame[name])]
@@ -443,8 +435,7 @@ def distinct_forms(forms: list[pd.Series]) -> list[pd.Series]:
     """
     指紋にすると同じになる型を除く関数
 
-    文字の 10001 と数の 10001 は同じ指紋になるので, 両方を試すと組み合わせ
-    だけが増える
+    文字の 10001 と数の 10001 は同じ指紋になるので, 両方は試さない
 
     Parameters
     ----------
@@ -473,9 +464,7 @@ def form_choices(
     """
     試す型の組み合わせを返す関数
 
-    日付の列が多いと組み合わせが増えすぎるので, 2025-01-01 の列と 20250101
-    の数の列が混ざった表, 日時の型の列と文字の列が混ざった表の順に, 起こり
-    にくいものから試すのをやめる
+    日付の列が多いと組み合わせが増えすぎるので, 起こりにくい形から試すのをやめる
 
     Parameters
     ----------
@@ -491,8 +480,8 @@ def form_choices(
     Returns
     ----------
     found: tuple[list[tuple], bool]
-        小数の読み方と列ごとの型の組と, 試さない組み合わせに, 日時の型と
-        文字の混ざった表が無いか
+        小数の読み方と列ごとの型の組と, 試さない組に日時と文字の混ざった表が
+        無いか
     """
     def listed(chosen: dict[str, list[pd.Series]]) -> list[tuple]:
         # (上限を超えたことが分かる数まで)
@@ -541,20 +530,17 @@ def learned_marks(
     table: pd.DataFrame
         predict の表
     texts: pd.DataFrame
-        予測したデータの行ごとの, CSV に書かれている文字 (CSV でなければ空)
+        行ごとの, CSV に書かれている文字 (CSV でなければ空)
     same: bool
         学習のデータと同じ形式のファイルか
 
     Returns
     ----------
     found: tuple[np.ndarray, bool, set[bytes]]
-        行ごとの真偽値, 照らし合わせられたか (偽でも, 学習に使ったと
-        分かった行は真にする), 表の行の指紋の記録のうち, データに見つから
-        ない指紋 (学習に使った行の一部だけを渡せば, 正しいデータでも空に
-        ならない. 行の指紋で比べない場合は空)
+        行ごとの真偽値, 照らし合わせられたか, 指紋の記録のうちデータに
+        見つからないもの (行の指紋で比べない場合は空)
     """
-    # 書き出した分割は名前で分かる (前処理の後の値なので, 元の行の指紋と
-    # は比べられない)
+    # 書き出した分割は名前で分かる (元の行の指紋とは比べられない)
     if data.source.get(PREPROCESSED) is True:
         marks = np.full(
             len(table), data.source.get("split") in LEARNED_SPLITS
@@ -574,7 +560,7 @@ def learned_marks(
     if columns is None or data.kind not in TABLE_KINDS:
         return marks, True, set()
 
-    # 学習に使ったファイルそのものなら, 読んだままの値で記録が全て見つかる
+    # 学習に使ったファイルそのものなら, 読んだままで記録が全て見つかる
     learned = set().union(*read_learned(bundle.dataset.path).values())
     digests = row_digests(data.frame, columns)
     if learned and learned <= set(digests):
@@ -591,8 +577,8 @@ def learned_marks(
         frame = frame.assign(**{name: read[name] for name in words
                                 if is_number(read[name])})
 
-    # 列ごとにありえた型と, 小数の読み方の, 全ての組み合わせで照らす. 日付
-    # の列は同じ値が多いので, 値ごとに 1 回だけ文字に直る型にする
+    # ありえた型と小数の読み方の全ての組み合わせで照らす (日付の列は値ごとに
+    # 1 回だけ文字に直る型にする)
     forms, doubts = {}, {}
     for name in columns:
         found, doubts[name] = column_forms(
@@ -620,8 +606,8 @@ def learned_marks(
         marks |= np.array([one in learned for one in digests], dtype=bool)
         missing.difference_update(digests)
 
-    # 文字の書き方はその列に値のある行が 1 つでも合えば正しい. 落ちた 0
-    # と桁は落ちていない行だけが合うことがあるので, 全ての行が合う場合だけ
+    # 文字の書き方は値のある行が 1 つでも合えば正しい. 落ちた 0 と桁は全ての
+    # 行が合う場合だけ
     sure = readable and whole and all(
         reason is None or marks.all() or (
             reason == "writing"

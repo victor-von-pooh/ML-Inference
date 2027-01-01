@@ -1,10 +1,9 @@
 """
-長さの違う配列をそろえて学習したモデルの推論で, 答えを渡した件の長さに戻し, 切った件
-を伝える
+長さの違う配列をそろえて学習したモデルの答えを渡した件の長さに戻し, 切った件を
+伝える
 
 学習で 1 件を 300 コマにそろえたモデルは, 200 コマの件にも 300 コマの答えを出す. 後
-ろの 100 コマは埋めた所への答えなので除く. 400 コマの件では, 前処理が 300 コマだけを
-残すので, 答えもその部分だけになる. そろえ方はデータセットの説明にある
+ろの 100 コマは埋めた所への答えなので除く
 """
 from dataclasses import replace
 from math import ceil
@@ -28,7 +27,7 @@ FILLS = ("mean", "zero", "edge")
 # 残す位置の呼び方 (ML-EDA の length_cut)
 PLACES = {"start": "先頭", "center": "真ん中"}
 
-# 渡したデータに同じ名前の列があるときに, 元の長さの列の前に付ける文字
+# 同じ名前の列があるときに, 元の長さの列の前に付ける文字
 OTHER_NAME = "array_"
 
 # named_sides が正解の配列に付ける名前 (列の名前にはならない)
@@ -45,13 +44,13 @@ def fitted_side(side: Optional[dict]) -> dict:
     Parameters
     ----------
     side: Optional[dict]
-        dataset.yaml か読み込みの記録の, 1 種類の配列の説明 (無ければ None)
+        1 種類の配列の説明 (無ければ None)
 
     Returns
     ----------
     fitted: dict
-        axis (元の並びの軸の番号), length, fill, cut, column (元の長さの列). 長さを
-        そろえていなければ空
+        axis (軸の番号), length, fill, cut, column (元の長さの列). そろえて
+        いなければ空
     """
     fitted = (side or {}).get("fitted") or {}
 
@@ -87,10 +86,9 @@ def named_sides(
 
 def fit_length(item: np.ndarray, fitted: dict) -> np.ndarray:
     """
-    1 件の配列の長さを, 学習のときと同じそろえ方で決まった長さにする関数
+    1 件の配列を, 学習と同じそろえ方で決まった長さにする関数
 
-    1 件 1 ファイルの配列で ML-EDA がすることと同じ. ML-EDA の公開の名前だけを使う決
-    まりのため, 写しを持つ. 同じ値で埋めることはテストで確かめる
+    ML-EDA の公開の名前だけを使う決まりのため, 写しを持つ (埋め方はテストで確かめる)
 
     Parameters
     ----------
@@ -102,8 +100,7 @@ def fit_length(item: np.ndarray, fitted: dict) -> np.ndarray:
     Returns
     ----------
     even: np.ndarray
-        長い件は切り, 短い件は後ろを, その件の平均 (item_mean) か, 0 か, 端の値で埋
-        めた配列
+        長い件は切り, 短い件は平均か 0 か端の値で埋めた配列
 
     Raises
     ----------
@@ -134,7 +131,7 @@ def fit_length(item: np.ndarray, fitted: dict) -> np.ndarray:
 
 def item_mean(item: np.ndarray, axis: int) -> np.ndarray:
     """
-    1 件の配列の平均を, ほかの軸の位置ごと (チャンネルごとなど) に返す関数
+    1 件の配列の平均を, ほかの軸の位置ごとに返す関数
 
     Parameters
     ----------
@@ -146,8 +143,7 @@ def item_mean(item: np.ndarray, axis: int) -> np.ndarray:
     Returns
     ----------
     mean: np.ndarray
-        axis の長さが 1 の, item と同じ型の平均. NaN と無限大は数えず, 数える値が無
-        い位置は 0
+        axis の長さが 1 の, item と同じ型の平均 (NaN と無限大は数えない)
     """
     good = np.isfinite(item)
     total = np.where(good, item, 0).sum(
@@ -170,14 +166,14 @@ def even_item(
     item: np.ndarray
         (チャンネル, 空間...) の 1 件
     axis: Optional[int]
-        読んだときの, 元の並びでのチャンネルの軸
+        元の並びでのチャンネルの軸
     side: dict
-        dataset.yaml の, 同じ配列の説明
+        同じ配列の説明
 
     Returns
     ----------
     even: np.ndarray
-        学習の軸で (チャンネル, 空間...) に並べた, 長さをそろえた 1 件
+        (チャンネル, 空間...) に並べた, 長さをそろえた 1 件
     """
     # メモリーの並びが違うと, 同じ値でもモデルの計算の丸めが変わる
     even = np.ascontiguousarray(channel_first(
@@ -192,16 +188,16 @@ def even_loader(
     load: Callable[[Any], np.ndarray], axis: Optional[int], side: dict
 ) -> Callable[[Any], np.ndarray]:
     """
-    1 件を読む関数を, even_item の並びで読む関数にする関数
+    1 件を even_item の並びで読む関数にする関数
 
     Parameters
     ----------
     load: Callable[[Any], np.ndarray]
-        件の番号か場所から, 1 件を読む関数
+        1 件を読む関数
     axis: Optional[int]
-        読んだときの, 元の並びでのチャンネルの軸
+        元の並びでのチャンネルの軸
     side: dict
-        dataset.yaml の, 同じ配列の説明
+        同じ配列の説明
 
     Returns
     ----------
@@ -213,23 +209,21 @@ def even_loader(
 
 def same_lengths(data: Data, info: dict) -> Data:
     """
-    全ての件を並べたファイルの配列も, 学習と同じ長さで読むデータにする関数
+    並べたファイルの配列も, 学習と同じ長さで読むデータにする関数
 
-    1 件 1 ファイルの配列は ML-EDA が読むときにそろえる. 並べたファイルでは, どの
-    件も同じ長さなので, その長さを元の長さとする. 組の配列は前処理が入力データの手順でそ
-    ろえるので, 元の長さの列だけを足す
+    並べたファイルはどの件も同じ長さなので, その長さを元の長さとする
 
     Parameters
     ----------
     data: Data
         読んだデータ
     info: dict
-        推論パッケージのデータセットの dataset.yaml の中身
+        dataset.yaml の中身
 
     Returns
     ----------
     even: Data
-        長さだけが学習と違えば, 学習の長さで読むデータ. 他は渡したデータのまま
+        長さだけが学習と違えば学習の長さで読むデータ (他はそのまま)
     """
     arrays = dict(data.source.get("arrays") or {})
     paired = [*(data.source.get("paired_arrays") or [])]
@@ -247,8 +241,7 @@ def same_lengths(data: Data, info: dict) -> Data:
         if not found or not can_fit(found, side):
             continue
 
-        # 学習で同じ長さだった配列は, 元の長さの列も 1 つ (新しいデータで違えば, 入力
-        # の長さ)
+        # 学習で同じ長さだった配列は, 元の長さの列も 1 つ
         fitted = fitted_side(side)
         column = columns.setdefault(
             fitted["column"], free_name(fitted["column"], data.frame)
@@ -281,13 +274,12 @@ def file_shape(side: dict) -> tuple:
     Parameters
     ----------
     side: dict
-        dataset.yaml か読み込みの記録の, 1 種類の配列の説明
+        1 種類の配列の説明
 
     Returns
     ----------
     shape: tuple
-        元の軸の並びの形 (学習で長さをそろえた配列では, そろえた後. 前処理で格子を粗
-        くした配列では, 粗くする前)
+        元の軸の並びの形 (長さをそろえた後で, 格子を粗くする前)
     """
     # 組の配列は元の軸の並びのまま書いてある
     shape = raw_shape(side) if "channel_axis" in side else (
@@ -299,21 +291,20 @@ def file_shape(side: dict) -> tuple:
 
 def can_fit(found: dict, side: Optional[dict]) -> bool:
     """
-    並べたファイルの件を, 学習と同じ長さにそろえられるかを返す関数
+    件を学習と同じ長さにそろえられるかを返す関数
 
     Parameters
     ----------
     found: dict
-        読み込みの記録の, 1 種類の配列の説明
+        1 種類の配列の説明
     side: Optional[dict]
         同じ配列の, 学習のときの説明 (無ければ None)
 
     Returns
     ----------
     fits: bool
-        学習と同じ形か, そろえる軸の長さだけが違えば True. ML-EDA がもうそろえた配
-        列と, 長さが 1 の配列では False (件の後に足した, 長さ 1 の軸のことがあるた
-        め)
+        学習と同じ形か, そろえる軸の長さだけが違えば True (もうそろえた配列と,
+        件の後に足した軸かもしれない長さ 1 の配列は False)
     """
     fitted = fitted_side(side)
     if not fitted or fitted_side(found):
@@ -352,14 +343,14 @@ def free_name(name: str, frame: pd.DataFrame) -> str:
 
 def item_lengths(data: Data, info: dict) -> dict[str, np.ndarray]:
     """
-    渡した件の元の長さを, 学習のときの元の長さの列から引けるようにする関数
+    渡した件の元の長さを, 学習のときの列の名前から引ける形にする関数
 
     Parameters
     ----------
     data: Data
         読んだデータ
     info: dict
-        推論パッケージのデータセットの dataset.yaml の中身
+        dataset.yaml の中身
 
     Returns
     ----------
@@ -381,7 +372,7 @@ def item_lengths(data: Data, info: dict) -> dict[str, np.ndarray]:
 
 def used_sides(bundle: Bundle) -> Iterator[tuple[str, dict]]:
     """
-    モデルが使う, 長さをそろえた配列の呼び方とそろえ方を返す関数
+    モデルが使う配列の呼び方とそろえ方を返す関数
 
     Parameters
     ----------
@@ -415,7 +406,7 @@ def tell_cut(
     bundle: Bundle, data: Data, keep: np.ndarray
 ) -> tuple[list[str], list[str]]:
     """
-    配列の一部だけに答えた件の理由と, 結果に添える文を返す関数
+    一部だけに答えた件の理由と, 結果に添える文を返す関数
 
     Parameters
     ----------
@@ -429,9 +420,9 @@ def tell_cut(
     Returns
     ----------
     reasons: list[str]
-        行ごとの理由 (全体に答えた件と, 予測しなかった件は空)
+        行ごとの理由 (全体に答えた件と予測しなかった件は空)
     sentences: list[str]
-        結果に添える文 (元の長さの違う配列ごとに 1 つ. 切った件が無ければ空)
+        結果に添える文 (配列ごとに 1 つ. 切った件が無ければ空)
     """
     reasons, sentences = [""] * len(data.frame), []
     if bundle.kind != "array" or bundle.dataset is None:
@@ -497,7 +488,7 @@ def kept_points(side: dict, count: float) -> int:
     Returns
     ----------
     points: int
-        残す点の数 (1 以上). 格子を粗くした答えでは, 元の値を 1 つでも使った点まで
+        残す点の数 (1 以上. 格子を粗くした答えでは元の値を使った点まで)
     """
     fitted, coarsened = fitted_side(side), side.get("coarsened")
     kept = min(count, fitted["length"])
@@ -532,8 +523,8 @@ def trim_answers(
     Returns
     ----------
     trimmed: tuple[list, list[str]]
-        渡した件の長さにした答え (学習でそろえた長さまで) と, 結果に添える文 (答え
-        の元の長さが, 渡したデータから分からないときだけ)
+        渡した件の長さにした答えと, 結果に添える文 (答えの元の長さが分からない
+        ときだけ)
     """
     side = {} if bundle.dataset is None else answer_side(bundle)
     if not side:

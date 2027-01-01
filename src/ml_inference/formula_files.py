@@ -1,9 +1,8 @@
 """
 途中の名前に, 音や画像のファイルで測った値を渡す部分
 
-2 つの音を重ねた音や小さくした画像は, 学習では元のデータから式で作るので, 1 件の
-形 (チャンネルの数や大きさ) が元のデータと違う. 学習の後は本当の音や画像を, 元
-のデータと同じ手順で読んでから, 途中の値の形に合わせる
+学習では式で作るので, 1 件の形が元のデータと違う. 本当の音や画像は, 元のデータと
+同じ手順で読んでから途中の値の形に合わせる
 """
 from dataclasses import replace
 from typing import TYPE_CHECKING, Callable, Mapping, Optional
@@ -40,8 +39,7 @@ def filed_inputs(spec: dict) -> dict[str, dict]:
     Returns
     ----------
     inputs: dict[str, dict]
-        学習で見た値の範囲 (seen) と, 読み方を借りるデータの名前 (source) の両方
-        を持つ入力
+        seen と source の両方を持つ入力
     """
     inputs = {
         name: item for name, item in (spec.get("inputs") or {}).items()
@@ -60,7 +58,7 @@ def check_filed(spec: dict, kinds: Mapping[str, str]) -> None:
     spec: dict
         式の定義
     kinds: Mapping[str, str]
-        データセットの中の名前から, データの種類
+        名前から, データの種類
 
     Returns
     ----------
@@ -69,8 +67,8 @@ def check_filed(spec: dict, kinds: Mapping[str, str]) -> None:
     Raises
     ----------
     ValueError
-        音と画像のほかのデータの場合と, 1 件の形の軸の数が違う場合, 同じファイル
-        を 2 つの入力に渡すことになる場合
+        音と画像のほかのデータの場合, 軸の数が違う場合, 同じファイルを 2 つの
+        入力に渡す場合
     """
     filed = filed_inputs(spec)
     sources = [plain_source(item.get("source"))[0]
@@ -134,7 +132,7 @@ class TakenFile:
         array: Optional[np.ndarray]
             途中の値の 1 件 (合わせられなければ None)
         reason: str
-            合わせられない理由と直し方 (合えば空)
+            合わせられない理由と直し方
         """
         array = load(self.dataset)
         fitted = fit_channels(array, self.shape)
@@ -223,9 +221,9 @@ def with_steps(
     Parameters
     ----------
     dataset: Dataset
-        データセットの説明とレシピ
+        データセット
     material: Optional[str]
-        足した入力データの名前 (先頭の入力データなら None)
+        足した入力データの名前 (先頭なら None)
     size: Optional[tuple]
         変える先の (高さ, 幅) (変えないなら None)
     plain: bool
@@ -234,7 +232,7 @@ def with_steps(
     Returns
     ----------
     changed: Dataset
-        手順を変えたデータセット (渡したデータセットは変えない)
+        手順を変えたデータセット (元のものは変えない)
     """
     def change(part: dict) -> dict:
         steps = [
@@ -274,7 +272,7 @@ def fit_channels(
     Returns
     ----------
     fitted: Optional[np.ndarray]
-        平均して 1 つにしたか, 1 つを並べた値 (合わせ方が決まらなければ None)
+        平均して 1 つにしたか, 1 つを並べた値
     """
     if array.ndim != len(shape):
         return None
@@ -304,8 +302,7 @@ def form_text(kind: str, shape: tuple) -> str:
     Returns
     ----------
     text: str
-        「1 チャンネルで 4,000 個の音」か「1 チャンネルで縦 16、横 16 の画像」の
-        形 (軸の数がほかの値は「形が (10, 3, 2) の値」の形)
+        「1 チャンネルで縦 16、横 16 の画像」などの形
     """
     if len(shape) != (3 if kind == "image" else 2):
         text = f"形が {shape} の値"
@@ -320,7 +317,7 @@ def form_text(kind: str, shape: tuple) -> str:
 
 def taken_files(bundle: "Bundle") -> dict[Optional[str], TakenFile]:
     """
-    推論パッケージの, ファイルで測った値を渡す入力の読み方を返す関数
+    ファイルで測った値を渡す入力の読み方を返す関数
 
     Parameters
     ----------
@@ -330,7 +327,7 @@ def taken_files(bundle: "Bundle") -> dict[Optional[str], TakenFile]:
     Returns
     ----------
     files: dict[Optional[str], TakenFile]
-        足した入力データの名前 (先頭の入力データなら None) から読み方 (無ければ空)
+        足した入力データの名前 (先頭なら None) から読み方
     """
     if not bundle.from_formula:
         return {}
@@ -358,9 +355,8 @@ def files_of(bundle: "Bundle") -> list[dict]:
     Returns
     ----------
     takes: list[dict]
-        渡す名前ごとの name, kind (image か audio), material (足した入力データの名前か
-        None), shape (1 件の形), rate (音の周波数. 手順がそろえないなら, 学習に
-        使った音の周波数. 分からなければ None), low, high, size_low, size_high
+        渡す名前ごとの name, kind, material, shape (1 件の形), rate (音の
+        周波数), low, high, size_low, size_high
     """
     takes = [{
         "name": file.name, "kind": file.kind, "material": material,

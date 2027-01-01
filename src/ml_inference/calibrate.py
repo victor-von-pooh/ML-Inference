@@ -58,9 +58,8 @@ def fit_platt(probability: np.ndarray, hit: np.ndarray) -> dict:
     """
     確率の logit に 1 次の式を当てる補正 (Platt) を当てはめる関数
 
-    補正した確率は sigmoid(a × logit(p) + b). 当たりと外れの的は Platt の
-    決まりで少しずらす (当たり (N+ + 1) / (N+ + 2), 外れ 1 / (N- + 2).
-    分けきれる組でも a が無限に大きくならないため)
+    補正した確率は sigmoid(a × logit(p) + b). 的は, 分けきれる組でも a が
+    無限に大きくならないように Platt の決まりで少しずらす
 
     Parameters
     ----------
@@ -74,8 +73,7 @@ def fit_platt(probability: np.ndarray, hit: np.ndarray) -> dict:
     params: dict
         a と b
     """
-    # 的と, ニュートン法で負の対数尤度を最も小さくする a, b (損が減るまで
-    # 歩幅を半分にする)
+    # 的と, ニュートン法で負の対数尤度を最も小さくする a, b
     z = logit(probability)
     hit = hit.astype(bool)
     positive, negative = int(hit.sum()), int((~hit).sum())
@@ -117,10 +115,9 @@ def fit_isotonic(probability: np.ndarray, hit: np.ndarray) -> dict:
     """
     確率の順を保つ階段の補正 (isotonic) を当てはめる関数
 
-    同じ確率の行を 1 つにまとめてから, 確率の小さい順に, 当たった割合が
-    下がる隣どうしを行の数で重み付けて 1 つの塊にまとめる (pool adjacent
-    violators). 塊ごとの確率の範囲の両端と当たった割合を
-    残し, 間は直線でつなぐ. 範囲の外は端の値
+    確率の小さい順に, 当たった割合が下がる隣どうしを行の数で重み付けて 1 つの
+    塊にまとめる (pool adjacent violators). 塊の範囲の
+    両端と当たった割合を残し, 間は直線でつなぐ. 範囲の外は端の値
 
     Parameters
     ----------
@@ -134,8 +131,7 @@ def fit_isotonic(probability: np.ndarray, hit: np.ndarray) -> dict:
     params: dict
         x (補正の前の確率の並び) と y (補正した確率の並び)
     """
-    # 同じ確率の行を先に 1 つにまとめる (同じ確率に当たった割合の違う塊
-    # が並ぶと, 補間が行の順で変わるため)
+    # 同じ確率の行を先に 1 つにまとめる (補間が行の順で変わらないように)
     xs, inverse = np.unique(probability.astype(np.float64),
                             return_inverse=True)
     counts = np.bincount(inverse, minlength=len(xs)).astype(np.float64)
@@ -208,8 +204,8 @@ def fit_calibration(
     """
     クラスごとの確率に補正を当てはめる関数
 
-    2 クラスは 2 つ目のクラスの確率だけ (1 つ目は残り), 3 クラス以上は
-    クラスごとに「そのクラスか」の確率を補正する
+    2 クラスは 2 つ目の確率だけ, 3 クラス以上はクラスごとに
+    「そのクラスか」を補正する
 
     Parameters
     ----------
@@ -230,11 +226,9 @@ def fit_calibration(
     Raises
     ----------
     ValueError
-        分割に出ないクラスがある場合と, Platt の傾き a が 0 以下になった
-        場合 (確率の順が逆になるため)
+        分割に出ないクラスがあるか, Platt の傾き a が 0 以下になった場合
     """
-    # 全てのクラスが出ること (出ないクラスは「そのクラスか」を当てはめら
-    # れない)
+    # 全てのクラスが出ること
     answers = answers.astype(int)
     missing = [str(classes[i]) for i in range(len(classes))
                if not (answers == i).any()]
@@ -270,8 +264,7 @@ def apply_calibration(
     """
     推論パッケージの calibrate で, (行, クラス) の確率を補正する関数
 
-    3 クラス以上は, クラスごとに補正した確率を行の和で割って足して 1 に
-    する (和が 0 の行は補正の前のまま)
+    3 クラス以上は, 補正した確率を行の和で割って足して 1 にする
 
     Parameters
     ----------

@@ -1,9 +1,8 @@
 """
 評価のデータの正解に書いてあるクラスと, 答えのクラスの名前を合わせる
 
-正解は書いてある値のまま使い, 答えのほうを正解の書き方に合わせる. 数の書き方
-の違い (1 と 1.0) だけをそろえ, 0 で始まる番号 (01), 大文字と小文字, 空白の
-違いは別のクラスとして残す
+正解は書いてある値のまま使い, 答えのほうを合わせる. そろえるのは数の書き方
+(1 と 1.0) だけで, 0 で始まる番号や大文字と小文字の違いは残す
 """
 import re
 from typing import Any, Optional, Sequence
@@ -17,14 +16,14 @@ from ml_inference.evaluation import zero_led
 from ml_inference.truth import is_blank
 from ml_inference.written import group_key, is_number
 
-# 数の目盛りを変える手順 (当てはめた値から元の数に戻せる)
+# 数の目盛りを変える手順 (元の数に戻せる)
 SCALE_STEPS = ("standardize", "minmax", "log")
 
-# 学習のときに目的変数の値を書き換え, クラスの名前を変える表の手順
+# 目的変数の値を書き換え, クラスの名前を変える手順
 LABEL_STEPS = ("condition", "cast", "normalize_text", "label_encode", "clip",
                *SCALE_STEPS)
 
-# 数を変えない型の変換 (数の文字にしても, 数に戻せる)
+# 数を変えない型の変換 (数に戻せる)
 KEPT_CASTS = ("float", "str", "category")
 
 # 数の文字
@@ -43,7 +42,7 @@ def label_names(values: Any) -> np.ndarray:
     Returns
     ----------
     names: np.ndarray
-        名前の文字 (整数の小数は整数の文字. 空の値は None) の配列
+        名前の文字の配列 (空の値は None)
     """
     names = np.empty(len(values), dtype=object)
     names[:] = [None if is_blank(value) else group_key(value)
@@ -90,14 +89,13 @@ def matched_names(values: pd.Series, classes: Sequence[str]) -> np.ndarray:
     Returns
     ----------
     names: np.ndarray
-        行ごとの答えの名前 (合うクラスが無ければ書いてある値の文字. 空の
-        値は None)
+        行ごとの答えの名前 (合うクラスが無ければ書いてある値の文字)
 
     Raises
     ----------
     ValueError
-        数として読まれた正解と 0 で始まるクラスを見分けられない場合と, 正解
-        の中の 0 で始まる番号と始まらない番号が同じ答えに当たる場合
+        数になった正解と 0 で始まるクラスを見分けられないか, 0 の付く番号と
+        付かない番号が同じ答えに当たる場合
     """
     # 数になった正解は先頭の 0 があったかが分からない
     names = label_names(values)
@@ -113,8 +111,7 @@ def matched_names(values: pd.Series, classes: Sequence[str]) -> np.ndarray:
             "まま持つ表か、CSV のファイルを渡してください。"
         )
 
-    # 同じ数のクラス. 0 で始まる番号は数の列で学習してクラスの名前が全て
-    # 数になっている場合だけ合わせる
+    # 同じ数のクラスを探す (0 で始まる番号は名前が全て数のときだけ)
     numbers = {number_name(name): name for name in classes
                if not zero_led(name) and number_name(name) is not None}
     plain = len(numbers) == len(set(classes))
@@ -140,7 +137,7 @@ def matched_names(values: pd.Series, classes: Sequence[str]) -> np.ndarray:
 
 def class_names(bundle: Bundle) -> list[str]:
     """
-    推論パッケージの答えのクラスを, 前処理の前の書き方で返す関数
+    答えのクラスを, 前処理の前の書き方で返す関数
 
     Parameters
     ----------
@@ -150,11 +147,9 @@ def class_names(bundle: Bundle) -> list[str]:
     Returns
     ----------
     names: list[str]
-        bundle.classes と同じ順の名前 (番号に変えるか目盛りを変えて学習した
-        クラスは変える前の値. 元に戻せなければそのまま)
+        bundle.classes と同じ順の名前 (戻せるものは前処理の前の値)
     """
-    # 番号に変えた手順から後は番号に変える前の値に同じ手順をかけて, どの
-    # クラスになったかを求める (番号の型を変えた後でも戻せる)
+    # 番号に変える前の値に同じ手順をかけて, どのクラスになったかを求める
     names, target = list(bundle.classes), bundle.dataset.target
     steps = label_steps(bundle)
     start, encoded = undone_steps(steps)
@@ -167,8 +162,7 @@ def class_names(bundle: Bundle) -> list[str]:
         names = [found[name][0] if len(found.get(name, [])) == 1 else name
                  for name in names]
 
-    # 目盛りを変えた手順は間の型の変換で値が変わっていなければ, 当てはめた
-    # 値から戻す
+    # 目盛りを変えた手順は, 間の型の変換で値が変わっていなければ戻す
     if keeps_numbers(steps[start:encoded]):
         for spec in reversed(steps[start:encoded]):
             if spec["op"] in SCALE_STEPS:
@@ -181,8 +175,7 @@ def undone_steps(steps: Sequence[dict]) -> tuple[int, int]:
     """
     目的変数を書き換えた手順のうち, 元に戻せるものの始まりを返す関数
 
-    条件で 2 つに分けた目的変数は, 分けた後の値を正解に書くので, 条件より前
-    には戻さない
+    分けた後の値を正解に書くので, 条件より前には戻さない
 
     Parameters
     ----------
@@ -194,7 +187,7 @@ def undone_steps(steps: Sequence[dict]) -> tuple[int, int]:
     start: int
         戻せる手順の始まりの位置 (無ければ手順の数)
     encoded: int
-        条件より後で, 初めに番号へ変えた手順の位置 (無ければ手順の数)
+        初めに番号へ変えた手順の位置 (無ければ手順の数)
     """
     first = max((place + 1 for place, spec in enumerate(steps)
                  if spec["op"] == "condition"), default=0)
@@ -214,18 +207,18 @@ def undone_steps(steps: Sequence[dict]) -> tuple[int, int]:
 
 def keeps_numbers(steps: Sequence[dict]) -> bool:
     """
-    目盛りを変えた後の型の変換が, 数を変えていないかを返す関数
+    型の変換が数を変えていないかを返す関数
 
     Parameters
     ----------
     steps: Sequence[dict]
-        目盛りを変えた手順から後の, 目盛りの手順と型の変換
+        目盛りの手順と, その後の型の変換
 
     Returns
     ----------
     result: bool
-        変えていないか. 整数への変換は端数を切り捨てるので, 初めから 0 と 1
-        の, 最小と最大にそろえた直後だけ
+        変えていないか. 整数への変換は端数を切り捨てるので, 元が 0 と 1
+        の値を最小と最大にそろえた直後だけ許す
     """
     scale = None
     for spec in steps:
@@ -255,8 +248,8 @@ def unscaled_name(name: str, spec: dict, target: str) -> str:
     Returns
     ----------
     unscaled: str
-        変える前の数の名前 (数の文字でなければそのまま). 計算の誤差が出ない
-        ように, 12 桁に丸める
+        変える前の数の名前 (数の文字でなければそのまま). 計算の誤差を
+        避けるため 12 桁に丸める
     """
     if number_name(name) is None:
         return name
@@ -273,7 +266,7 @@ def unscaled_name(name: str, spec: dict, target: str) -> str:
 
 def label_steps(bundle: Bundle) -> list[dict]:
     """
-    目的変数の値を書き換える, レシピの表の手順を返す関数
+    目的変数の値を書き換える手順を返す関数
 
     Parameters
     ----------
@@ -312,8 +305,7 @@ def rewriting_steps(bundle: Bundle) -> list[dict]:
     Returns
     ----------
     steps: list[dict]
-        label_steps のうち, 目盛りと番号に変えた手順から後を除いたもの (元の
-        値に戻せるので, 除いた手順の前の値が正解の書き方になる)
+        label_steps のうち, 目盛りと番号に変えた手順から後を除いたもの
     """
     steps = label_steps(bundle)
     steps = steps[:undone_steps(steps)[0]]
@@ -370,8 +362,8 @@ def before_split(values: pd.Series, spec: dict) -> pd.Series:
     """
     正解の列を, 分ける条件と比べられる型にする関数
 
-    同じ 0 と 1 でも, 学習では数, 評価では文字 (その逆も) のことがある. 型が
-    違うと, 条件に合う値も合わないことになる
+    同じ 0 と 1 でも, 学習では数, 評価では文字のことがある. 型が違うと条件に
+    合わない
 
     Parameters
     ----------
@@ -383,8 +375,8 @@ def before_split(values: pd.Series, spec: dict) -> pd.Series:
     Returns
     ----------
     before: pd.Series
-        数の条件なら数に, 文字の条件なら文字にした列. 数にできない文字
-        (「不明」など) は空にし, 1 つも数にできなければ元のまま
+        数の条件なら数に, 文字の条件なら文字にした列 (1 つも数にできなけ
+        れば元のまま)
     """
     compared = compared_values(spec)
     if not compared:
@@ -405,7 +397,7 @@ def learned_labels(
     bundle: Bundle, values: pd.Series, steps: Optional[list[dict]] = None
 ) -> np.ndarray:
     """
-    正解の列が前処理の前の値だった場合の, 学習のときのクラスを返す関数
+    正解の列が前処理の前の値だった場合の, 学習のクラスを返す関数
 
     Parameters
     ----------
@@ -419,8 +411,7 @@ def learned_labels(
     Returns
     ----------
     labels: np.ndarray
-        行ごとの, 学習のときの手順をかけたクラスの名前 (空の値と, 手順を
-        かけられない列は None)
+        行ごとの, 手順をかけたクラスの名前 (かけられない列は None)
     """
     target = bundle.dataset.target
     steps = label_steps(bundle) if steps is None else steps
@@ -453,10 +444,10 @@ def check_truth_labels(
     names: Sequence[str]
 ) -> None:
     """
-    正解の列に, 推論パッケージの答えの名前が入っているかを確かめる関数
+    正解の列に, 答えの名前が入っているかを確かめる関数
 
-    学習のときの手順をかける前の値と, 番号などに変えた後の値は答えの名前と
-    同じ文字でも別のクラスを指すことがあるので, 数えずに止める
+    手順をかける前の値と番号に変えた後の値は, 答えと同じ文字でも別のクラスを
+    指すので止める
 
     Parameters
     ----------
@@ -476,10 +467,9 @@ def check_truth_labels(
     Raises
     ----------
     ValueError
-        2 つに分ける前の数など, 学習のときの手順をかける前の値か, 番号などに
-        変えた後の値が入っている場合
+        手順をかける前の値か, 番号に変えた後の値が入っている場合
     """
-    # 答えに無い値のうち, 学習のときの手順をかけるとクラスになるもの
+    # 答えに無い値のうち, 手順をかけるとクラスになるもの
     outside = np.array([
         name is not None and name not in names for name in truth
     ], dtype=bool)
@@ -513,11 +503,10 @@ def reads_both_ways(
     names: Sequence[str]
 ) -> bool:
     """
-    条件で 2 つに分けた目的変数の正解が, 分ける前の値とも分けた後の値とも
-    読め, どちらと読むかで結果が変わるかを返す関数
+    正解が分ける前の値とも分けた後の値とも読め, 結果が変わるかを返す関数
 
     0 なら 1 と分けた推論パッケージに 0 と 1 の正解を渡すと, 値だけでは
-    どちらか見分けられない
+    見分けられない
 
     Parameters
     ----------
@@ -535,16 +524,15 @@ def reads_both_ways(
     both: bool
         どちらとも読めて, 結果が変わるなら True
     """
-    # 分けた後の値と読めるか. クラスの名前と合わない正解 (「不明」など) が
-    # 混ざっていても, 合う正解だけで見る
+    # 分けた後の値と読めるか (名前の合う正解だけで見る)
     steps = [spec for spec in label_steps(bundle)
              if spec["op"] == "condition"]
     has = np.array([name in names for name in truth], dtype=bool)
     if not steps or not has.any():
         return False
 
-    # 分ける前の値と読めるか. 「解約」と比べる条件に 0 と 1 など, 種類の違う
-    # 値は分ける前の値ではない (真偽値の条件は 0 と 1 にもかかる)
+    # 分ける前の値と読めるか. 種類の違う値は分ける前の値ではない (真偽値の
+    # 条件は 0 と 1 にもかかる)
     compared = compared_values(steps[0])
     if compared:
         kind, other = value_kind(compared), value_kind(truth[has])
@@ -562,8 +550,7 @@ def require_known(
     truth: np.ndarray, names: Sequence[str], what: str, other: str
 ) -> None:
     """
-    クラスの名前が 1 つも合わない (別の書き方の列を比べている) ときに止める
-    関数
+    クラスの名前が 1 つも合わないときに止める関数
 
     Parameters
     ----------
@@ -572,9 +559,9 @@ def require_known(
     names: Sequence[str]
         答えの名前
     what: str
-        エラーの文に出す, 正解の呼び方
+        エラーの文に出す正解の呼び方
     other: str
-        エラーの文に出す, 答えの呼び方
+        エラーの文に出す答えの呼び方
 
     Returns
     ----------

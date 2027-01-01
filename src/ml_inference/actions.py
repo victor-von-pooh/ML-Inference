@@ -11,28 +11,26 @@ def action_plan(bundle: Bundle) -> Optional[dict]:
     """
     実演をまねるモデルが 1 度に出す行動の名前と歩数を返す関数
 
-    正解の列の名前だけからは推測せず, データセットに残った実演の記録と, 正解の
-    列の並びの両方が合うときだけ返す (使う人が正解の列を減らすか並べ替えた
-    データセットでは, 歩ごとの行動に戻せないため)
+    列を減らすか並べ替えたデータセットでは歩ごとの行動に戻せないので, 実演の
+    記録と正解の列の並びの両方が合うときだけ返す
 
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     plan: Optional[dict]
-        names (行動の名前) と steps (1 度に出す歩数). 正解の列は歩の順に,
-        その中を行動の順に並ぶ. 実演の記録から作ったデータセットでないか,
-        正解の列が全ての歩の行動でなければ None
+        names (行動の名前) と steps (1 度に出す歩数). 実演の記録から作った
+        データセットでないか, 正解の列が全ての歩の行動でなければ None
     """
     info = bundle.dataset.info if bundle.dataset is not None else {}
     source = info.get("source") or {}
     action = (source.get("demonstrations") or {}).get("action") or {}
     names, steps = action.get("names") or [], int(action.get("steps") or 0)
 
-    # ML-EDA が実演の記録に付ける正解の列の名前 (1 歩だけなら歩の番号が無い)
+    # ML-EDA が付ける正解の列の名前 (1 歩だけなら歩の番号が無い)
     expected = [f"action_{name}" for name in names] if steps == 1 else [
         f"action_{step}_{name}" for step in range(steps) for name in names
     ]
@@ -54,20 +52,19 @@ def actions_of(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の推論パッケージかそのディレクトリ
+        推論パッケージかそのディレクトリ
     prediction: pd.DataFrame
         predict が返した表 (行を選んだ後でもよい)
 
     Returns
     ----------
     actions: np.ndarray
-        行動 (行動の順は describe_bundle の actions の names. 予測しなかった
-        行は NaN)
+        行動 (順は describe_bundle の actions の names. 予測しなかった行は NaN)
 
     Raises
     ----------
     ValueError
-        行動を出す推論パッケージでない場合と, 予測の列が無い表の場合
+        行動を出す推論パッケージでないか, 予測の列が無い表の場合
     """
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)

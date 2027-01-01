@@ -37,7 +37,7 @@ def target_values(frame: pd.DataFrame, target: str) -> pd.Series:
     ValueError
         数にできない値がある場合
     """
-    # 空の文字も欠損にし, それ以外で数にできない値は読み込みのエラーとする
+    # 空の文字も欠損にし, ほかの数にできない値はエラー
     raw = frame[target]
     blank = raw.isna() | (raw.astype(str).str.strip() == "")
     values = pd.to_numeric(raw.where(~blank), errors="coerce")
@@ -68,7 +68,7 @@ def time_order(frame: pd.DataFrame, settings: dict) -> np.ndarray:
     order: np.ndarray
         行の位置の並び (時刻でずらさない場合は元の並び)
     """
-    # 文字の時刻も日時にしてから並べる (前処理の時刻のずらしと同じ読み方)
+    # 文字の時刻も日時にしてから並べる (前処理のずらしと同じ読み方)
     times = [c for c in settings["time"] if c in frame.columns]
     if not times:
         return np.arange(len(frame))
@@ -109,13 +109,12 @@ def forecast(
     device: str = "cpu"
 ) -> pd.DataFrame:
     """
-    目的の列が空の先の行を, 予測した値を次の入力に使いながら順に予測する
-    関数
+    目的の列が空の先の行を, 予測した値を次に使いながら順に予測する関数
 
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の推論パッケージかそのディレクトリ (目的の列の過去の値の列を作る推論パッケージ)
+        推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data]
         過去の行 (目的の列が分かる) と先の行 (目的の列が空) を持つデータ
     options: Optional[dict] = None
@@ -128,10 +127,9 @@ def forecast(
     Returns
     ----------
     result: pd.DataFrame
-        predict の表に, step (何期先の予測か. 先の行でなければ欠損) を
-        足した表. 先の行の目的の列には予測した値が入る. 先の行の目印は
-        result.attrs["ahead"] (行ごとの真偽値). attrs の copied_rows は
-        先の行だけの数
+        predict の表に step (何期先の予測か) を足した表. 先の行の目的の列には
+        予測した値が入り, 先の行の目印は attrs["ahead"].
+        attrs の copied_rows は先の行だけの数
 
     Raises
     ----------
@@ -172,7 +170,7 @@ def forecast(
         data
     )
 
-    # 先の行の結果と, 元の並び (同じ名前の元の列は名前を変えて残す)
+    # 先の行の結果と元の並び (同じ名前の元の列は名前を変えて残す)
     if "step" in result.columns:
         result = result.rename(columns={"step": "step (入力)"})
     result["step"] = step
@@ -180,7 +178,6 @@ def forecast(
     result.loc[left, "status"] = "skipped"
     result.loc[left, "prediction"] = np.nan
     # 系列で最初に止まった先の行は自分の理由, その後ろは止まったことが理由
-    # (過去の値を使わない推論パッケージは, どの行も自分の理由)
     behind = pd.Series(left).groupby(keys).cumsum().to_numpy() > 1
     blocked = left & (
         (behind & recursive) | (result["reason"] == "").to_numpy()
@@ -208,7 +205,7 @@ def advance(
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
     frame: pd.DataFrame
         時刻の順の表 (目的の列を書き換える)
     target: str
@@ -218,21 +215,21 @@ def advance(
     future: np.ndarray
         先の行の目印
     recursive: bool
-        目的の列の過去の値を使う推論パッケージか (使わなければ 1 回で予測する)
+        目的の列の過去の値を使うか (使わなければ 1 回で予測する)
     batch_size: int
         1 回に渡す件数
     device: str
         使うデバイス
     data: Optional[Data] = None
-        read_source で読んだデータ (表を整えた記録を引き継ぐため)
+        read_source で読んだデータ
 
     Returns
     ----------
     result: tuple[pd.DataFrame, np.ndarray, np.ndarray]
-        最後の予測の表, 行ごとの何期先か, 行ごとの, 重複とみなされて残した
-        行の値で予測したか
+        最後の予測の表, 行ごとの何期先か, 重複とみなされて残した行の値で
+        予測したか
     """
-    # 過去の値を使わない推論パッケージは 1 回の予測
+    # 過去の値を使わなければ 1 回の予測
     shaped = data is not None and bool(data.source.get(SHAPED))
     table = predict(bundle, rows_source(bundle, data, frame), None, batch_size,
                     device)

@@ -1,8 +1,8 @@
 """
 自作の部品の登録と, 推論パッケージのモデルの定義の部品の確認
 
-研究の自作の部品はアプリの起動の設定で明示したモジュールからだけ登録する.
-推論パッケージやモデルの定義に書かれた名前からは何も読み込まない
+自作の部品は起動の設定で明示したモジュールからだけ登録し, 推論パッケージや
+モデルの定義に書かれた名前からは何も読み込まない
 """
 from typing import Any
 
@@ -17,7 +17,7 @@ FORMULA_KEY = "formula"
 
 def is_formula(spec: Any) -> bool:
     """
-    モデルの定義が, 式でつないだモデルのもの (定義のバージョン 4) かを返す関数
+    式でつないだモデルの定義 (バージョン 4) かを返す関数
 
     Parameters
     ----------
@@ -33,8 +33,7 @@ def is_formula(spec: Any) -> bool:
 
     return formula
 
-# 引数に書く部品の入れ子の上限 (ML-ModelControl のバージョン 3 と同じ. ノードの
-# 引数に書いた部品が 1 段目)
+# 引数に書く部品の入れ子の上限 (ML-ModelControl のバージョン 3 と同じ)
 MAX_UNIT_DEPTH = 10
 
 # 登録されていない部品の足し方の案内
@@ -48,8 +47,8 @@ UNIT_HINT = (
 
 class UnregisteredUnitError(ValueError):
     def __init__(self, units: list[str], nodes: list[str]) -> None:
-        # 親クラスのコンストラクタを呼び出す (別のプロセスへ渡せるように
-        # 引数をそのまま保存)
+        # 親クラスのコンストラクタを呼び出す (別のプロセスへ渡せるよう
+        # 引数はそのまま)
         super(UnregisteredUnitError, self).__init__(units, nodes)
 
         # 登録されていない部品の名前と, 使うノードを保存
@@ -76,10 +75,10 @@ class UnregisteredUnitError(ValueError):
 
 def register_units(module_names: list[str]) -> dict[str, list[str]]:
     """
-    起動の設定で明示したモジュールから自作の部品を登録する関数
+    明示したモジュールから自作の部品を登録する関数
 
-    ML-ModelControl の register_units_from を呼ぶ. 読み込んだモジュールは
-    任意のコードとして動くので, 信頼できるものだけを渡す
+    読み込んだモジュールは任意のコードとして動くので, 信頼できるものだけを
+    渡す
 
     Parameters
     ----------
@@ -89,15 +88,14 @@ def register_units(module_names: list[str]) -> dict[str, list[str]]:
     Returns
     ----------
     loaded: dict[str, list[str]]
-        モジュールの名前ごとの, 登録した部品の名前
+        モジュールごとの, 登録した部品の名前
 
     Raises
     ----------
     TypeError
         module_names がリストかタプルでない場合
     ValueError
-        読み込めない, 部品を宣言していない, 登録できないモジュールがある
-        場合
+        読み込めないか, 部品を宣言していないモジュールがある場合
     ImportError
         入っている ML-ModelControl に register_units_from が無い場合
     """
@@ -117,7 +115,7 @@ def register_units(module_names: list[str]) -> dict[str, list[str]]:
 
 def spec_units(spec: dict) -> list[tuple[str, str]]:
     """
-    モデルの定義の本体と部分モデルの, ノードと部品の名前の組を返す関数
+    モデルの定義の, ノードと部品の名前の組を返す関数
 
     Parameters
     ----------
@@ -127,11 +125,9 @@ def spec_units(spec: dict) -> list[tuple[str, str]]:
     Returns
     ----------
     pairs: list[tuple[str, str]]
-        (ノードの名前, 部品の名前). 部分モデルのノードは「部分モデル/
-        ノード」, 外部の重みを読む部品 (weights.unit) は「ノード.weights」,
-        引数に書いた部品 (バージョン 3) は「ノード.params.引数」(中の部品は
-        「ノード.params.引数.params.引数」). 式の定義では, モデルごとの定義の
-        場所を「モデル/…」で返す
+        (ノードの名前, 部品の名前). ノードは場所で表し, 部分モデルは
+        「部分モデル/ノード」, 外部の重みは「ノード.weights」, 引数の部品は
+        「ノード.params.引数」, 式の定義は「モデル/…」
     """
     if is_formula(spec):
         pairs = [
@@ -147,7 +143,7 @@ def spec_units(spec: dict) -> list[tuple[str, str]]:
     if isinstance(subgraphs, dict):
         graphs += [(f"{name}/", graph) for name, graph in subgraphs.items()]
 
-    # ノードごとの部品の名前 (形のエラーは ML-ModelControl の確認に任せる)
+    # ノードごとの部品の名前 (形のエラーは ML-ModelControl に任せる)
     pairs = []
     for prefix, graph in graphs:
         nodes = graph.get("nodes") if isinstance(graph, dict) else None
@@ -174,26 +170,26 @@ def param_units(
     place: str, params: Any, depth: int = 1, seen: tuple = ()
 ) -> list[tuple[str, str]]:
     """
-    ノードの引数に書いた部品 (バージョン 3) の, 場所と部品の名前の組を返す関数
+    ノードの引数に書いた部品の, 場所と名前の組を返す関数
 
     Parameters
     ----------
     place: str
-        引数を持つものの場所 (ノードの名前か, 外側の引数の部品の場所)
+        引数を持つものの場所
     params: Any
-        引数の辞書 (ノードの params か, 引数の部品の params)
+        引数の辞書
     depth: int = 1
-        入れ子の深さ (ノードの引数に書いた部品は 1)
+        入れ子の深さ
     seen: tuple = ()
-        たどっている外側の引数の部品の辞書の id
+        たどっている外側の引数の辞書の id
 
     Returns
     ----------
     pairs: list[tuple[str, str]]
-        (引数の場所, 部品の名前). 外側の部品を先に並べる
+        (引数の場所, 部品の名前). 外側の部品が先
     """
-    # unit を文字で持つ辞書の値だけが引数の部品 (深すぎる入れ子と循環
-    # は ML-ModelControl の確認がエラーにするので, たどらずに止める)
+    # unit を文字で持つ辞書の値だけが引数の部品 (深すぎる入れ子と循環は
+    # ML-ModelControl がエラーにするので, たどらずに止める)
     pairs: list[tuple[str, str]] = []
     if not isinstance(params, dict):
         return pairs
@@ -217,7 +213,7 @@ def check_units(spec: dict) -> None:
     """
     モデルの定義の部品が全て登録簿にあるかを確かめる関数
 
-    登録簿を引くだけで, 定義に書かれた名前から何も読み込まない
+    登録簿を引くだけで, 定義の名前から何も読み込まない
 
     Parameters
     ----------

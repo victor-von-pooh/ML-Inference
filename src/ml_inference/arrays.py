@@ -1,11 +1,9 @@
 """
 数値の配列の出力 (array) の, 軸の並び, 形の比べ, 正解との誤差
 
-1 件が決まった形の数値の配列 (温度や流れの場, 計測した信号など) の課題で
-使う. 配列は中では (チャンネル, 空間...) の並びで持ち, 書き出すときに元の
-軸の並びに戻す. 誤差は推論の段階 (truth_metric) と学習のスクリプト
-(ML-Quest の配列の出力の部品) が同じ関数で数える. 複素数の配列 (電波や光の
-波など) は複素数のまま扱い, 誤差は差の大きさ (絶対値) で数える
+1 件が決まった形の数値の配列 (温度や流れの場, 計測した信号など) の課題で使う.
+配列は中では (チャンネル, 空間...) の並びで持ち, 書き出すときに元の軸の並びに
+戻す. 複素数の配列は複素数のまま扱い, 誤差は差の大きさ (絶対値) で数える
 """
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -14,26 +12,25 @@ import numpy as np
 if TYPE_CHECKING:
     from ml_eda import Dataset
 
-# 誤差の名前 (どれも元の単位の配列から求め, 小さいほど正解に近い)
+# 誤差の名前 (元の単位の配列から求め, 小さいほど正解に近い)
 ARRAY_METRICS = ("rmse", "mae", "relative_l2")
 
 # チャンネルごとの値も出すチャンネルの数の上限 (多いと読み切れないため)
 CHANNEL_LIMIT = 8
 
-# 出力の欄の名前と, データセットの正解の配列の欄 (arrays.target) の名前
+# 出力の欄の名前と, データセットの arrays.target の名前
 OUTPUT_KEYS = {"channel_axis": "channel_axis", "channels": "channels",
                "target_shape": "shape"}
 
-# 複素数の配列の型. データセットの配列の欄 (arrays.input と arrays.target) と
-# 出力の欄の dtype に, 複素数のときだけ書いてある
+# 複素数の配列の型 (配列の欄と出力の欄の dtype に, 複素数のときだけ書く)
 COMPLEX_DTYPE = "complex64"
 
-# 平均の絶対値が標準偏差のこの倍を超えて 0 から離れた値では, 平均を返すだけ
-# でも相対 L2 誤差が小さく見えることを添える
+# 平均の絶対値が標準偏差のこの倍を超える値では, 相対 L2 誤差が小さく見えると
+# 添える
 OFFSET_LIMIT = 3.0
 
-# チャンネルの間で標準偏差がこの倍以上違えば, 全体の RMSE がばらつきの
-# 大きいチャンネルでほぼ決まることを添える (二乗誤差では 100 倍の差になる)
+# チャンネルの間で標準偏差がこの倍以上違えば, 全体の RMSE がばらつきの大きい
+# チャンネルで決まると添える
 SPREAD_LIMIT = 10.0
 
 
@@ -57,8 +54,8 @@ def shape_gap(
     Returns
     ----------
     gap: str
-        「チャンネルの数が 1 (正解は 2)、空間の 1 番目の軸の長さが 16
-        (正解は 32)」の形の文 (「。」は付けない. 同じ形なら空)
+        「チャンネルの数が 1 (正解は 2)」の形の文 (「。」は付けない. 同じ形な
+        ら空)
     """
     # 軸の数が違えば, どの軸どうしを比べるかを決められない
     if len(found) != len(expected):
@@ -87,13 +84,12 @@ def is_complex(side: Optional[dict]) -> bool:
     Parameters
     ----------
     side: Optional[dict]
-        dataset.yaml の arrays の input か target, または推論パッケージの出力の
-        欄 (配列が無ければ None)
+        dataset.yaml の arrays の input か target, または出力の欄
 
     Returns
     ----------
     found: bool
-        dtype が complex64 なら True (実数の配列の欄には dtype が無い)
+        dtype が complex64 なら True
     """
     found = isinstance(side, dict) and side.get("dtype") == COMPLEX_DTYPE
 
@@ -107,8 +103,7 @@ def taken_shape(side: dict) -> tuple:
     Parameters
     ----------
     side: dict
-        dataset.yaml の arrays の input か target. 前処理で格子を粗くした配列は,
-        coarsened に粗くする前の形 (shape) を持つ
+        dataset.yaml の arrays の input か target
 
     Returns
     ----------
@@ -129,13 +124,12 @@ def raw_shape(side: dict) -> tuple:
     Parameters
     ----------
     side: dict
-        dataset.yaml の arrays の input か target (shape は (チャンネル,
-        空間...), channel_axis は元の並びでのチャンネルの軸)
+        dataset.yaml の arrays の input か target
 
     Returns
     ----------
     shape: tuple
-        元の軸の並びの形 (前処理で格子を粗くした配列では, 粗くする前の形)
+        元の軸の並びの形 (格子を粗くした配列では, 粗くする前の形)
     """
     # チャンネルの長さを元の位置に
     channels, *space = taken_shape(side)
@@ -161,7 +155,7 @@ def matching_side(info: dict, output: dict) -> dict:
     Returns
     ----------
     side: dict
-        dataset.yaml の arrays の target か input (どちらとも形が違えば空)
+        dataset.yaml の arrays の target か input
     """
     # 式の答えは正解でなく入力と同じ形のこともある
     arrays = info.get("arrays")
@@ -176,7 +170,7 @@ def matching_side(info: dict, output: dict) -> dict:
 
 def coarse_sentence(info: dict, output: dict) -> Optional[str]:
     """
-    学習で格子を粗くしたので, 答えも粗い格子で出ることを述べる文を返す関数
+    答えが粗い格子で出ることを述べる文を返す関数
 
     Parameters
     ----------
@@ -188,7 +182,7 @@ def coarse_sentence(info: dict, output: dict) -> Optional[str]:
     Returns
     ----------
     sentence: Optional[str]
-        文 (答えと同じ形の配列が, 粗くしたものでなければ None)
+        文
     """
     side = matching_side(info, output)
     coarsened = side.get("coarsened")
@@ -219,8 +213,7 @@ def complex_sides(info: dict) -> tuple[bool, bool]:
     Returns
     ----------
     sides: tuple[bool, bool]
-        入力と正解が複素数の配列か (数値の配列のデータセットでなければ
-        どちらも False)
+        入力と正解が複素数の配列か
     """
     arrays = info.get("arrays")
     arrays = arrays if isinstance(arrays, dict) else {}
@@ -241,7 +234,7 @@ def point_materials(dataset: "Dataset") -> list[str]:
     Returns
     ----------
     names: list[str]
-        入力データの名前 (点群のデータセットでなければ空)
+        入力データの名前
     """
     materials = (dataset.recipe or {}).get("materials") or []
     names = [item["name"] for item in materials
@@ -260,12 +253,12 @@ def item_shape(info: dict, material: Optional[str] = None) -> Optional[tuple]:
     info: dict
         dataset.yaml の中身
     material: Optional[str] = None
-        足した入力データの名前 (省略すると先頭の入力データ)
+        足した入力データの名前
 
     Returns
     ----------
     shape: Optional[tuple]
-        1 件の形 (件のある分割の説明に形が無ければ None)
+        1 件の形
     """
     # 件のある最初の分割の形から件数を除いたもの
     splits = [
@@ -295,9 +288,8 @@ def target_info(info: dict) -> dict:
     Returns
     ----------
     target: dict
-        name, shape ((チャンネル, 空間...) の 1 件の形), channel_axis (元の
-        1 件のチャンネルの軸. 0 は先頭, -1 は最後, None は無し), channels
-        (チャンネルの名前), 複素数の配列なら dtype (complex64)
+        name, shape ((チャンネル, 空間...) の 1 件の形), channel_axis (0 は先
+        頭, -1 は最後, None は無し), channels, 複素数なら dtype
 
     Raises
     ----------
@@ -331,7 +323,7 @@ def array_output(info: dict, options: Optional[dict]) -> dict:
     Returns
     ----------
     output: dict
-        省いた欄を足した出力の欄 (dtype は, 正解が複素数のときだけ持つ)
+        省いた欄を足した出力の欄
 
     Raises
     ----------
@@ -339,7 +331,7 @@ def array_output(info: dict, options: Optional[dict]) -> dict:
         正解の配列の無いデータセットの場合と, 渡された欄がデータセットの
         正解の配列と違う場合
     """
-    # 書いた欄が正解の配列と違うと, 別の軸の並びや名前で書き出してしまう
+    # 書いた欄が正解と違うと, 別の軸の並びや名前で書き出してしまう
     target = target_info(info)
     output = {name: target.get(key) for name, key in OUTPUT_KEYS.items()}
     output["dtype"] = COMPLEX_DTYPE if is_complex(target) else None
@@ -359,19 +351,19 @@ def array_output(info: dict, options: Optional[dict]) -> dict:
 
 def check_array_output(output: dict, scale: Any) -> list[str]:
     """
-    数値の配列の出力の欄と, チャンネルごとの標準化の値の数を確かめる関数
+    出力の欄と, チャンネルごとの標準化の値の数を確かめる関数
 
     Parameters
     ----------
     output: dict
         inference.yaml の output
     scale: Any
-        inference.yaml の model.target_scale (標準化していなければ None)
+        inference.yaml の model.target_scale
 
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 1 件の形は (チャンネル, 空間...)
     shape = output.get("target_shape")
@@ -414,7 +406,7 @@ def check_array_output(output: dict, scale: Any) -> list[str]:
             "-1 (最後) にし、チャンネルの軸が無ければ null にしてください。"
         )
 
-    # 1 つの数や数の足りない並びは, 違うチャンネルにも同じ値で掛かる
+    # 1 つの数や足りない並びは, 違うチャンネルにも同じ値で掛かる
     if isinstance(scale, dict) and any(
         not isinstance(scale.get(key), list) or len(scale[key]) != shape[0]
         for key in ("center", "scale")
@@ -474,13 +466,12 @@ def channel_first(values: np.ndarray, axis: Optional[int]) -> np.ndarray:
     values: np.ndarray
         元の軸の並びの 1 件
     axis: Optional[int]
-        元の配列でのチャンネルの軸 (無ければ None)
+        元の配列でのチャンネルの軸
 
     Returns
     ----------
     first: np.ndarray
-        (チャンネル, 空間...) の配列 (チャンネルの軸の無い配列は, 長さ 1 の
-        軸を先頭に足したもの)
+        (チャンネル, 空間...) の配列 (軸が無ければ長さ 1 の軸を先頭に足す)
     """
     first = values[None] if axis is None else np.moveaxis(values, axis, 0)
 
@@ -496,13 +487,12 @@ def raw_axes(values: np.ndarray, axis: Optional[int]) -> np.ndarray:
     values: np.ndarray
         (チャンネル, 空間...) の配列
     axis: Optional[int]
-        元の配列でのチャンネルの軸 (無ければ None)
+        元の配列でのチャンネルの軸
 
     Returns
     ----------
     raw: np.ndarray
-        元の軸の並びの配列 (チャンネルの軸の無かった配列は, 先頭の長さ 1 の
-        軸を除いたもの. 型はそのまま)
+        元の軸の並びの配列 (軸が無かった配列は, 先頭の長さ 1 の軸を除く)
     """
     raw = values[0] if axis is None else np.moveaxis(values, 0, axis)
 
@@ -558,7 +548,7 @@ def original_axes(array: np.ndarray, output: dict) -> np.ndarray:
     original: np.ndarray
         元の軸の並びの float32 の配列 (複素数の配列は complex64)
     """
-    # npy を読む側が並びを気にせずに読めるよう, メモリーの並びもそろえる
+    # npy を読む側が気にせず読めるよう, メモリーの並びもそろえる
     original = np.ascontiguousarray(
         raw_axes(array, output["channel_axis"]),
         dtype=np.complex64 if is_complex(output) else np.float32
@@ -579,7 +569,7 @@ def field_array(values: Any) -> np.ndarray:
     Returns
     ----------
     array: np.ndarray
-        float64 の配列 (複素数なら, 虚部が消えないように complex128)
+        float64 の配列 (複素数なら complex128)
     """
     # テンソルは計算の記録を外して CPU に移してから
     if hasattr(values, "detach"):
@@ -601,27 +591,24 @@ def array_errors(
     Parameters
     ----------
     estimates: Any
-        (件数, チャンネル, 空間...) の元の単位の予測 (numpy の配列にできる
-        もの. テンソルも)
+        (件数, チャンネル, 空間...) の元の単位の予測
     targets: Any
-        estimates と同じ形の元の単位の正解 (予測が複素数なら正解も複素数)
+        estimates と同じ形の元の単位の正解
     by_channel: bool = False
         チャンネルごとに分けて求めるか
 
     Returns
     ----------
     errors: dict[str, np.ndarray]
-        rmse, mae, relative_l2 (差の L2 ノルム ÷ 正解の L2 ノルム. 正解が
-        全て 0 なら割れないので NaN) の, 件ごとの float64 の値. 形は
-        (件数,) で, by_channel なら (件数, チャンネル). チャンネルの単位が
-        違う配列では, 分けない値は大きな数のチャンネルでほぼ決まる.
-        複素数の配列の誤差は差の大きさ (絶対値) から求める
+        rmse, mae, relative_l2 (差の L2 ノルム ÷ 正解の L2 ノルム. 正解が全て
+        0 なら NaN) の, 件ごとの float64 の値. 形は (件数,) で, by_channel なら
+        (件数, チャンネル)
 
     Raises
     ----------
     ValueError
-        2 つの形が違う場合, 片方だけが複素数の場合, 件とチャンネルと空間の
-        軸が無い場合, 件か位置が無い場合, 数でない値がある場合
+        2 つの形が違う場合, 片方だけが複素数の場合, 件とチャンネルと空間の軸が
+        無い場合, 件か位置が無い場合, 数でない値がある場合
     """
     # 同じ形の, 件とチャンネルと空間の軸を持つ配列
     estimate, target = field_array(estimates), field_array(targets)
@@ -676,10 +663,8 @@ def error_means(errors: dict[str, np.ndarray]) -> dict[str, Any]:
     Returns
     ----------
     means: dict[str, Any]
-        rmse は 2 乗の平均の平方根 (全ての件の全ての位置をまとめた RMSE と
-        同じ), 他は件の平均. (件数,) の誤差なら数, (件数, チャンネル) なら
-        チャンネルごとの配列. 相対 L2 誤差は求められた件だけの平均 (1 件も
-        無ければ NaN)
+        rmse は 2 乗の平均の平方根, 他は件の平均. (件数,) の誤差なら数, (件数,
+        チャンネル) ならチャンネルごとの配列
     """
     means: dict[str, Any] = {}
     for name, values in errors.items():
@@ -720,22 +705,19 @@ def spread_note(
     scale: Optional[dict], channels: list[str]
 ) -> Optional[str]:
     """
-    単位の違うチャンネルで, 全体の RMSE に外れが表れにくいことを述べる文を
-    返す関数
+    単位の違うチャンネルで, 全体の RMSE に外れが表れにくいと述べる文を返す関数
 
     Parameters
     ----------
     scale: Optional[dict]
-        学習用の値の標準偏差 scale (チャンネルごとの数の並び) を持つ辞書
-        (標準化していなければ None)
+        学習用の値の標準偏差 scale を持つ辞書
     channels: list[str]
         チャンネルの名前
 
     Returns
     ----------
     note: Optional[str]
-        標準偏差がチャンネルの間で 10 倍以上違うときの文 (他は None).
-        チャンネルごとの RMSE を出すときだけ, それを見るように述べる
+        標準偏差がチャンネルの間で 10 倍以上違うときの文
     """
     if scale is None:
         return None
@@ -760,23 +742,21 @@ def zero_target_note(
     errors: np.ndarray, apart: Optional[np.ndarray], channels: list[str]
 ) -> Optional[str]:
     """
-    正解が全て 0 で, 相対 L2 誤差の平均から除いた件の数を述べる文を返す
-    関数
+    正解が全て 0 で相対 L2 誤差の平均から除いた件の数を述べる文を返す関数
 
     Parameters
     ----------
     errors: np.ndarray
         1 件ごとの相対 L2 誤差 (求められない件は NaN)
     apart: Optional[np.ndarray]
-        (件数, チャンネル) の相対 L2 誤差 (チャンネルごとの値を出さなければ
-        None)
+        (件数, チャンネル) の相対 L2 誤差
     channels: list[str]
         チャンネルの名前
 
     Returns
     ----------
     note: Optional[str]
-        除いた件の数の文 (無ければ None)
+        除いた件の数の文
     """
     # 全体では 0 でない件にも, 正解が全て 0 のチャンネルがありうる
     blank = np.isnan(errors)
@@ -811,8 +791,7 @@ def relative_l2_note(
     Parameters
     ----------
     scale: Optional[dict]
-        学習用の値の平均 center と標準偏差 scale (チャンネルごとの数の
-        並び. 標準化していなければ None)
+        学習用の値の平均 center と標準偏差 scale
     channels: list[str]
         チャンネルの名前
 

@@ -2,12 +2,10 @@
 画像か音声のフォルダから, 次のモデルとも比べられる評価の件を取り分ける
 
 元のフォルダと同じ並びのまま, 1 件ごとのファイルを 2 つのフォルダのどちらかに
-置く. 次の問題は利用者が自分で用意したフォルダと同じように読める. 件の選び方
-は表と同じ (side_rules.py)
+置く. 件の選び方は表と同じ (side_rules.py)
 
-metadata.csv の列も入力データに使う推論パッケージでは, 学習に使った件を, ファイルの中身
-と列の値の組で見つける (推論パッケージの記録がその組の指紋なので). 同じ件かは中身
-だけで比べるので, 中身が同じで列の値だけが違う件も, 学習に使った件の側に入る
+metadata.csv の列も入力データに使う推論パッケージでは, 学習に使った件を中身と
+列の値の組で見つける. 同じ件かは中身だけで比べる
 """
 import os
 import shutil
@@ -44,23 +42,22 @@ from ml_inference.side_rules import (
 )
 from ml_inference.truth import is_blank
 
-# 取り分けられるフォルダの読み込みの名前 (ML-EDA の画像と音声)
+# 取り分けられるフォルダの読み込みの名前
 FOLDER_LOADERS = (IMAGE_LOADER, "audio_folder")
 
-# 1 度に読む件の数 (全ての画像を並べるとメモリに載らないので, 指紋だけを残す)
+# 1 度に読む件の数 (全ての画像はメモリに載らないので指紋だけ残す)
 READ_ITEMS = 256
 
 # 読み込みが作る, クラスの名前の列
 LABEL = "label"
 
-# 足した入力データのうち, 値が表の列に書いてあるもの (ほかの種類は, 列に書いた場所の
-# 別のファイルから読む)
+# 足した入力データのうち, 値が表の列に書いてあるもの
 WRITTEN_KINDS = ("table", "text")
 
-# 件ごとのファイルのほかに, 組にする配列やカメラの位置を読んだ記録の名前
+# 組にする配列やカメラの位置を読んだ記録の名前
 PAIRED_KEYS = ("paired_arrays", "array_values", "cameras")
 
-# 列の値を比べるときに, 空かどうかだけを見る列 (読めない理由の文)
+# 列の値を比べるときに, 空かどうかだけを見る列
 REASON_COLUMNS = ("error",)
 
 # 取り分けない理由の文
@@ -135,7 +132,7 @@ MIXED = (
     "取り分けられません。"
 )
 
-# フォルダに, 予測に使う列が無いときの文 ({} は件の数, 列の名前, 表を読めない理由)
+# 予測に使う列が無いときの文 ({} は件の数, 列の名前, 表を読めない理由)
 NO_COLUMNS = (
     "このフォルダの {:,} 件の全てに、モデルが予測に使う列 ({}) の値がありません。"
     f"{{}}フォルダの直下の表 {BESIDE_TABLE} に、学習のときと同じ名前の列で値を書い"
@@ -145,20 +142,19 @@ NO_COLUMNS = (
 
 @dataclass
 class ReadFolder:
-    # 学習のときと同じ読み込みで読んだデータ (直下のラベルの表も使う)
+    # 学習のときと同じ読み込みで読んだデータ
     data: Data
     # 同じデータの表 (列の名前は文字)
     rows: EvaluationRows
-    # 件ごとの, 前処理をかけた後の画像か音声の指紋 (読めない件は None)
+    # 件ごとの, 前処理をかけた後の画像か音声の指紋
     digests: list[Optional[bytes]]
-    # 件ごとの, 学習に使った件の記録と同じ形の, 中身と列の値の指紋 (中身を読めな
-    # い件は None. 列を使わないモデルなら digests と同じ)
+    # 件ごとの, 中身と列の値を合わせた指紋 (列を使わないモデルは digests と同じ)
     given: list[Optional[bytes]]
-    # 件ごとの, 予測できない理由 (予測できる件は空の文字)
+    # 件ごとの, 予測できない理由
     reasons: list[str]
     # 件ごとの, 学習か検証に使ったか
     learned: np.ndarray
-    # 学習か検証に使った件の記録のうち, フォルダに見つからないものの数
+    # 学習か検証に使った件の記録のうち, 見つからないものの数
     missing: int
 
     @property
@@ -229,7 +225,7 @@ def material_columns(bundle: Bundle) -> list[str]:
     Returns
     ----------
     names: list[str]
-        入力データに選んだ元の列 (列を使わないモデルなら空)
+        入力データに選んだ元の列
     """
     added = (bundle.dataset.info.get("materials") or [])[1:]
     names = [str(name) for item in added
@@ -289,7 +285,7 @@ def check_folder(bundle: Bundle) -> None:
     if set(material_columns(bundle)) - set(
         (recorded.get("metadata") or {}).get("columns") or []
     ):
-        # 場所や段のように, 件を別のフォルダに置くと変わる値がありうる
+        # 件を別のフォルダに置くと変わる値がありうる
         raise NotSetAside(MADE_COLUMNS)
     if (recipe.get("split") or {}).get("method") in TIME_SPLITS:
         raise NotSetAside(TIME_ORDER)
@@ -299,9 +295,9 @@ def check_folder(bundle: Bundle) -> None:
 
 def points_to_files(data: Data) -> bool:
     """
-    読んだフォルダに, 件のほかのファイルを使う記録や列があるかを返す関数
+    件のほかのファイルを使う記録や列があるかを返す関数
 
-    件ごとに分けると, 指す先のファイルが別の側に入るか, 置かれなくなる
+    件ごとに分けると, 指す先が別の側に入るか置かれなくなる
 
     Parameters
     ----------
@@ -311,8 +307,7 @@ def points_to_files(data: Data) -> bool:
     Returns
     ----------
     found: bool
-        区間の表, 正解の音声, 件と組の配列, フォルダの中のファイルの場所を
-        書いた列のどれかがあるか
+        区間の表, 正解の音声, 組の配列, 場所の列のどれかがあるか
     """
     metadata = data.source.get("metadata") or {}
     if data.source.get("segments") or metadata.get("target_audio") or any(
@@ -334,8 +329,7 @@ def load_folder(loader: str, path: Path, options: dict) -> Data:
     """
     画像か音声のフォルダを, 学習のときと同じ読み方で読む関数
 
-    推論の読み込みは直下のラベルの表を使わずに全ての画像を読む. ここでは,
-    次の問題が読むときと同じ件と正解にするために, 表も使う
+    次の問題が読むときと同じ件と正解にするために, 直下のラベルの表も使う
 
     Parameters
     ----------
@@ -429,8 +423,7 @@ def part_digests(
     """
     件ごとの, 画像か音声の指紋と, 列の値も合わせた指紋を返す関数
 
-    書き出しは文が空の件や, 埋めない欠損のある件も学習に入れる. 推論はどちらも
-    予測しないが, 学習に使ったかは分かるように, 書き出しと同じ手順で指紋を取る
+    推論が予測しない件も, 学習に使ったかを見るために書き出しと同じ指紋を取る
 
     Parameters
     ----------
@@ -451,7 +444,7 @@ def part_digests(
     Raises
     ----------
     ValueError
-        文を番号にする学習済みのモデルの tokenizer を読めない場合
+        tokenizer を読めない場合
     """
     items, info = inputs.get("items"), bundle.dataset.info
     digests = [
@@ -466,7 +459,7 @@ def part_digests(
     given = [None if reason else item_digest(rows[index])
              for index, reason in enumerate(reasons)]
 
-    # 予測できない件は中身と文を読み直す (空の文は番号になっていない)
+    # 予測できない件は中身と文を読み直す
     lost = [index for index, reason in enumerate(reasons) if reason]
     if lost:
         again, texts = part_of(part, lost), text_materials(bundle)
@@ -562,8 +555,7 @@ def is_unread_link(folder: ReadFolder, index: int) -> bool:
     Returns
     ----------
     unread: bool
-        外を指し, 中身を読んでいなければ True (リンクの先も読む設定で読めた
-        件は False)
+        外を指し, 中身を読んでいなければ True
     """
     if folder.digests[index] is not None:
         return False
@@ -585,7 +577,7 @@ def file_keys(folder: ReadFolder) -> list[Optional[str]]:
     Returns
     ----------
     keys: list[Optional[str]]
-        中身の指紋 (読まないファイルと読めないファイルは None)
+        中身の指紋
     """
     # 画像の読み込みは中身の指紋の列を付ける (設定で外せる)
     frame = folder.rows.frame
@@ -620,13 +612,11 @@ def same_items(bundle: Bundle, folder: ReadFolder) -> list[np.ndarray]:
     codes: list[np.ndarray]
         決まりごとの, 件の番号
     """
-    # 名前だけが違う同じファイルと, 形式や大きさが違っても, 前処理をかけると
-    # 同じになる件 (予測できない件どうしは同じとみなさない)
+    # 名前だけが違う同じファイルと, 前処理をかけると同じになる件
     codes = [distinct_codes(file_keys(folder)),
              distinct_codes(folder.digests)]
 
-    # 同じ人や同じ場所で撮った件. 空の値は 1 つのまとまり (学習のときの分割と
-    # 同じ)
+    # 同じ人や同じ場所で撮った件 (空の値は 1 つのまとまり)
     column = group_name(bundle)
     if column is not None:
         codes.append(
@@ -654,13 +644,12 @@ def item_places(
     Returns
     ----------
     chosen: tuple[dict[str, np.ndarray], np.ndarray]
-        picked_places の結果と, 件ごとの, 評価に入れたときに 1 件として測るか
+        picked_places の結果と, 件ごとの, 1 件として測るか
 
     Raises
     ----------
     NotSetAside
-        評価に使う件が無い場合と, 重複した件を落とす前の前処理をかけられない
-        場合
+        評価に使う件が無い場合と, 重複を落とす前の前処理をかけられない場合
     """
     check_free(folder.learned, "件")
     frame = folder.rows.frame
@@ -693,7 +682,7 @@ def place_file(source: Path, place: Path) -> None:
     Parameters
     ----------
     source: Path
-        元のファイル (変えない). リンクなら, 指す先の中身を置く
+        元のファイル (変えない). リンクなら指す先の中身を置く
     place: Path
         置く場所 (途中のフォルダは作る)
 
@@ -728,7 +717,7 @@ def place_files(
     Parameters
     ----------
     folder: ReadFolder
-        読んだフォルダ (元のファイルは変えない)
+        読んだフォルダ
     target: Path
         置くフォルダ (まだ無い)
     picked: np.ndarray
@@ -750,8 +739,8 @@ def place_files(
         source = folder.root / folder.paths[index]
         place = target / folder.paths[index]
 
-        # 外を指すリンクは中身を置くと読める件に変わるので, リンクのまま
-        # 置く. 中を指すリンクは指す先が別の側に入りうるので中身を置く
+        # 外を指すリンクは中身を置くと読める件に変わるのでそのまま置く. 中を
+        # 指すリンクは指す先が別の側に入りうるので中身を置く
         if not is_unread_link(folder, index):
             place_file(source, place)
             continue
@@ -773,8 +762,8 @@ def place_key(value: Any) -> str:
     Returns
     ----------
     key: str
-        ML-EDA の読み込みと同じく, 区切りを / に, 日本語の濁点の書き方を 1 つ
-        にそろえ, 前後の空白と先頭の ./ を除いた場所 (空の値は空の文字)
+        ML-EDA の読み込みと同じく, 区切りと濁点の書き方をそろえ, 前後の空白と
+        先頭の ./ を除いた場所
     """
     if is_blank(value):
         return ""
@@ -803,14 +792,14 @@ def listed_items(
     Returns
     ----------
     items: np.ndarray
-        行ごとの件の位置 (読み込みがその件の正解に使っていない行は -1)
+        行ごとの件の位置 (正解に使っていない行は -1)
 
     Raises
     ----------
     NotSetAside
         行の見つからない件がある場合
     """
-    # 場所, ファイルの名前, 拡張子を除いた名前の順に引く (読み込みと同じ順)
+    # 場所, ファイルの名前, 拡張子を除いた名前の順に引く
     keys: list[dict[str, int]] = [{}, {}, {}]
     for index, path in enumerate(folder.paths):
         names = (path, Path(path).name, Path(path).stem)
@@ -824,7 +813,7 @@ def listed_items(
         name = place_key(value)
         index = next((known[name] for known in keys if name in known), -1)
 
-        # 同じ件の行が 2 つあり, 違う正解が書いてあれば, 読み込みが使った行だけ
+        # 違う正解の行が 2 つあれば, 読み込みが使った行だけ
         used = index >= 0 and str(label).strip() == str(labels[index])
         items.append(index if used else -1)
     if set(range(len(labels))) - set(items):
@@ -845,14 +834,14 @@ def read_texts(path: Path) -> tuple[pd.DataFrame, str]:
     Returns
     ----------
     found: tuple[pd.DataFrame, str]
-        全ての値が文字の表 (空の値は空の文字) と, 区切り文字
+        全ての値が文字の表と, 区切り文字
 
     Raises
     ----------
     NotSetAside
         読めない場合と, 同じ名前の列がある場合
     """
-    # 区切り文字はフォルダの読み込みと同じく拡張子で決まる
+    # 区切り文字は読み込みと同じく拡張子で決まる
     sep = "\t" if path.suffix.lower() == ".tsv" else ","
     try:
         encoding = load_data(path, loader="csv").source["encoding"]
@@ -881,8 +870,7 @@ def used_tables(folder: ReadFolder) -> list[tuple[Path, np.ndarray, dict]]:
     ----------
     tables: list[tuple[Path, np.ndarray, dict]]
         表の場所, 行ごとの件の位置 (無ければ -1), 読んだデータの列の名前から表の
-        列の名前への辞書. 読み込みが使わない表は含まない. metadata.csv がラベル
-        の表でもあるなら, 1 つにまとめる
+        列の名前への辞書
 
     Raises
     ----------
@@ -935,7 +923,7 @@ def place_tables(
     picked: np.ndarray
         件の位置
     labels: dict[str, np.ndarray]
-        元の値の代わりに書く正解 (written_labels の結果. 書き換えなければ空)
+        元の値の代わりに書く正解 (written_labels の結果)
 
     Returns
     ----------
@@ -964,13 +952,12 @@ def same_values(before: pd.Series, after: pd.Series) -> bool:
     before: pd.Series
         元の列
     after: pd.Series
-        読み直した列 (件の数は同じ)
+        読み直した列
 
     Returns
     ----------
     same: bool
-        空の値どうしも同じとみなす (整数の列に空の値が混ざって小数になっても,
-        同じ数なら同じ値)
+        空の値どうしも同じとみなす
     """
     same = all(
         is_blank(one) and is_blank(other) or one == other
@@ -984,8 +971,7 @@ def check_values(
     folder: ReadFolder, again: Data, picked: np.ndarray, apart: Sequence[str]
 ) -> None:
     """
-    書いたフォルダを読み直すと, 選んだ件が同じ順と同じ値で並ぶことを確かめる
-    関数
+    読み直すと, 選んだ件が同じ順と同じ値で並ぶかを確かめる関数
 
     Parameters
     ----------
@@ -1012,8 +998,8 @@ def check_values(
     if before["path"].tolist() != after["path"].tolist():
         raise NotSetAside(CHANGED)
 
-    # 学習用とテスト用に分けたフォルダの名前の列は, 分割が 1 つだけになると無くな
-    # る. 場所が同じなら, フォルダの名前も同じ
+    # 学習用とテスト用に分けたフォルダの名前の列は, 分割が 1 つだけになると
+    # 無くなる (場所が同じなら, フォルダの名前も同じ)
     divided = {(data.source.get("folder_split") or {}).get("column")
                for data in (folder.data, again)}
     lost = []
@@ -1051,7 +1037,7 @@ def same_file(source: Path, place: Path) -> bool:
     Returns
     ----------
     same: bool
-        同じか (ハードリンクなら同じファイルなので, コピーしたものだけを読む)
+        同じか (ハードリンクは同じファイルなので読まない)
     """
     same = os.path.samefile(source, place) or (
         file_digest(source) == file_digest(place)
@@ -1096,8 +1082,8 @@ def check_evaluation(
     labels: dict[str, np.ndarray]
 ) -> None:
     """
-    書いた評価のフォルダを測ると, 学習に使った件が無く, 同じ中身と列の値と正解に
-    なることを確かめる関数
+    書いた評価のフォルダに学習に使った件が無く, 中身と正解が変わらないかを
+    確かめる関数
 
     Parameters
     ----------
@@ -1108,7 +1094,7 @@ def check_evaluation(
     again: ReadFolder
         書いた評価のフォルダ
     target: Path
-        書いた評価のフォルダの場所
+        書いたフォルダの場所
     options: dict
         読み込みの設定
     picked: np.ndarray
@@ -1176,7 +1162,7 @@ def written_apart(
     Raises
     ----------
     NotSetAside
-        フォルダの名前など, 表に書いていない正解を変える必要がある場合
+        表に書いていない正解を変える必要がある場合
     """
     listed = set().union(*(columns for _, _, columns in tables))
     rewritten = {}
@@ -1206,13 +1192,13 @@ def write_folders(
     directory: Path
         書くディレクトリ
     options: dict
-        読み込みの設定 (学習のときの設定と合わせたもの)
+        読み込みの設定
 
     Returns
     ----------
     written: tuple[dict[str, dict], int]
-        evaluation と rest の, path (フォルダの名前), rows, options, loader
-        と, どちらにも入れなかった件の数
+        evaluation と rest の path, rows, options, loader と, どちらにも
+        入れなかった件の数
 
     Raises
     ----------

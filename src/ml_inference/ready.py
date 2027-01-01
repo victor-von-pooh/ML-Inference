@@ -11,18 +11,16 @@ from torch import nn
 from ml_inference.sentences import inner
 from ml_inference.weights import UNKNOWN_STEPS, reason_texts
 
-# 学習済みのモデルの推論パッケージの入力の項目の種類と, 出力の形 (class は種類の予測,
-# vector は分類の最後の層の手前の出力の埋め込み)
+# 推論パッケージの入力の項目の種類と, 出力の形 (class は予測, vector は埋め込み)
 READY_INPUTS = ("image",)
 READY_FORMS = ("class", "vector")
 
-# 埋め込みを確かめるときに渡す画像の数と乱数の種, 分類の最後の層を通した
-# 値と出力が合うとみなす差 (相対と, 出力の大きさに比べた絶対)
+# 埋め込みを確かめる画像の数と乱数の種, 出力と合うとみなす差
 HEAD_SAMPLES = 2
 HEAD_SEED = 0
 HEAD_TOLERANCE = 1e-4
 
-# 画像のファイルかディレクトリの読み込み (ML-EDA の読み込みの名前)
+# 画像の読み込み (ML-EDA の読み込みの名前)
 IMAGE_LOADER = "image_folder"
 
 # ready の欄
@@ -35,7 +33,7 @@ READY_KEYS = (
 PREPROCESS_KEYS = ("resize", "crop", "interpolation", "mean", "std")
 INTERPOLATIONS = ("bilinear", "bicubic")
 
-# ライセンスの記録に写す pretrained_info の項目 (画面が警告に使う)
+# ライセンスの記録に写す pretrained_info の項目
 LICENSE_KEYS = (
     "license", "status", "unknown_reason", "basis", "redistributable",
     "gated", "alert", "message", "source", "url", "attribution", "credit"
@@ -44,22 +42,19 @@ LICENSE_KEYS = (
 
 def ready_license(info: dict) -> dict:
     """
-    学習済みのモデルの推論パッケージの ready.license を作る関数
+    推論パッケージの ready.license を作る関数
 
-    読めなかった情報 (alert と message が無いもの) にも警告を付け, 画面が
-    補わずに出せるようにする
+    読めなかった情報にも警告を付け, 画面が補わずに出せるようにする
 
     Parameters
     ----------
     info: dict
-        重みのライセンスの情報 (pretrained_info の形. 読めなかったものは
-        status と source だけ)
+        重みのライセンスの情報 (pretrained_info の形)
 
     Returns
     ----------
     license: dict
-        LICENSE_KEYS の項目. alert は必ず真偽値で, 警告なら message も
-        空でない. unknown_reason は分類が unknown のときだけ値を持つ
+        LICENSE_KEYS の項目 (alert は必ず真偽値で, 警告なら message も入る)
     """
     # 分類の分からないものは unknown, 警告は商用で使えるもの以外
     license = {key: info.get(key) for key in LICENSE_KEYS}
@@ -68,8 +63,7 @@ def ready_license(info: dict) -> dict:
     if not isinstance(license["alert"], bool):
         license["alert"] = license["status"] != "commercial"
 
-    # 分からない理由 (unknown_reason) は unknown のときだけ (表に無ければ
-    # 読めなかったもの). 分類の根拠 (basis) は書いていなければ配布元の記載
+    # unknown_reason は unknown のときだけ. basis は無ければ配布元の記載
     names, texts = reason_texts()
     if license["status"] != "unknown":
         license["unknown_reason"] = None
@@ -77,8 +71,7 @@ def ready_license(info: dict) -> dict:
         license["unknown_reason"] = "not_read"
     license["basis"] = license["basis"] or "source"
 
-    # 警告の説明が無ければ, ライセンスと分類と次にすること (分からないもの
-    # は理由と確認の手順)
+    # 警告の説明が無ければ, ライセンスと分類と次にすることを入れる
     if license["alert"] and not license["message"]:
         reason = license["unknown_reason"]
         follow = (
@@ -95,16 +88,16 @@ def ready_license(info: dict) -> dict:
 
 def torchvision_weights(model: str, weights: str) -> dict:
     """
-    torchvision の画像の分類のモデルの重みの情報を読む関数
+    torchvision の画像の分類の重みの情報を読む関数
 
-    重みのファイルは読まない (名前の表と前処理は重みの説明から)
+    重みのファイルは読まない (前処理は重みの説明から)
 
     Parameters
     ----------
     model: str
         モデルの名前 (resnet18 など)
     weights: str
-        重みの名前 (IMAGENET1K_V1 など. DEFAULT はその時の名前に直す)
+        重みの名前 (IMAGENET1K_V1 など)
 
     Returns
     ----------
@@ -118,7 +111,7 @@ def torchvision_weights(model: str, weights: str) -> dict:
     ValueError
         モデルか重みの名前が無い場合と, 画像の分類の重みでない場合
     """
-    # 重みの名前の一覧 (DEFAULT はバージョンの決まった名前に)
+    # 重みの名前の一覧 (DEFAULT は決まった名前に)
     try:
         from torchvision import models
     except ImportError as error:
@@ -146,7 +139,7 @@ def torchvision_weights(model: str, weights: str) -> dict:
             f" (扱えるもの: {'、'.join(INTERPOLATIONS)})。"
         )
 
-    # 画像の分類の前処理 (大きさ, 切り出し, 正規化) と種類の名前
+    # 画像の分類の前処理と種類の名前
     transform = chosen.transforms()
     needed = ("resize_size", "crop_size", "mean", "std", "interpolation")
     if not all(hasattr(transform, k) for k in needed) or not (
@@ -175,7 +168,7 @@ def torchvision_weights(model: str, weights: str) -> dict:
     return found
 
 
-# 学習済みのモデルの出どころ (ライブラリ) ごとの重みの情報の読み方
+# 出どころ (ライブラリ) ごとの重みの情報の読み方
 READY_LIBRARIES: dict[str, Callable[[str, str], dict]] = {
     "torchvision": torchvision_weights,
 }
@@ -183,7 +176,7 @@ READY_LIBRARIES: dict[str, Callable[[str, str], dict]] = {
 
 def check_ready(ready: Any) -> list[str]:
     """
-    学習済みのモデルの推論パッケージの ready の形を確かめる関数
+    推論パッケージの ready の形を確かめる関数
 
     Parameters
     ----------
@@ -240,7 +233,7 @@ def check_file(ready: dict) -> list[str]:
     errors: list[str]
         エラーの一覧 (無ければ空)
     """
-    # ファイルの名前は区切りと .. を含まない名前だけ (保存場所の外を指さない)
+    # ファイルの名前は区切りと .. を含まない名前だけ (外を指さないため)
     errors = []
     url = ready.get("url")
     if url is not None and not isinstance(url, str):
@@ -330,8 +323,7 @@ def rgb_of(image: np.ndarray) -> np.ndarray:
     ValueError
         チャンネルの数が 1, 3, 4 でない場合
     """
-    # 灰色は 3 つに重ね, 透明度の付いたものは透明度を除く (Pillow の
-    # RGB への変換と同じ)
+    # 灰色は 3 つに重ね, 透明度の付いたものは透明度を除く (Pillow と同じ)
     array = np.asarray(image)
     if array.ndim == 2:
         array = array[:, :, None]
@@ -350,10 +342,8 @@ def prepare_ready(image: np.ndarray, preprocess: dict) -> np.ndarray:
     """
     1 枚の画像に学習済みのモデルの前処理をかける関数
 
-    短い辺を resize にそろえ (縦横の比はそのまま. 長い辺は比で切り捨て.
-    Pillow で補う), 真ん中の crop の正方形を切り出し, 255 で割って
-    チャンネルごとに (値 - mean) / std にする (torchvision の画像の分類の
-    前処理に Pillow の画像を渡したときと同じ順と求め方)
+    短い辺を resize にそろえ, 真ん中の crop を切り出し, 255 で割ってチャンネル
+    ごとに (値 - mean) / std にする (torchvision と同じ)
 
     Parameters
     ----------
@@ -397,8 +387,7 @@ def prepare_ready(image: np.ndarray, preprocess: dict) -> np.ndarray:
 
 def folder_options(path: Path, loader: Optional[str]) -> dict:
     """
-    推論で画像のディレクトリを読むときに, ML-EDA の読み込みに足す設定を
-    返す関数
+    画像のディレクトリを読むときに, ML-EDA の読み込みに足す設定を返す関数
 
     Parameters
     ----------
@@ -410,8 +399,8 @@ def folder_options(path: Path, loader: Optional[str]) -> dict:
     Returns
     ----------
     options: dict
-        画像のディレクトリを image_folder で読む場合は label_table=False
-        (置いた表をラベルに使わず, 全ての画像を読むため). 他の場合は空
+        image_folder で読む場合は label_table=False (全ての画像を読むため).
+        他は空
     """
     # 画像のディレクトリだけ (他の読み込みはこの引数を持たない)
     options: dict = {}
@@ -437,9 +426,8 @@ def read_images(
     Returns
     ----------
     found: tuple[pd.DataFrame, np.ndarray, list[str]]
-        読み込みの表 (path など. 添字は 0 から), (件数, 3, crop, crop) の
-        float32 (読めない画像は 0), 画像ごとの読めない理由 (読めた画像は
-        空)
+        読み込みの表, (件数, 3, crop, crop) の float32 (読めない画像は 0),
+        画像ごとの読めない理由
 
     Raises
     ----------
@@ -478,7 +466,7 @@ def read_images(
 
 def weights_file(ready: dict) -> Path:
     """
-    出どころから読む重みのファイルを置く場所を返す関数
+    出どころの重みのファイルを置く場所を返す関数
 
     Parameters
     ----------
@@ -488,8 +476,7 @@ def weights_file(ready: dict) -> Path:
     Returns
     ----------
     path: Path
-        PyTorch の保存場所 (torch.hub.get_dir() の checkpoints) の, 出どころ
-        のファイルの名前の場所
+        PyTorch の保存場所 (torch.hub の checkpoints) の, ファイルの場所
     """
     # torchvision は初回に取りに行き, ここに置いて次から読む
     path = Path(torch.hub.get_dir()) / "checkpoints" / Path(
@@ -501,7 +488,7 @@ def weights_file(ready: dict) -> Path:
 
 def last_linear(model: nn.Module) -> nn.Linear:
     """
-    モデルの中の最後の全結合の層 (分類の最後の層) を返す関数
+    モデルの中の最後の全結合の層を返す関数
 
     Parameters
     ----------
@@ -518,8 +505,7 @@ def last_linear(model: nn.Module) -> nn.Linear:
     ValueError
         全結合の層が無い場合
     """
-    # 登録の順で最後の全結合の層 (torchvision の画像の分類のモデルの分類
-    # の層)
+    # 登録の順で最後の全結合の層 (torchvision の分類の層)
     heads = [m for m in model.modules() if isinstance(m, nn.Linear)]
     if not heads:
         raise ValueError(
@@ -536,8 +522,7 @@ class ReadyEmbedding(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(ReadyEmbedding, self).__init__()
 
-        # 組み立てて重みを読んだモデルと, その最後の全結合の層を保存 (推論パッケージ
-        # の幅を渡すと最後の層の入力の幅と比べる)
+        # モデルと, その最後の全結合の層を保存 (幅を渡すと入力の幅と比べる)
         self.model = model
         self.head = last_linear(model)
         if width is not None and self.head.in_features != width:
@@ -642,9 +627,9 @@ class ReadyEmbedding(nn.Module):
 
 def check_head(embedder: ReadyEmbedding, crop: int) -> int:
     """
-    最後の全結合の層が, 出力をそのまま作る分類の層かを確かめる関数
+    最後の全結合の層が, 出力をそのまま作る層かを確かめる関数
 
-    乱数の画像で, 最後の層に入力を通した値とモデルの出力が合うかを見る
+    乱数の画像で, 最後の層を通した値とモデルの出力が合うかを見る
 
     Parameters
     ----------
@@ -661,8 +646,7 @@ def check_head(embedder: ReadyEmbedding, crop: int) -> int:
     Raises
     ----------
     ValueError
-        出力が 1 つのテンソルでない場合と, 最後の層を通した値と出力が
-        合わない場合
+        出力が 1 つのテンソルでない場合と, 通した値と出力が合わない場合
     """
     # 決まった種の乱数の画像
     generator = torch.Generator().manual_seed(HEAD_SEED)

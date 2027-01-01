@@ -4,12 +4,11 @@ import numpy as np
 import pandas as pd
 from ml_eda import STEPS, Data
 
-# 今のやり方の決まりの種類 (ML-Quest の action.current と同じ名前). lag は
-# k 期前の目的の値, mean は直前の k 期の目的の値の平均, column はデータの列
+# 今のやり方の種類 (lag は k 期前の目的の値, mean は直前の k 期の平均,
+# column はデータの列)
 BASELINE_TYPES = ("lag", "mean", "column")
 
-# 決まりに書ける項目 (type と periods か column は ML-Quest の形. 他は
-# 求めるのに要る目的の列, 時刻の列, 系列を分ける列, 1 期の間隔)
+# 決まりに書ける項目 (type, 期の数か列, 目的の列, 時刻の列, 系列の列, 間隔)
 BASELINE_KEYS = ("type", "periods", "column", "target", "time", "by",
                  "freq")
 
@@ -19,7 +18,7 @@ BASELINE_NAME = "今のやり方"
 
 def baseline_text(baseline: dict) -> str:
     """
-    今のやり方の決まりを, 文に添える短い言葉にする関数
+    今のやり方の決まりを短い言葉にする関数
 
     Parameters
     ----------
@@ -55,7 +54,7 @@ def check_baseline(
     baseline: Any
         今のやり方の決まり
     columns: Optional[list[str]] = None
-        データの列 (渡すと, 決まりの列があるかも確かめる)
+        データの列 (渡すと決まりの列があるかも確かめる)
 
     Returns
     ----------
@@ -74,7 +73,7 @@ def check_baseline(
         for key in baseline if key not in BASELINE_KEYS
     ]
 
-    # 列は名前, k 期前と平均は 1 以上の整数の期と, 時刻と間隔
+    # 列は名前, k 期前と平均は期と時刻と間隔
     if kind == "column":
         column = baseline.get("column")
         if not isinstance(column, str) or not column:
@@ -157,8 +156,7 @@ def interval_freq(times: pd.Series) -> Optional[str]:
     Returns
     ----------
     freq: Optional[str]
-        間隔 (秒の数の文字. 例: 86400s). 求められない (1 秒より短いなど)
-        なら None
+        間隔 (秒の数の文字. 例: 86400s). 求められなければ None
     """
     # 重ならない時刻の差の最頻値
     parsed = pd.to_datetime(times, errors="coerce", format="mixed").dropna()
@@ -179,31 +177,26 @@ def current_from_baseline(
     """
     今のやり方の決まりから, 行ごとの今のやり方の値の列を作る関数
 
-    問題の設定 (ML-Quest の action.current) と同じ決まりで求める. k 期前
-    と平均は ML-EDA の時刻でずらす手順 (lag の time, freq, match: exact)
-    で求める
+    問題の設定と同じ決まりで求める. k 期前と平均は ML-EDA の時刻でずらす
+    手順で求める
 
     Parameters
     ----------
     data: Union[pd.DataFrame, Data]
         データ (k 期前と平均は目的の列と時刻の列を持つ)
     baseline: dict
-        今のやり方の決まり. type (lag, mean, column) と, periods (期の数)
-        か column (列の名前). k 期前と平均は time (時刻の列), by (系列を
-        分ける列. 省略は 1 つの系列), freq (1 期の間隔. 省略は時刻の差の
-        最頻値), target (目的の列) も書ける
+        今のやり方の決まり. type と, periods (期の数) か column (列の名前).
+        k 期前と平均は time, by, freq, target も書ける
     target: Optional[str] = None
         目的の列 (決まりに target が無い場合に使う)
     gap: int = 1
-        平均を何期前の値から始めるか. 1 期前の値もまだ分からない時点で決める
-        なら, 分かっている期まで前にずらす
+        平均を何期前の値から始めるか
 
     Returns
     ----------
     values: pd.Series
-        今のやり方の値 (データと同じ行の並びと index. 名前は 今のやり方).
-        k 期前と平均は数で, 前の期の値が無い行は欠損. 列はその列の値の
-        まま
+        今のやり方の値 (データと同じ行の並びと index). k 期前と平均は数で,
+        前の期の値が無い行は欠損
 
     Raises
     ----------
@@ -237,7 +230,7 @@ def current_from_baseline(
     if freq is None:
         raise ValueError(f"時刻の列 {time} から 1 期の間隔を求められません。")
 
-    # ML-EDA の時刻でずらす手順 (暦の k 期前. その時刻が無ければ欠損)
+    # ML-EDA の時刻でずらす手順 (その時刻が無ければ欠損)
     k = int(baseline["periods"])
     numbers = frame.assign(**{name: pd.to_numeric(
         frame[name], errors="coerce"

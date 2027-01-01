@@ -1,10 +1,8 @@
 """
 文の出力の番号の並びを, データセットのレシピの語彙で文字の文に戻す
 
-語彙と分け方 (語, 文字, 部分語) は ML-EDA のレシピの最後の vocabulary の
-手順が当てはめた状態 (state.vocabulary か, 部分語の区切りの JSON) と設定
-(unit, length) から読む. 学習済みのモデルの tokenizer で戻す関数と, CTC の
-出力を縮める関数も置く
+語彙と分け方は ML-EDA のレシピの最後の vocabulary の手順から読む. 学習済みの
+モデルの tokenizer で戻す関数と, CTC の出力を縮める関数も置く
 """
 import inspect
 import json
@@ -14,17 +12,16 @@ from typing import Any, Iterable, Optional
 # 埋め草の番号 (ML-EDA の語彙の 0)
 PAD = 0
 
-# 並びの長さの既定 (ML-EDA の vocabulary の length の既定)
+# 並びの長さの既定 (ML-EDA の vocabulary と同じ)
 DEFAULT_LENGTH = 128
 
-# 部分語の空白の目印 (ML-EDA の部分語の区切りの Metaspace)
+# 部分語の空白の目印 (Metaspace)
 METASPACE = "\u2581"
 
-# 語の分け方で, 空白を挟んで並べる語 (かなと漢字を除く文字と数字の並び.
-# ML-EDA の語の分け方と同じ文字の組) と, 語彙の外の目印
+# 空白を挟んで並べる語 (ML-EDA と同じ文字の組) と語彙の外の目印
 SPACED = re.compile(r"[^\W_\u3040-\u30ff\u3400-\u9fff]+|<[^<>]+>")
 
-# 後ろの語との間に空白を入れる記号と, 前の語との間に空白を入れる記号
+# 後ろの語との間, 前の語との間に空白を入れる記号
 AFTER_SPACE = (",", ".", "!", "?", ";", ":", ")")
 BEFORE_SPACE = ("(",)
 
@@ -36,14 +33,14 @@ def subword_pieces(serialized: Any) -> Optional[list[str]]:
     Parameters
     ----------
     serialized: Any
-        区切りの JSON (tokenizers の Tokenizer.to_str の文字)
+        区切りの JSON (Tokenizer.to_str の文字)
 
     Returns
     ----------
     pieces: Optional[list[str]]
         番号の順の部分語 (読めなければ None)
     """
-    # BPE の model.vocab (部分語から番号) を番号の順に (tokenizers は不要)
+    # BPE の model.vocab を番号の順に (tokenizers は不要)
     try:
         vocab = json.loads(str(serialized))["model"]["vocab"]
         ordered = sorted(vocab.items(), key=lambda item: int(item[1]))
@@ -56,7 +53,7 @@ def subword_pieces(serialized: Any) -> Optional[list[str]]:
 
 def text_vocabulary(recipe: dict) -> Optional[dict]:
     """
-    レシピの最後の vocabulary の手順から, 語彙と分け方を返す関数
+    最後の vocabulary の手順から, 語彙と分け方を返す関数
 
     Parameters
     ----------
@@ -69,7 +66,7 @@ def text_vocabulary(recipe: dict) -> Optional[dict]:
         vocabulary (番号の順の語), unit (word, char, subword), length
         (並びの長さ). 最後の手順に当てはめた語彙が無ければ None
     """
-    # 前処理がかける最後の vocabulary の手順だけを見る
+    # 最後の vocabulary の手順だけを見る
     steps = [
         step for step in recipe.get("item_steps") or []
         if isinstance(step, dict) and step.get("op") == "vocabulary"
@@ -80,7 +77,7 @@ def text_vocabulary(recipe: dict) -> Optional[dict]:
     state = step.get("state") or {}
     unit = str(step.get("unit", "word"))
 
-    # 語彙の並び (部分語で並びの無い古いレシピは区切りの JSON から)
+    # 語彙の並び (並びの無い古いレシピは区切りの JSON から)
     vocabulary = state.get("vocabulary")
     if not vocabulary and unit == "subword" and state.get("tokenizer"):
         vocabulary = subword_pieces(state["tokenizer"])
@@ -108,8 +105,7 @@ def trim_ids(
     prepend: list[int]
         前処理の外で先頭に足した番号 (無ければ空)
     start: int
-        先頭に足した番号の後の, 渡した文の番号の並びの長さ (終わりの
-        番号はこれより後ろでだけ探す)
+        渡した文の番号の並びの長さ (終わりの番号はこれより後ろで探す)
     eos: Any
         終わりの番号 (None なら切らない)
 
@@ -122,7 +118,7 @@ def trim_ids(
     if prepend and ids[:len(prepend)] == prepend:
         ids = ids[len(prepend):]
 
-    # 終わりの番号は足した番号の中だけで探す (渡した文や埋め草では切らない)
+    # 終わりの番号は足した番号の中だけで探す (渡した文では切らない)
     if eos is not None and int(eos) in ids[start:]:
         ids = ids[:start + ids[start:].index(int(eos))]
     kept = [v for v in ids if v != PAD]
@@ -146,9 +142,8 @@ def spaced(before: str, after: str, earlier: Optional[str]) -> bool:
     Returns
     ----------
     result: bool
-        文字と数字の並びどうし, 区切りの記号の後ろの語と開き括弧, 語の後ろ
-        の開き括弧なら True. ただし数字の間の区切りの記号 (3.5, 10:30,
-        1,000) の後ろは False
+        文字と数字の並びや区切りの記号の後ろなど, 空白が入る所なら True (数字の
+        間の区切りの記号 (3.5, 1,000) の後ろは False)
     """
     # 数字に挟まれた区切りの記号は数の書き方
     if before in AFTER_SPACE and after.isdigit() and (
@@ -238,18 +233,17 @@ def ids_to_text(
 
 def ctc_collapse(ids: Iterable[Any], blank: int) -> list[int]:
     """
-    CTC の出力の番号の並びを縮める関数 (続く同じ番号を 1 つにし, 空白の
-    番号を除く)
+    CTC の出力から, 続く同じ番号と空白の番号を除く関数
 
     学習のスクリプトと推論で同じ縮め方にするため, 両方がこの関数を使う.
-    正解の文の番号の並びには使わない (続く同じ文字が 1 つになるため)
+    正解の文には使わない (続く同じ文字が 1 つになる)
 
     Parameters
     ----------
     ids: Iterable[Any]
-        1 件の, 刻みごとの番号の並び (整数の並びか 1 次元の配列)
+        1 件の, 刻みごとの番号の並び
     blank: int
-        空白の番号 (ML-EDA の正解の文の手順の state の blank)
+        空白の番号 (正解の文の手順の state の blank)
 
     Returns
     ----------
@@ -265,7 +259,7 @@ def ctc_collapse(ids: Iterable[Any], blank: int) -> list[int]:
     if isinstance(blank, bool) or not isinstance(blank, int) or blank < 0:
         raise ValueError("空白の番号 blank は 0 以上の整数にしてください。")
 
-    # 先に続く同じ番号をまとめ, 後で空白を除く (a 空白 a は a a のまま)
+    # 先に同じ番号をまとめ, 後で空白を除く (a 空白 a は a a のまま)
     kept: list[int] = []
     previous = None
     for number in (int(v) for v in ids):
@@ -292,9 +286,8 @@ def plain_decode(tokenizer: Any, ids: list[int]) -> str:
     text: str
         特別な番号を除いた文 (前後の空白はそのまま)
     """
-    # Wav2Vec2CTCTokenizer の decode は既定で続く同じ番号を 1 つにする
-    # (group_tokens). 縮めるかは ctc_collapse で決めるので, この引数を
-    # 持つ tokenizer には常に止めて渡す
+    # 縮めるかは ctc_collapse で決めるので, group_tokens を持つ tokenizer
+    # には常に止めて渡す
     options: dict = {"skip_special_tokens": True}
     inner = getattr(type(tokenizer), "_decode", None)
     try:
@@ -315,10 +308,8 @@ def pretrained_text(
     """
     1 件の番号の並びを, 学習済みのモデルの tokenizer で文に戻す関数
 
-    tokenizer は transformers の tokenizer のように decode を持つもの.
-    ML-Inference は transformers を読み込まず, 呼ぶ側が読んだものを渡す
-    (学習のスクリプトと推論で同じ tokenizer を使うため). tokenizer の
-    縮め方 (group_tokens) は効かせない. 正解の文は blank を渡さずに呼ぶ
+    ML-Inference は transformers を読み込まず, 呼ぶ側が読んだ tokenizer を
+    渡す (学習のスクリプトと推論で同じものを使うため)
 
     Parameters
     ----------
@@ -329,11 +320,9 @@ def pretrained_text(
     start: int = 0
         先頭の始まりの番号の数 (文に入れない)
     eos: Any = None
-        終わりの番号 (始まりの番号の後で最初に出た所から後ろを除く.
-        None なら切らない)
+        終わりの番号 (そこから後ろを除く. None なら切らない)
     blank: Optional[int] = None
-        CTC の空白の番号. 渡すと, 切った後の並びを ctc_collapse で縮めて
-        から文にする. None なら縮めない
+        CTC の空白の番号 (渡すと ctc_collapse で縮めてから文にする)
 
     Returns
     ----------
@@ -343,7 +332,7 @@ def pretrained_text(
     Raises
     ----------
     ValueError
-        start が 0 以上の整数でない場合と, blank が 0 以上の整数でない場合
+        start か blank が 0 以上の整数でない場合
     """
     # 始まりの番号を除き, 終わりの番号から後ろを切る
     if isinstance(start, bool) or not isinstance(start, int) or start < 0:
@@ -360,7 +349,7 @@ def pretrained_text(
 
 def target_tokenizer_step(recipe: dict) -> Optional[dict]:
     """
-    レシピの正解の文の手順 (target_steps の pretrained_tokenizer) を返す関数
+    正解の文の手順 (pretrained_tokenizer) を返す関数
 
     Parameters
     ----------
@@ -395,12 +384,10 @@ def step_tokenizer(step: dict) -> Any:
     Returns
     ----------
     tokenizer: Any
-        ML-EDA の target_tokenizer が返す tokenizer (言語と課題があれば
-        先頭の番号を付けたもの)
+        ML-EDA の target_tokenizer が返す tokenizer
     """
-    # tokenizer の読み込みと言語と課題の番号の付け方は ML-EDA と同じにする
-    # (学習のデータセットを書き出したときと同じ番号の付け方にするため).
-    # 言語と課題は当てはめた値. 当てはめた値に無い古いレシピでは手順の引数
+    # 番号の付け方は ML-EDA と同じにする (データセットを書き出したときと
+    # 同じにするため). 言語と課題は当てはめた値で, 無ければ手順の引数
     from ml_eda import target_tokenizer
 
     state = step["state"]
@@ -415,14 +402,10 @@ def step_tokenizer(step: dict) -> Any:
 
 def truth_texts(texts: list[Any], step: dict) -> list[str]:
     """
-    正解の文を正解の文の手順で番号にし, 学習のスクリプトと同じ決まりで
-    文に戻す関数
+    正解の文を番号にしてから, 学習のスクリプトと同じ決まりで文に戻す関数
 
-    学習のスクリプト (ML-Quest の出力の部品「文」) は, 書き出した正解の
-    番号の並びを文に戻してから予測と比べる. tokenizer が表せない文字は
-    番号にすると消えるので, 渡したデータの文のまま比べると学習のときと
-    値が変わる. そのため同じ番号の付け方 (ML-EDA の正解の文の手順) で
-    番号にしてから戻す
+    tokenizer が表せない文字は番号にすると消えるので, 渡したデータの文の
+    まま比べると学習のときと値が変わる
 
     Parameters
     ----------
@@ -434,12 +417,11 @@ def truth_texts(texts: list[Any], step: dict) -> list[str]:
     Returns
     ----------
     found: list[str]
-        件ごとの戻した文. CTC (state の decoding が ctc) は全ての番号を
-        縮めずに戻し, 他は先頭の始まりの番号 (state の prefix) を除いて
-        終わりの番号 (state の eos) で切ってから戻す
+        件ごとの戻した文 (CTC は縮めずに戻し, 他は prefix を除いて eos で
+        切ってから戻す)
     """
-    # 番号の付け方は ML-EDA の正解の文の手順と同じ (正解の側の語彙を使う
-    # text_target で渡し, 当てはめた始まりと終わりの番号を前後に足す)
+    # 番号の付け方は ML-EDA の正解の文の手順と同じ (text_target で渡し,
+    # 当てはめた始まりと終わりの番号を前後に足す)
     state = step["state"]
     tokenizer = step_tokenizer(step)
     begin, end = state.get("start"), state.get("end")
@@ -487,7 +469,7 @@ def target_texts(
     texts: list[str]
         件ごとの文
     """
-    # 正解の文の手順と同じ tokenizer で, 始まりの番号を除いて文に
+    # 同じ tokenizer で, 始まりの番号を除いて文に
     state = step["state"]
     tokenizer = step_tokenizer(step)
     stop = state.get("eos") if eos is None else eos

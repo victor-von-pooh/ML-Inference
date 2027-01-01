@@ -1,9 +1,8 @@
 """
 書いた式で学習した実験から, 学習の後に使う値ごとの推論パッケージをまとめて作る
 
-ML-Found は使う値の定義と重みと一覧を実験の formulas/ に残す. 1 つの値を推論
-パッケージ 1 つにし, 作れなかった値の理由も一覧に残す. 式の中で調整した言語モデ
-ルも, 同じ一覧に 1 行ずつ並べる
+ML-Found が実験の formulas/ に残した定義と重みから, 1 つの値を推論パッケージ
+1 つにする. 作れなかった値の理由と, 式の中で調整した言語モデルも同じ一覧に並べる
 """
 import json
 from pathlib import Path
@@ -27,32 +26,32 @@ def make_formula_bundles(
     """
     書いた式で学習した実験から, 使う値ごとの推論パッケージを作る関数
 
-    作れない値があっても, ほかの値は作る. 理由は一覧に残し, 画面で伝える
+    作れない値があっても, ほかの値は作る
 
     Parameters
     ----------
     path: Union[str, Path]
-        作るディレクトリ (値ごとのディレクトリと, 一覧の formulas.json を置く)
+        作るディレクトリ
     run: Union[str, Path]
-        ML-Found の実験のディレクトリ (formulas/ を持つもの)
+        ML-Found の実験のディレクトリ
     dataset: Union[str, Path, None] = None
-        学習に使ったデータセットのディレクトリ (データを使わずに学習したなら省く)
+        学習に使ったデータセットのディレクトリ
     copy_weights: bool = True
-        重みを推論パッケージに写すか (写さなければ, 実験の重みを読む)
+        重みを推論パッケージに写すか (写さなければ実験の重みを読む)
     overwrite: bool = False
-        前に作ったものがあれば, 全て作り直すか
+        前に作ったものを全て作り直すか
 
     Returns
     ----------
     rows: list[dict]
-        値ごとの name (名前), formula (式), bundle (path の下のディレクトリの
-        名前. 作れなかった値は None), reason (作れなかった理由. 作れた値は None)
+        値ごとの name, formula, bundle (path の下のディレクトリの名前),
+        reason (作れなかった理由). bundle と reason は片方が None
 
     Raises
     ----------
     FileExistsError
-        ディレクトリが既にあり, overwrite が False の場合と, この関数が作った
-        ものではない場合
+        ディレクトリが既にあって overwrite が False か, この関数が作ったもので
+        ない場合
     ValueError
         実験に値の一覧が無いか, 読めないバージョンの場合
     """
@@ -102,8 +101,7 @@ def formula_row(
     run: Path
         実験のディレクトリ
     item: dict
-        実験の一覧の 1 行 (name, formula, spec, reason と, 音の値と音のデータ
-        の決まりの sound と rates)
+        実験の一覧の 1 行 (name, formula, spec, reason, sound, rates)
     dataset: Union[str, Path, None]
         データセットのディレクトリ
     copy_weights: bool
@@ -119,8 +117,8 @@ def formula_row(
     if item.get("spec") is None:
         return row
 
-    # ディレクトリの名前は定義のファイルと同じ番号 (値の名前には, ディレクトリ
-    # の名前に使えない文字も入る)
+    # ディレクトリの名前は定義のファイルと同じ番号 (値の名前には使えない文字
+    # も入るため)
     name = Path(item["spec"]).stem
     try:
         make_bundle(
@@ -185,14 +183,12 @@ def add_language_bundle(
     """
     調整した言語モデルの推論パッケージを作り, 実験の一覧に 1 行足す関数
 
-    作れなくても, 終わった学習の結果とほかの値は使える. 理由を一覧に残し, 画面
-    で伝える
+    作れなくても, 終わった学習の結果とほかの値は使える
 
     Parameters
     ----------
     path: Union[str, Path]
-        実験の推論パッケージをまとめるディレクトリ (無ければ作る.
-        make_formula_bundles で作ったものにも足せる)
+        実験の推論パッケージをまとめるディレクトリ (無ければ作る)
     name: str
         一覧に出す名前 (一覧の中で 1 つだけ)
     formula: str
@@ -203,8 +199,7 @@ def add_language_bundle(
     Returns
     ----------
     row: dict
-        足した行 (name, formula, bundle, reason. make_formula_bundles の値と同
-        じ)
+        足した行 (name, formula, bundle, reason)
 
     Raises
     ----------
@@ -243,8 +238,8 @@ def read_formula_bundles(path: Union[str, Path]) -> list[dict]:
     Returns
     ----------
     rows: list[dict]
-        値ごとの name, formula, bundle (推論パッケージのディレクトリ. 作れな
-        かった値は None), reason (作れなかった理由. 作れた値は None)
+        値ごとの name, formula, bundle (推論パッケージのディレクトリ),
+        reason (作れなかった理由)
 
     Raises
     ----------

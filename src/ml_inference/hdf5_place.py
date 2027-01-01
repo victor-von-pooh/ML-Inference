@@ -22,8 +22,7 @@ def opened_place(path: Path) -> Path:
     Returns
     ----------
     place: Path
-        広げた .npz か, .npz を並べたフォルダ (HDF5 でないか, HDF5 を広げない ML-EDA
-        なら, 渡した場所)
+        広げた .npz か, .npz を並べたフォルダ (広げないなら渡した場所)
 
     Raises
     ----------
@@ -33,7 +32,7 @@ def opened_place(path: Path) -> Path:
     if not READS_HDF5:
         return path
 
-    # 広げない ML-EDA でも, このモジュールを読み込めるように, ここで読む
+    # 広げない ML-EDA でも読み込めるように, ここで読む
     from ml_eda import open_hdf5
     place, _ = open_hdf5(path)
 
