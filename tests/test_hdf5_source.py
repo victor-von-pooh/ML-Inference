@@ -171,7 +171,7 @@ def test_lacking_array(tmp_path: Path, own_temp: Path, way: str) -> None:
         predict(bundle, place)
     text = str(found.value)
     assert text.startswith(
-        f"{place.name} は、中の配列を .npz に広げて読んでいます。"
+        f"{place.name} は中の配列を .npz に広げて読んでいます。"
     )
     assert "この推論パッケージが使う配列 shape が" in text
     assert str(own_temp) not in text

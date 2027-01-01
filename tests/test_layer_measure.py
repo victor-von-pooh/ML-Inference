@@ -476,7 +476,7 @@ def test_limit_does_not_depend_on_order(tmp_path: Path) -> None:
     ({"model": {}}, "公開のモデルの名前"),
     ({"limit": 9}, "10 以上"),
     ({"batch_size": 0}, "1 以上"),
-    ({"device": "abacus"}, "デバイス abacus は、この環境では使えません"),
+    ({"device": "abacus"}, "デバイス abacus はこの環境では使えません"),
     ({"source": pd.DataFrame({"tone": ["a"]})}, "場所を渡してください"),
     ({}, "公開のモデル .* を使えません"),
     ({"source": "table.csv"}, "画像、音声、文のデータだけ")
