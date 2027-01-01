@@ -1,5 +1,5 @@
 """
-既製のモデルの画像の前処理器 (pretrained_image_processor) で書き出した
+学習済みのモデルの画像の前処理器 (pretrained_image_processor) で書き出した
 画像と説明文のデータセットから, 説明文を生成する推論パッケージのテスト
 
 小さな ViT と, GPT-2 か BERT の形の文を出す側を組んだ VisionEncoderDecoder
@@ -116,7 +116,7 @@ def save_model(transformers: Any, place: Path, decoder: Any,
     ----------
     None
     """
-    # 平均と標準偏差は 0.5 (既製のモデルが学んだ値の代わり)
+    # 平均と標準偏差は 0.5 (学習済みのモデルが学んだ値の代わり)
     transformers.ViTImageProcessor(
         size={"height": SIZE, "width": SIZE}, do_resize=True,
         do_normalize=True, image_mean=[0.5] * 3, image_std=[0.5] * 3
@@ -233,14 +233,14 @@ def caption_spec(saved: Path) -> dict:
     Parameters
     ----------
     saved: Path
-        既製のモデルのディレクトリ
+        学習済みのモデルのディレクトリ
 
     Returns
     ----------
     spec: dict
         モデルの定義 (ML-ModelControl の形)
     """
-    # 既製の画像から文へのモデルの logits をそのまま出力に
+    # 学習済みの画像から文へのモデルの logits をそのまま出力に
     spec = {
         "format_version": 1,
         "inputs": {
@@ -340,7 +340,7 @@ def test_image_caption_bundle(
     shape: str, prefix: list[int], eos: int, start: Any, end: Any
 ) -> None:
     """
-    既製のモデルの画像の前処理器で書き出した画像と説明文のデータセット
+    学習済みのモデルの画像の前処理器で書き出した画像と説明文のデータセット
     から, 推論パッケージが画像の言い方の注意書きを付け, 新しい画像を同じ
     前処理器で pixel_values にして, 始まりの番号から文を生成し, 正解の文の
     tokenizer で文に戻すことを確かめる関数
@@ -421,7 +421,7 @@ def test_image_caption_bundle(
         "notes"
     ]
     told = [note for note in notes if "image processor" in note]
-    assert len(told) == 1 and told[0].startswith("画像は既製のモデルの")
+    assert len(told) == 1 and told[0].startswith("画像は学習済みのモデルの")
     assert str(saved) in told[0] and "transformers" in told[0]
     assert not any("音声" in note or "feature extractor" in note
                    for note in notes)
@@ -581,11 +581,11 @@ def test_image_processor_note_from_hub() -> None:
          "feature_extractor": {"model": "org/w2v", "revision": None}},
     ])
     assert notes == [
-        "画像は既製のモデルの image processor (org/vit、revision "
+        "画像は学習済みのモデルの image processor (org/vit、revision "
         f"{'a' * 40}) でモデルに渡す画素の値にします。推論には transformers"
         " と、この image processor のファイル (手元のキャッシュかネットワーク)"
         " が要ります。",
-        "音声は既製のモデルの feature extractor (org/w2v、revision 既定の"
+        "音声は学習済みのモデルの feature extractor (org/w2v、revision 既定の"
         "ブランチ) で特徴を取り出します。推論には transformers と、この "
         "feature extractor のファイル (手元のキャッシュかネットワーク) が"
         "要ります。",

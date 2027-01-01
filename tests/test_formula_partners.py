@@ -38,7 +38,7 @@ LOADERS = {"photo": "image_folder", "sound": "audio_folder",
            "cloud": "pointcloud"}
 WORDS = {"photo": "画像", "sound": "音声", "cloud": "点群"}
 
-# 相手のファイルに添える数の材料
+# 相手のファイルに添える数の入力データ
 ANGLES = {"name": "columns", "kind": "table", "columns": ["角度"]}
 
 
@@ -112,7 +112,7 @@ def partner_bundle(
     formula: str = "E(one)"
         式. E と D は, 1 件を made の形にするモデル
     added: Optional[dict] = None
-        足す材料と入力 (materials と inputs)
+        足す入力データと入力 (materials と inputs)
     names: tuple[str, ...] = ("one",)
         式の入力の名前. 組の相手を, 読んだ順に割り当てる (先頭に main を書けば, 件の
         ファイルも使う)

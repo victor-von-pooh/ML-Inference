@@ -190,7 +190,7 @@ def test_backtest_guard_quantity(tmp_path: Path) -> None:
     assert item["description"] == GUARD_COUNTS["quantity"][
         "shortage_rate"
     ]["description"]
-    assert any("欠品の割合" in text and "守る線" in text
+    assert any("欠品の割合" in text and "しきい値" in text
                for text in result["sentences"])
     shortage = backtest(path, frame, decision,
                         guard=dict(guard, counted="shortage", line=0.0))

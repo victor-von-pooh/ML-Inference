@@ -29,7 +29,7 @@ COUNT = 24
 COLUMNS = {"name": "columns", "kind": "table", "columns": ["角度", "明るさ"]}
 STEPS = [{"op": "cast", "columns": ["角度", "明るさ"], "to": "float"}]
 
-# 天気の文を, 4 つの番号の並びにする材料
+# 天気の文を, 4 つの番号の並びにする入力データ
 WORDS = {"name": "text", "kind": "text", "column": "天気",
          "item_steps": [{"op": "vocabulary", "length": 4}]}
 
@@ -131,9 +131,9 @@ def shots_dataset(
     steps: Optional[list] = None
         表の列の手順 (省くと数にするだけ)
     columns: dict = COLUMNS
-        表の列の材料
+        表の列の入力データ
     texts: Optional[list] = None
-        文の列の材料 (省くと無し)
+        文の列の入力データ (省くと無し)
 
     Returns
     ----------
@@ -171,7 +171,7 @@ def shots_bundle(
     steps: Optional[list] = None
         表の列の手順
     texts: Optional[list] = None
-        文の列の材料 (省くと無し)
+        文の列の入力データ (省くと無し)
 
     Returns
     ----------
@@ -658,7 +658,7 @@ def test_texts_in_a_table(
         "split": {"method": "random", "valid": 0.25, "seed": 0},
     }, tmp_path / "dataset")
 
-    # 表の列は, 材料の名前を付けずに書く
+    # 表の列は, 入力データの名前を付けずに書く
     spec = formula_spec(formula, [2, 1], {
         name: {**item, "source": item["source"].split(".")[-1]}
         for name, item in inputs.items()
@@ -744,7 +744,7 @@ def test_unused_material_not_needed(tmp_path: Path) -> None:
 
 def test_names_stay_apart(tmp_path: Path) -> None:
     """
-    表の列を受け取る入力の名前が items でも, 写真と取り違えない. 表の材料の名前を書
+    表の列を受け取る入力の名前が items でも, 写真と取り違えない. 表の入力データの名前を書
     いた入力には, 学習に使う列が全て渡る
 
     Parameters

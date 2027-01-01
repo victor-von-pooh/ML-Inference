@@ -340,7 +340,7 @@ def formula_inputs(spec: dict, dataset: Dataset) -> dict:
     Returns
     ----------
     inputs: dict
-        入力の名前から, source (items) と, 足した材料なら material. 表の列を
+        入力の名前から, source (items) と, 足した入力データなら material. 表の列を
         受け取る入力では, column_inputs の結果. 前後の行の値を並べる入力では,
         rows (並べる行がどの件かの列の並び) も
 
@@ -350,7 +350,7 @@ def formula_inputs(spec: dict, dataset: Dataset) -> dict:
         まだ推論パッケージにできない式の場合, どの値かが分からない入力がある
         場合, 1 件の形がデータセットと違う場合
     """
-    # 材料が 1 つのデータセットの中身は x
+    # 入力データが 1 つのデータセットの中身は x
     info = dataset.info
     materials = info.get("materials") or [
         {"name": CONTENT, "kind": str(info.get("kind", "table"))}
@@ -373,7 +373,7 @@ def formula_inputs(spec: dict, dataset: Dataset) -> dict:
         inputs = column_inputs(spec, dataset)
         return inputs
 
-    # 足した材料を受ける入力には, 材料の名前も書く. ファイルで測った値を渡す入力
+    # 足した入力データを受ける入力には, 入力データの名前も書く. ファイルで測った値を渡す入力
     # は, 件の形がデータと違ってよい
     filed, inputs = filed_inputs(spec), {}
     for name, item in spec["inputs"].items():
@@ -619,7 +619,7 @@ def item_steps(dataset: Dataset) -> list[dict]:
     Returns
     ----------
     steps: list[dict]
-        先頭の材料と, 足した材料の手順
+        先頭の入力データと, 足した入力データの手順
     """
     recipe = dataset.recipe or {}
     parts = [recipe, *(recipe.get("materials") or [])]

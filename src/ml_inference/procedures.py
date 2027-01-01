@@ -278,7 +278,7 @@ def fixed_start(ids: Any, count: int) -> torch.Tensor:
     """
     決まった始まりの番号を, 件数の分だけ並べる関数
 
-    既製の文字起こしのモデルの言語と課題を表す番号のように, データでなく
+    学習済みの文字起こしのモデルの言語と課題を表す番号のように, データでなく
     モデルで決まる番号から文を生成するときの始まりの並びを作る
 
     Parameters
@@ -464,9 +464,9 @@ def greedy(
     eos: Any = None
         終わりの番号 (全ての件が出したら止める)
     suppress: Any = None
-        選ばない番号の並び (既製のモデルの generate が選ばない番号など)
+        選ばない番号の並び (学習済みのモデルの generate が選ばない番号など)
     begin_suppress: Any = None
-        最初に足す 1 つでだけ選ばない番号の並び (既製のモデルの generate
+        最初に足す 1 つでだけ選ばない番号の並び (学習済みのモデルの generate
         が最初の 1 語でだけ選ばない空白や終わりの番号など)
 
     Returns
@@ -513,9 +513,9 @@ def sample(
     eos: Any = None
         終わりの番号 (全ての件が出したら止める)
     suppress: Any = None
-        選ばない番号の並び (既製のモデルの generate が選ばない番号など)
+        選ばない番号の並び (学習済みのモデルの generate が選ばない番号など)
     begin_suppress: Any = None
-        最初に足す 1 つでだけ選ばない番号の並び (既製のモデルの generate
+        最初に足す 1 つでだけ選ばない番号の並び (学習済みのモデルの generate
         が最初の 1 語でだけ選ばない空白や終わりの番号など)
 
     Returns

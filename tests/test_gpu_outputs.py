@@ -50,7 +50,7 @@ def make_case(
     root: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        既製のモデルの出どころの差し替え
+        学習済みのモデルの出どころの差し替え
 
     Returns
     ----------
@@ -144,7 +144,7 @@ def test_outputs_on_mps(
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
-        既製のモデルの出どころの差し替え
+        学習済みのモデルの出どころの差し替え
     kind: str
         計算の種類
 

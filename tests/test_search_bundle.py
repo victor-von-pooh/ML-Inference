@@ -140,7 +140,7 @@ def search(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
 
 def test_make_search_bundle(search: dict) -> None:
     """
-    バージョン 15 の推論パッケージが, 既製のモデルの出どころと索引と骨組みの評価を持つことを
+    バージョン 15 の推論パッケージが, 学習済みのモデルの出どころと索引と骨組みの評価を持つことを
     確かめる関数
 
     Parameters
@@ -436,7 +436,7 @@ def test_search_errors(
     inner = bundle / "search_index.json"
     inner.write_text(json.dumps({**index, "ready": {
         **index["ready"], "model": "other"}}), encoding="utf-8")
-    with pytest.raises(ValueError, match="索引を作った既製のモデル"):
+    with pytest.raises(ValueError, match="索引を作った学習済みのモデル"):
         load_bundle(bundle)
     inner.write_text(json.dumps(index), encoding="utf-8")
 

@@ -38,14 +38,14 @@ def value_names(dataset: Dataset, name: str, count: int) -> list[str]:
     dataset: Dataset
         学習に使ったデータセット
     name: str
-        材料の名前
+        入力データの名前
     count: int
         1 点の値の数
 
     Returns
     ----------
     names: list[str]
-        点群のファイルの列から集めた値なら, 列の名前. ほかは, 1 つなら材料の名前で,
+        点群のファイルの列から集めた値なら, 列の名前. ほかは, 1 つなら入力データの名前で,
         2 つ以上なら「値 1」から
     """
     read = (dataset.info.get("source") or {}).get("paired_arrays") or []

@@ -94,7 +94,7 @@ class AudioNet(nn.Module):
         # 親クラスのコンストラクタを呼び出す
         super(AudioNet, self).__init__()
 
-        # 既製のモデルの代わりの全結合の 1 層 (名前とリビジョンは読むだけ)
+        # 学習済みのモデルの代わりの全結合の 1 層 (名前とリビジョンは読むだけ)
         self.fc = nn.Linear(in_features, out_features)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -136,7 +136,7 @@ def fake_hub(monkeypatch: pytest.MonkeyPatch) -> dict:
     hub: dict
         extractor (返す偽の feature extractor. 差し替えられる)
     """
-    # 部品の一覧を先に読む (偽の transformers で既製のモデルの部品を使える
+    # 部品の一覧を先に読む (偽の transformers で学習済みのモデルの部品を使える
     # ものとして登録しないため)
     get_unit("nn.Linear")
 
@@ -201,14 +201,14 @@ def export_sounds(
     seconds: Optional[float] = SECONDS
 ) -> Path:
     """
-    音声を既製のモデルの特徴の抽出で書き出した分類のデータセットを作る関数
+    音声を学習済みのモデルの特徴の抽出で書き出した分類のデータセットを作る関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
     model: str = "org/w2v"
-        既製のモデルの名前
+        学習済みのモデルの名前
     seconds: Optional[float] = SECONDS
         波形をそろえる秒数 (特徴を返すモデルは None)
 
@@ -238,7 +238,7 @@ def export_sounds(
 
 def two_input_spec(model: str = "org/w2v", revision: str = PINNED) -> dict:
     """
-    input_values を既製のモデルの代わりのノードに, attention_mask を全結合
+    input_values を学習済みのモデルの代わりのノードに, attention_mask を全結合
     に通して足す分類のモデルの定義を返す関数
 
     Parameters
@@ -398,7 +398,7 @@ def test_unmasked_audio_bundle(tmp_path: Path, fake_hub: dict) -> None:
 
 def test_source_name_must_match(tmp_path: Path, fake_hub: dict) -> None:
     """
-    既製のモデルを読むノードの名前が前処理の手順と違えば, 推論パッケージを作る
+    学習済みのモデルを読むノードの名前が前処理の手順と違えば, 推論パッケージを作る
     ときと読むときに止まることを確認する関数
 
     Parameters
@@ -583,7 +583,7 @@ def test_installed_transformers() -> None:
 def test_whisper_features(tmp_path: Path, fake_hub: dict) -> None:
     """
     メルスペクトログラムを返すモデル (Whisper など) の input_features を,
-    行を選ばない 1 つの入力として既製のモデルのノードに通すことを確認する
+    行を選ばない 1 つの入力として学習済みのモデルのノードに通すことを確認する
     関数
 
     Parameters
@@ -654,7 +654,7 @@ def test_recipe_model_rewritten(tmp_path: Path, fake_hub: dict) -> None:
 
 def test_indirect_node_not_compared(tmp_path: Path, fake_hub: dict) -> None:
     """
-    モデルの入力との間に別のノードを挟んだ既製のモデルのノードは比べない
+    モデルの入力との間に別のノードを挟んだ学習済みのモデルのノードは比べない
     ことを確認する関数
 
     Parameters

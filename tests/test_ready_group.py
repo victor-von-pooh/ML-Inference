@@ -64,7 +64,7 @@ def write_artifacts(
     root: Path, photos: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Path:
     """
-    骨組みと同じ手順で, 既製の埋め込みの群分けの成果物を書く関数
+    骨組みと同じ手順で, 学習済みの埋め込みの群分けの成果物を書く関数
 
     埋め込みの推論パッケージで写真を埋め込み, 赤と青の平均を群の中心にする
 
@@ -128,7 +128,7 @@ def write_artifacts(
 @pytest.fixture
 def ready_group(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     """
-    写真の成果物から既製の埋め込みの群分けの推論パッケージを作る関数
+    写真の成果物から学習済みの埋め込みの群分けの推論パッケージを作る関数
 
     Parameters
     ----------
@@ -155,13 +155,13 @@ def ready_group(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
 
 def test_make_ready_group_bundle(ready_group: dict) -> None:
     """
-    バージョン 17 の推論パッケージが, 既製のモデルの出どころと群の中心と骨組みの群の安定性
+    バージョン 17 の推論パッケージが, 学習済みのモデルの出どころと群の中心と骨組みの群の安定性
     を持つことを確かめる関数
 
     Parameters
     ----------
     ready_group: dict
-        既製の埋め込みの群分けの推論パッケージ
+        学習済みの埋め込みの群分けの推論パッケージ
 
     Returns
     ----------
@@ -199,7 +199,7 @@ def test_predict_ready_group(ready_group: dict, tmp_path: Path) -> None:
     Parameters
     ----------
     ready_group: dict
-        既製の埋め込みの群分けの推論パッケージ
+        学習済みの埋め込みの群分けの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
 
@@ -260,7 +260,7 @@ def test_ready_group_errors(
     Parameters
     ----------
     ready_group: dict
-        既製の埋め込みの群分けの推論パッケージ
+        学習済みの埋め込みの群分けの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
@@ -287,7 +287,7 @@ def test_ready_group_errors(
         make_group_bundle(tmp_path / "x", artifacts, license=LICENSE)
     table.to_csv(file, index=False)
 
-    # 群の中心に列の符号化と既製のモデルの両方
+    # 群の中心に列の符号化と学習済みのモデルの両方
     centers_file = artifacts / "group_centers.json"
     centers = json.loads(centers_file.read_text("utf-8"))
     centers_file.write_text(json.dumps({**centers, "encoding": {}}),
@@ -320,7 +320,7 @@ def test_ready_group_errors(
     inner = bundle / "group_centers.json"
     inner.write_text(json.dumps({**centers, "ready": {
         **centers["ready"], "model": "other"}}), encoding="utf-8")
-    with pytest.raises(ValueError, match="グループの中心を作った既製のモデル"):
+    with pytest.raises(ValueError, match="グループの中心を作った学習済みのモデル"):
         load_bundle(bundle)
     inner.write_text(json.dumps(centers), encoding="utf-8")
 
@@ -369,7 +369,7 @@ def test_ready_group_far(ready_group: dict, tmp_path: Path) -> None:
     Parameters
     ----------
     ready_group: dict
-        既製の埋め込みの群分けの推論パッケージ
+        学習済みの埋め込みの群分けの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
 

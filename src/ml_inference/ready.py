@@ -11,7 +11,7 @@ from torch import nn
 from ml_inference.sentences import inner
 from ml_inference.weights import UNKNOWN_STEPS, reason_texts
 
-# 既製のモデルの推論パッケージの入力の項目の種類と, 出力の形 (class は種類の予測,
+# 学習済みのモデルの推論パッケージの入力の項目の種類と, 出力の形 (class は種類の予測,
 # vector は分類の最後の層の手前の出力の埋め込み)
 READY_INPUTS = ("image",)
 READY_FORMS = ("class", "vector")
@@ -44,7 +44,7 @@ LICENSE_KEYS = (
 
 def ready_license(info: dict) -> dict:
     """
-    既製のモデルの推論パッケージの ready.license を作る関数
+    学習済みのモデルの推論パッケージの ready.license を作る関数
 
     読めなかった情報 (alert と message が無いもの) にも警告を付け, 画面が
     補わずに出せるようにする
@@ -123,7 +123,7 @@ def torchvision_weights(model: str, weights: str) -> dict:
         from torchvision import models
     except ImportError as error:
         raise ImportError(
-            "torchvision の既製のモデルには torchvision が必要です "
+            "torchvision の学習済みのモデルには torchvision が必要です "
             "(ML-ModelControl の追加の依存 torchvision を入れる)。"
         ) from error
     try:
@@ -154,7 +154,7 @@ def torchvision_weights(model: str, weights: str) -> dict:
     ):
         raise ValueError(
             f"{model} の {chosen.name} は画像の分類の重みではありません "
-            "(既製のモデルの推論パッケージは今は画像の分類だけ)。"
+            "(学習済みのモデルの推論パッケージは今は画像の分類だけ)。"
         )
     found = {
         "unit": "tv.Model",
@@ -175,7 +175,7 @@ def torchvision_weights(model: str, weights: str) -> dict:
     return found
 
 
-# 既製のモデルの出どころ (ライブラリ) ごとの重みの情報の読み方
+# 学習済みのモデルの出どころ (ライブラリ) ごとの重みの情報の読み方
 READY_LIBRARIES: dict[str, Callable[[str, str], dict]] = {
     "torchvision": torchvision_weights,
 }
@@ -183,7 +183,7 @@ READY_LIBRARIES: dict[str, Callable[[str, str], dict]] = {
 
 def check_ready(ready: Any) -> list[str]:
     """
-    既製のモデルの推論パッケージの ready の形を確かめる関数
+    学習済みのモデルの推論パッケージの ready の形を確かめる関数
 
     Parameters
     ----------
@@ -209,7 +209,7 @@ def check_ready(ready: Any) -> list[str]:
         ready["library"] not in READY_LIBRARIES
     ):
         errors.append(
-            f"ready.library の {ready['library']} は既製のモデルの出どころ"
+            f"ready.library の {ready['library']} は学習済みのモデルの出どころ"
             f"にありません (出どころ: {'、'.join(READY_LIBRARIES)})。"
         )
     errors.extend(check_file(ready))
@@ -259,7 +259,7 @@ def check_file(ready: dict) -> list[str]:
 
 def check_preprocess(preprocess: Any) -> list[str]:
     """
-    既製のモデルの前処理の形を確かめる関数
+    学習済みのモデルの前処理の形を確かめる関数
 
     Parameters
     ----------
@@ -348,7 +348,7 @@ def rgb_of(image: np.ndarray) -> np.ndarray:
 
 def prepare_ready(image: np.ndarray, preprocess: dict) -> np.ndarray:
     """
-    1 枚の画像に既製のモデルの前処理をかける関数
+    1 枚の画像に学習済みのモデルの前処理をかける関数
 
     短い辺を resize にそろえ (縦横の比はそのまま. 長い辺は比で切り捨て.
     Pillow で補う), 真ん中の crop の正方形を切り出し, 255 で割って
@@ -449,7 +449,7 @@ def read_images(
     # 画像だけ (表と ML-EDA の Data は渡せない)
     if not isinstance(source, (str, Path)):
         raise ValueError(
-            "既製のモデルの推論パッケージには画像のファイルかディレクトリの場所を渡して"
+            "学習済みのモデルの推論パッケージには画像のファイルかディレクトリの場所を渡して"
             "ください。"
         )
     path = Path(source).expanduser()
@@ -673,7 +673,7 @@ def check_head(embedder: ReadyEmbedding, crop: int) -> int:
             output = next(iter(output.values()))
         if not isinstance(output, torch.Tensor):
             raise ValueError(
-                "既製のモデルの出力が 1 つのテンソルではないので、埋め込みを"
+                "学習済みのモデルの出力が 1 つのテンソルではないので、埋め込みを"
                 "確認できません。"
             )
         again = embedder.head(embedding)

@@ -35,7 +35,7 @@ def value_column(dataset: Dataset, source: Any) -> Optional[str]:
         学習に使ったデータセット
     source: Any
         ML-Found が残した, 比べた数のデータの中の名前. 表では列の名前, ファイルのデー
-        タでは, 一緒に置いた表の材料の名前と「.」と列の名前か, 正解の y
+        タでは, 一緒に置いた表の入力データの名前と「.」と列の名前か, 正解の y
 
     Returns
     ----------

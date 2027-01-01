@@ -94,12 +94,12 @@ NOT_FINITE = "埋め込みに数でない値があります。"
 # 群ごとに返す代表の行の既定の件数
 REPRESENTATIVES = 3
 
-# 既製の埋め込みの群分けの, 行を見分ける列と群の要約の列 (ML-EDA の画像の
+# 学習済みの埋め込みの群分けの, 行を見分ける列と群の要約の列 (ML-EDA の画像の
 # 読み込みの表の列. 写真の場所と, 幅と高さの画素の数)
 READY_ID = "path"
 READY_COLUMNS = ("width", "height")
 
-# 群の中心のファイルの, 埋め込みを作った既製のモデルの欄
+# 群の中心のファイルの, 埋め込みを作った学習済みのモデルの欄
 CENTERS_READY_KEYS = ("library", "model", "weights", "sha256")
 
 
@@ -225,8 +225,8 @@ def read_centers(path: Path) -> dict:
     Returns
     ----------
     found: dict
-        k, encoding (列の符号化. 既製の埋め込みは None), ready (埋め込みを
-        作った既製のモデル. 列の符号化は None), centers ((群の数, 幅) の
+        k, encoding (列の符号化. 学習済みの埋め込みは None), ready (埋め込みを
+        作った学習済みのモデル. 列の符号化は None), centers ((群の数, 幅) の
         float64 の配列)
 
     Raises
@@ -247,7 +247,7 @@ def read_centers(path: Path) -> dict:
     if not is_whole(k, 2):
         errors.append("k (グループの数) は 2 以上の整数にしてください。")
     if ("encoding" in loaded) == ("ready" in loaded):
-        errors.append("encoding (列のエンコード) か ready (埋め込みを作った既製"
+        errors.append("encoding (列のエンコード) か ready (埋め込みを作った学習済み"
                       "のモデル) のどちらか 1 つが必要です。")
     elif "encoding" in loaded:
         errors.extend(check_encoding(loaded["encoding"]))
@@ -272,7 +272,7 @@ def read_centers(path: Path) -> dict:
 
 def check_centers_ready(ready: Any) -> list[str]:
     """
-    群の中心のファイルの, 埋め込みを作った既製のモデルの欄を確かめる関数
+    群の中心のファイルの, 埋め込みを作った学習済みのモデルの欄を確かめる関数
 
     Parameters
     ----------
@@ -307,7 +307,7 @@ def check_centers_ready(ready: Any) -> list[str]:
 
 def ready_centers(path: Path) -> bool:
     """
-    群の中心のファイルが既製の埋め込みのものかを返す関数
+    群の中心のファイルが学習済みの埋め込みのものかを返す関数
 
     Parameters
     ----------
@@ -584,7 +584,7 @@ def check_group_info(info: dict) -> list[str]:
 
 def check_ready_group(info: dict) -> list[str]:
     """
-    既製の埋め込みの群分けの推論パッケージ (バージョン 10 と 17) の ready と group を確かめる
+    学習済みの埋め込みの群分けの推論パッケージ (バージョン 10 と 17) の ready と group を確かめる
     関数
 
     Parameters
@@ -600,20 +600,20 @@ def check_ready_group(info: dict) -> list[str]:
     # ready が要り, 重みは出どころから. 符号化した行の幅を持たず, 行を
     # 見分ける列と群の要約の列は画像の読み込みの表の列
     if info.get("ready") is None:
-        return [f"バージョン {info.get('format_version')} の推論パッケージには ready (既製の"
+        return [f"バージョン {info.get('format_version')} の推論パッケージには ready (学習済みの"
                 "モデルの出どころと前処理) が必要です。"]
     errors = check_ready(info["ready"])
     model = info.get("model") if isinstance(info.get("model"), dict) else {}
     errors.extend(check_sourced(model))
     group = info["group"]
     if group.get("features") is not None:
-        errors.append("既製の埋め込みのグループ分けの推論パッケージの group.features は null"
+        errors.append("学習済みの埋め込みのグループ分けの推論パッケージの group.features は null"
                       "にしてください。")
     if group.get("id") != READY_ID:
-        errors.append(f"既製の埋め込みのグループ分けの推論パッケージの group.id は "
+        errors.append(f"学習済みの埋め込みのグループ分けの推論パッケージの group.id は "
                       f"{READY_ID} にしてください。")
     if group.get("columns") != list(READY_COLUMNS):
-        errors.append("既製の埋め込みのグループ分けの推論パッケージの group.columns は "
+        errors.append("学習済みの埋め込みのグループ分けの推論パッケージの group.columns は "
                       f"[{', '.join(READY_COLUMNS)}] にしてください。")
 
     return errors
@@ -787,7 +787,7 @@ def embed(
     device: str
         使うデバイス
     named: bool = True
-        出力が名前の辞書 (embedding を使う) か. 既製のモデルの埋め込みは
+        出力が名前の辞書 (embedding を使う) か. 学習済みのモデルの埋め込みは
         False (出力が埋め込み)
 
     Returns
@@ -1007,12 +1007,12 @@ def assign_images(
     bundle: Bundle, source: Any, batch_size: int, device: str
 ) -> tuple[pd.DataFrame, list[str], np.ndarray, np.ndarray]:
     """
-    写真を読み, 既製のモデルの埋め込みを群の中心に割り当てる関数
+    写真を読み, 学習済みのモデルの埋め込みを群の中心に割り当てる関数
 
     Parameters
     ----------
     bundle: Bundle
-        既製の埋め込みの群分けの推論パッケージ
+        学習済みの埋め込みの群分けの推論パッケージ
     source: Any
         画像のファイルかディレクトリ
     batch_size: int
@@ -1053,10 +1053,10 @@ def predict_group(
     bundle: Bundle
         群分けの推論パッケージ
     source: Any
-        表のファイル, 表, 表の ML-EDA の Data (既製の埋め込みは画像の
+        表のファイル, 表, 表の ML-EDA の Data (学習済みの埋め込みは画像の
         ファイルかディレクトリ)
     options: Optional[dict] = None
-        ファイルの読み込みの設定 (load_data に渡す. 既製の埋め込みは使え
+        ファイルの読み込みの設定 (load_data に渡す. 学習済みの埋め込みは使え
         ない)
     batch_size: int = 256
         1 回に渡す行の数
@@ -1066,20 +1066,20 @@ def predict_group(
     Returns
     ----------
     result: pd.DataFrame
-        元の列 (既製の埋め込みは画像の読み込みの表. 予測の列と同じ名前は
+        元の列 (学習済みの埋め込みは画像の読み込みの表. 予測の列と同じ名前は
         「(入力)」付き) と, status, reason, group (Int64), distance と,
         遠さの上限を持つ推論パッケージは far (真偽値)
 
     Raises
     ----------
     ValueError
-        表 (既製の埋め込みは画像) でない場合と, 群を作る列が無い場合
+        表 (学習済みの埋め込みは画像) でない場合と, 群を作る列が無い場合
     """
-    # 表 (既製の埋め込みは写真) の読み込みと割り当て
+    # 表 (学習済みの埋め込みは写真) の読み込みと割り当て
     if bundle.from_ready:
         if options:
             raise ValueError(
-                "既製の埋め込みのグループ分けの推論パッケージは画像を推論パッケージの前処理で読むので、"
+                "学習済みの埋め込みのグループ分けの推論パッケージは画像を推論パッケージの前処理で読むので、"
                 "読み込みの設定 (options) は使えません。"
             )
         frame, reasons, labels, distance = assign_images(
@@ -1166,22 +1166,22 @@ def frame_columns(bundle: Bundle) -> list[str]:
 
 def run_sources(run: Union[str, Path]) -> dict:
     """
-    群分けの実験のディレクトリ (既製の埋め込みは成果物のディレクトリ) から,
+    群分けの実験のディレクトリ (学習済みの埋め込みは成果物のディレクトリ) から,
     推論パッケージに要るものを読む関数
 
     Parameters
     ----------
     run: Union[str, Path]
-        ML-Found の実験のディレクトリか, 骨組みが既製の埋め込みの群分けの
+        ML-Found の実験のディレクトリか, 骨組みが学習済みの埋め込みの群分けの
         成果物を書いたディレクトリ
 
     Returns
     ----------
     sources: dict
-        weights, spec (既製の埋め込みは None), centers_file (写すファイル),
-        centers (read_centers), ready (埋め込みを作った既製のモデル. 列の
+        weights, spec (学習済みの埋め込みは None), centers_file (写すファイル),
+        centers (read_centers), ready (埋め込みを作った学習済みのモデル. 列の
         符号化は None), id, assignments, stability, summary, columns, run
-        (実験の状態. 既製の埋め込みは None)
+        (実験の状態. 学習済みの埋め込みは None)
 
     Raises
     ----------
@@ -1191,7 +1191,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     FileNotFoundError
         成果物が無い場合
     """
-    # 重みと定義 (仮のモデルで学習した実験には定義が無い. 既製の埋め込みは
+    # 重みと定義 (仮のモデルで学習した実験には定義が無い. 学習済みの埋め込みは
     # 重みも定義も出どころから)
     root = Path(run).expanduser().resolve()
     if not root.is_dir():
@@ -1207,14 +1207,14 @@ def run_sources(run: Union[str, Path]) -> dict:
             "は推論パッケージにできません)。定義を置いて学習し直してください。"
         )
 
-    # 列の符号化 (か既製のモデル) と群の中心, 割り当て, 群の安定性と
+    # 列の符号化 (か学習済みのモデル) と群の中心, 割り当て, 群の安定性と
     # 群の要約
     centers = read_centers(root / CENTERS_FILE)
     k = centers["k"]
     key, assignments = read_assignments(root / ASSIGNMENT_FILE, k)
     if ready and key != READY_ID:
         raise ValueError(
-            f"既製の埋め込みのグループの割り当ての表の行を見分ける列は {READY_ID} "
+            f"学習済みの埋め込みのグループの割り当ての表の行を見分ける列は {READY_ID} "
             f"(写真の場所) にしてください (今は {key or ROW_KEY})。"
         )
     stability = stability_of(read_evaluation(root / STABILITY_FILE), k)
@@ -1239,14 +1239,14 @@ def assign_data(
     bundle: Bundle, data: Any, options: Optional[dict], batch_size: int
 ) -> tuple[str, pd.DataFrame, np.ndarray, np.ndarray]:
     """
-    学習の表 (既製の埋め込みは群に分けた写真) を推論パッケージで割り当て直す関数
+    学習の表 (学習済みの埋め込みは群に分けた写真) を推論パッケージで割り当て直す関数
 
     Parameters
     ----------
     bundle: Bundle
         作っている推論パッケージ
     data: Any
-        学習に使った表 (ファイル, 表, 表の Data. 既製の埋め込みは群に分けた
+        学習に使った表 (ファイル, 表, 表の Data. 学習済みの埋め込みは群に分けた
         写真のディレクトリ)
     options: Optional[dict]
         ファイルの読み込みの設定
@@ -1256,10 +1256,10 @@ def assign_data(
     Returns
     ----------
     assigned: tuple[str, pd.DataFrame, np.ndarray, np.ndarray]
-        エラーメッセージに使う呼び名, 表 (既製の埋め込みは読めた写真の読み込みの
+        エラーメッセージに使う呼び名, 表 (学習済みの埋め込みは読めた写真の読み込みの
         表), 群の番号 (割り当てない行は -1), 距離 (割り当てない行は NaN)
     """
-    # 既製の埋め込みは読めた写真だけ (骨組みの割り当ての表も読めた写真
+    # 学習済みの埋め込みは読めた写真だけ (骨組みの割り当ての表も読めた写真
     # だけ)
     if bundle.from_ready:
         what = "グループに分けた写真"
@@ -1405,11 +1405,11 @@ def make_group_bundle(
     batch_size: int = 256, license: Optional[dict] = None
 ) -> dict:
     """
-    新しい行 (既製の埋め込みは写真) を群に割り当てる推論パッケージを, 群分けの実験
-    (既製の埋め込みは骨組みの成果物) から作る関数
+    新しい行 (学習済みの埋め込みは写真) を群に割り当てる推論パッケージを, 群分けの実験
+    (学習済みの埋め込みは骨組みの成果物) から作る関数
 
     モデルは, エンコードした行の特徴を入力 x で受け, 埋め込み embedding
-    を出すもの. 写真を群に分けるときは, 既製のモデルの埋め込みを使う
+    を出すもの. 写真を群に分けるときは, 学習済みのモデルの埋め込みを使う
 
     Parameters
     ----------
@@ -1419,32 +1419,32 @@ def make_group_bundle(
         ML-Found の実験のディレクトリ (final_model.pt, model_spec.yaml,
         group_centers.json, group_assignments.csv, evaluations の
         group_stability.json と group_summary.json を使い, 実験の状態を
-        記録する). 既製の埋め込みは, ready を持つ group_centers.json と
+        記録する). 学習済みの埋め込みは, ready を持つ group_centers.json と
         他の 3 つの成果物のディレクトリ
     name: Optional[str] = None
         推論パッケージの名前 (省略するとディレクトリの名前)
     data: Any = None
-        学習に使った表 (既製の埋め込みは群に分けた写真のディレクトリ.
+        学習に使った表 (学習済みの埋め込みは群に分けた写真のディレクトリ.
         渡すと割り当て直して実験の割り当てと比べ, 遠さの上限を持つ
-        バージョン 16 (既製の埋め込みはバージョン 17) の推論パッケージを
+        バージョン 16 (学習済みの埋め込みはバージョン 17) の推論パッケージを
         作る. 上限は, 学習に使った行から群の中心までの距離を群ごとに測った
         99 % 点)
     options: Optional[dict] = None
-        data のファイルの読み込みの設定 (load_data に渡す. 既製の埋め込み
+        data のファイルの読み込みの設定 (load_data に渡す. 学習済みの埋め込み
         は使えない)
     copy_weights: bool = True
-        重みを推論パッケージに写すか (コピーしない場合は絶対パスで指す. 既製の埋め込みは
+        重みを推論パッケージに写すか (コピーしない場合は絶対パスで指す. 学習済みの埋め込みは
         いつもコピーしない)
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     pretrained: Optional[dict] = None
-        ノードの名前ごとの重みのライセンスの情報 (make_bundle と同じ. 既製
+        ノードの名前ごとの重みのライセンスの情報 (make_bundle と同じ. 学習済み
         の埋め込みは license)
     batch_size: int = 256
         1 回に渡す行の数
     license: Optional[dict] = None
-        既製のモデルの重みのライセンスの情報 (make_ready_bundle と同じ.
-        既製の埋め込みだけ)
+        学習済みのモデルの重みのライセンスの情報 (make_ready_bundle と同じ.
+        学習済みの埋め込みだけ)
 
     Returns
     ----------
@@ -1471,12 +1471,12 @@ def make_group_bundle(
     if batch_size < 1:
         raise ValueError("batch_size は 1 以上にしてください。")
 
-    # 実験の成果物 (既製の埋め込みは別の作り方)
+    # 実験の成果物 (学習済みの埋め込みは別の作り方)
     sources = run_sources(run)
     if sources["ready"] is not None:
         if options or pretrained is not None:
             raise ValueError(
-                "既製の埋め込みのグループ分けの推論パッケージには、読み込みの設定 (options) "
+                "学習済みの埋め込みのグループ分けの推論パッケージには、読み込みの設定 (options) "
                 "と pretrained を渡せません (写真は推論パッケージの前処理で読み、"
                 "ライセンスの情報は license で渡す)。"
             )
@@ -1485,7 +1485,7 @@ def make_group_bundle(
         return info
     if license is not None:
         raise ValueError(
-            "license は既製の埋め込みのグループ分けの推論パッケージだけに渡せます (学習した"
+            "license は学習済みの埋め込みのグループ分けの推論パッケージだけに渡せます (学習した"
             "重みのライセンスは pretrained)。"
         )
 
@@ -1600,7 +1600,7 @@ def make_ready_group(
     license: Optional[dict], batch_size: int
 ) -> dict:
     """
-    既製の埋め込みの群分けの推論パッケージ (バージョン 10. 写真を渡せばバージョン 17) を, 骨組みの
+    学習済みの埋め込みの群分けの推論パッケージ (バージョン 10. 写真を渡せばバージョン 17) を, 骨組みの
     成果物から作る関数
 
     Parameters
@@ -1636,7 +1636,7 @@ def make_ready_group(
     library, model = wanted["library"], wanted["model"]
     if library not in READY_LIBRARIES:
         raise ValueError(
-            f"既製のモデルの出どころ {library} はありません (出どころ: "
+            f"学習済みのモデルの出どころ {library} はありません (出どころ: "
             f"{'、'.join(READY_LIBRARIES)})。"
         )
     found = READY_LIBRARIES[library](model, wanted["weights"])
@@ -1657,7 +1657,7 @@ def make_ready_group(
     found_width = check_head(embedder, int(ready["preprocess"]["crop"]))
     if found_width != width:
         raise ValueError(
-            f"既製のモデルの埋め込みの幅 {found_width} が、グループの中心の幅 "
+            f"学習済みのモデルの埋め込みの幅 {found_width} が、グループの中心の幅 "
             f"{width} と違います。"
         )
 
@@ -1760,8 +1760,8 @@ def check_group_bundle(bundle: Bundle) -> None:
     ValueError
         定義, 列の符号化, 群の中心の大きさが group の欄と違う場合
     """
-    # 群の数, 列, 符号化した行の幅, 埋め込みの幅 (既製の埋め込みは
-    # 埋め込みを作った既製のモデル)
+    # 群の数, 列, 符号化した行の幅, 埋め込みの幅 (学習済みの埋め込みは
+    # 埋め込みを作った学習済みのモデル)
     group = bundle.info["group"]
     found = read_centers(inside(bundle.path, group["centers"]))
     if bundle.from_ready:
@@ -1790,7 +1790,7 @@ def check_group_bundle(bundle: Bundle) -> None:
 
 def check_ready_centers(bundle: Bundle, found: dict) -> None:
     """
-    既製の埋め込みの群の中心が推論パッケージと合うかを確かめる関数
+    学習済みの埋め込みの群の中心が推論パッケージと合うかを確かめる関数
 
     Parameters
     ----------
@@ -1806,15 +1806,15 @@ def check_ready_centers(bundle: Bundle, found: dict) -> None:
     Raises
     ----------
     ValueError
-        群の中心が既製の埋め込みのものでない場合, 群の数と幅が group と
-        違う場合, 埋め込みを作った既製のモデルと重みが推論パッケージと違う場合
+        群の中心が学習済みの埋め込みのものでない場合, 群の数と幅が group と
+        違う場合, 埋め込みを作った学習済みのモデルと重みが推論パッケージと違う場合
     """
     # 群の数と幅, 出どころとモデルの名前, 重みの hash
     group = bundle.info["group"]
     wanted = found["ready"]
     if wanted is None:
         raise ValueError(
-            f"{group['centers']} に埋め込みを作った既製のモデル (ready) が"
+            f"{group['centers']} に埋め込みを作った学習済みのモデル (ready) が"
             "ありません。"
         )
     if (found["k"], found["centers"].shape[1]) != (group["k"],
@@ -1829,7 +1829,7 @@ def check_ready_centers(bundle: Bundle, found: dict) -> None:
         ready["library"], ready["model"]
     ) or hashes != {wanted["sha256"]}:
         raise ValueError(
-            f"{group['centers']} のグループの中心を作った既製のモデルか重みの hash"
+            f"{group['centers']} のグループの中心を作った学習済みのモデルか重みの hash"
             " が、推論パッケージの ready と model.pretrained と違います。"
         )
 
@@ -1990,7 +1990,7 @@ def group_representatives(
     ----------
     groups: list[dict]
         群の番号の順の group と rows (row (予測の表の行の位置),
-        distance, values (群を作る列の元の値. 既製の埋め込みは写真の
+        distance, values (群を作る列の元の値. 学習済みの埋め込みは写真の
         場所 path も)) の辞書. 割り当てた行が無ければ空
 
     Raises

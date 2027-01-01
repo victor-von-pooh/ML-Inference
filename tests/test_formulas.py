@@ -802,7 +802,7 @@ def test_complex_formula(tmp_path: Path) -> None:
 
 def test_formula_materials(tmp_path: Path) -> None:
     """
-    写真と説明文の 2 つを使う式に, それぞれの材料が渡ることを確かめる関数
+    写真と説明文の 2 つを使う式に, それぞれの入力データが渡ることを確かめる関数
 
     Parameters
     ----------

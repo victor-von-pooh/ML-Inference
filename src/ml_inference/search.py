@@ -165,7 +165,7 @@ def check_index(index: Any) -> list[str]:
     errors: list[str]
         エラーの一覧 (無ければ空)
     """
-    # 項目と, 埋め込みを作った既製のモデル
+    # 項目と, 埋め込みを作った学習済みのモデル
     if not isinstance(index, dict):
         return [f"{INDEX_FILE} は辞書にしてください。"]
     errors = [
@@ -474,7 +474,7 @@ def make_search_bundle(
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     license: Optional[dict] = None
-        既製のモデルの重みのライセンスの情報 (make_ready_bundle と同じ)
+        学習済みのモデルの重みのライセンスの情報 (make_ready_bundle と同じ)
 
     Returns
     ----------
@@ -506,7 +506,7 @@ def make_search_bundle(
     library, model = wanted["library"], wanted["model"]
     if library not in READY_LIBRARIES:
         raise ValueError(
-            f"既製のモデルの出どころ {library} はありません (出どころ: "
+            f"学習済みのモデルの出どころ {library} はありません (出どころ: "
             f"{'、'.join(READY_LIBRARIES)})。"
         )
     found = READY_LIBRARIES[library](model, wanted["weights"])
@@ -532,7 +532,7 @@ def make_search_bundle(
                              int(ready["preprocess"]["crop"]))
     if found_width != width:
         raise ValueError(
-            f"既製のモデルの埋め込みの幅 {found_width} が、索引の幅 {width} "
+            f"学習済みのモデルの埋め込みの幅 {found_width} が、索引の幅 {width} "
             "と違います。"
         )
 
@@ -607,7 +607,7 @@ def check_search_info(info: dict) -> list[str]:
     # ready と出どころから読む重みが要る
     errors = []
     if info.get("ready") is None:
-        errors.append(f"バージョン {SEARCH_BUNDLE_VERSION} の推論パッケージには ready (既製の"
+        errors.append(f"バージョン {SEARCH_BUNDLE_VERSION} の推論パッケージには ready (学習済みの"
                       "モデルの出どころと前処理) が必要です。")
     else:
         errors.extend(check_ready(info["ready"]))
@@ -675,10 +675,10 @@ def check_search_bundle(bundle: Bundle) -> None:
     FileNotFoundError
         索引のファイルが無い場合
     ValueError
-        索引の写真の数, 幅, 埋め込みを作った既製のモデルと重みが推論パッケージと
+        索引の写真の数, 幅, 埋め込みを作った学習済みのモデルと重みが推論パッケージと
         違う場合
     """
-    # 索引の説明と, 埋め込みを作った既製のモデルと重み
+    # 索引の説明と, 埋め込みを作った学習済みのモデルと重み
     search = bundle.info["search"]
     index = read_index(inside(bundle.path, search["index"]))
     if (len(index["items"]), index["width"]) != (search["items"],
@@ -693,7 +693,7 @@ def check_search_bundle(bundle: Bundle) -> None:
         ready["library"], ready["model"], ready["weights"]
     ) or hashes != {wanted["sha256"]}:
         raise ValueError(
-            f"{search['index']} の索引を作った既製のモデルか重みの hash が、"
+            f"{search['index']} の索引を作った学習済みのモデルか重みの hash が、"
             "推論パッケージの ready と model.pretrained と違います。"
         )
     labeled = index["items"][0].get("label") is not None
@@ -978,7 +978,7 @@ def evaluation_sentence(evaluation: Optional[dict]) -> str:
         return sentence
     name = evaluation.get("baseline") or "比べる相手"
     sentence = (
-        f"雛形の評価 (検証用のクエリ {evaluation['queries']:,} 枚、上位 "
+        f"テンプレートの評価 (検証用のクエリ {evaluation['queries']:,} 枚、上位 "
         f"{evaluation['k']} 件): Recall@K {evaluation['recall_at_k']:.3f}、"
         f"NDCG@K {evaluation['ndcg_at_k']:.3f}。{name}は "
         f"{evaluation['recall_at_k_baseline']:.3f}, "
@@ -1100,7 +1100,7 @@ def decision_notes(bundle: Bundle) -> list[str]:
     # 近さの意味と, 測った場所
     ready = bundle.info["ready"]
     notes = [
-        f"近さは既製のモデル ({ready['library']} の {ready['model']}) の埋め"
+        f"近さは学習済みのモデル ({ready['library']} の {ready['model']}) の埋め"
         "込みのコサイン類似度で、見た目が近いことを表し、同じ商品であることは"
         "保証しない。",
         "待ち時間はこの場所で測った値なので、本番の場所では確認し直す。",

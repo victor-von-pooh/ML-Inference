@@ -47,7 +47,7 @@ def measured_places(bundle: "Bundle") -> dict[str, str]:
     Returns
     ----------
     places: dict[str, str]
-        中身の出どころ (先頭の材料は items, 足した材料は材料の名前) から, 文に書く
+        中身の出どころ (先頭の入力データは items, 足した入力データは入力データの名前) から, 文に書く
         呼び名. 途中の値をファイルで渡す入力は, 別に範囲を持つので除く
     """
     if bundle.dataset is None or bundle.from_near:

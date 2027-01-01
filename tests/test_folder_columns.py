@@ -33,7 +33,7 @@ Image = pytest.importorskip("PIL.Image")
 # 正解の列, 数の列, 文の列, 人の列
 ANSWER, PITCH, WORDS, PERSON = "話し方", "声の高さ", "説明", "人"
 
-# 数の列と文の列の材料
+# 数の列と文の列の入力データ
 NUMBER = {"name": "pitch", "kind": "table", "columns": [PITCH]}
 TEXT = {"name": "words", "kind": "text", "column": WORDS,
         "item_steps": [{"op": "vocabulary", "length": 4}]}
@@ -44,7 +44,7 @@ STANDARD = [{"op": "cast", "columns": [PITCH], "to": "float"},
 FILLED = [STANDARD[0], {"op": "impute", "columns": [PITCH],
                         "strategy": "mean"}, STANDARD[1]]
 
-# 材料の組ごとの, 音声か, 足す材料
+# 入力データの組ごとの, 音声か, 足す入力データ
 CASES = {"sound_number": (True, [NUMBER]), "image_number": (False, [NUMBER]),
          "image_text": (False, [TEXT]),
          "image_both": (False, [NUMBER, TEXT])}
@@ -119,7 +119,7 @@ def write_items(
 
 def joined_spec(dataset: Path) -> dict:
     """
-    材料をつないで 2 つのクラスを答えるモデルの定義を返す関数
+    入力データをつないで 2 つのクラスを答えるモデルの定義を返す関数
 
     Parameters
     ----------
@@ -174,7 +174,7 @@ def fitted(
     source: Path
         学習のデータのフォルダ
     materials: Sequence[dict]
-        足す材料 (空なら, 列を使わないモデル)
+        足す入力データ (空なら, 列を使わないモデル)
     steps: Optional[list] = None
         表の列にかける前処理 (省くと, 数の列を使うときだけ標準化する)
     updates: int = 2
@@ -203,7 +203,7 @@ def fitted(
     dataset, spec = load_dataset(place), joined_spec(place)
     x, y = dataset.tensors("train")
 
-    # 既製のモデルの tokenizer の文は, 1 つの材料を 2 つの入力に分ける
+    # 学習済みのモデルの tokenizer の文は, 1 つの入力データを 2 つの入力に分ける
     plan = model_inputs(place)["inputs"]
     parts = dict(zip(dict.fromkeys(item["material"] for item in plan), x))
     given = {
@@ -390,7 +390,7 @@ def test_columns_follow_items_through_the_research(
     tmp_path: Path
         一時ディレクトリ
     case: str
-        材料の組
+        入力データの組
 
     Returns
     ----------

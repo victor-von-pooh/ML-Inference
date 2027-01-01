@@ -103,9 +103,9 @@ GUARD_BETTER = ("lower", "higher")
 # 期間あたりの単位 (「件 (1 日あたり)」「件/日」「毎月」など)
 PER_PERIOD = re.compile(r"あたり|当たり|/\s*(日|週|月|年)|毎(日|週|月|年)")
 
-# 期間あたりの守る線と, データの全体で数えた件数を比べないときの文
+# 期間あたりのしきい値と, データの全体で数えた件数を比べないときの文
 GUARD_PER_PERIOD = (
-    "守る線は期間あたりで、渡したデータの期間とそろわないので、守れたかを"
+    "しきい値は期間あたりで、渡したデータの期間とそろわないので、守れたかを"
     "決めない。"
 )
 
@@ -1352,7 +1352,7 @@ def caveats(
             "試験が必要。"
         )
     notes.append(
-        "人の判断を補う材料で、自動で決めるものではない (重い判断では、"
+        "人の判断を補う入力データで、自動で決めるものではない (重い判断では、"
         "グループごとの見逃しの割合なども確認する)。"
     )
 
@@ -2136,14 +2136,14 @@ def guard_result(
         )
     if line is None:
         return item, (f"ガードレール指標「{name}」({count['description']}) は、"
-                      f"この方針で {text} (守る線は無い)。")
+                      f"この方針で {text} (しきい値は無い)。")
     item["kept"] = bool(value <= line if better == "lower" else
                         value >= line)
     side = "以下" if better == "lower" else "以上"
     verdict = "守れた" if item["kept"] else "守れなかった"
     sentence = (
         f"ガードレール指標「{name}」({count['description']}) は、この方針で "
-        f"{text} (守る線は {amount_text(scale * line)}{mark} {side}、"
+        f"{text} (しきい値は {amount_text(scale * line)}{mark} {side}、"
         f"{verdict})。"
     )
 

@@ -10,7 +10,7 @@ from ml_modelcontrol import get_unit
 # コミットのハッシュ (Hugging Face の revision を固定した値)
 HASH_PATTERN = re.compile(r"[0-9a-f]{40}")
 
-# transformers の入れ方 (既製のモデルの前処理で書き出した推論パッケージに必要).
+# transformers の入れ方 (学習済みのモデルの前処理で書き出した推論パッケージに必要).
 # extra の名前ではなくパッケージを挙げる. ML-Inference を submodule の path
 # や git から入れたアプリの環境では, extra の形で入れ直しても何も入らない
 # ため. 中身は extra huggingface と同じ
@@ -19,7 +19,7 @@ PRETRAINED_INSTALL = 'pip install "transformers>=4.40" "sentencepiece>=0.2"'
 
 def model_steps(recipe: dict) -> list[dict]:
     """
-    レシピの 1 件ごとの前処理のうち, 既製のモデルを読んだ手順を返す関数
+    レシピの 1 件ごとの前処理のうち, 学習済みのモデルを読んだ手順を返す関数
 
     Parameters
     ----------
@@ -33,7 +33,7 @@ def model_steps(recipe: dict) -> list[dict]:
         今は pretrained_tokenizer, pretrained_feature_extractor,
         pretrained_image_processor)
     """
-    # 当てはめた状態にモデルの名前を残した手順 (足した材料の手順も)
+    # 当てはめた状態にモデルの名前を残した手順 (足した入力データの手順も)
     steps = [
         step for part in (recipe, *(recipe.get("materials") or []))
         for step in part.get("item_steps") or []
@@ -74,7 +74,7 @@ def input_refs(value: Any) -> list[str]:
 
 def model_nodes(spec: dict, records: Optional[list] = None) -> list[dict]:
     """
-    モデルの入力を直に受け取る, 既製のモデルを読むノードを返す関数
+    モデルの入力を直に受け取る, 学習済みのモデルを読むノードを返す関数
 
     Parameters
     ----------
@@ -156,7 +156,7 @@ def is_hash(revision: Any) -> bool:
 
 def is_local(model: Any) -> bool:
     """
-    既製のモデルの名前が, 手元のディレクトリを指すかを返す関数
+    学習済みのモデルの名前が, 手元のディレクトリを指すかを返す関数
 
     Parameters
     ----------
@@ -239,7 +239,7 @@ def compare_sources(
     reading: bool = False
 ) -> list[str]:
     """
-    既製のモデルを読むノードの名前とリビジョンを, 前処理の手順と比べる関数
+    学習済みのモデルを読むノードの名前とリビジョンを, 前処理の手順と比べる関数
 
     Parameters
     ----------
@@ -290,7 +290,7 @@ def compare_sources(
         for node in nodes:
             if node["model"] != model:
                 raise ValueError(
-                    f"ノード {node['node']} が読む既製のモデル "
+                    f"ノード {node['node']} が読む学習済みのモデル "
                     f"{node['model']} は、前処理の手順 {op} が使うモデル "
                     f"{model} と違います。" + (rebuild if reading else (
                         "前処理と重みでモデルが違うと、エラーにならずに予測"
@@ -369,15 +369,15 @@ def version_messages(recipe: dict) -> list[str]:
     Raises
     ----------
     ValueError
-        既製のモデルの手順があり, 今の環境に transformers が無い場合
+        学習済みのモデルの手順があり, 今の環境に transformers が無い場合
     """
-    # 既製のモデルの手順は transformers が無ければかけられない
+    # 学習済みのモデルの手順は transformers が無ければかけられない
     steps = model_steps(recipe)
     current = installed_transformers()
     messages: list[str] = []
     if steps and current is None:
         raise ValueError(
-            f"この推論パッケージは前処理の手順 {steps[0].get('op')} で既製の"
+            f"この推論パッケージは前処理の手順 {steps[0].get('op')} で学習済みの"
             "モデルを使うので、推論には transformers が必要です。"
             f"{PRETRAINED_INSTALL} で入れてください。"
         )
@@ -420,7 +420,7 @@ def source_warnings(
     Raises
     ----------
     ValueError
-        名前かリビジョンが違う組がある場合と, 既製のモデルの手順があるのに
+        名前かリビジョンが違う組がある場合と, 学習済みのモデルの手順があるのに
         transformers が無い場合
     """
     # transformers の有無を先に. リビジョンを確かめられない組 (作るときに

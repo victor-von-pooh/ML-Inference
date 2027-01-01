@@ -1,5 +1,5 @@
 """
-文を出す課題のための, 決まった番号から始める手順, 既製の tokenizer で文に
+文を出す課題のための, 決まった番号から始める手順, 学習済みの tokenizer で文に
 戻す処理, 文の 1 件ごとの数のテスト
 """
 from pathlib import Path
@@ -557,7 +557,7 @@ def pair_spec(saved: Path, length: int, target: int) -> dict:
     Parameters
     ----------
     saved: Path
-        既製のモデルのディレクトリ
+        学習済みのモデルのディレクトリ
     length: int
         入力の文の番号の並びの長さ
     target: int
@@ -568,7 +568,7 @@ def pair_spec(saved: Path, length: int, target: int) -> dict:
     spec: dict
         モデルの定義 (ML-ModelControl の形)
     """
-    # 既製の文から文のモデルの logits をそのまま出す
+    # 学習済みの文から文のモデルの logits をそのまま出す
     spec = {
         "format_version": 1,
         "inputs": {
