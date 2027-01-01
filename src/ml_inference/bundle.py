@@ -2816,7 +2816,7 @@ def check_material_bundle(bundle: Bundle) -> None:
 
 def check_material_names(bundle: Bundle) -> None:
     """
-    入力が指す入力データが, データセットの足した入力データにあるかを確かめる関数
+    モデルの入力が指す入力データが, データセットに足してあるかを確かめる関数
 
     Parameters
     ----------
@@ -4787,7 +4787,7 @@ def split_sources(
             return sources
 
     # 中身の配列はファイルから必要な行だけを読む (入力データが 2 つ以上なら, 足した
-    # 入力データは入力データの名前で)
+    # 入力データはその名前で)
     found = dataset.materials(split)
     main, *added = found
     if bundle.kind in ("table", "timeseries") and not bundle.from_beside:

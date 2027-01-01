@@ -386,7 +386,7 @@ def test_same_place_of_last_cycle(
     tmp_path: Path
         一時ディレクトリ
     case: str
-        目的の値の方策
+        目的の値の変わり方
     periods: int
         何日ごとの繰り返しか
 

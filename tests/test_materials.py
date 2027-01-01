@@ -604,7 +604,7 @@ def test_material_bundle_checked(
     tmp_path: Path, changes: dict, message: str
 ) -> None:
     """
-    バージョンや入力の入力データがデータセットと合わない推論パッケージは読む前に
+    バージョンや入力が指す入力データがデータセットと合わない推論パッケージは読む前に
     止まることを確かめる関数
 
     Parameters
