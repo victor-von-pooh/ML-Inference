@@ -149,7 +149,7 @@ def tell_heard(
                 f"{kept.place}の {length}だけから答えを出しています。"
             )
         sentences.append(
-            f"{int(cut.sum()):,} 件の{'' if column is None else label[:-1]}音は、"
+            f"{int(cut.sum()):,} 件の{'' if column is None else label[:-1]}音は"
             f"学習でそろえた長さの {length}より長いので、{kept.place}の "
             f"{length}だけから答えを出しています。残りの部分は使っていないので、"
             f"全体の答えが要るときは、音を {length}ごとのファイルに分けて渡して"
