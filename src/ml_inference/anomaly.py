@@ -1504,7 +1504,7 @@ def decide_anomaly(
         "異常スコアは確率ではないので、回す件数は損得のしきい値でなく人手の上限"
         "で決めた。",
         "学習用の正常の行の分布から外れた異常スコアは異常の目安で、異常かは人の"
-        "確認で決める (機械学習の結果は判断の材料)。",
+        "確認で決める (機械学習の結果は判断の入力データ)。",
     ]
     result = {"frame": frame, "summary": summary, "sentences": sentences,
               "notes": notes, "decision": decision}

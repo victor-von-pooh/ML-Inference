@@ -40,8 +40,8 @@ def item_digest(array: Any) -> bytes:
     Parameters
     ----------
     array: Any
-        1 件の配列. 材料が 2 つ以上なら, 材料ごとの配列の組 (全ての材料が
-        同じ件だけを, 学習に使った件とみなすため. 材料の順には依らない)
+        1 件の配列. 入力データが 2 つ以上なら, 入力データごとの配列の組 (全ての入力データが
+        同じ件だけを, 学習に使った件とみなすため. 入力データの順には依らない)
 
     Returns
     ----------
@@ -71,15 +71,15 @@ def material_rows(info: dict, sources: dict) -> Any:
     Parameters
     ----------
     info: dict
-        データセットの説明 (材料が 2 つ以上なら materials を持つ)
+        データセットの説明 (入力データが 2 つ以上なら materials を持つ)
     sources: dict
-        features, items と足した材料の配列 (材料が 2 つ以上なら, items が無く
+        features, items と足した入力データの配列 (入力データが 2 つ以上なら, items が無く
         ても表の列の配列と写真の配列の組にする)
 
     Returns
     ----------
     rows: Any
-        1 件ごとの配列 (材料が 2 つ以上なら, 1 件ごとの材料の組)
+        1 件ごとの配列 (入力データが 2 つ以上なら, 1 件ごとの入力データの組)
     """
     if info.get("materials"):
         rows = list(zip(*sources.values()))
@@ -91,7 +91,7 @@ def material_rows(info: dict, sources: dict) -> Any:
 
 def photo_table(info: dict) -> bool:
     """
-    表が先頭の材料で, 写真を足したデータセットかを返す関数
+    表が先頭の入力データで, 写真を足したデータセットかを返す関数
 
     このデータセットは, 学習に使った件を列の値と写真の中身で比べる. 元の行の
     指紋 (ML-EDA が書く) は写真の場所の文字で比べるため使わない
@@ -99,12 +99,12 @@ def photo_table(info: dict) -> bool:
     Parameters
     ----------
     info: dict
-        データセットの説明 (材料が 2 つ以上なら materials を持つ)
+        データセットの説明 (入力データが 2 つ以上なら materials を持つ)
 
     Returns
     ----------
     found: bool
-        先頭の材料が表か時系列で, 足した材料に写真があるか
+        先頭の入力データが表か時系列で, 足した入力データに写真があるか
     """
     materials = info.get("materials") or []
     found = bool(materials) and (

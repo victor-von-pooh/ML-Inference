@@ -66,7 +66,7 @@ def beside_inputs(spec: dict, dataset: Dataset) -> dict[str, dict]:
     Parameters
     ----------
     spec: dict
-        式の定義. 列を受け取る入力の source は, 表の材料の名前か, その後に「.」と
+        式の定義. 列を受け取る入力の source は, 表の入力データの名前か, その後に「.」と
         列の名前を続けたもの (columns.角度) か, その並び. 表に文の列を足したデー
         タセットでは, 列の名前だけ
     dataset: Dataset
@@ -173,7 +173,7 @@ def column_key(name: str) -> str:
     Returns
     ----------
     key: str
-        鍵 (「.」は, 式の名前にも材料の名前にも使えない)
+        鍵 (「.」は, 式の名前にも入力データの名前にも使えない)
     """
     key = f"{COLUMN}.{name}"
 
@@ -245,7 +245,7 @@ def needed_columns(bundle: "Bundle") -> list[str]:
 
 def needed_materials(bundle: "Bundle") -> list[dict]:
     """
-    式が使う材料だけの説明を返す関数
+    式が使う入力データだけの説明を返す関数
 
     Parameters
     ----------
@@ -255,7 +255,7 @@ def needed_materials(bundle: "Bundle") -> list[dict]:
     Returns
     ----------
     materials: list[dict]
-        データセットの説明の materials のうち, 新しいデータに要るもの (表の材料は,
+        データセットの説明の materials のうち, 新しいデータに要るもの (表の入力データは,
         要る列だけ)
     """
     inputs = [*bundle.info["inputs"].values()]
@@ -285,7 +285,7 @@ def given_columns(bundle: "Bundle") -> list[str]:
     ----------
     names: list[str]
         元の表の列の名前 (文の列は, 表だけを渡す式のときだけ入れる. ファイルも渡す
-        式では, needed_materials が材料として返す)
+        式では, needed_materials が入力データとして返す)
     """
     texts = [item["column"] for item in bundle.added_materials.values()
              if bundle.kind in TABLE_KINDS and item["kind"] == "text"]
@@ -459,7 +459,7 @@ def read_columns(
 
 def used_partners(bundle: "Bundle") -> list[dict]:
     """
-    式が, 件のファイルを使わず, 組にした相手のファイルだけを使うときの, 相手の材料を
+    式が, 件のファイルを使わず, 組にした相手のファイルだけを使うときの, 相手の入力データを
     返す関数
 
     2 台のカメラの写真の組で学習し, 片方の写真だけを重ね直す式などで, 新しいデータに
@@ -473,7 +473,7 @@ def used_partners(bundle: "Bundle") -> list[dict]:
     Returns
     ----------
     partners: list[dict]
-        データセットの説明の材料 (name, kind, column). ほかの式なら空
+        データセットの説明の入力データ (name, kind, column). ほかの式なら空
     """
     if not bundle.from_beside or not is_filed(bundle.dataset.info):
         return []

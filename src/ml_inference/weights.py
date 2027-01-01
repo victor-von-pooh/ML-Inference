@@ -687,7 +687,7 @@ def license_entry(
     record: dict
         pretrained_info の形の記録 (ready.license か model.pretrained の 1 つ)
     node: Optional[str]
-        ノードの名前 (既製のモデルの推論パッケージは None)
+        ノードの名前 (学習済みのモデルの推論パッケージは None)
     name: str
         重みの名前
     trained: bool
@@ -729,11 +729,11 @@ def license_entry(
 
 def weight_licenses(info: dict) -> list[dict]:
     """
-    推論パッケージが使う既製の重みのライセンスを, 重みごとにまとめる関数
+    推論パッケージが使う学習済みの重みのライセンスを, 重みごとにまとめる関数
 
-    既製のモデルの推論パッケージは ready.license から, 学習した推論パッケージは
+    学習済みのモデルの推論パッケージは ready.license から, 学習した推論パッケージは
     model.pretrained と model.external の記録から作る. 学習した推論パッケージの
-    重みは, 既製の重みを元に学習したもの (trained が真). 元の重みにライセンスの
+    重みは, 学習済みの重みを元に学習したもの (trained が真). 元の重みにライセンスの
     条件があれば, 学習した重みにも及ぶ. model.external の記録はノードの
     weights で重ねた外部の重みのもので, external が真になる
 
@@ -746,10 +746,10 @@ def weight_licenses(info: dict) -> list[dict]:
     ----------
     entries: list[dict]
         重みごとの license_entry の結果に external (ノードの weights で
-        重ねた外部の重みか) を足したもの (記録した既製の重みが無ければ空.
+        重ねた外部の重みか) を足したもの (記録した学習済みの重みが無ければ空.
         空はライセンスを確認する重みが無いという意味ではない)
     """
-    # 既製のモデルは出どころ, モデル, 重みの名前. クレジットの例は
+    # 学習済みのモデルは出どころ, モデル, 重みの名前. クレジットの例は
     # ML-ModelControl の値のまま (torchvision などは None)
     ready = info.get("ready")
     if isinstance(ready, dict):

@@ -291,7 +291,7 @@ def heard_rate(
     bundle: Bundle
         推論パッケージ
     material: Optional[str] = None
-        足した材料の名前 (先頭の材料なら None)
+        足した入力データの名前 (先頭の入力データなら None)
 
     Returns
     ----------

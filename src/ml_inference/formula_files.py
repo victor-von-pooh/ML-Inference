@@ -100,7 +100,7 @@ class TakenFile:
         self, name: str, item: dict, kind: str, dataset: Dataset,
         material: Optional[str] = None
     ):
-        # 入力の名前, 定義, データの種類, 足した材料の名前を保存
+        # 入力の名前, 定義, データの種類, 足した入力データの名前を保存
         self.name, self.item, self.kind = name, item, kind
         self.material = material
         self.shape = tuple(item["shape"][1:])
@@ -225,7 +225,7 @@ def with_steps(
     dataset: Dataset
         データセットの説明とレシピ
     material: Optional[str]
-        足した材料の名前 (先頭の材料なら None)
+        足した入力データの名前 (先頭の入力データなら None)
     size: Optional[tuple]
         変える先の (高さ, 幅) (変えないなら None)
     plain: bool
@@ -330,7 +330,7 @@ def taken_files(bundle: "Bundle") -> dict[Optional[str], TakenFile]:
     Returns
     ----------
     files: dict[Optional[str], TakenFile]
-        足した材料の名前 (先頭の材料なら None) から読み方 (無ければ空)
+        足した入力データの名前 (先頭の入力データなら None) から読み方 (無ければ空)
     """
     if not bundle.from_formula:
         return {}
@@ -358,7 +358,7 @@ def files_of(bundle: "Bundle") -> list[dict]:
     Returns
     ----------
     takes: list[dict]
-        渡す名前ごとの name, kind (image か audio), material (足した材料の名前か
+        渡す名前ごとの name, kind (image か audio), material (足した入力データの名前か
         None), shape (1 件の形), rate (音の周波数. 手順がそろえないなら, 学習に
         使った音の周波数. 分からなければ None), low, high, size_low, size_high
     """

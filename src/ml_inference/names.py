@@ -39,13 +39,13 @@ BUNDLE_KIND_NAMES: dict[str, str]
 OWN_BUNDLE_KIND_NAMES = {
     "noise": "ノイズだけ",
     "points": "座標の表",
-    "ready": "既製のモデル",
+    "ready": "学習済みのモデル",
     "search": "似た写真の検索",
     "takes": "測ったデータ",
 }
 
 # 名前だけを決めた出力の形. この形の推論パッケージは作れず, 読めない
-# (bundle.py の FORMS に無い). 雛形の無い課題の出力にも, 問題の設定と推論の
+# (bundle.py の FORMS に無い). テンプレートの無い課題の出力にも, 問題の設定と推論の
 # 段階で同じ名前を使えるように, 名前だけを決めてある
 NAME_ONLY_FORMS = ("action", "boxes", "structured")
 

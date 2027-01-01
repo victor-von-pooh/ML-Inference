@@ -103,7 +103,7 @@ def fake_hub(monkeypatch: pytest.MonkeyPatch) -> list:
 
 def export_texts(tmp_path: Path, model: str, length: int) -> Path:
     """
-    文を既製のモデルの tokenizer で番号にしたデータセットを書き出す関数
+    文を学習済みのモデルの tokenizer で番号にしたデータセットを書き出す関数
 
     Parameters
     ----------
@@ -237,7 +237,7 @@ def test_tokenizer_bundle(
     tmp_path: Path, fake_hub: list, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    既製のモデルの tokenizer で番号にした文の推論パッケージが, 同じ
+    学習済みのモデルの tokenizer で番号にした文の推論パッケージが, 同じ
     tokenizer で番号にして 2 つの入力に分けて推論し, tokenizer の名前と
     revision を残すことを確認する関数 (ネットワークを使わない)
 
@@ -282,7 +282,7 @@ def test_tokenizer_bundle(
 
 def test_tokenizer_beside_photo(tmp_path: Path, fake_hub: list) -> None:
     """
-    写真に既製のモデルの tokenizer の文を足した推論パッケージが, 足した文の
+    写真に学習済みのモデルの tokenizer の文を足した推論パッケージが, 足した文の
     行を input_ids と attention_mask に分けて渡し, 手で通した確率と一致する
     ことを確認する関数
 
@@ -489,7 +489,7 @@ def test_tokenizer_bundle_real(
 
 def hf_spec(model: str, revision: str) -> dict:
     """
-    input_ids と attention_mask を既製のモデルのノード (hf.*) で受ける
+    input_ids と attention_mask を学習済みのモデルのノード (hf.*) で受ける
     分類のモデルの定義を返す関数
 
     Parameters
@@ -504,7 +504,7 @@ def hf_spec(model: str, revision: str) -> dict:
     spec: dict
         モデルの定義 (ML-ModelControl の形)
     """
-    # 既製のモデルの分類の頭の logits をそのまま出す
+    # 学習済みのモデルの分類の頭の logits をそのまま出す
     spec = {
         "format_version": 1,
         "inputs": {
@@ -528,7 +528,7 @@ def test_tokenizer_compared_with_hf_node(
     tmp_path: Path, fake_hub: list
 ) -> None:
     """
-    文の推論パッケージで, 入力を受ける既製のモデルのノード (hf.*) の名前と
+    文の推論パッケージで, 入力を受ける学習済みのモデルのノード (hf.*) の名前と
     リビジョンを tokenizer と比べることを確認する関数 (ネットワークを
     使わない. 名前の違いはモデルを組み立てる前に止まる)
 

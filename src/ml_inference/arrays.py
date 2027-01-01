@@ -231,7 +231,7 @@ def complex_sides(info: dict) -> tuple[bool, bool]:
 
 def point_materials(dataset: "Dataset") -> list[str]:
     """
-    点群の点と同じ順に並ぶ値の材料の名前を返す関数
+    点群の点と同じ順に並ぶ値の入力データの名前を返す関数
 
     Parameters
     ----------
@@ -241,7 +241,7 @@ def point_materials(dataset: "Dataset") -> list[str]:
     Returns
     ----------
     names: list[str]
-        材料の名前 (点群のデータセットでなければ空)
+        入力データの名前 (点群のデータセットでなければ空)
     """
     materials = (dataset.recipe or {}).get("materials") or []
     names = [item["name"] for item in materials
@@ -260,7 +260,7 @@ def item_shape(info: dict, material: Optional[str] = None) -> Optional[tuple]:
     info: dict
         dataset.yaml の中身
     material: Optional[str] = None
-        足した材料の名前 (省略すると先頭の材料)
+        足した入力データの名前 (省略すると先頭の入力データ)
 
     Returns
     ----------

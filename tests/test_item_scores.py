@@ -7,13 +7,13 @@ import ml_inference
 from ml_inference import class_rivals, item_scores, value_rivals
 from ml_inference.bundle import FORM_KINDS
 
-# ML-Quest の列の雛形の相手の呼び方と, value_rivals の相手の種類
+# ML-Quest の列のテンプレートの相手の呼び方と, value_rivals の相手の種類
 RIVAL_KINDS = {"平均値": "mean", "中央値": "median", "最頻値": "mode"}
 
 
 def skeleton_row_errors(error: torch.Tensor, metric: str) -> torch.Tensor:
     """
-    ML-Quest の列の雛形の row_errors と同じ式で, 1 件ごとの誤差を求める
+    ML-Quest の列のテンプレートの row_errors と同じ式で, 1 件ごとの誤差を求める
     関数
 
     Parameters
@@ -28,7 +28,7 @@ def skeleton_row_errors(error: torch.Tensor, metric: str) -> torch.Tensor:
     values: torch.Tensor
         MAE なら絶対誤差, RMSE なら二乗誤差
     """
-    # 雛形の式のまま
+    # テンプレートの式のまま
     error = error.double()
     values = error.pow(2) if metric == "rmse" else error.abs()
 
@@ -37,7 +37,7 @@ def skeleton_row_errors(error: torch.Tensor, metric: str) -> torch.Tensor:
 
 def skeleton_column_rivals(known: torch.Tensor, mean: float) -> list:
     """
-    ML-Quest の列の雛形の column_rivals と同じ式で, 値の相手を決める関数
+    ML-Quest の列のテンプレートの column_rivals と同じ式で, 値の相手を決める関数
 
     Parameters
     ----------
@@ -51,7 +51,7 @@ def skeleton_column_rivals(known: torch.Tensor, mean: float) -> list:
     rivals: list
         (呼び方, 返す値) の並び
     """
-    # 雛形の式のまま
+    # テンプレートの式のまま
     known = known.double()
     values, counts = torch.unique(known, return_counts=True)
     found = [("平均値", mean), ("中央値", float(known.median()))]
@@ -69,7 +69,7 @@ def standardized_case(
     y_train: list[float], y_test: list[float], seed: int
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, float]:
     """
-    列の雛形の save_trivial と同じ手順で, 標準化を戻した予測を作る関数
+    列のテンプレートの save_trivial と同じ手順で, 標準化を戻した予測を作る関数
 
     Parameters
     ----------
@@ -110,7 +110,7 @@ def standardized_case(
 ])
 def test_values_match_skeleton(metric: str, y_train: list[float]) -> None:
     """
-    値の 1 件ごとの数と相手の答えが, 列の雛形の式と同じになることを
+    値の 1 件ごとの数と相手の答えが, 列のテンプレートの式と同じになることを
     確かめる関数
 
     Parameters
@@ -124,7 +124,7 @@ def test_values_match_skeleton(metric: str, y_train: list[float]) -> None:
     ----------
     None
     """
-    # 雛形の regression_metric_rows と同じく, float64 にしてから引く
+    # テンプレートの regression_metric_rows と同じく, float64 にしてから引く
     train, pred, y, center = standardized_case(
         y_train, [0.0, 2.5, 1.0, 7.0, 0.0, 11.0], seed=len(y_train)
     )
@@ -186,7 +186,7 @@ def test_value_rivals_rules() -> None:
 ])
 def test_classes_match_skeleton(y_train: list[int]) -> None:
     """
-    分類の 1 件ごとの数と相手の答えが, 列の雛形の式と同じになることを
+    分類の 1 件ごとの数と相手の答えが, 列のテンプレートの式と同じになることを
     確かめる関数
 
     Parameters
@@ -204,7 +204,7 @@ def test_classes_match_skeleton(y_train: list[int]) -> None:
     y = torch.tensor([0, 1, 2, 3, 1, 2, 0])
     train = torch.tensor(y_train)
 
-    # accuracy: 当たりと, 最頻値を常に返す相手 (雛形の式)
+    # accuracy: 当たりと, 最頻値を常に返す相手 (テンプレートの式)
     hits = (output.argmax(dim=1) == y).double()
     answer = int(torch.bincount(train).argmax())
     rivals = class_rivals(train.numpy(), output.shape[1])
@@ -215,7 +215,7 @@ def test_classes_match_skeleton(y_train: list[int]) -> None:
     found = item_scores("accuracy", share, y.numpy(), kind="probabilities")
     assert np.array_equal(found, (y == answer).double().numpy())
 
-    # cross-entropy: -log p と, 学習用の割合を常に返す相手 (雛形の式)
+    # cross-entropy: -log p と, 学習用の割合を常に返す相手 (テンプレートの式)
     counts = torch.bincount(train, minlength=output.shape[1])
     expected_share = counts.double() / counts.sum()
     assert np.array_equal(rivals["share"], expected_share.numpy())

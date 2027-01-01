@@ -244,7 +244,7 @@ def point_values(
     dataset: Dataset
         学習に使ったデータセット
     name: str
-        材料の名前
+        入力データの名前
     value: Any
         表のセルの値 (配列の場所)
     source: dict

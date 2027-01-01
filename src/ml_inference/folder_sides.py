@@ -5,7 +5,7 @@
 置く. 次の問題は, 利用者が自分で用意したフォルダと同じように読める. 件の選び方
 は表と同じ (side_rules.py)
 
-metadata.csv の列も材料に使う推論パッケージでは, 学習に使った件を, ファイルの中身
+metadata.csv の列も入力データに使う推論パッケージでは, 学習に使った件を, ファイルの中身
 と列の値の組で見つける (推論パッケージの記録がその組の指紋なので). 同じ件かは中身
 だけで比べるので, 中身が同じで列の値だけが違う件も, 学習に使った件の側に入る
 """
@@ -53,7 +53,7 @@ READ_ITEMS = 256
 # 読み込みが作る, クラスの名前の列
 LABEL = "label"
 
-# 足した材料のうち, 値が表の列に書いてあるもの (ほかの種類は, 列に書いた場所の
+# 足した入力データのうち, 値が表の列に書いてあるもの (ほかの種類は, 列に書いた場所の
 # 別のファイルから読む)
 WRITTEN_KINDS = ("table", "text")
 
@@ -229,7 +229,7 @@ def material_columns(bundle: Bundle) -> list[str]:
     Returns
     ----------
     names: list[str]
-        材料に選んだ元の列 (列を使わないモデルなら空)
+        入力データに選んだ元の列 (列を使わないモデルなら空)
     """
     added = (bundle.dataset.info.get("materials") or [])[1:]
     names = [str(name) for item in added
@@ -250,7 +250,7 @@ def text_materials(bundle: Bundle) -> dict[str, str]:
     Returns
     ----------
     names: dict[str, str]
-        材料の名前から列の名前
+        入力データの名前から列の名前
     """
     names = {item["name"]: str(item["column"])
              for item in (bundle.dataset.info.get("materials") or [])[1:]
@@ -451,7 +451,7 @@ def part_digests(
     Raises
     ----------
     ValueError
-        文を番号にする既製のモデルの tokenizer を読めない場合
+        文を番号にする学習済みのモデルの tokenizer を読めない場合
     """
     items, info = inputs.get("items"), bundle.dataset.info
     digests = [

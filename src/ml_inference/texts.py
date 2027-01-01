@@ -3,7 +3,7 @@
 
 語彙と分け方 (語, 文字, 部分語) は ML-EDA のレシピの最後の vocabulary の
 手順が当てはめた状態 (state.vocabulary か, 部分語の区切りの JSON) と設定
-(unit, length) から読む. 既製のモデルの tokenizer で戻す関数と, CTC の
+(unit, length) から読む. 学習済みのモデルの tokenizer で戻す関数と, CTC の
 出力を縮める関数も置く
 """
 import inspect
@@ -313,7 +313,7 @@ def pretrained_text(
     blank: Optional[int] = None
 ) -> str:
     """
-    1 件の番号の並びを, 既製のモデルの tokenizer で文に戻す関数
+    1 件の番号の並びを, 学習済みのモデルの tokenizer で文に戻す関数
 
     tokenizer は transformers の tokenizer のように decode を持つもの.
     ML-Inference は transformers を読み込まず, 呼ぶ側が読んだものを渡す

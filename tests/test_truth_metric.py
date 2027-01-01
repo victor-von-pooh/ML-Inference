@@ -122,7 +122,7 @@ def counted_target(segments: list[list[dict]], seconds: float) -> list:
     target: list
         0 秒からそろえた秒までに切った件ごとの区間の並び
     """
-    # 雛形と同じ切り方
+    # テンプレートと同じ切り方
     target = [
         [{"start": max(float(item["start"]), 0.0),
           "end": min(float(item["end"]), seconds),
@@ -365,7 +365,7 @@ def ctc_bundle(root: Path) -> tuple[Path, Path, Path]:
     Returns
     ----------
     made: tuple[Path, Path, Path]
-        推論パッケージ, データセット, 既製のモデルのディレクトリ
+        推論パッケージ, データセット, 学習済みのモデルのディレクトリ
     """
     # 学習用, 検証用, テスト用に分ける
     saved = save_tiny_ctc_model(root)

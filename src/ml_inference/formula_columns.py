@@ -64,7 +64,7 @@ def is_columns(info: dict) -> bool:
     Returns
     ----------
     columns: bool
-        材料が 1 つの, 表か時系列なら True
+        入力データが 1 つの, 表か時系列なら True
     """
     columns = bool(info) and not info.get("materials") and (
         info.get("kind", "table") in TABLE_KINDS
@@ -86,7 +86,7 @@ def is_beside(info: dict) -> bool:
     Returns
     ----------
     beside: bool
-        材料が 2 つ以上で, 先頭が表か時系列でないか, 足したのが文だけなら True
+        入力データが 2 つ以上で, 先頭が表か時系列でないか, 足したのが文だけなら True
     """
     materials = info.get("materials") or []
     added = {item["kind"] for item in materials[1:]}
@@ -97,7 +97,7 @@ def is_beside(info: dict) -> bool:
 
 def is_filed(info: dict) -> bool:
     """
-    1 件ごとの中身がファイルの, 材料が 2 つ以上のデータセットかを返す関数
+    1 件ごとの中身がファイルの, 入力データが 2 つ以上のデータセットかを返す関数
 
     Parameters
     ----------
@@ -107,7 +107,7 @@ def is_filed(info: dict) -> bool:
     Returns
     ----------
     filed: bool
-        先頭の材料が表か時系列でなければ True (材料の記録が無ければ False)
+        先頭の入力データが表か時系列でなければ True (入力データの記録が無ければ False)
     """
     materials = info.get("materials") or []
     filed = bool(materials) and materials[0]["kind"] not in TABLE_KINDS

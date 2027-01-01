@@ -26,14 +26,14 @@ LENGTH = 5
 PHOTO_STEPS = [{"op": "resize", "width": 8, "height": 8}, {"op": "normalize"}]
 TEXT_STEPS = [{"op": "vocabulary", "length": LENGTH}]
 
-# 足す材料
+# 足す入力データ
 COLUMNS = {"name": "columns", "kind": "table", "columns": ["price"]}
 TEXT = {"name": "text", "kind": "text", "column": "description",
         "item_steps": TEXT_STEPS}
 PHOTO = {"name": "photo", "kind": "image", "column": "photo",
          "item_steps": PHOTO_STEPS}
 
-# 材料の組ごとの, 先頭の材料の種類, 足す材料, モデルの入力ごとの出どころ
+# 入力データの組ごとの, 先頭の入力データの種類, 足す入力データ, モデルの入力ごとの出どころ
 CASES = {
     "photo_columns": ("image", [COLUMNS], {
         "x": {"source": "items"}, "columns": {"source": "features"}
@@ -95,7 +95,7 @@ def write_goods(root: Path) -> Path:
 
 def read_goods(folder: Path, kind: str) -> Any:
     """
-    商品のデータを, 先頭の材料の種類に合わせて読む関数
+    商品のデータを, 先頭の入力データの種類に合わせて読む関数
 
     Parameters
     ----------
@@ -134,9 +134,9 @@ def export_goods(
     folder: Path
         write_goods のフォルダ
     kind: str
-        先頭の材料の種類
+        先頭の入力データの種類
     materials: Optional[list]
-        足す材料 (None は材料が 1 つ)
+        足す入力データ (None は入力データが 1 つ)
     target: str = "sold"
         目的の列 (sold は分類, amount は回帰)
 
@@ -171,19 +171,19 @@ def export_goods(
 
 def joined_spec(dataset: Path, outputs: int) -> dict:
     """
-    材料ごとの枝をつないで答えるモデルの定義を返す関数
+    入力データごとの枝をつないで答えるモデルの定義を返す関数
 
     Parameters
     ----------
     dataset: Path
-        材料を 2 つ以上持つデータセット
+        入力データを 2 つ以上持つデータセット
     outputs: int
         出力の幅
 
     Returns
     ----------
     spec: dict
-        ML-ModelControl の定義 (入力の名前は材料の名前)
+        ML-ModelControl の定義 (入力の名前は入力データの名前)
     """
     # 画像は平らに, 文は埋め込みの平均に, 表の列はそのまま
     inputs: dict = {}
@@ -226,7 +226,7 @@ def joined_spec(dataset: Path, outputs: int) -> dict:
 
 def named_inputs(dataset: Any, split: str) -> dict:
     """
-    分割の材料を, モデルに名前で渡す形にする関数
+    分割の入力データを, モデルに名前で渡す形にする関数
 
     Parameters
     ----------
@@ -238,9 +238,9 @@ def named_inputs(dataset: Any, split: str) -> dict:
     Returns
     ----------
     inputs: dict
-        材料の名前からテンソル
+        入力データの名前からテンソル
     """
-    # 材料の順は dataset.yaml の materials の順
+    # 入力データの順は dataset.yaml の materials の順
     names = [item["name"] for item in dataset.info["materials"]]
     x, _ = dataset.tensors(split)
     inputs = dict(zip(names, x))
@@ -292,14 +292,14 @@ def make_goods(
     root: Path, case: str, target: str = "sold"
 ) -> tuple[Path, Path, nn.Module]:
     """
-    材料の組のモデルを学習し, 推論パッケージを作る関数
+    入力データの組のモデルを学習し, 推論パッケージを作る関数
 
     Parameters
     ----------
     root: Path
         書き出す場所
     case: str
-        材料の組の名前 (CASES)
+        入力データの組の名前 (CASES)
     target: str = "sold"
         目的の列
 
@@ -359,7 +359,7 @@ def test_same_as_training(tmp_path: Path, case: str, target: str) -> None:
     tmp_path: Path
         一時ディレクトリ
     case: str
-        材料の組の名前
+        入力データの組の名前
     target: str
         目的の列 (sold は分類, amount は回帰)
 
@@ -408,7 +408,7 @@ def test_same_as_training(tmp_path: Path, case: str, target: str) -> None:
 
 def test_materials_described(tmp_path: Path) -> None:
     """
-    推論パッケージの説明に, 推論するデータに要る材料と列が入ることを確かめる
+    推論パッケージの説明に, 推論するデータに要る入力データと列が入ることを確かめる
     関数
 
     Parameters
@@ -432,7 +432,7 @@ def test_materials_described(tmp_path: Path) -> None:
 
 def test_single_material_unchanged(tmp_path: Path) -> None:
     """
-    材料が 1 つの推論パッケージは今までのバージョンのままで, 材料の項目を
+    入力データが 1 つの推論パッケージは今までのバージョンのままで, 入力データの項目を
     持たないことを確かめる関数
 
     Parameters
@@ -464,7 +464,7 @@ def test_single_material_unchanged(tmp_path: Path) -> None:
 
 def test_materials_learned(tmp_path: Path) -> None:
     """
-    学習に使った件は, 全ての材料が同じときだけ示すことを確かめる関数
+    学習に使った件は, 全ての入力データが同じときだけ示すことを確かめる関数
 
     Parameters
     ----------
@@ -565,7 +565,7 @@ def test_added_photo_checked(tmp_path: Path) -> None:
 
 def test_material_names_checked(tmp_path: Path) -> None:
     """
-    定義の入力の名前が材料の名前と違えば, 作る前に止まることを確かめる関数
+    定義の入力の名前が入力データの名前と違えば, 作る前に止まることを確かめる関数
 
     Parameters
     ----------
@@ -598,13 +598,13 @@ def test_material_names_checked(tmp_path: Path) -> None:
      "source が items"),
     ({"format_version": 3, "inputs": {"x": {"source": "items"},
                                       "text": {"source": "items"}}},
-     "材料を 2 つ以上持つデータセット"),
+     "入力データを 2 つ以上持つデータセット"),
 ])
 def test_material_bundle_checked(
     tmp_path: Path, changes: dict, message: str
 ) -> None:
     """
-    バージョンや入力の材料がデータセットと合わない推論パッケージは読む前に
+    バージョンや入力が指す入力データがデータセットと合わない推論パッケージは読む前に
     止まることを確かめる関数
 
     Parameters
@@ -631,7 +631,7 @@ def test_material_bundle_checked(
 
 def test_single_material_refuses_version(tmp_path: Path) -> None:
     """
-    材料が 1 つのデータセットの推論パッケージは, 材料が 2 つ以上のバージョン
+    入力データが 1 つのデータセットの推論パッケージは, 入力データが 2 つ以上のバージョン
     では読めないことを確かめる関数
 
     Parameters
@@ -651,7 +651,7 @@ def test_single_material_refuses_version(tmp_path: Path) -> None:
     (path / "inference.yaml").write_text(
         yaml.safe_dump(info | {"format_version": 24}), "utf-8"
     )
-    with pytest.raises(ValueError, match="材料が 1 つ"):
+    with pytest.raises(ValueError, match="入力データが 1 つ"):
         load_bundle(path)
 
 

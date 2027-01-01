@@ -104,7 +104,7 @@ def make(
     formula: str = "one"
         式
     more: Any = None
-        足す材料と, その材料を使う式の入力 (materials と inputs)
+        足す入力データと, その入力データを使う式の入力 (materials と inputs)
 
     Returns
     ----------

@@ -1477,7 +1477,7 @@ def trained_shape(
     bundle: Bundle
         推論の推論パッケージ
     material: Optional[str] = None
-        足した材料の名前 (省略すると先頭の材料)
+        足した入力データの名前 (省略すると先頭の入力データ)
 
     Returns
     ----------
@@ -1707,16 +1707,16 @@ def material_of(
     file: Optional[TakenFile] = None, count: Optional[int] = None
 ) -> tuple[Optional[np.ndarray], list[str]]:
     """
-    足した材料を 1 件ずつ読んで中身の手順をかけ, 行ごとの問題を返す関数
+    足した入力データを 1 件ずつ読んで中身の手順をかけ, 行ごとの問題を返す関数
 
     Parameters
     ----------
     bundle: Bundle
         推論パッケージ
     data: Data
-        読み込んだデータ (材料の列を持つ)
+        読み込んだデータ (入力データの列を持つ)
     material: dict
-        データセットの説明の材料 (name, kind, column)
+        データセットの説明の入力データ (name, kind, column)
     file: Optional[TakenFile] = None
         途中の名前に渡すファイルの読み方 (学習と同じデータを渡すなら None)
     count: Optional[int] = None
@@ -1733,7 +1733,7 @@ def material_of(
     Raises
     ----------
     ValueError
-        材料の列がデータに無い場合
+        入力データの列がデータに無い場合
     """
     name, column = material["name"], material["column"]
     if column not in data.frame.columns:
@@ -1819,9 +1819,9 @@ def photo_hint(material: dict, value: Any, root: Optional[Path]) -> str:
     Parameters
     ----------
     material: dict
-        データセットの説明の材料 (kind を読む)
+        データセットの説明の入力データ (kind を読む)
     value: Any
-        材料の列の値
+        入力データの列の値
     root: Optional[Path]
         写真の場所の起点 (分からなければ None)
 
@@ -1830,7 +1830,7 @@ def photo_hint(material: dict, value: Any, root: Optional[Path]) -> str:
     hint: str
         直し方の文 (場所が原因でなければ空の文字)
     """
-    # 場所が書かれていない件と, 文の材料は直し方を足さない
+    # 場所が書かれていない件と, 文の入力データは直し方を足さない
     if material["kind"] != "image" or not isinstance(value, (str, Path)):
         return ""
     if root is None:
@@ -1906,11 +1906,11 @@ def shape_inputs(
                 f"入力 {name} の {item['source']} が {bundle.kind} のデータに"
                 "ありません。"
             )
-        # 足した材料を受ける入力は, その材料の配列
+        # 足した入力データを受ける入力は, その入力データの配列
         material = bundle.added_materials.get(item.get("material"))
         array = np.asarray(sources[place])
         if item.get("row") is not None:
-            # 1 件の配列の行 (既製のモデルの tokenizer の文の input_ids と
+            # 1 件の配列の行 (学習済みのモデルの tokenizer の文の input_ids と
             # attention_mask)
             array = array[:, item["row"]]
         kind = bundle.kind if material is None else material["kind"]
@@ -1974,7 +1974,7 @@ def step_placeholder(
         return tensor
 
     # 文を出す側の入力 (ほかにデータの入力がある) は, 決まった始まりの
-    # 番号から (音声や文を条件に文を生成するときの, 既製のモデルの始まりの
+    # 番号から (音声や文を条件に文を生成するときの, 学習済みのモデルの始まりの
     # 番号など. データの種類は問わない)
     if bundle.state_start == "prepend":
         if not item["prepend"]:
@@ -2753,7 +2753,7 @@ def decode_text(bundle: Bundle, outputs: np.ndarray) -> dict:
     tokens = [" ".join(str(v) for v in row) for row in rows]
 
     # 渡した番号の並びの続きはレシピの語彙で文に. 他は正解の文の手順が
-    # あれば, その既製の tokenizer で文に. 無ければレシピの語彙で文に.
+    # あれば, その学習済みの tokenizer で文に. 無ければレシピの語彙で文に.
     # ただし文を出す側の入力から出した並びは正解の文の番号なので, 入力の
     # 語彙では戻さない (戻せなければ番号のまま). 出力の設定に CTC の空白の
     # 番号があれば, 刻みごとの番号を縮めてから文に (番号の列は縮めない)
@@ -3362,7 +3362,7 @@ def predict(
     if bundle.from_ready:
         if options:
             raise ValueError(
-                "既製のモデルの推論パッケージは画像を推論パッケージの前処理で読むので、読み込み"
+                "学習済みのモデルの推論パッケージは画像を推論パッケージの前処理で読むので、読み込み"
                 "の設定 (options) は使えません。"
             )
         result = predict_ready(bundle, source, batch_size, device)
@@ -4193,12 +4193,12 @@ def predict_ready(
     bundle: Bundle, source: Any, batch_size: int, device: str
 ) -> pd.DataFrame:
     """
-    既製のモデルの推論パッケージで, 画像ごとの種類の予測か埋め込みを返す関数
+    学習済みのモデルの推論パッケージで, 画像ごとの種類の予測か埋め込みを返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        既製のモデルの推論パッケージ
+        学習済みのモデルの推論パッケージ
     source: Any
         画像のファイルかディレクトリ
     batch_size: int
@@ -4293,7 +4293,7 @@ def empty_output(bundle: Bundle) -> np.ndarray:
     outputs: np.ndarray
         0 件の出力
     """
-    # 分類はクラスの数, 分布は分位点の数, 表は符号化した行の幅, 既製の
+    # 分類はクラスの数, 分布は分位点の数, 表は符号化した行の幅, 学習済みの
     # モデルの埋め込みは幅の列. 配列の形は次元の数だけ
     form = bundle.form
     if form == "class":
@@ -4463,9 +4463,9 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         前処理の手順, モデルの入力, 実験, 結論の既定値, 何期も先まで
         予測できるか, 実験の記録との比べ (check), 予測誤差の記録の要約
         (uncertainty), 確率の補正の前と後のずれ (calibrate. 補正して
-        いなければ None), 注意 (notes), 既製の重みのライセンス
-        (licenses). 材料を 2 つ以上持つデータセットの推論パッケージだけ, 推論
-        するデータに要る材料 (materials. 名前, 種類, 列) も入る. 実演を
+        いなければ None), 注意 (notes), 学習済みの重みのライセンス
+        (licenses). 入力データを 2 つ以上持つデータセットの推論パッケージだけ, 推論
+        するデータに要る入力データ (materials. 名前, 種類, 列) も入る. 実演を
         まねて行動を出す推論パッケージだけ, 行動の名前と 1 度に出す歩数
         (actions. names と steps) も入る. 式でつないだモデルの推論パッケージ
         だけ, 式の説明 (formula. formula_of_bundle の形) も入る. 言語モデル
@@ -4559,7 +4559,7 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         "demand": demand_of_bundle(bundle),
         "search": search_of_bundle(bundle),
     }
-    # 推論するデータに要る材料 (材料が 1 つの推論パッケージと, 表だけを渡す式の推
+    # 推論するデータに要る入力データ (入力データが 1 つの推論パッケージと, 表だけを渡す式の推
     # 論パッケージには足さない)
     if bundle.from_beside:
         if bundle.kind not in TABLE_KINDS:
@@ -4587,7 +4587,7 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
 
 def ready_of_bundle(bundle: Bundle) -> Optional[dict]:
     """
-    既製のモデルの推論パッケージの出どころと前処理を, 説明の形で返す関数
+    学習済みのモデルの推論パッケージの出どころと前処理を, 説明の形で返す関数
 
     Parameters
     ----------
@@ -4598,7 +4598,7 @@ def ready_of_bundle(bundle: Bundle) -> Optional[dict]:
     ----------
     ready: Optional[dict]
         ready の欄と, 重みのファイルを置く場所 (weights_file) と, そこに
-        あるか (weights_cached). 既製のモデルの推論パッケージでなければ None
+        あるか (weights_cached). 学習済みのモデルの推論パッケージでなければ None
     """
     # 画面がライセンスの警告と, 初回に取りに行くかを出すため
     if not bundle.from_ready:

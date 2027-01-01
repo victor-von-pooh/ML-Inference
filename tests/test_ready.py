@@ -116,7 +116,7 @@ def tiny_weights(model: str, weights: str) -> dict:
 @pytest.fixture
 def ready_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """
-    ダミーの出どころの既製のモデルの推論パッケージを作る関数
+    ダミーの出どころの学習済みのモデルの推論パッケージを作る関数
 
     Parameters
     ----------
@@ -175,7 +175,7 @@ def test_ready_bundle_pins_weights(ready_bundle: Path) -> None:
     Parameters
     ----------
     ready_bundle: Path
-        既製のモデルの推論パッケージ
+        学習済みのモデルの推論パッケージ
 
     Returns
     ----------
@@ -204,7 +204,7 @@ def test_ready_bundle_pins_weights(ready_bundle: Path) -> None:
     assert description["ready"]["weights_cached"] is False
     assert description["pretrained"][0]["sha256"] == record["sha256"]
 
-    # ライセンスのまとめは既製の重みの 1 つ. unknown_reason の無い情報は
+    # ライセンスのまとめは学習済みの重みの 1 つ. unknown_reason の無い情報は
     # 読めなかったものとし, クレジットの例は ML-ModelControl の値のまま
     assert info["ready"]["license"]["unknown_reason"] == "not_read"
     assert info["ready"]["license"]["basis"] == "source"
@@ -221,7 +221,7 @@ def test_unreadable_license_gets_alert(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    ライセンスを読めない既製のモデルの推論パッケージにも警告が付くことを確かめる
+    ライセンスを読めない学習済みのモデルの推論パッケージにも警告が付くことを確かめる
     関数
 
     Parameters
@@ -309,7 +309,7 @@ def test_weight_licenses_of_trained_records() -> None:
     assert entries[1]["basis"] == "source"
     assert entries[2]["steps"] is None and entries[2]["credit"] is None
 
-    # 既製の重みを使わない推論パッケージは空
+    # 学習済みの重みを使わない推論パッケージは空
     assert weight_licenses({"model": {}}) == []
 
 
@@ -374,7 +374,7 @@ def test_ready_bundle_predicts_class_names(
     Parameters
     ----------
     ready_bundle: Path
-        既製のモデルの推論パッケージ
+        学習済みのモデルの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
 
@@ -396,7 +396,7 @@ def test_ready_bundle_predicts_class_names(
     concluded = infer(ready_bundle, folder)
     assert concluded["summary"]["rows"] == 4
     assert concluded["rules"] == {"min_confidence": 0.5}
-    with pytest.raises(ValueError, match="既製のモデルの推論パッケージ"):
+    with pytest.raises(ValueError, match="学習済みのモデルの推論パッケージ"):
         decide(load_bundle(ready_bundle), result,
                {"type": "triage", "positive": "cat"})
     with pytest.raises(ValueError, match="options"):
@@ -414,7 +414,7 @@ def test_ready_bundle_ignores_folder_table(
     Parameters
     ----------
     ready_bundle: Path
-        既製のモデルの推論パッケージ
+        学習済みのモデルの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
     table: str
@@ -445,7 +445,7 @@ def test_ready_bundle_stops_on_other_weights(
     Parameters
     ----------
     ready_bundle: Path
-        既製のモデルの推論パッケージ
+        学習済みのモデルの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
@@ -480,7 +480,7 @@ def test_ready_bundle_checks(
     Parameters
     ----------
     ready_bundle: Path
-        既製のモデルの推論パッケージ
+        学習済みのモデルの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
@@ -672,7 +672,7 @@ def other_weights(unit: str) -> Any:
 @pytest.fixture
 def embedding_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """
-    ダミーの出どころの既製のモデルの埋め込みの推論パッケージを作る関数
+    ダミーの出どころの学習済みのモデルの埋め込みの推論パッケージを作る関数
 
     Parameters
     ----------
@@ -704,7 +704,7 @@ def test_embedding_bundle_returns_penultimate(
     Parameters
     ----------
     embedding_bundle: Path
-        既製のモデルの埋め込みの推論パッケージ
+        学習済みのモデルの埋め込みの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
 
@@ -752,7 +752,7 @@ def test_embedding_bundle_checks(
     Parameters
     ----------
     embedding_bundle: Path
-        既製のモデルの埋め込みの推論パッケージ
+        学習済みのモデルの埋め込みの推論パッケージ
     tmp_path: Path
         一時ディレクトリ
     monkeypatch: pytest.MonkeyPatch
