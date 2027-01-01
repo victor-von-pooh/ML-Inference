@@ -224,7 +224,7 @@ def revision_mismatch(node: dict, op: Any, revision: Any) -> str:
         f"推論パッケージを作ったときの定義では、ノード {node['node']} の "
         f"revision は {value} でした。これは"
         if node["recorded"] else
-        f"ノード {node['node']} の revision {value} は"
+        f"ノード {node['node']} の revision {value} は、"
     )
     text = (
         f"{head}前処理の手順 {op} の revision {revision} と違います。"

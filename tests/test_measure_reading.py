@@ -475,7 +475,7 @@ def test_names_that_cannot_be_undone(
     tmp_path: Path, y: list, steps: list, names: list
 ) -> None:
     """
-    元の値と 1 つずつ対応しない手順の後のクラスは元の値の名前にしないこと
+    元の値と 1 つずつ対応しない手順の後のクラスは, 元の値の名前にしないこと
     を確かめる関数
 
     Parameters
@@ -1104,7 +1104,7 @@ def test_tables_with_other_names(tmp_path: Path, name: str) -> None:
     table = infer(narrow, source)["frame"]
     assert table["prediction"].tolist() == pytest.approx([3.0, 5.0, 7.0])
 
-    # 1 行に 1 件ずつ書いた JSON の配列は CSV にも見える
+    # 1 行に 1 件ずつ書いた JSON の配列は, CSV にも見える
     rows = json.loads(train.to_json(orient="records"))
     origin = tmp_path / "train.json"
     origin.write_text(json.dumps(rows), "utf-8")

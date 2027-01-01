@@ -482,7 +482,7 @@ def test_old_rebuilt_records_not_used(
 
 def test_old_records_still_used(tmp_path: Path) -> None:
     """
-    前のバージョンから予測の単位が変わらない推論パッケージは予測誤差を
+    前のバージョンから予測の単位が変わらない推論パッケージは, 予測誤差を
     そのまま使い, 違う単位で比べた注意だけを外すことを確かめる関数
 
     Parameters

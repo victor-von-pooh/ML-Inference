@@ -320,7 +320,7 @@ def test_segments_without_values(tmp_path: Path) -> None:
 
 def test_segments_without_step(tmp_path: Path) -> None:
     """
-    区間の正解の手順の無いデータセットの推論パッケージは区間の表があっても
+    区間の正解の手順の無いデータセットの推論パッケージは, 区間の表があっても
     比べないことを確かめる関数
 
     Parameters

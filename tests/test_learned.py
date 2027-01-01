@@ -277,7 +277,7 @@ def test_table_learned_needs_distinct_rows(tmp_path: Path) -> None:
 
 def test_read_learned_columns_checks_version(tmp_path: Path) -> None:
     """
-    推論パッケージを作った後に指紋の作り方が変わったときは比べる列を
+    推論パッケージを作った後に指紋の作り方が変わったときは, 比べる列を
     返さない (全ての行を黙って学習に使っていないとしない) ことを確かめる
     関数
 

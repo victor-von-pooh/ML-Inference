@@ -698,7 +698,7 @@ def test_period_belongs_to_data(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="目的変数ではありません.*y から"):
         measure_bundle(old, frame, "mae", target="x", period=period)
 
-    # 全ての先の期を予測する推論パッケージは期間を選ばずには測らない (1 行
+    # 全ての先の期を予測する推論パッケージは, 期間を選ばずには測らない (1 行
     # ずつを別々の件として数えると, 差の幅が狭くなりすぎるため)
     with pytest.raises(ValueError, match="1 つの期を"):
         measure_bundle(old, frame, "mae")

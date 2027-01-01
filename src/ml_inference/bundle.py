@@ -1607,7 +1607,7 @@ def check_info(info: Any) -> list[str]:
         ):
             known = " か ".join(map(str, SOURCE_VERSIONS[item["source"]]))
             errors.append(
-                f"inputs.{name}.source の {item['source']} は式の推論パッケージ "
+                f"inputs.{name}.source の {item['source']} は、式の推論パッケージ "
                 f"(バージョン {known}) だけに書けます。"
             )
         prepend = item.get("prepend") or []
@@ -3428,7 +3428,7 @@ def make_bundle(
         })
     elif seed is not None or sound or rates:
         raise ValueError(
-            "乱数の種 (seed) と、音の書き方と周波数 (sound、rates) は式で"
+            "乱数の種 (seed) と、音の書き方と周波数 (sound、rates) は、式で"
             "つないだモデルだけに渡せます。"
         )
 
@@ -5436,7 +5436,7 @@ def check_items_against_run(
     バージョン 2 のデータセットの分割を推論パッケージで推論した評価を, 実験の記録と比べる
     関数
 
-    1 件の扱い (点の数, 選ぶ乱数, 領域の値) の書き違いは形が合っても
+    1 件の扱い (点の数, 選ぶ乱数, 領域の値) の書き違いは, 形が合っても
     予測を黙って変える. 検証用の分割の IoU か Chamfer 距離が, 実験の記録
     (ベストの値) と合うかで見つける
 

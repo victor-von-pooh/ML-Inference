@@ -1438,7 +1438,7 @@ def test_unusable_rate_is_refused_before_fetching(
     kept: Optional[int]
 ) -> None:
     """
-    音の周波数の設定が 1 以上の整数でないモデルは大きな重みを取らずに, その理由
+    音の周波数の設定が 1 以上の整数でないモデルは, 大きな重みを取らずに, その理由
     を伝えて断ることを確かめる関数
 
     Parameters

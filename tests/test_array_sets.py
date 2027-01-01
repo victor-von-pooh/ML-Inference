@@ -517,7 +517,7 @@ def test_names_with_breaks(tmp_path: Path) -> None:
 
 def test_one_kind_of_folder_given(tmp_path: Path) -> None:
     """
-    種類ごとのフォルダの 1 つだけを渡したときは分類のフォルダの話をせず, 要る配列の
+    種類ごとのフォルダの 1 つだけを渡したときは, 分類のフォルダの話をせず, 要る配列の
     名前を全て伝えることを確かめる関数
 
     Parameters

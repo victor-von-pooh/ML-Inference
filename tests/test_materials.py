@@ -631,7 +631,7 @@ def test_material_bundle_checked(
 
 def test_single_material_refuses_version(tmp_path: Path) -> None:
     """
-    入力データが 1 つのデータセットの推論パッケージは入力データが 2 つ以上のバージョン
+    入力データが 1 つのデータセットの推論パッケージは, 入力データが 2 つ以上のバージョン
     では読めないことを確かめる関数
 
     Parameters

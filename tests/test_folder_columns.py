@@ -203,7 +203,7 @@ def fitted(
     dataset, spec = load_dataset(place), joined_spec(place)
     x, y = dataset.tensors("train")
 
-    # 学習済みのモデルの tokenizer の文は 1 つの入力データを 2 つの入力に分ける
+    # 学習済みのモデルの tokenizer の文は, 1 つの入力データを 2 つの入力に分ける
     plan = model_inputs(place)["inputs"]
     parts = dict(zip(dict.fromkeys(item["material"] for item in plan), x))
     given = {
@@ -456,7 +456,7 @@ def test_same_content_with_other_values_stays_on_one_side(
     tmp_path: Path
 ) -> None:
     """
-    中身が同じで列の値だけが違うか空の件は学習に使った件と同じ側に入り, 後から
+    中身が同じで列の値だけが違うか空の件は, 学習に使った件と同じ側に入り, 後から
     も足されないことを確かめる関数
 
     Parameters

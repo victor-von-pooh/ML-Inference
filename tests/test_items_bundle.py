@@ -592,7 +592,7 @@ def test_cloud_bundle(tmp_path: Path, clouds: dict) -> None:
 
 def test_cloud_points_checked(tmp_path: Path, clouds: dict) -> None:
     """
-    点の数が定義の入力の形と違う推論パッケージは作る時点で止まることを確かめる
+    点の数が定義の入力の形と違う推論パッケージは, 作る時点で止まることを確かめる
     関数
 
     Parameters

@@ -674,7 +674,7 @@ def test_rows_with_a_known_answer() -> None:
 
 def test_rows_with_the_same_blank() -> None:
     """
-    珍しい空の値が前からある行と同じだけの新しい行は外さないことを確かめる関数
+    珍しい空の値が前からある行と同じだけの新しい行は, 外さないことを確かめる関数
 
     Parameters
     ----------

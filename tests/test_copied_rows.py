@@ -543,7 +543,7 @@ def test_old_ml_eda_is_refused(tmp_path: Path, lagged: bool) -> None:
 @pytest.mark.usefixtures("old_ml_eda")
 def test_old_ml_eda_is_enough_before_lag(tmp_path: Path) -> None:
     """
-    過去の値の列を作る前に重複を除く推論パッケージは ML-EDA が新しくても
+    過去の値の列を作る前に重複を除く推論パッケージは, ML-EDA が新しくても
     残した行の値で予測するので, 古くても止めないことを確かめる関数
 
     Parameters

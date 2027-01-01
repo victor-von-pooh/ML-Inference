@@ -284,7 +284,7 @@ def test_past_columns(tmp_path: Path) -> None:
 
 def test_filter_not_checked(tmp_path: Path) -> None:
     """
-    学習で行を絞った列が新しい表に無いときは計算し, 確かめていないことを
+    学習で行を絞った列が新しい表に無いときは, 計算し, 確かめていないことを
     伝えることを確かめる関数
 
     Parameters

@@ -241,7 +241,7 @@ def test_shaped_sentence() -> None:
 
 def test_table_rows_skip_bad_shaped_rows(tmp_path: Path) -> None:
     """
-    整えた後の 1 行の値で前処理の全体が失敗したときは整えた後の行ごとに
+    整えた後の 1 行の値で前処理の全体が失敗したときは, 整えた後の行ごとに
     かけ直し, その行だけを理由付きで飛ばすことを確かめる関数
 
     Parameters

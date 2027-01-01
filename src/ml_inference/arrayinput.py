@@ -109,7 +109,7 @@ def is_single(shape: tuple, side: dict) -> bool:
         if space == (1,):
             items.add(())
 
-    # 学習の 1 件が (16, 12) のときの (1, 16, 12) は 1 件だけを並べた配列.
+    # 学習の 1 件が (16, 12) のときの (1, 16, 12) は, 1 件だけを並べた配列.
     # 軸を足した 1 件として読むと, チャンネルの軸を無しと選んで学習した
     # ときに, 空間の軸が 1 つ多くなって推論できない
     stacked = shape not in (raw, ()) and shape[1:] in items

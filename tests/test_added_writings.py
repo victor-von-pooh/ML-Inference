@@ -436,7 +436,7 @@ def test_shortened_numbers_are_undecided(
 
 def test_measured_values_with_exponents(tmp_path: Path) -> None:
     """
-    1.5e+20 のような測った値の列はどちらの側も同じ桁で書いてあれば, 桁の落ち
+    1.5e+20 のような測った値の列は, どちらの側も同じ桁で書いてあれば, 桁の落ち
     た番号とはみなさずに比べることを確かめる関数
 
     Parameters
