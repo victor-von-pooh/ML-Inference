@@ -678,7 +678,7 @@ def test_indirect_node_not_compared(tmp_path: Path, fake_hub: dict) -> None:
         tmp_path / "bundle", spec, dataset, weights, pretrained={}
     )
 
-    # 設定を写せなかったことは, 公開のモデルを読むライブラリがあれば別に伝える
+    # 設定を写せなかったことは公開のモデルを読むライブラリがあれば別に伝える
     assert not any("org/other" in note for note in info["notes"]
                    if "写せませんでした" not in note)
 

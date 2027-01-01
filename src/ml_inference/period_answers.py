@@ -270,7 +270,7 @@ def period_answers(
         aims = shifted_places(bundle, data, places)[lines]
         return np.where(aims >= 0, values[aims], np.nan), None, []
 
-    # 簡単なやり方は, 学習に使った時期の値から決める. 期間の中の値で決めると,
+    # 簡単なやり方は学習に使った時期の値から決める. 期間の中の値で決めると,
     # モデルの知らない値を相手だけが使うことになる
     if answers["type"] in (USUAL, SEASON):
         table = series_values(bundle, rows, data, places, form,

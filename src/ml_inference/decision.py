@@ -2309,7 +2309,7 @@ def backtest(
     rule = decision.get("current")
     if isinstance(rule, dict) and current is not None and current[1]:
         sentences.append(
-            f"今のやり方は、決まり ({baseline_text(rule)}) から作った"
+            f"今のやり方は決まり ({baseline_text(rule)}) から作った"
             + (f"。今のやり方の値が無い {int(dropped.sum()):,} 行 (前の期の"
                "値が無い始めの行、列の空欄など) はどの方針でも数えない。"
                if dropped.any() else "。")

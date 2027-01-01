@@ -154,7 +154,7 @@ def test_truth_becomes_coarse_too(tmp_path: Path) -> None:
     )
     assert "同じ割合で格子を粗くしてから比べています" in found["note"]
 
-    # 形の違う正解の直し方は, 元の格子の形で伝える
+    # 形の違う正解の直し方は元の格子の形で伝える
     wrong = save_npz(tmp_path / "wrong.npz", x=new, y=coarse(right))
     reason = truth_metric(path, predict(path, wrong), wrong)["reason"]
     assert "学習と同じ (8, 6) の形で保存し直して" in reason

@@ -489,7 +489,7 @@ def test_image_caption_bundle(
         tokenizer, rows, prefix, stop
     )
 
-    # 文に戻すときの切り方は, 先頭の始まりの番号を除いた後の最初の終わりの
+    # 文に戻すときの切り方は先頭の始まりの番号を除いた後の最初の終わりの
     # 番号 (GPT-2 の形で始まりと終わりの番号が同じでも空の文にはならない.
     # BERT の形では [SEP])
     words = tokenizer(CAPTIONS[0], add_special_tokens=False)["input_ids"]

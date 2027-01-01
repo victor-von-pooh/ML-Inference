@@ -99,7 +99,7 @@ def sound_pieces(
     """
     ends = [start + length for start, length in zip(starts, lengths)]
 
-    # 隣との境目. 重なる所と, 四捨五入でできた隙間は, 真ん中で分ける
+    # 隣との境目. 重なる所と, 四捨五入でできた隙間は真ん中で分ける
     left, right = list(starts), list(ends)
     laps = [end - start for end, start in zip(ends, starts[1:])]
     for index, lap in enumerate(laps):
@@ -291,7 +291,7 @@ def learned_recordings(
 
     重ねて分けると, 区間の始まりが学習のときとずれるので, 指紋は初めの区間など, 始ま
     りの同じ区間でしか一致しない. 1 つでも一致した録音は学習に使った録音とみなす.
-    無音の区間は, 別の録音とも一致するので, その区間だけに示す
+    無音の区間は別の録音とも一致するので, その区間だけに示す
 
     Parameters
     ----------

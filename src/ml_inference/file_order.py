@@ -138,7 +138,7 @@ def file_runs(bundle: "Bundle", data: Data) -> list[list[str]]:
             continue
         files, by = frame[FILE_COLUMN].map(str), listed(step.get("by"))
         if not {*by} <= {*frame.columns}:
-            # 列が足りないことは, 前処理をかける所で伝える
+            # 列が足りないことは前処理をかける所で伝える
             continue
         parts = [files] if not by else [part for _, part in files.groupby(
             [frame[name] for name in by], dropna=False, sort=False
