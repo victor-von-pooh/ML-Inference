@@ -2,7 +2,7 @@
 途中の名前に, 音や画像のファイルで測った値を渡す部分
 
 2 つの音を重ねた音や小さくした画像は, 学習では元のデータから式で作るので, 1 件の
-形 (チャンネルの数や大きさ) が元のデータと違う. 学習の後は, 本当の音や画像を, 元
+形 (チャンネルの数や大きさ) が元のデータと違う. 学習の後は本当の音や画像を, 元
 のデータと同じ手順で読んでから, 途中の値の形に合わせる
 """
 from dataclasses import replace
@@ -23,8 +23,8 @@ FILE_WORDS = {"image": "画像", "audio": "音"}
 
 # 違う値のチャンネルを平均したことを伝える文
 MIXED_NOTES = {
-    "image": "色のある画像は、色の平均をとって白黒にしました。",
-    "audio": "チャンネルが 2 つ以上ある音は、平均して 1 チャンネルにしました。",
+    "image": "色のある画像は色の平均をとって白黒にしました。",
+    "audio": "チャンネルが 2 つ以上ある音は平均して 1 チャンネルにしました。",
 }
 
 
@@ -82,8 +82,8 @@ def check_filed(spec: dict, kinds: Mapping[str, str]) -> None:
         axes = len(item["shape"]) - 1
         if kind not in FILE_WORDS or axes != (3 if kind == "image" else 2):
             raise ValueError(
-                f"式「{spec['formula']}」の {name} は、ファイルで渡せません。"
-                "ファイルで渡せるのは、音と画像だけです。学習の設定の takes で"
+                f"式「{spec['formula']}」の {name} はファイルで渡せません。"
+                "ファイルで渡せるのは音と画像だけです。学習の設定の takes で"
                 f"、{name} を配列で渡すようにしてください。"
             )
         if sources.count(source) > 1:

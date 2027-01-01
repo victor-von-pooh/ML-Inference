@@ -188,7 +188,7 @@ def test_used_columns_required(tmp_path: Path) -> None:
     rows = predict(bundle, table)
     assert [*rows["status"]] == ["ok", "skipped", "skipped"]
     assert "area" in rows["reason"][1]
-    assert "「遠い」は、計算に使える数ではありません" in rows["reason"][2]
+    assert "「遠い」は計算に使える数ではありません" in rows["reason"][2]
     assert rows["求めた値"][0] == pytest.approx(
         direct(model, [20.0], [3.0])[0], abs=1e-5
     )
@@ -218,7 +218,7 @@ def test_scaled_columns(tmp_path: Path) -> None:
     ]
     assert np.allclose(result["frame"]["求めた値"], direct(model, area, walk),
                        atol=1e-5)
-    assert "列 area、walk、rent の値は、前処理 (標準化) で変えてから" in (
+    assert "列 area、walk、rent の値は前処理 (標準化) で変えてから" in (
         result["sentences"][-1]
     )
 
@@ -229,7 +229,7 @@ def test_scaled_columns(tmp_path: Path) -> None:
 
 def test_made_columns(tmp_path: Path) -> None:
     """
-    前処理が作った列を使う式は, 元の列が無い表を黙って計算しないことを確かめ
+    前処理が作った列を使う式は元の列が無い表を黙って計算しないことを確かめ
     る関数
 
     Parameters
@@ -256,7 +256,7 @@ def test_made_columns(tmp_path: Path) -> None:
 
 def test_past_columns(tmp_path: Path) -> None:
     """
-    過去の値の列を使う式は, 前の行の値で計算し, 前の行が無い行は理由を付けて
+    過去の値の列を使う式は前の行の値で計算し, 前の行が無い行は理由を付けて
     計算しないことを確かめる関数
 
     Parameters
@@ -284,7 +284,7 @@ def test_past_columns(tmp_path: Path) -> None:
 
 def test_filter_not_checked(tmp_path: Path) -> None:
     """
-    学習で行を絞った列が新しい表に無いときは, 計算し, 確かめていないことを
+    学習で行を絞った列が新しい表に無いときは計算し, 確かめていないことを
     伝えることを確かめる関数
 
     Parameters

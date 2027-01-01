@@ -339,7 +339,7 @@ def column_forms(
         )
         return [column, *dates], reason
 
-    # 数に見える文字は, 学習のときに数として読まれていることがある
+    # 数に見える文字は学習のときに数として読まれていることがある
     if pd.api.types.is_object_dtype(column) or (
         pd.api.types.is_string_dtype(column)
     ):
@@ -581,7 +581,7 @@ def learned_marks(
         marks |= np.array([one in learned for one in digests], dtype=bool)
         return marks, True, set()
 
-    # 桁区切りの数などは, どの形式で学習しても数として読まれている
+    # 桁区切りの数などはどの形式で学習しても数として読まれている
     frame = data.frame[columns].reset_index(drop=True)
     words = [name for name in columns if not is_number(frame[name])
              and not pd.api.types.is_bool_dtype(frame[name])
@@ -621,7 +621,7 @@ def learned_marks(
         missing.difference_update(digests)
 
     # 文字の書き方は, その列に値のある行が 1 つでも合えば正しい. 落ちた 0
-    # と桁は, 落ちていない行だけが合うことがあるので, 全ての行が合う場合だけ
+    # と桁は落ちていない行だけが合うことがあるので, 全ての行が合う場合だけ
     sure = readable and whole and all(
         reason is None or marks.all() or (
             reason == "writing"

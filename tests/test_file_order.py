@@ -82,7 +82,7 @@ def test_uneven_digits_refused(
     trained: tuple, tmp_path: Path, by_name: bool
 ) -> None:
     """
-    名前の数字の桁がそろわず, 同じ回の写真を撮った順に読めないときは, 表がどの順でも
+    名前の数字の桁がそろわず, 同じ回の写真を撮った順に読めないときは表がどの順でも
     計算しないで, 名前の付け方を伝える
 
     Parameters
@@ -147,7 +147,7 @@ def test_even_digits_computed(
 
 def test_unclear_names_are_told(trained: tuple, tmp_path: Path) -> None:
     """
-    名前の数字だけでは順が決まらない写真を, 表とは違う順に読んだときは, 計算したう
+    名前の数字だけでは順が決まらない写真を, 表とは違う順に読んだときは計算したう
     えで, 結果に注意を残す. 表と同じ順なら何も言わない
 
     Parameters

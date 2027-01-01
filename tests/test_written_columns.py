@@ -201,7 +201,7 @@ def test_readable_table_is_read_once(
 ])
 def test_written_names(value: object, names: list[str]) -> None:
     """
-    画面の欄に書いた文字は, 1 つの列の名前か, カンマで区切った名前として読む
+    画面の欄に書いた文字は 1 つの列の名前か, カンマで区切った名前として読む
     """
     assert written_names(value, ["code", "a, b"]) == names
 

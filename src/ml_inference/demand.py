@@ -897,7 +897,7 @@ def table_keys(bundle: Bundle, frame: pd.DataFrame) -> tuple:
         )
     days = parse_days(frame[demand["date"]], demand["date"])
 
-    # 同じ商品の同じ日の行は, どちらを使うか決められない
+    # 同じ商品の同じ日の行はどちらを使うか決められない
     keys = products.astype(str)
     twins = int(pd.DataFrame({"p": keys, "d": days}).duplicated().sum())
     if twins:

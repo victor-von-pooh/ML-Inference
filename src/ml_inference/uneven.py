@@ -112,7 +112,7 @@ def fit_length(item: np.ndarray, fitted: dict) -> np.ndarray:
     """
     if fitted["fill"] not in FILLS:
         raise ValueError(
-            f"短い件の埋め方「{fitted['fill']}」で学習した推論パッケージは、このバ"
+            f"短い件の埋め方「{fitted['fill']}」で学習した推論パッケージはこのバ"
             "ージョンでは推論できません。ML-Inference を新しくしてください。"
         )
     axis, length = fitted["axis"], fitted["length"]
@@ -215,8 +215,8 @@ def same_lengths(data: Data, info: dict) -> Data:
     """
     全ての件を並べたファイルの配列も, 学習と同じ長さで読むデータにする関数
 
-    1 件 1 ファイルの配列は, ML-EDA が読むときにそろえる. 並べたファイルでは, どの
-    件も同じ長さなので, その長さを元の長さとする. 組の配列は, 前処理が入力データの手順でそ
+    1 件 1 ファイルの配列は ML-EDA が読むときにそろえる. 並べたファイルでは, どの
+    件も同じ長さなので, その長さを元の長さとする. 組の配列は前処理が入力データの手順でそ
     ろえるので, 元の長さの列だけを足す
 
     Parameters
@@ -289,7 +289,7 @@ def file_shape(side: dict) -> tuple:
         元の軸の並びの形 (学習で長さをそろえた配列では, そろえた後. 前処理で格子を粗
         くした配列では, 粗くする前)
     """
-    # 組の配列は, 元の軸の並びのまま書いてある
+    # 組の配列は元の軸の並びのまま書いてある
     shape = raw_shape(side) if "channel_axis" in side else (
         tuple(side["shape"])
     )
@@ -451,7 +451,7 @@ def tell_cut(
             )
         if cut.any():
             sentences.append(
-                f"{int(cut.sum()):,} 件の{label}は、学習でそろえた長さの "
+                f"{int(cut.sum()):,} 件の{label}は学習でそろえた長さの "
                 f"{size:,} より長いので、{place}の {size:,} だけから答えを出し"
                 "ています。残りの部分は使っていないので、全体の答えが要るときは"
                 f"、{size:,} ごとのファイルに分けて渡してください。"
@@ -547,7 +547,7 @@ def trim_answers(
             for _, fitted in used_sides(bundle) if fitted["column"] in lengths
         )
         told = [
-            "答えの元の長さは、渡したデータからは分かりません。どの件の答えも、学習"
+            "答えの元の長さは渡したデータからは分かりません。どの件の答えも、学習"
             f"でそろえた長さの {answered['length']:,} のままです。短い件の答えの後"
             "ろには、埋めた所への答えも入っています。"
         ] if short else []
@@ -567,7 +567,7 @@ def same_part(target: np.ndarray, answer: np.ndarray) -> np.ndarray:
     """
     正解の配列から, 答えのある所だけを取り出す関数
 
-    埋めた所を除いた答えと比べるため. 答えは, いつも先頭から並ぶ
+    埋めた所を除いた答えと比べるため. 答えはいつも先頭から並ぶ
 
     Parameters
     ----------

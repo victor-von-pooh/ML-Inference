@@ -151,7 +151,7 @@ def not_numbers(values: pd.Series, spec: dict) -> np.ndarray:
     """
     数と比べる条件にかける値のうち, 数にできないものを返す関数
 
-    「不明」のような値は, 条件に合わない値として 2 つのどちらかに入るが,
+    「不明」のような値は条件に合わない値として 2 つのどちらかに入るが,
     本当の答えは分からない
 
     Parameters
@@ -249,7 +249,7 @@ def repeated_marks(bundle: Bundle, frame: pd.DataFrame) -> np.ndarray:
     if all(spec["op"] != DEDUPLICATE for spec in steps):
         return repeated
 
-    # 目的変数の値の無い行は, 重複を落とす前に除かれているので, 会員の最初の
+    # 目的変数の値の無い行は重複を落とす前に除かれているので, 会員の最初の
     # 行に正解が無ければ 2 行目が残る
     known = np.all([
         [not is_blank(value) for value in frame[name]]

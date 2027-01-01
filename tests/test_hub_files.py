@@ -216,7 +216,7 @@ def test_settings_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    設定がこの PC に無いときは, 写せなかったモデルの名前を伝えることを確かめる関
+    設定がこの PC に無いときは写せなかったモデルの名前を伝えることを確かめる関
     数
 
     Parameters

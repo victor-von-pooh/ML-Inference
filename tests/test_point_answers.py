@@ -228,7 +228,7 @@ def test_every_point_is_answered(tmp_path: Path, steps: list) -> None:
 
 def test_given_values_follow_the_points(tmp_path: Path) -> None:
     """
-    点ごとの値と表の列も入力に使う式では, 値は位置と同じ点のものを渡し, 列は, その件
+    点ごとの値と表の列も入力に使う式では, 値は位置と同じ点のものを渡し, 列はその件
     のどの組にも同じ値を渡す
     """
     bundle, trained = shape_bundle(
@@ -287,7 +287,7 @@ def test_kinds_are_whole_numbers(tmp_path: Path) -> None:
 
 def test_three_values_are_not_places(tmp_path: Path) -> None:
     """
-    点ごとに 3 つの値を求める式の答えは, 点の位置でなく, 数値の配列として返す. 点の位
+    点ごとに 3 つの値を求める式の答えは点の位置でなく, 数値の配列として返す. 点の位
     置と書いてある, 前に作った推論パッケージも読める
     """
     bundle, trained = shape_bundle(tmp_path, made=3)
@@ -307,7 +307,7 @@ def test_three_values_are_not_places(tmp_path: Path) -> None:
 
 def test_each_group_is_prepared_alone(tmp_path: Path) -> None:
     """
-    位置と大きさをそろえる手順は, 学習と同じように, 分けた組ごとにかける. 点の数が学習
+    位置と大きさをそろえる手順は学習と同じように, 分けた組ごとにかける. 点の数が学習
     と同じなら, 点の並びは渡したまま
     """
     bundle, trained = shape_bundle(tmp_path, steps=[SAMPLE, CENTER])
@@ -345,7 +345,7 @@ def test_missing_places_are_told(tmp_path: Path, steps: list) -> None:
     assert np.allclose(value[kept], whole_answer(trained, fresh[1][kept]),
                        atol=1e-5)
     assert rows["reason"][0] == ""
-    assert "位置が数でない 2 点の答えは、空 (NaN) です。" in rows["reason"][1]
+    assert "位置が数でない 2 点の答えは空 (NaN) です。" in rows["reason"][1]
     assert ("1 件の点群には、位置が数でない点があります。その点の答えは、空 (NaN) に"
             "してあります。") in result["sentences"]
 

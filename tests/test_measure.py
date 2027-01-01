@@ -339,7 +339,7 @@ def test_learned_rows_are_left_out(tmp_path: Path) -> None:
     )
 
     # 指紋が無ければ全ての件を数え, 照らし合わせていないと残す (データに
-    # 元からある learned の列は, 照らし合わせの結果ではない)
+    # 元からある learned の列は照らし合わせの結果ではない)
     (path / "dataset" / "learned.npz").unlink()
     for given in (frame, frame.assign(learned="train")):
         old = measure_bundle(path, given, "accuracy")
@@ -625,7 +625,7 @@ def test_shaped_rows_keep_ids(tmp_path: Path) -> None:
 
 def test_lead_uses_truth_rows(tmp_path: Path) -> None:
     """
-    2 日先を予測する推論パッケージは, 正解のある日の行を件にすることを
+    2 日先を予測する推論パッケージは正解のある日の行を件にすることを
     確かめる関数
 
     Parameters
@@ -755,7 +755,7 @@ def test_refused_metrics(tmp_path: Path) -> None:
         ("f1", "f1 は全ての件をまとめて求める指標.*precision、recall"),
         ("auc", "auc は全ての件をまとめて求める指標.*loss、precision"),
         ("rmse", "この評価では rmse を測れません.*accuracy"),
-        ("si_sdr", "si_sdr は、まだ評価で測れません.*accuracy"),
+        ("si_sdr", "si_sdr はまだ評価で測れません.*accuracy"),
         ("precision", "陽性のクラス"),
         ([], "1 つ以上"),
     ]
@@ -886,8 +886,8 @@ def test_columns_are_checked(tmp_path: Path) -> None:
         ({"id_column": "none"}, "識別子の列 none がありません"),
         ({"group_column": "none"}, "まとまりの列 none がありません"),
         ({"time_column": "twin"}, "日時として読めません"),
-        ({"target": "none"}, "none は、.*目的変数ではありません.*label"),
-        ({"target": "twin"}, "twin は、.*目的変数ではありません.*label"),
+        ({"target": "none"}, "none は.*目的変数ではありません.*label"),
+        ({"target": "twin"}, "twin は.*目的変数ではありません.*label"),
     ]
     for given, message in cases:
         with pytest.raises(ValueError, match=message):
@@ -1012,7 +1012,7 @@ def test_forms_not_measured_yet(tmp_path: Path, form: str) -> None:
 
     # 答えの並びとして渡しても測れない
     frame = pd.DataFrame({"y": [1.0]})
-    with pytest.raises(ValueError, match=f"{metric} は、まだ評価で測れません"):
+    with pytest.raises(ValueError, match=f"{metric} はまだ評価で測れません"):
         measure_answers(frame, [1.0], metric, "y")
 
 

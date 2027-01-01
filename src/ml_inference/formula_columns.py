@@ -3,7 +3,7 @@
 パッケージ
 
 式が使う列だけを新しい表に求める. 学習の表にはあって新しい表には無い列 (これから
-知りたい家賃など) は, 式が使わなければ無くても空でもよい. 学習のときだけ使った次
+知りたい家賃など) は式が使わなければ無くても空でもよい. 学習のときだけ使った次
 の行の値も作らないので, 今の 1 行だけからでも計算できる
 """
 from dataclasses import replace
@@ -180,7 +180,7 @@ def column_inputs(spec: dict, dataset: Dataset) -> dict:
                              for name in columns if name in dataset.targets)]
     if truths:
         raise ValueError(
-            f"{text}は、正解の列 ({'、'.join(truths)}) も使って計算します。新し"
+            f"{text}は正解の列 ({'、'.join(truths)}) も使って計算します。新し"
             "いデータには正解が無いので、推論パッケージを作れません。"
         )
     unknown = [
@@ -201,7 +201,7 @@ def column_inputs(spec: dict, dataset: Dataset) -> dict:
     ]
     if uneven:
         raise ValueError(
-            f"{text}の入力 {'、'.join(uneven)} は、受け取る数と表の列の数が合い"
+            f"{text}の入力 {'、'.join(uneven)} は受け取る数と表の列の数が合い"
             "ません。推論パッケージを作れません。"
         )
     inputs = {name: {"source": COLUMN, "columns": columns}
@@ -523,7 +523,7 @@ def used_neighbors(
             gone |= {*made, *listed(step.get("run"))}
             continue
 
-        # 使う行の値は, 表にある列の全てで作る (学習と同じ条件で行を除く)
+        # 使う行の値は表にある列の全てで作る (学習と同じ条件で行を除く)
         sources = {column for column, _ in used.values()}
         columns = [name for name in listed(step["columns"])
                    if name in sources or name not in gone]
@@ -576,7 +576,7 @@ def without_blanks(bundle: "Bundle", frame: pd.DataFrame) -> pd.DataFrame:
     if any(step["op"] not in (*ALONE_STEPS, NEIGHBOR_STEP) for step in steps):
         return frame
 
-    # 行を絞る列と, 前後の行を見分ける列は, 空ならその行を計算しない
+    # 行を絞る列と, 前後の行を見分ける列は空ならその行を計算しない
     needed = source_columns(steps, [
         *used_columns(bundle), *(step["column"] for step in steps
                                  if step["op"] == "filter_rows"),
@@ -630,7 +630,7 @@ def used_only(
         steps, gone = used_neighbors(steps, sources, gone)
     neighbors = [step for step in steps if step["op"] == NEIGHBOR_STEP]
 
-    # 使う列と, 使う列を作る元の列は, 無いまま計算しない
+    # 使う列と, 使う列を作る元の列は無いまま計算しない
     needed = [name for name in [
         *sources, *(name for step in neighbors
                     for name in listed(step.get("columns")))
@@ -645,7 +645,7 @@ def used_only(
     ] if name in lost]
     if needed:
         raise ValueError(
-            "この式は、続けて記録した前後の行の値を使います。どの行が続いてい"
+            "この式は続けて記録した前後の行の値を使います。どの行が続いてい"
             f"るかを見分ける列 {'、'.join(dict.fromkeys(needed))} も、渡す表に"
             "入れてください。"
         )
@@ -720,7 +720,7 @@ def column_values(
             empty[row].append(name)
         for row in np.flatnonzero(~np.isfinite(numbers[name]) & ~missing):
             reasons[row] = reasons[row] or (
-                f"列「{name}」の値「{column.iloc[row]}」は、計算に使える数では"
+                f"列「{name}」の値「{column.iloc[row]}」は計算に使える数では"
                 "ありません。"
             )
     reasons = [
@@ -856,9 +856,9 @@ def rows_sentence(bundle: "Bundle") -> str:
     count = max(needed + held) - min(needed + held) + 1
     must = "が要ります" if lacking == sides else "を使います"
     files = "" if table else (
-        f"写真は、続けて撮った {count} 枚{must}。"
+        f"写真は続けて撮った {count} 枚{must}。"
         if bundle.kind == "image" else
-        f"ファイルは、続けて記録した {count} 個{must}。"
+        f"ファイルは続けて記録した {count} 個{must}。"
     )
     sentence = (
         f"1 件の計算に、続けて記録した {count} 行を使います (その行と、"
@@ -979,7 +979,7 @@ def scaling_sentence(dataset: Dataset) -> str:
         " など" if len(names) > NAMES_LIMIT else ""
     )
     sentence = (
-        f"列 {listed} の値は、前処理 ({'、'.join(steps)}) で変えてから式に入れ"
+        f"列 {listed} の値は前処理 ({'、'.join(steps)}) で変えてから式に入れ"
         "ています。これらの列と同じものを求める式では、答えも前処理の後の値に"
         "なります。"
     )

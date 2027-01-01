@@ -427,7 +427,7 @@ def test_complex_truth(tmp_path: Path, complex_input: bool) -> None:
     assert metric["value"] is None and "items" not in metric
     assert "予測は複素数で、正解は実数なので" in metric["reason"]
 
-    # 学習に使った件は, 値から見分けて比べない
+    # 学習に使った件は値から見分けて比べない
     mixed = np.concatenate([waves, fresh])
     learned = save_fields(tmp_path / "learned.npz", mixed, mixed + 0j)
     metric = infer(path, learned)["truth_metric"]
@@ -463,7 +463,7 @@ def test_magnitude_output(tmp_path: Path) -> None:
     assert outputs.dtype == np.float32
     assert outputs == pytest.approx(np.abs(fresh), rel=1e-5)
     assert "dtype" not in result["output_array"]
-    assert result["sentences"][1].startswith("予測の値の範囲は、")
+    assert result["sentences"][1].startswith("予測の値の範囲は")
     assert result["truth_metric"]["value"] == pytest.approx(0, abs=1e-5)
 
 

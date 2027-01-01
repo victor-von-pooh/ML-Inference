@@ -592,7 +592,7 @@ def test_metrics_match_skeleton(tmp_path: Path, rank_run: Path) -> None:
     assert found["recall_at_k"] == pytest.approx(expected["recall_at_k"])
     assert found["ndcg"] == pytest.approx(expected["ndcg"])
 
-    # 除くと残りが無いユーザーは, 正解があれば空の上位として 0 で数える
+    # 除くと残りが無いユーザーは正解があれば空の上位として 0 で数える
     alone = rank_metrics(tmp_path / "bundle", frame[frame["user"] == 103],
                          pd.DataFrame({"user": [103], "item": ["i0"]}))
     assert alone == {"users": 1, "k": 3, "recall_at_k": 0.0, "ndcg": 0.0}

@@ -35,7 +35,7 @@ from ml_inference.side_rules import NotSetAside
 
 # 件を足せない理由の文
 NO_GROUPS = (
-    "{place}で学習した推論パッケージは、同じ人や同じ場所などのまとまりごとに"
+    "{place}で学習した推論パッケージは同じ人や同じ場所などのまとまりごとに"
     "分けて学習しています。{data}のどの画像がどのまとまりかが分からないと、学習に"
     f"使ったまとまりの画像が評価に入りうるので、{ITEMS_END}画像の名前からまと"
     "まりへの対応 (options の groups) を渡してください。"
@@ -137,7 +137,7 @@ def mask_twins(
     足す件ごとに, 領域が全く同じ, 前からある件を探す関数
 
     画像を保存し直して名前を変えても, 領域は同じまま残る. 前からある 2 枚以上の
-    画像が持つ領域は, 決まった場所だけを塗ったものか, 1 枚の画像の明るさだけを
+    画像が持つ領域は決まった場所だけを塗ったものか, 1 枚の画像の明るさだけを
     変えた写しで, 同じ画像の手がかりになるとは限らないので分けて返す. 足すデータ
     の中では, 同じ領域の件が何件あっても全て見つけたとみなす
 
@@ -427,7 +427,7 @@ def add_pairs(
         states.append(state)
         reads.append((before, pairs))
 
-    # 今の評価のまとまりは, 測るときに使えるように引き継ぐ
+    # 今の評価のまとまりは測るときに使えるように引き継ぐ
     named = GROUP in before.rows.frame.columns
     if named and not has_groups(pairs):
         raise ValueError(
@@ -454,7 +454,7 @@ def add_pairs(
     kept = np.flatnonzero(chosen)
     check_mask_values(models, states, kept)
 
-    # 置いた後は, 設定を渡さずに読める名前にそろえる
+    # 置いた後は設定を渡さずに読める名前にそろえる
     before, pairs = reads[0]
     parts = [(before, np.arange(len(before.places))), (pairs, kept)]
     names = [one.rows.frame["id"].iloc[index]
@@ -471,7 +471,7 @@ def add_pairs(
     for index in kept:
         place_pair(pairs, target, index, "")
 
-    # まとまりは, 分かる画像の分だけを渡す
+    # まとまりは分かる画像の分だけを渡す
     given = {} if not named else {"groups": {
         name: group for one, picked in parts for name, group in zip(
             one.rows.frame["id"].iloc[picked],

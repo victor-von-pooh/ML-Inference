@@ -1,7 +1,7 @@
 """
 推論に渡した HDF5 を, 同じ中身の .npz に広げた場所に替える部品
 
-広げるのは ML-EDA. 広げた後は, .npz を渡したときと同じ所で読む
+広げるのは ML-EDA. 広げた後は.npz を渡したときと同じ所で読む
 """
 from importlib.util import find_spec
 from pathlib import Path

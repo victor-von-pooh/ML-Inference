@@ -210,7 +210,7 @@ def used_ids(root: Path, name: str) -> set[str]:
     ----------
     ids: set[str]
         番号 (x は行ごとに違うので, x から番号を引く. 列を足すときに増や
-        した行は, x が 5.5 なら 300, 6.5 なら 301)
+        した行は x が 5.5 なら 300, 6.5 なら 301)
     """
     number = {np.float32(x): key for key, x in signed_rows(200)}
     number.update((np.float32(place + 5.5), str(300 + place))
@@ -395,7 +395,7 @@ def test_rows_that_cannot_be_decided_are_left_out(
     if trained:
         return
 
-    # 決められない行と 2 つある行は, 残りにも入れない. 値の変わった行は別の
+    # 決められない行と 2 つある行は残りにも入れない. 値の変わった行は別の
     # 行として残りに入る
     left = [int(number) for number in ids_in(result["rest"])]
     assert twice not in left and same not in left
@@ -462,7 +462,7 @@ def test_split_target_is_compared_by_its_class(
     tmp_path: Path, derived: bool
 ) -> None:
     """
-    条件で分けた正解は, 評価の CSV では分けた後の値なので, 新しいデータの元
+    条件で分けた正解は評価の CSV では分けた後の値なので, 新しいデータの元
     の値を同じ条件で分けて比べることを確かめる関数
 
     Parameters
@@ -495,7 +495,7 @@ def test_split_target_is_compared_by_its_class(
     ]
 
     # 1 行だけ正解が変わる. 足した列を作るときに, 条件の値を変えてもよい
-    # (評価の正解は, 前の条件で分けたまま)
+    # (評価の正解は前の条件で分けたまま)
     chosen = ids_in(evaluation)
     moved = next(line for line in lines
                  if line[:3] in chosen and line.endswith(",60"))
@@ -610,7 +610,7 @@ def test_groups_are_left_out_together(tmp_path: Path) -> None:
           for place in range(8))
     ])
 
-    # 学習の前. 行の消えた店の残りの 3 行と, 評価の店に増えた行は, 残りの側
+    # 学習の前. 行の消えた店の残りの 3 行と, 評価の店に増えた行は残りの側
     # にも入れない
     result = widened(tmp_path, "wide", previous, evaluation, source)
     assert result["left_out"] == {"learned": 0, "undecided": 0, "missing": 4}
@@ -762,7 +762,7 @@ def test_retrained_previous_model_does_not_leave_rows_out(
     tmp_path: Path
 ) -> None:
     """
-    学習の前に列を入れるときは, 前の問題を別の分け方で学習し直していても,
+    学習の前に列を入れるときは前の問題を別の分け方で学習し直していても,
     前のモデルが学習に使った行を理由に評価の行を減らさないことを確かめる関数
     (前のモデルを測るときに, その行だけが前のモデルの値から外れる)
 
@@ -792,7 +792,7 @@ def test_retrained_previous_model_does_not_leave_rows_out(
 
 def test_dropped_duplicates_are_kept_apart(tmp_path: Path) -> None:
     """
-    前処理が重複とみなす行は, 片方が評価の行なら残りに入れず, 片方を学習に
+    前処理が重複とみなす行は片方が評価の行なら残りに入れず, 片方を学習に
     使っていれば評価から外すことを確かめる関数
 
     Parameters
@@ -914,7 +914,7 @@ def test_rows_without_number_stay_in_the_rest(
 ) -> None:
     """
     会員の番号が空の行は別の人のことがあるので, 先に落ちた行なら残りに入れ,
-    番号のある会員の行は, 評価の会員なら 1 行も残りに入れないことを確かめる
+    番号のある会員の行は評価の会員なら 1 行も残りに入れないことを確かめる
     関数
 
     Parameters
@@ -1002,7 +1002,7 @@ def test_model_that_keeps_one_row_a_member(tmp_path: Path) -> None:
     ]}
     previous, evaluation = set_aside(tmp_path, lines, header, plain)
 
-    # 新しいデータは逆の順なので, 会員ごとに残す行は, 元のデータと書いた評価
+    # 新しいデータは逆の順なので, 会員ごとに残す行は元のデータと書いた評価
     # の表とで違う
     source = write_lines(tmp_path / "calls.csv", f"{header},calls", [
         f"{line},{calls_of(place)}" for place, line in enumerate(lines)
@@ -1333,7 +1333,7 @@ def test_reasons_when_few_rows_are_left(tmp_path: Path) -> None:
     result = left_with("plan", [
         row.replace(",A,", ",a,").replace(",B,", ",b,") for row in rows
     ])
-    assert "評価に使う 60 行は、どれも測れません" in result["reason"]
+    assert "評価に使う 60 行はどれも測れません" in result["reason"]
     assert "列「plan」の値か書き方が前のデータと違います" in result["reason"]
     result = left_with("both", [
         row.replace(",A,", ",a,").replace(",B,", ",b,").replace(",", ",9", 1)
@@ -1609,7 +1609,7 @@ def test_texts_are_widened(tmp_path: Path) -> None:
 
 def test_column_made_by_a_condition(tmp_path: Path) -> None:
     """
-    次の問題の読み込みの設定で作る列は, 値を書かず, 作り方を評価の行の設定に
+    次の問題の読み込みの設定で作る列は値を書かず, 作り方を評価の行の設定に
     足すことを確かめる関数
 
     Parameters
@@ -1781,7 +1781,7 @@ def test_written_file_is_checked(
 
 def test_model_that_reads_earlier_rows(tmp_path: Path) -> None:
     """
-    前の行の値を使う次のモデルは, 評価の行だけを並べると違う値で予測するので
+    前の行の値を使う次のモデルは評価の行だけを並べると違う値で予測するので
     測らないことを確かめる関数
 
     Parameters

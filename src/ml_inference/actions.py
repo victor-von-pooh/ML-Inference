@@ -23,7 +23,7 @@ def action_plan(bundle: Bundle) -> Optional[dict]:
     Returns
     ----------
     plan: Optional[dict]
-        names (行動の名前) と steps (1 度に出す歩数). 正解の列は, 歩の順に,
+        names (行動の名前) と steps (1 度に出す歩数). 正解の列は歩の順に,
         その中を行動の順に並ぶ. 実演の記録から作ったデータセットでないか,
         正解の列が全ての歩の行動でなければ None
     """
@@ -74,7 +74,7 @@ def actions_of(
     plan = action_plan(bundle)
     if plan is None:
         raise ValueError(
-            "この推論パッケージの予測は、行動の並びにできません。ロボットの"
+            "この推論パッケージの予測は行動の並びにできません。ロボットの"
             "実演の記録 (LeRobot の形のフォルダ) から、全ての歩の行動を正解"
             "にして学習したモデルだけで使えます。"
         )

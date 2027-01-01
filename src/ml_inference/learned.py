@@ -93,7 +93,7 @@ def photo_table(info: dict) -> bool:
     """
     表が先頭の入力データで, 写真を足したデータセットかを返す関数
 
-    このデータセットは, 学習に使った件を列の値と写真の中身で比べる. 元の行の
+    このデータセットは学習に使った件を列の値と写真の中身で比べる. 元の行の
     指紋 (ML-EDA が書く) は写真の場所の文字で比べるため使わない
 
     Parameters
@@ -153,7 +153,7 @@ def write_learned(dataset: Any, directory: Path) -> bool:
     written: bool
         書いたか (中身の配列のある分割が無ければ書かない)
     """
-    # 中身の配列 (items) を持つ分割だけ. 表が先頭で写真を足した分割は, 学習に
+    # 中身の配列 (items) を持つ分割だけ. 表が先頭で写真を足した分割は学習に
     # 使う列の配列と写真の配列の組で比べる
     splits = dataset.info.get("splits") or {}
     photos = photo_table(dataset.info)
@@ -319,7 +319,7 @@ def file_digest(path: Path) -> bytes:
     Returns
     ----------
     digest: bytes
-        中身の SHA-256 の先頭 16 バイト. ディレクトリは, 中のファイルを
+        中身の SHA-256 の先頭 16 バイト. ディレクトリは中のファイルを
         相対パスの部品ごとの順に, 相対パス, 大きさ, 中身の順で足したもの
 
     Raises
@@ -381,7 +381,7 @@ def write_item_learned(dataset: ItemDataset, directory: Path) -> bool:
     関数
 
     指紋は入力の元のファイルの中身から取る. 1 件ごとの前処理の手順をかけて
-    書き出した画像は, 手順の後の画素から取る (stepped_image)
+    書き出した画像は手順の後の画素から取る (stepped_image)
 
     Parameters
     ----------

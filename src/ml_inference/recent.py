@@ -1,7 +1,7 @@
 """
 どの推論パッケージも学習に使っていない, いちばん新しい期間を選ぶ
 
-時刻の順に分けて学習したモデルは, 学習に使った最後の時刻より後のデータを見て
+時刻の順に分けて学習したモデルは学習に使った最後の時刻より後のデータを見て
 いない. 比べる推論パッケージの全てが見ていない期間をデータから選び, その期間に
 出した予測だけを数えれば, 評価に使う行を前もって取り分けなくても公平に比べ
 られる. 近い日の予測は似た外れ方をするので, 期間を 1 週間などのまとまりに区切り,
@@ -57,7 +57,7 @@ NO_RECORD = (
 
 # 表を整える前処理があり, 学習に使った行の記録が残っていない場合
 SHAPED_RECORD = (
-    "この推論パッケージは、前処理で日付を埋めるか行をまとめているので、学習に"
+    "この推論パッケージは前処理で日付を埋めるか行をまとめているので、学習に"
     f"使った行の記録がありません。{UNKNOWN_END}先に日付を埋めるか行をまとめた"
     "表をファイルにし、そのファイルで分析からやり直してください。"
 )
@@ -181,13 +181,13 @@ def ahead_form(bundle: Bundle) -> Ahead:
         not step.get("time")
     ):
         raise NoRecentPeriod(
-            "新しい期間で測れるのは、時刻の列で数えて何期か先の数を予測する"
+            "新しい期間で測れるのは時刻の列で数えて何期か先の数を予測する"
             f"推論パッケージだけです。分析の「{STEP_NAMES['lead']}」で時刻の"
             "列を選び、学習し直してください。"
         )
     if (recipe.get("split") or {}).get("method") != TIME_ORDER_SPLIT:
         raise NoRecentPeriod(
-            "この推論パッケージは、データを時刻の順に分けずに学習しているので、"
+            "この推論パッケージはデータを時刻の順に分けずに学習しているので、"
             "学習に使っていない期間がありません。分析で時刻の順に分けて、学習"
             "し直してください。"
         )
@@ -203,7 +203,7 @@ def ahead_form(bundle: Bundle) -> Ahead:
            for spec in recipe["steps"][recipe["steps"].index(step):]):
         # (先の期の正解で絞っているので, 予測を出す日には絞れない)
         raise NoRecentPeriod(
-            "この推論パッケージは、目的変数を先へずらした後に、目的変数の値で行を"
+            "この推論パッケージは目的変数を先へずらした後に、目的変数の値で行を"
             "絞っています。先の値で絞る行は予測を出す日に分からないので、測りま"
             f"せん。分析で「{STEP_NAMES[FILTER]}」を「{STEP_NAMES['lead']}」"
             "より前に置いて、学習し直してください。"
@@ -220,7 +220,7 @@ def learned_shape(bundle: Bundle, frame: pd.DataFrame) -> pd.DataFrame:
     """
     正解を先へずらす手順より前の手順を, 学習のときと同じようにかける関数
 
-    前処理で除いた行の値は, 学習では正解にならない. 休業日を除いて学習した
+    前処理で除いた行の値は学習では正解にならない. 休業日を除いて学習した
     モデルを, 休業日の売上の 0 と比べないように, 正解を探す前に同じ行を除く
 
     Parameters
@@ -242,7 +242,7 @@ def learned_shape(bundle: Bundle, frame: pd.DataFrame) -> pd.DataFrame:
     shaped = shape_steps(dataset)
     result = frame
     for spec in steps[:steps.index(lead_step(bundle))]:
-        # 表を整える手順は, データを読んだときにかけてある
+        # 表を整える手順はデータを読んだときにかけてある
         if spec["op"] in shaped:
             continue
         if spec["op"] == "drop_duplicates":
@@ -395,8 +395,8 @@ def block_length(form: Ahead) -> pd.Timedelta:
     """
     1 つのまとまりとして数える期間の長さを返す関数
 
-    先の期の予測は, 出した時刻が近いと同じ日を予測するので一緒に外れる.
-    まとまりは, 予測する先の期より短くしない
+    先の期の予測は出した時刻が近いと同じ日を予測するので一緒に外れる.
+    まとまりは予測する先の期より短くしない
 
     Parameters
     ----------
@@ -511,7 +511,7 @@ def check_period(
         raise NoRecentPeriod(OTHER_FORM)
     if until >= pd.Timestamp(period["start"]):
         raise NoRecentPeriod(
-            "この推論パッケージは、測る期間の一部を学習に使っています。この推論"
+            "この推論パッケージは測る期間の一部を学習に使っています。この推論"
             "パッケージも入れて、期間を選び直してください。"
         )
 

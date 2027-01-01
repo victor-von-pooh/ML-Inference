@@ -360,7 +360,7 @@ def read_assignments(path: Path, k: int) -> tuple[Optional[str], pd.Series]:
     columns = list(table.columns)
     if len(columns) != 3 or tuple(columns[1:]) != ASSIGNMENT_COLUMNS:
         raise ValueError(
-            f"{path.name} の列は、行を見分ける列、group、split にして"
+            f"{path.name} の列は行を見分ける列、group、split にして"
             f"ください (今は {'、'.join(columns)})。"
         )
     groups = pd.to_numeric(table["group"], errors="coerce")
@@ -1300,7 +1300,7 @@ def data_check(
     found: tuple[Optional[dict], list[str]]
         rows と agreement (比べられなければ None) と注意の文
     """
-    # 比べるのは, 行の数と行を見分ける列の値の並びがそろう場合だけ
+    # 比べるのは行の数と行を見分ける列の値の並びがそろう場合だけ
     expected = sources["assignments"]
     if len(frame) != len(expected):
         note = (f"{what}の行の数 {len(frame)} が、実験のグループの割り当ての行の"
@@ -1408,7 +1408,7 @@ def make_group_bundle(
     新しい行 (学習済みの埋め込みは写真) を群に割り当てる推論パッケージを, 群分けの実験
     (学習済みの埋め込みは骨組みの成果物) から作る関数
 
-    モデルは, エンコードした行の特徴を入力 x で受け, 埋め込み embedding
+    モデルはエンコードした行の特徴を入力 x で受け, 埋め込み embedding
     を出すもの. 写真を群に分けるときは, 学習済みのモデルの埋め込みを使う
 
     Parameters
@@ -1419,7 +1419,7 @@ def make_group_bundle(
         ML-Found の実験のディレクトリ (final_model.pt, model_spec.yaml,
         group_centers.json, group_assignments.csv, evaluations の
         group_stability.json と group_summary.json を使い, 実験の状態を
-        記録する). 学習済みの埋め込みは, ready を持つ group_centers.json と
+        記録する). 学習済みの埋め込みは ready を持つ group_centers.json と
         他の 3 つの成果物のディレクトリ
     name: Optional[str] = None
         推論パッケージの名前 (省略するとディレクトリの名前)
@@ -1427,7 +1427,7 @@ def make_group_bundle(
         学習に使った表 (学習済みの埋め込みは群に分けた写真のディレクトリ.
         渡すと割り当て直して実験の割り当てと比べ, 遠さの上限を持つ
         バージョン 16 (学習済みの埋め込みはバージョン 17) の推論パッケージを
-        作る. 上限は, 学習に使った行から群の中心までの距離を群ごとに測った
+        作る. 上限は学習に使った行から群の中心までの距離を群ごとに測った
         99 % 点)
     options: Optional[dict] = None
         data のファイルの読み込みの設定 (load_data に渡す. 学習済みの埋め込み
@@ -1461,7 +1461,7 @@ def make_group_bundle(
     ValueError
         定義, 重み, 成果物が約束に合わない場合
     """
-    # 置き換えられるのは, 前に作った推論パッケージだけ
+    # 置き換えられるのは前に作った推論パッケージだけ
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:

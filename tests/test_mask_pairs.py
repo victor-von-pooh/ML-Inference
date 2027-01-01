@@ -394,7 +394,7 @@ def test_class_to_measure(tmp_path: Path) -> None:
     assert values("汚れ") == values(2) == values("2") == values(2.0)
     assert values("きず") == values(1) != values(2)
 
-    # 数字の名前は, 値より先に名前として見る
+    # 数字の名前は値より先に名前として見る
     digits = color_bundle(tmp_path / "digits", raw, {1: "2", 2: "1"})
     assert values("2", digits) == values(1)
 
@@ -497,7 +497,7 @@ def test_same_files_as_the_export(tmp_path: Path) -> None:
 
 def test_learned_images_are_not_counted(tmp_path: Path) -> None:
     """
-    学習か検証に使った画像は, 名前が変わっていても, 大きさをそろえて学習して
+    学習か検証に使った画像は名前が変わっていても, 大きさをそろえて学習して
     いても数えないことを確かめる関数
 
     Parameters
@@ -722,7 +722,7 @@ def test_few_images_at_once(
 
 def test_point_clouds_are_not_measured(tmp_path: Path) -> None:
     """
-    点群を予測する推論パッケージは, 測れる種類を添えて断ることを確かめる関数
+    点群を予測する推論パッケージは測れる種類を添えて断ることを確かめる関数
 
     Parameters
     ----------

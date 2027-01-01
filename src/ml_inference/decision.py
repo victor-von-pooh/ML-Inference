@@ -473,7 +473,7 @@ def residual_samples(bundle: Bundle) -> tuple[str, np.ndarray]:
     kind = uncertainty.get("kind")
     if not kind and bundle.cache.get("old_uncertainty"):
         raise ValueError(
-            "この推論パッケージの予測誤差は、予測を今と違う単位で出す古いバージョン"
+            "この推論パッケージの予測誤差は予測を今と違う単位で出す古いバージョン"
             "で測ったものなので、量を決めるのに使えません。推論パッケージを作り直すか、"
             "新しい実績で予測誤差を測り直してください。"
         )
@@ -554,7 +554,7 @@ def row_quantiles(
 ) -> tuple[np.ndarray, bool, dict]:
     """
     行ごとの予測誤差の分位点を返す関数 (行の種類ごとに測ってあればその種類の
-    予測誤差. 何期も先の予測の行は, 測ってあればその期の予測誤差)
+    予測誤差. 何期も先の予測の行は測ってあればその期の予測誤差)
 
     Parameters
     ----------
@@ -858,7 +858,7 @@ def decide_quantity(
     step = float(decision.get("step", 1))
     tau = under / np.maximum(under + over, 1e-12)
     index = np.clip(np.round(tau * 100).astype(int), 1, 99) - 1
-    # ありうる値は, 分布の推論パッケージならモデルが出した分位点から,
+    # ありうる値は分布の推論パッケージならモデルが出した分位点から,
     # 他は予測と予測誤差の記録から (どちらも 1 % から 99 % の点)
     possible = model_outcomes(bundle, frame)
     if possible is not None:
@@ -1254,7 +1254,7 @@ def caveats(
             # 分布の推論パッケージは予測誤差の記録でなく, 出した分位点で決める
             levels = (bundle.info.get("output") or {}).get("quantiles") or []
             notes.append(
-                "量は、モデルが出した分位点 (水準 "
+                "量はモデルが出した分位点 (水準 "
                 + ", ".join(f"{level:g}" for level in levels)
                 + ") の間を直線で補った水準 τ の点で決めた (τ が学んだ水準の"
                 "外なら端の分位点)。予測誤差の記録は使わない。"
@@ -1328,7 +1328,7 @@ def caveats(
             f"分割の {calibrate.get('rows', 0):,} 行で、"
             f"{CALIBRATE_NAMES.get(method, method)}で補正した"
             + ("。テスト用の分割のずれ (確率と実際の当たり方の差の平均、"
-               f"ECE) は、補正の前が {earlier * 100:.1f} ポイント、補正の"
+               f"ECE) は補正の前が {earlier * 100:.1f} ポイント、補正の"
                f"後が {later * 100:.1f} ポイント。"
                if earlier is not None and later is not None else "。")
         )
@@ -1339,8 +1339,8 @@ def caveats(
             else "当たりを増やしたいので、差が正の行ほど得"
         )
         notes.append(
-            f"効果 ({decision['effect']}) は、行動したときの当たりの確率 −"
-            f" しないときの当たりの確率の見積もり ({goal})。見積もりは、行動"
+            f"効果 ({decision['effect']}) は行動したときの当たりの確率 −"
+            f" しないときの当たりの確率の見積もり ({goal})。見積もりは行動"
             "を無作為に割り当てた記録でしか確認できない (行動した人を選ん"
             "だ記録だけでは偏る)。行動すると悪くなる行は選ばない。"
         )
@@ -1395,7 +1395,7 @@ def sentences_of(
     if is_uplift(decision):
         tail = (
             "。同じ見積もりから計算した比較なので、この方針は必ず同じか良く"
-            "出る。実際の差は、行動を無作為に割り当てた試験で確認する。"
+            "出る。実際の差は行動を無作為に割り当てた試験で確認する。"
         )
     if kind == "quantity":
         tau = range_text(summary["tau_min"], summary["tau_max"], True)
@@ -1465,7 +1465,7 @@ def decide(
         の値は数か予測の表の列の名前で, 列なら行ごとの値を使う.
         quantity (回帰と予測) は under_cost と over_cost (1 単位あたりの
         不足の損と余りの損), stock (今ある量), step (量の刻み) を書く.
-        足す量は, stock と合わせてありうる値の under_cost / (under_cost
+        足す量は stock と合わせてありうる値の under_cost / (under_cost
         + over_cost) の分位点に届く量にする. select (2 クラスの分類)
         は positive, value (当たり 1 件の価値), cost (行動の費用),
         effect (行動で防げる割合. 仮定の値), budget (件数の上限) か
@@ -1793,7 +1793,7 @@ def label_text(values: pd.Series) -> pd.Series:
     texts: pd.Series
         文字 (1.0 のような整数の小数は 1 に)
     """
-    # 真偽の列はそのまま文字に (True, False). 数の列は, 整数の値だけ
+    # 真偽の列はそのまま文字に (True, False). 数の列は整数の値だけ
     # 整数の文字に (空欄があると小数で読まれるため)
     if pd.api.types.is_bool_dtype(values):
         texts = values.astype(str)
@@ -2116,7 +2116,7 @@ def guard_result(
                 better=better)
     if value is None:
         item["note"] = "数える行が無い"
-        return item, (f"ガードレール指標「{name}」({count['description']}) は、"
+        return item, (f"ガードレール指標「{name}」({count['description']}) は"
                       "数える行が無いので数えなかった。")
     # 割合 (0 から 1) は値も線も % で書く
     scale, mark = (100, " %") if counted.endswith("_rate") else (1, "")
@@ -2131,18 +2131,18 @@ def guard_result(
     if item["per_period"]:
         item["note"] = GUARD_PER_PERIOD
         return item, (
-            f"ガードレール指標「{name}」({count['description']}) は、渡した"
+            f"ガードレール指標「{name}」({count['description']}) は渡した"
             f"データの全体で {amount_text(value)}。{GUARD_PER_PERIOD}"
         )
     if line is None:
-        return item, (f"ガードレール指標「{name}」({count['description']}) は、"
+        return item, (f"ガードレール指標「{name}」({count['description']}) は"
                       f"この方針で {text} (しきい値は無い)。")
     item["kept"] = bool(value <= line if better == "lower" else
                         value >= line)
     side = "以下" if better == "lower" else "以上"
     verdict = "守れた" if item["kept"] else "守れなかった"
     sentence = (
-        f"ガードレール指標「{name}」({count['description']}) は、この方針で "
+        f"ガードレール指標「{name}」({count['description']}) はこの方針で "
         f"{text} (しきい値は {amount_text(scale * line)}{mark} {side}、"
         f"{verdict})。"
     )
@@ -2204,7 +2204,7 @@ def backtest(
     if is_uplift(decision):
         raise ValueError(
             "効果を確率の差 (uplift) で渡した対象を選ぶ型は、バックテストでき"
-            "ません。効果のモデルは、行動を無作為に割り当てた記録で確認"
+            "ません。効果のモデルは行動を無作為に割り当てた記録で確認"
             "してください。"
         )
 
@@ -2311,7 +2311,7 @@ def backtest(
         sentences.append(
             f"今のやり方は、決まり ({baseline_text(rule)}) から作った"
             + (f"。今のやり方の値が無い {int(dropped.sum()):,} 行 (前の期の"
-               "値が無い始めの行、列の空欄など) は、どの方針でも数えない。"
+               "値が無い始めの行、列の空欄など) はどの方針でも数えない。"
                if dropped.any() else "。")
         )
     result = {

@@ -128,7 +128,7 @@ def checked_metrics(
                 "られないので、評価では測れません。"
             )
         elif name in LATER_METRICS:
-            reason = f"{name} は、まだ評価で測れません。"
+            reason = f"{name} はまだ評価で測れません。"
         else:
             reason = f"この評価では {name} を測れません。"
         instead = [other for other in WHOLE_METRICS.get(name, ())
@@ -180,7 +180,7 @@ def measurable_metrics(bundle: Bundle) -> tuple[str, ...]:
     )
     if special or bundle.form not in FORM_METRICS:
         raise ValueError(
-            "この種類の推論パッケージは、まだ評価で測れません。測れるのは、"
+            "この種類の推論パッケージはまだ評価で測れません。測れるのは"
             "クラス、値、文、画像の領域を予測する推論パッケージです。"
         )
     choices = FORM_METRICS[bundle.form]
@@ -404,7 +404,7 @@ def target_places(
         return places
     if not step.get("time") or step.get("mode", "point") != "point":
         raise ValueError(
-            "先の期を予測する推論パッケージは、時刻の列で数えて 1 つの期を"
+            "先の期を予測する推論パッケージは時刻の列で数えて 1 つの期を"
             "予測するものだけを評価で測れます。"
         )
 
@@ -613,7 +613,7 @@ def truth_column(
         列が無い場合
     """
     if name not in rows.frame.columns and bundle.form == "class":
-        # 画像と音声は, クラスのフォルダに分けるほうが表を書くより易しい
+        # 画像と音声はクラスのフォルダに分けるほうが表を書くより易しい
         way = "を入れた列を足して" if rows.unit == "行" else (
             "のフォルダに分けて置いて"
         )
@@ -732,7 +732,7 @@ def bundle_counts(
     targets = bundle.targets if target is None else [target]
     if not targets or not set(targets) <= set(bundle.targets):
         raise ValueError(
-            f"{target} は、この推論パッケージの目的変数ではありません。正解の"
+            f"{target} はこの推論パッケージの目的変数ではありません。正解の"
             f"列は {'、'.join(bundle.targets)} から選んでください。評価の"
             "データで名前が違う場合は、列の名前をそろえてください。"
         )
@@ -852,7 +852,7 @@ class PeriodRows:
     marks: list[dict]
         行ごとの groups と at (期間に入らない行の groups は空)
     inside: np.ndarray
-        行ごとの, 期間に入るか. 入らないのは, 期間の始まりより前の行
+        行ごとの, 期間に入るか. 入らないのは期間の始まりより前の行
     truth: np.ndarray
         (行の数, 予測の数) の正解 (分からなければ NaN)
     series: np.ndarray
@@ -908,11 +908,11 @@ def period_rows(
     check_period(period, form, until, rows.version)
     if target is not None and target not in form.targets:
         raise ValueError(
-            f"{target} は、この推論パッケージの目的変数ではありません。正解の"
+            f"{target} はこの推論パッケージの目的変数ではありません。正解の"
             f"列は {'、'.join(form.targets)} から選んでください。"
         )
 
-    # 学習に使った時期の行は, 前の期の値として予測に使うだけで, 数えなかった件
+    # 学習に使った時期の行は前の期の値として予測に使うだけで, 数えなかった件
     # にも入れない
     times = read_times(data.frame[form.time].reset_index(drop=True))
     unused = (times > until) & (times <= pd.Timestamp(period["end"]))
@@ -1095,7 +1095,7 @@ def gathered(
     result: dict
         measure_bundle の結果
     """
-    # 数えなかった理由は, 予測できない, 正解が無い, 学習に使ったの順に 1 つ
+    # 数えなかった理由は予測できない, 正解が無い, 学習に使ったの順に 1 つ
     ok, has, learned = counts["ok"], counts["has"], counts["learned"]
     kept = ok & has & ~learned
     left_out = {
@@ -1234,7 +1234,7 @@ def recent_period(
     period: dict
         - start, end: 測る予測を出した, 最初と最後の時刻 (ISO 8601 の文字.
           予測した全ての期の正解が分かるものの中から)
-        - blocks, days: まとまりの数と, 1 つのまとまりの日数. 日数は, 予測
+        - blocks, days: まとまりの数と, 1 つのまとまりの日数. 日数は予測
           する最も先の期までの長さを, 1 日以上なら 1 週間の倍数に, 1 日に
           満たなければ 1 日に切り上げたもの
         - narrow: 信頼区間が実際より狭めに出やすいか. 予測する先が 1 日に
@@ -1372,14 +1372,14 @@ def measure_bundle(
         推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict]
         評価のデータ. infer の source と同じものを渡せる. 画像の領域を予測する
-        推論パッケージは, 画像の images と領域の masks を並べて置いたフォルダ
+        推論パッケージは画像の images と領域の masks を並べて置いたフォルダ
         (中の images の場所でもよい)
     metrics: Union[str, Sequence[str]]
         指標の名前の並び. 分類は accuracy, loss (cross-entropy),
         precision, recall, 値は mae, rmse, 文は cer, 画像の領域は iou.
-        iou は, 1 件の分子が重なりの画素数, 分母が和の画素数 (予測にも正解にも
+        iou は 1 件の分子が重なりの画素数, 分母が和の画素数 (予測にも正解にも
         無い画像は両方 0). 背景 (値 0) と, 推論パッケージの答えに無い値の
-        画素は数えない. miou は, 背景のほかのクラスが 1 つで iou と同じ値に
+        画素は数えない. miou は背景のほかのクラスが 1 つで iou と同じ値に
         なるときだけ選べる
     options: Optional[dict] = None
         評価のデータの読み込みの設定 (推論パッケージの設定に上書きする).
@@ -1402,7 +1402,7 @@ def measure_bundle(
     time_column: Optional[str] = None
         件の時刻の列
     positive: Any = None
-        precision と recall の陽性のクラス. 陽性と予測した件は, 予測した
+        precision と recall の陽性のクラス. 陽性と予測した件は予測した
         クラスが陽性の件 (結論のしきい値は使わない). iou では, 測るクラスの
         名前か領域の値 (背景のほかのクラスが 1 つなら省ける)
     batch_size: int = 256
@@ -1448,11 +1448,11 @@ def measure_bundle(
           の正解と合わずに誤差が大きく見えることがある (無いか, ML-EDA が
           古くて数えられなければキーを入れない)
         - unknown_values: 画像の領域だけの, 推論パッケージの答えに無い値が
-          正解にある画像の数 (領域の値から画像の数への辞書). その画素は, 学習の
+          正解にある画像の数 (領域の値から画像の数への辞書). その画素は学習の
           段階と同じく数えていない
         - recut: period を渡したときだけの, 違う期間で測ったほかの結果と, 重なる
-          期間に切りそろえるための記録. items は, 学習に使った時期の後だが期間
-          の始まりより前の件 (groups は空). times は, その日も含めた時刻ごと
+          期間に切りそろえるための記録. items は学習に使った時期の後だが期間
+          の始まりより前の件 (groups は空). times はその日も含めた時刻ごと
           の, 数えなかった行の数 (failed, unlabeled) と, 正解の分かる系列の番号
           (series)
 
@@ -1476,7 +1476,7 @@ def measure_bundle(
             ahead_form(bundle)
         if target not in (None, bundle.info["items"]["target"]):
             raise ValueError(
-                f"正解の列 {target} は選べません。画像の領域の正解は、組にした"
+                f"正解の列 {target} は選べません。画像の領域の正解は組にした"
                 "領域のファイルから読みます。"
             )
         columns = {"id_column": id_column, "group_column": group_column,
@@ -1535,7 +1535,7 @@ def chance_table(answers: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     classes = label_names(answers.columns)
     if not len(classes) or len(set(classes)) != len(classes):
         raise ValueError(
-            "確率の表は、クラスごとに 1 つずつの列にしてください。"
+            "確率の表はクラスごとに 1 つずつの列にしてください。"
         )
     chance = np.column_stack([
         number_values(answers.iloc[:, place], f"確率の列 {name}")
@@ -1545,7 +1545,7 @@ def chance_table(answers: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     known = chance[~np.isnan(chance).any(axis=1)]
     if (known < 0).any() or (np.abs(known.sum(axis=1) - 1) > 1e-3).any():
         raise ValueError(
-            "確率の表は、行ごとの和が 1 になる 0 以上の数にしてください。"
+            "確率の表は行ごとの和が 1 になる 0 以上の数にしてください。"
         )
 
     return classes, chance
@@ -1580,7 +1580,7 @@ def class_answers(
     ValueError
         loss を測るのに確率が無い場合と, 正解と書き方が合わない場合
     """
-    # 確率の表は, 最も大きいクラスを答えにする
+    # 確率の表は最も大きいクラスを答えにする
     if isinstance(answers, pd.DataFrame):
         classes, table = chance_table(answers)
         ok = ~np.isnan(table).any(axis=1)
@@ -1695,7 +1695,7 @@ def measure_answers(
         - 答えが入っている評価のデータの列の名前
         - 今のやり方の決まりの辞書 (current_from_baseline の baseline)
         - 列がクラスで, 値が確率の表 (分類だけ. loss を測るとき)
-        空の答えは, 予測できなかった件として数える
+        空の答えは予測できなかった件として数える
     metrics: Union[str, Sequence[str]]
         指標の名前の並び. accuracy, loss, precision, recall か, mae, rmse
         か, cer (種類の違う指標は一緒に測れない)
@@ -1718,7 +1718,7 @@ def measure_answers(
         measure_bundle と同じ形. 学習に使った件は無いので, left_out の
         learned は 0 で, learned_checked は真. unknown_classes は確率の表に
         無いクラスが正解だった件の数で, 答えの並びでは, ありうる答えが分から
-        ないので None. split_target は, 学習のときの分け方が無いので偽
+        ないので None. split_target は学習のときの分け方が無いので偽
 
     Raises
     ----------
@@ -1744,7 +1744,7 @@ def measure_answers(
     values = answer_values(rows, answers, target, kind == TEXT_METRICS)
     if isinstance(values, pd.DataFrame) and kind != CLASS_METRICS:
         raise ValueError(
-            "表で渡せる答えは、クラスごとの確率だけです。値と文は、答えの"
+            "表で渡せる答えはクラスごとの確率だけです。値と文は答えの"
             "並びで渡してください。"
         )
 

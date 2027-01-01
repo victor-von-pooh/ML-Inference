@@ -106,7 +106,7 @@ def test_rows_with_a_rewritten_column(tmp_path: Path, name: str) -> None:
 
 def test_new_rows_with_a_known_answer(tmp_path: Path) -> None:
     """
-    数の正解が前からある行の 1 つと同じだけの新しい行は, 外さないことを確かめる
+    数の正解が前からある行の 1 つと同じだけの新しい行は外さないことを確かめる
     関数
 
     Parameters
@@ -170,7 +170,7 @@ def test_groups_that_are_renamed(tmp_path: Path) -> None:
 
 def test_columns_of_the_other_model(tmp_path: Path) -> None:
     """
-    前のモデルだけが学習に使った行は, 次のモデルの正解も書き換わっていても外し,
+    前のモデルだけが学習に使った行は次のモデルの正解も書き換わっていても外し,
     正解は違う列に数えないことを確かめる関数
 
     Parameters
@@ -340,7 +340,7 @@ def test_columns_that_were_blank(tmp_path: Path, name: str) -> None:
 
 def test_values_that_grow(tmp_path: Path) -> None:
     """
-    前に少ししか無い店の行が急に増えて, 外した行がその店に偏ったときは, 列と値と
+    前に少ししか無い店の行が急に増えて, 外した行がその店に偏ったときは列と値と
     件数を知らせ, 1 行ごとに違う番号の列を選べば, 似た行があることを知らせて全て
     足すことを確かめる関数
 
@@ -733,7 +733,7 @@ def test_columns_that_change_their_kind(tmp_path: Path) -> None:
 
 def test_values_that_the_steps_cannot_take(tmp_path: Path) -> None:
     """
-    重複を落とす前の前処理をかけられない値が足すデータにあるときは, 学習に渡した
+    重複を落とす前の前処理をかけられない値が足すデータにあるときは学習に渡した
     データのせいにせず, その行だけを予測できない行に数えることを確かめる関数
 
     Parameters
@@ -807,7 +807,7 @@ def test_members_that_are_renamed(tmp_path: Path) -> None:
 
 def test_rows_that_the_steps_never_took(tmp_path: Path) -> None:
     """
-    今の評価の行に, 重複を落とす前の前処理をかけられないモデルがあるときは, その
+    今の評価の行に, 重複を落とす前の前処理をかけられないモデルがあるときはその
     行との重複を確かめられないので, 行を足さないことを確かめる関数
 
     Parameters
@@ -851,8 +851,8 @@ def test_steps_that_fail(
 ) -> None:
     """
     自作の手順が使う列が学習に渡したデータに無いときと, 手順が登録されていない
-    ときは, どのモデルのことかが分かる例外になり, 今の評価や足すデータの値で止ま
-    るときは, どのデータのことかを書くことを確かめる関数
+    ときはどのモデルのことかが分かる例外になり, 今の評価や足すデータの値で止ま
+    るときはどのデータのことかを書くことを確かめる関数
 
     Parameters
     ----------
@@ -911,7 +911,7 @@ def test_steps_that_fail(
         )
     lacking.clear()
 
-    # 文は, 何番目に渡しても同じ
+    # 文は何番目に渡しても同じ
     second["path"] = write_lines(tmp_path / "lacking.csv", "id,x,y", [
         "{0},{2},{3}".format(*line.split(",")) for line in lines_of(case.rest)
     ])

@@ -17,7 +17,7 @@ from ml_inference.recent import Ahead, block_length
 FIRST = pd.Timestamp("2026-01-01")
 BY_TIME = {"method": "time", "valid": 0.15, "test": 0.15}
 
-# 日付の列と店の列は, 先へずらした後に落とす
+# 日付の列と店の列は先へずらした後に落とす
 DROP = {"op": "drop_columns", "columns": ["day", "shop"]}
 
 
@@ -274,7 +274,7 @@ def test_records_for_other_period(tmp_path: Path) -> None:
         assert pair == pytest.approx(want[name], abs=1e-3)
     assert all(item["groups"] == {} for item in recut["items"])
 
-    # 日ごとの記録. 系列の番号は, 店ごとに 1 つ
+    # 日ごとの記録. 系列の番号は店ごとに 1 つ
     times = {(pd.Timestamp(one["at"]) - FIRST).days: one
              for one in recut["times"]}
     assert list(times) == list(range(119, 145))
@@ -373,7 +373,7 @@ def test_missing_truth_and_input(tmp_path: Path) -> None:
     assert period["start"] == day_name(86)
     result = measure_bundle(path, frame, "mae", period=period)
 
-    # 正解の無い件は, 90 日目の前の 3 日 (うち 88 日目は予測もできない) と,
+    # 正解の無い件は 90 日目の前の 3 日 (うち 88 日目は予測もできない) と,
     # 95 日目の前の 3 日
     assert result["left_out"] == {"failed": 1, "unlabeled": 5, "learned": 0}
     assert len(result["items"]) == 27 - 6
@@ -698,7 +698,7 @@ def test_period_belongs_to_data(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="目的変数ではありません.*y から"):
         measure_bundle(old, frame, "mae", target="x", period=period)
 
-    # 全ての先の期を予測する推論パッケージは, 期間を選ばずには測らない (1 行
+    # 全ての先の期を予測する推論パッケージは期間を選ばずには測らない (1 行
     # ずつを別々の件として数えると, 差の幅が狭くなりすぎるため)
     with pytest.raises(ValueError, match="1 つの期を"):
         measure_bundle(old, frame, "mae")

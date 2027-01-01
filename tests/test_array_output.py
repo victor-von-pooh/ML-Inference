@@ -176,7 +176,7 @@ def load_fields(path: Path, **options: Any) -> Data:
         列 path と, 正解があれば列 target のデータ. 正解は file_loader に
         列 target の値を渡して読む
     """
-    # 正解の無い件は, 列 target を空にする (y の値が全て -1 の件)
+    # 正解の無い件は列 target を空にする (y の値が全て -1 の件)
     axes = {name: axis for axis, name in AXIS_OPTIONS.items()}
     with np.load(path) as stored:
         blocks = {name: stored[name] for name in stored.files}
@@ -507,7 +507,7 @@ def test_array_errors() -> None:
         pytest.approx([1.0, 1.5])
     )
 
-    # 形の違いは, どの軸がどう違うかまで
+    # 形の違いはどの軸がどう違うかまで
     zeros = np.zeros((2, 1, 16, 32))
     cases = [
         (zeros, np.zeros((2, 2, 32, 32)),
@@ -541,7 +541,7 @@ def test_relative_l2_note() -> None:
     note = relative_l2_note({"center": [300.0, 0.0], "scale": [20.0, 0.01]},
                             CHANNELS)
     assert note is not None
-    assert note.startswith("temperature の値は、") and "speed" not in note
+    assert note.startswith("temperature の値は") and "speed" not in note
     assert relative_l2_note({"center": [0.0], "scale": [1.0]}, ["a"]) is None
     assert relative_l2_note(None, ["a"]) is None
 
@@ -835,7 +835,7 @@ def test_array_truth(tmp_path: Path) -> None:
     )
     assert metric["values"] == pytest.approx(means, rel=1e-6)
     assert "ばらつきの大きいチャンネル (temperature)" in metric["note"]
-    assert "temperature、speed の値は、" in metric["note"]
+    assert "temperature、speed の値は" in metric["note"]
     assert "平均に入れていません" not in metric["note"]
 
     # 1 件ごとの誤差は表の列で, 大きい順に並べられる. 比べなかった件は空
@@ -876,10 +876,10 @@ def test_array_truth(tmp_path: Path) -> None:
 
 def test_array_truth_reasons(tmp_path: Path) -> None:
     """
-    正解の形が学習と違うときは, 推論を止めずに理由だけを返すことを確かめる
+    正解の形が学習と違うときは推論を止めずに理由だけを返すことを確かめる
     関数
 
-    数でない値のある正解と, 入力と件数の違う正解は, ML-EDA の読み込みが
+    数でない値のある正解と, 入力と件数の違う正解は ML-EDA の読み込みが
     推論の前に止める (test_array_reading.py). ここで数でない値も比べない
     のは, 読み込みを通さずに作ったデータが渡されたときのため
 
@@ -900,7 +900,7 @@ def test_array_truth_reasons(tmp_path: Path) -> None:
     broken = inputs.copy()
     broken[1, 0, 0, 0] = np.nan
     cases = [
-        (other, r"正解の配列 y\[0\] は、学習のときと形が違うので、.*空間の "
+        (other, r"正解の配列 y\[0\] は学習のときと形が違うので、.*空間の "
          r"1 番目の軸の長さが 4 \(学習は 6\)です。.*\(2, 6, 5\) の形で"),
         (inputs[:, :1], r"形が違うので、.*チャンネルの数が 1 \(学習は 2\)"),
         (broken, r"y\[1\] を読めない.*数でない値"),
@@ -1071,7 +1071,7 @@ def test_array_needs_target(tmp_path: Path) -> None:
 
 def test_conclude_array_single() -> None:
     """
-    チャンネルが 1 つか多すぎる配列は, 値の範囲を全体の 1 つで述べることを
+    チャンネルが 1 つか多すぎる配列は値の範囲を全体の 1 つで述べることを
     確かめる関数
 
     Parameters

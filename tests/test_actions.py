@@ -288,7 +288,7 @@ def test_actions_from_records(tmp_path: Path, options: dict) -> None:
     load_data(new).frame.to_csv(table, index=False)
     assert np.allclose(actions_of(bundle, predict(bundle, table)), actions)
 
-    # 実演の記録でない推論パッケージは, 今までどおりファイルを求める
+    # 実演の記録でない推論パッケージは今までどおりファイルを求める
     (tmp_path / "other").mkdir()
     path = action_bundle(tmp_path / "other", TARGETS, None)
     with pytest.raises(ValueError, match="ファイルを選んで"):

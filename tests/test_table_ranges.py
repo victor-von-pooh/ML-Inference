@@ -189,7 +189,7 @@ def test_only_measured_amounts_have_a_range(entry: dict, ends: tuple) -> None:
 
 def test_farthest_columns_are_named_first() -> None:
     """
-    外れた列が多いときは, 外れ方の大きい順に 3 本まで名前を出し, 残りは数だけを
+    外れた列が多いときは外れ方の大きい順に 3 本まで名前を出し, 残りは数だけを
     伝えることを確かめる関数
 
     Parameters

@@ -3,7 +3,7 @@
 
 正解は書いてある値のまま使い, 答えのほうを正解の書き方に合わせる. 数の書き方
 の違い (1 と 1.0) だけをそろえ, 0 で始まる番号 (01), 大文字と小文字, 空白の
-違いは, 別のクラスとして残す
+違いは別のクラスとして残す
 """
 import re
 from typing import Any, Optional, Sequence
@@ -99,7 +99,7 @@ def matched_names(values: pd.Series, classes: Sequence[str]) -> np.ndarray:
         数として読まれた正解と 0 で始まるクラスを見分けられない場合と, 正解
         の中の 0 で始まる番号と始まらない番号が同じ答えに当たる場合
     """
-    # 数になった正解は, 先頭の 0 があったかが分からない
+    # 数になった正解は先頭の 0 があったかが分からない
     names = label_names(values)
     led = [name for name in classes if zero_led(name)]
     if led and any(
@@ -113,7 +113,7 @@ def matched_names(values: pd.Series, classes: Sequence[str]) -> np.ndarray:
             "まま持つ表か、CSV のファイルを渡してください。"
         )
 
-    # 同じ数のクラス. 0 で始まる番号は, 数の列で学習してクラスの名前が全て
+    # 同じ数のクラス. 0 で始まる番号は数の列で学習してクラスの名前が全て
     # 数になっている場合だけ合わせる
     numbers = {number_name(name): name for name in classes
                if not zero_led(name) and number_name(name) is not None}
@@ -151,9 +151,9 @@ def class_names(bundle: Bundle) -> list[str]:
     ----------
     names: list[str]
         bundle.classes と同じ順の名前 (番号に変えるか目盛りを変えて学習した
-        クラスは, 変える前の値. 元に戻せなければそのまま)
+        クラスは変える前の値. 元に戻せなければそのまま)
     """
-    # 番号に変えた手順から後は, 番号に変える前の値に同じ手順をかけて, どの
+    # 番号に変えた手順から後は番号に変える前の値に同じ手順をかけて, どの
     # クラスになったかを求める (番号の型を変えた後でも戻せる)
     names, target = list(bundle.classes), bundle.dataset.target
     steps = label_steps(bundle)
@@ -167,7 +167,7 @@ def class_names(bundle: Bundle) -> list[str]:
         names = [found[name][0] if len(found.get(name, [])) == 1 else name
                  for name in names]
 
-    # 目盛りを変えた手順は, 間の型の変換で値が変わっていなければ, 当てはめた
+    # 目盛りを変えた手順は間の型の変換で値が変わっていなければ, 当てはめた
     # 値から戻す
     if keeps_numbers(steps[start:encoded]):
         for spec in reversed(steps[start:encoded]):
@@ -455,7 +455,7 @@ def check_truth_labels(
     """
     正解の列に, 推論パッケージの答えの名前が入っているかを確かめる関数
 
-    学習のときの手順をかける前の値と, 番号などに変えた後の値は, 答えの名前と
+    学習のときの手順をかける前の値と, 番号などに変えた後の値は答えの名前と
     同じ文字でも別のクラスを指すことがあるので, 数えずに止める
 
     Parameters

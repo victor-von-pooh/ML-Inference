@@ -315,7 +315,7 @@ def explain(
     bundle.require_column("列の重要度")
     if bundle.kind not in TABLE_KINDS:
         raise ValueError(
-            f"{bundle.kind} の推論パッケージは、1 件の中身が列ではないので列の重要度を"
+            f"{bundle.kind} の推論パッケージは 1 件の中身が列ではないので列の重要度を"
             "求めません。"
         )
     refuse_preprocessed(source, "列の重要度")
@@ -334,7 +334,7 @@ def explain(
     chosen = base["prediction"].to_numpy()
     reference = measure_of(bundle, base, chosen)
 
-    # 列ごとの効き. 目的の列は, 過去の値の列が読む場合だけ「過去の値」.
+    # 列ごとの効き. 目的の列は過去の値の列が読む場合だけ「過去の値」.
     # 系列を分ける列は名前の入れ替え, 時刻でずらす時刻の列は求めない
     target = bundle.dataset.info.get("target")
     columns: list[dict[str, Any]] = []
@@ -523,7 +523,7 @@ def explain_rows(
         raise ValueError("repeats は 1 以上の整数にしてください。")
     if bundle.kind not in TABLE_KINDS:
         raise ValueError(
-            f"{bundle.kind} の推論パッケージは、1 件の中身が列ではないので行ごとの"
+            f"{bundle.kind} の推論パッケージは 1 件の中身が列ではないので行ごとの"
             "理由を求めません。"
         )
     refuse_preprocessed(source, "行ごとの予測の理由")

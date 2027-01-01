@@ -66,7 +66,7 @@ def check_kind(bundle: Bundle) -> None:
         or bundle.procedure or bundle.form == "segments"
     ):
         raise ValueError(
-            "この種類の推論パッケージは、まだ層ごとに測れません。測れるのは、"
+            "この種類の推論パッケージはまだ層ごとに測れません。測れるのは"
             "表、時系列、画像、音声、文、数値の配列の 1 件ごとに 1 つの答えを出"
             "すモデルです。"
         )
@@ -79,7 +79,7 @@ def check_kind(bundle: Bundle) -> None:
         is_tabled(bundle.spec)
     ):
         raise ValueError(
-            "この推論パッケージの式は、まだ層ごとに測れません。渡した件どうしで"
+            "この推論パッケージの式はまだ層ごとに測れません。渡した件どうしで"
             "計算するか、乱数を使うか、1 件が表の何行かになるので、1 件ごとの値"
             "を取り出せないためです。"
         )
@@ -154,7 +154,7 @@ def blank_model(bundle: Bundle, seed: int) -> Any:
     model: Any
         評価の状態のモデル
     """
-    # (自分で書いた部品は, 学習したモデルを組み立てると名前が登録される)
+    # (自分で書いた部品は学習したモデルを組み立てると名前が登録される)
     parts = dict(bundle.model().named_modules())
     model = build_model(
         blank_spec(bundle.spec), seed=seed, load_weights=False,

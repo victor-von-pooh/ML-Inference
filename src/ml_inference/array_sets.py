@@ -15,7 +15,7 @@ from typing import Iterable, Optional
 import numpy as np
 
 # 種類ごとの配列を組にして読む ML-EDA の設定. フォルダと, 1 つのファイルで名前が
-# 違う. フォルダは, 名前の違う所を決めずに探す値にする
+# 違う. フォルダは名前の違う所を決めずに探す値にする
 FOLDER_SETS, FILE_SETS = {"folders": "pair"}, {"extra_arrays": True}
 
 # 全ての件をまとめたファイルを, 種類ごとに置いたフォルダを読む設定
@@ -340,7 +340,7 @@ def held_names(path: Path) -> set[str]:
     Returns
     ----------
     names: set[str]
-        .npz では中の配列の名前. 他は, 渡されたフォルダと中のフォルダの名前と, ファ
+        .npz では中の配列の名前. 他は渡されたフォルダと中のフォルダの名前と, ファ
         イルの名前とその一部 (読めないファイルでは空. .npz を並べたフォルダでは,
         その中の配列の名前も)
     """
@@ -427,7 +427,7 @@ def unfit_advice(
     Returns
     ----------
     advice: dict[str, str]
-        配列の名前から, 画面の文 (件の数の違うものは, 1 つの文にまとめて先頭の名前に
+        配列の名前から, 画面の文 (件の数の違うものは 1 つの文にまとめて先頭の名前に
         入れ, 残りは空. 場所に無い配列は入れない)
     """
     shapes = {str(item["place"]): tuple(item["shape"]) for item
@@ -436,7 +436,7 @@ def unfit_advice(
              if (form := held_form(path, name)) is not None}
     first = forms.get(main)
 
-    # 先頭の軸が件なのは, .npz の中と, まとめた配列のファイル
+    # 先頭の軸が件なのは.npz の中と, まとめた配列のファイル
     packed = not path.is_dir() or (path / f"{main}.npy").is_file()
     count = first[1][0] if packed and first and first[1] else None
     advice, uneven = {}, []

@@ -64,7 +64,7 @@ HELD = (
     "取り分け直してください。"
 )
 NO_GROUPS = (
-    "{place}で学習した推論パッケージは、同じ人や同じ場所などのまとまりごとに"
+    "{place}で学習した推論パッケージは同じ人や同じ場所などのまとまりごとに"
     "分けて学習しています。まとまりの列 {group} が{data}に無く、学習に使った"
     "まとまりの件が評価に入りうるので、" + ITEMS_END
 )
@@ -348,7 +348,7 @@ def name_codes(names: Iterable[str]) -> np.ndarray:
     ----------
     codes: np.ndarray
         件ごとの番号. 形式を変えて保存し直したファイルも見つけるために, 拡張子は
-        比べない. 大文字と小文字だけが違う名前は, 同じファイルになる場所がある
+        比べない. 大文字と小文字だけが違う名前は同じファイルになる場所がある
         ので同じとみなす
     """
     codes = key_codes([
@@ -544,7 +544,7 @@ def column_texts(
     Returns
     ----------
     column: pd.Series
-        件の順の, 書いてある文字 (読み込みは, ラベルの表のほかの列を読まない
+        件の順の, 書いてある文字 (読み込みはラベルの表のほかの列を読まない
         ので, 表から読む)
     """
     if name in folder.rows.frame.columns:
@@ -585,7 +585,7 @@ def item_answers(
         return labels, classes
     known = class_names(bundle)
 
-    # 数と比べて分ける手順は, 「不明」が 1 つでもあると列の全てにかけられない
+    # 数と比べて分ける手順は「不明」が 1 つでもあると列の全てにかけられない
     frame = added.rows.frame.copy()
     for spec in rewriting_steps(bundle):
         if spec["op"] == "condition":

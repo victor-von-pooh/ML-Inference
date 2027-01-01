@@ -189,7 +189,7 @@ def test_draws_result(tmp_path: Path) -> None:
 
 def test_drawn_pictures(tmp_path: Path) -> None:
     """
-    画像で学習した式は, 作った値を画像として書き, 前処理の後の値であることを
+    画像で学習した式は作った値を画像として書き, 前処理の後の値であることを
     伝えることを確かめる関数
 
     Parameters
@@ -234,7 +234,7 @@ def test_drawn_pictures(tmp_path: Path) -> None:
 ])
 def test_draws_together(tmp_path: Path, formula: str, values: dict) -> None:
     """
-    一緒に作る件どうしで計算する式は, 全ての件を一度に作り, 件数で答えが変わる
+    一緒に作る件どうしで計算する式は全ての件を一度に作り, 件数で答えが変わる
     ことを伝えることを確かめる関数
 
     Parameters

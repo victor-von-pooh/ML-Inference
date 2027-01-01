@@ -3,7 +3,7 @@
 
 1 件ごとの値の並び (ある層の特徴など) から答えを当てる, 線形の簡単な読み取り
 器を当てはめ, 当てはめに使っていない件で当てる. 読み取り器が簡単なほど, 当た
-った分は, 読み取り器が学んだものでなく, 渡した値に入っていた情報とみなせる.
+った分は読み取り器が学んだものでなく, 渡した値に入っていた情報とみなせる.
 
 件を組に分け, 1 組ずつ外して当てはめるので, 全ての件を 1 回ずつ測れる. 同じ人
 の件や中身の同じ件が両側に入ると, 答えを覚えるだけで当たるので, まとまりは
@@ -49,7 +49,7 @@ def joined_groups(*keys: Sequence[Optional[Hashable]]) -> np.ndarray:
     Parameters
     ----------
     *keys: Sequence[Optional[Hashable]]
-        件ごとの名前の並び (同じ人の番号, 中身の指紋など). None は, どの件とも
+        件ごとの名前の並び (同じ人の番号, 中身の指紋など). None はどの件とも
         同じでない
 
     Returns
@@ -105,7 +105,7 @@ def fold_numbers(
     numbers: np.ndarray
         件ごとの組の番号 (0 から)
     """
-    # まとまりの名前は, 中の件の識別子の最も小さいもの
+    # まとまりの名前は中の件の識別子の最も小さいもの
     members: dict[int, list[int]] = {}
     for place, group in enumerate(groups.tolist()):
         members.setdefault(group, []).append(place)
@@ -223,10 +223,10 @@ def fit_classes(
     ----------
     fitted: tuple[torch.Tensor, torch.Tensor]
         重み (特徴, クラスの数) と切片 (クラスの数,). 当てはめる件に無いクラス
-        の切片は, 確率が 0 になる -inf
+        の切片は確率が 0 になる -inf
     """
     # 当てはめる件にあるクラスだけで解く (無いクラスの切片はどこまでも下がり,
-    # 収束しないため). 始まりは, 中身を見ずにクラスの割合を答える式
+    # 収束しないため). 始まりは中身を見ずにクラスの割合を答える式
     known, labels = torch.unique(y, return_inverse=True)
     if start is None:
         weight = torch.zeros(x.shape[1], len(known), dtype=x.dtype)
@@ -341,7 +341,7 @@ class Splits:
         found: tuple[torch.Tensor, torch.Tensor, tuple]
             大きさをそろえた特徴, 正解, 外した組にも同じそろえ方をするための数
         """
-        # 外した組の件は, 大きさをそろえる数を決めるときも見ない
+        # 外した組の件は大きさをそろえる数を決めるときも見ない
         rows = torch.cat([places for fold, places in enumerate(self.folds)
                           if fold not in left_out])
         center, factor = scaling(self.x[rows])

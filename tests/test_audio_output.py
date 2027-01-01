@@ -382,7 +382,7 @@ def test_audio_bundle(tmp_path: Path) -> None:
     assert np.isnan(result["seconds"][3]) and result["output"][3] is None
 
     # 結論は件数と合計の秒, 結果に出力のサンプリング周波数. 正解の音声の
-    # 手順の無いデータセットなので, 正解とは比べない. 短い件は, 足した無音の分だけ
+    # 手順の無いデータセットなので, 正解とは比べない. 短い件は足した無音の分だけ
     # 1 件の大きさが学習の件より小さいので, 範囲の外と伝える
     found = infer(path, fresh)
     assert found["form"] == "audio" and found["output_rate"] == RATE

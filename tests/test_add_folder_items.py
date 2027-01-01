@@ -456,12 +456,12 @@ def test_same_names_with_other_contents(tmp_path: Path) -> None:
         f"{cause.advice}"
     )
     note, = result["notes"]
-    assert note.startswith(f"{count} 件は、") and note.endswith(cause.advice)
+    assert note.startswith(f"{count} 件は") and note.endswith(cause.advice)
 
 
 def test_same_names_in_other_folders(tmp_path: Path) -> None:
     """
-    前からある別の場所の件と名前だけが同じ件は, 月ごとのフォルダの連番かもしれ
+    前からある別の場所の件と名前だけが同じ件は月ごとのフォルダの連番かもしれ
     ないので足し, 数と例を知らせることを確かめる関数
 
     Parameters
@@ -501,7 +501,7 @@ def test_same_names_in_other_folders(tmp_path: Path) -> None:
     (new / moved[0]).write_bytes(b"broken")
     result = added(case, "broken", new)
     other, lost = result["notes"]
-    assert other.startswith("足した件のうち 1 件は、")
+    assert other.startswith("足した件のうち 1 件は")
     assert lost == told("unread", 1, moved[0])
     write_folder(new, "classes", count=0)
     for place in list(items_in(case.rest["path"]))[1:10]:
@@ -792,7 +792,7 @@ def test_key_columns_of_the_label_table(tmp_path: Path) -> None:
     rest.to_csv(Path(case.rest["path"]) / "labels.csv", index=False)
     table["person"] = [known, "", *["人90"] * 6]
 
-    # 表の行の順は, ファイルの順と違ってもよい
+    # 表の行の順はファイルの順と違ってもよい
     table[::-1].to_csv(new / "labels.csv", index=False)
     assert added(case, "all", new)["added"] == 8
     result = added(case, "more", new, key_columns=["person"])
@@ -1175,7 +1175,7 @@ def test_layouts_that_do_not_match(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="置き方が、今の評価と違います"):
             added(case, "more", tmp_path / name)
 
-    # クラスのフォルダの外にあるファイルは, 名前の例を書く
+    # クラスのフォルダの外にあるファイルは名前の例を書く
     for count, place in ((1, "表紙.png"), (2, "見本.png")):
         write_image(tmp_path / "flat" / place, True, 60 + count)
         with pytest.raises(ValueError, match=re.escape(
@@ -1361,7 +1361,7 @@ def test_renamed_classes_follow_the_evaluation(tmp_path: Path) -> None:
 
 def test_duplicates_of_the_steps(tmp_path: Path) -> None:
     """
-    前処理が重複とみなす件は, 学習の側, 評価, 足すデータの中のどれと重なっても
+    前処理が重複とみなす件は学習の側, 評価, 足すデータの中のどれと重なっても
     足さないことを確かめる関数
 
     Parameters
@@ -1606,7 +1606,7 @@ def test_places_to_write(
     side = added(case, "here", tmp_path / "new")["evaluation"]
     assert Path(side["path"]).name == "写真.v1_evaluation_added"
 
-    # 長すぎて書けない名前は, 文字の途中で切らずに縮める
+    # 長すぎて書けない名前は文字の途中で切らずに縮める
     long = tmp_path / ("あ" * 84)
     long.mkdir()
     assert add_rules.added_name(long) == "あ" * 83 + "_added"
@@ -1654,7 +1654,7 @@ def test_failures_leave_nothing(
         added(case, "more", new)
     assert not list(tmp_path.glob("*more*"))
 
-    # 後ろに余分なバイトのある画像は, 画素は同じでも別のファイル
+    # 後ろに余分なバイトのある画像は画素は同じでも別のファイル
     for number in (1, 13):
         copied.clear()
 

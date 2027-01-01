@@ -2,7 +2,7 @@
 式でつないだモデル (ML-ModelControl の定義のバージョン 4) の推論パッケージ
 
 画像を縮めて戻す G(E(image)) のように, 学習したモデルを式でつないだ値 1 つを,
-推論パッケージ 1 つにする. データの読み込みと前処理は, ほかの推論パッケージと
+推論パッケージ 1 つにする. データの読み込みと前処理はほかの推論パッケージと
 同じ道を使い, ここには, 式の定義から入力と答えの形を決める部分と, 式を計算する
 部分だけを置く
 """
@@ -75,7 +75,7 @@ COMPARED = "truth"
 PAIRED = "paired_truth"
 
 # 正解の配列の値を変えない正解の手順 (軸の並びと格子の細かさをそろえる. 比べると
-# きは, 渡された正解も同じ手順でそろえる)
+# きは渡された正解も同じ手順でそろえる)
 SAME_VALUE_STEPS = ("align_array", "coarsen_array")
 
 # 件と組にした配列と比べる, 答えの形
@@ -115,7 +115,7 @@ UNUSED_OPTIONS = {
 
 # 件どうしで計算する式の注意
 WHOLE_NOTE = (
-    "この式は、一緒に渡した件どうしで計算します。渡す件を変えると、同じ件でも"
+    "この式は一緒に渡した件どうしで計算します。渡す件を変えると、同じ件でも"
     "答えが変わります。"
 )
 
@@ -311,7 +311,7 @@ def formula_fields(spec: dict, dataset: Dataset) -> tuple[dict, dict]:
     else:
         inputs = formula_inputs(spec, dataset)
 
-    # 表の行ごとの答えと, 新しく作る 1 件ごとの答えは, 表の列にする
+    # 表の行ごとの答えと, 新しく作る 1 件ごとの答えは表の列にする
     output = None
     if drawn or takes or tabled or is_points(spec) or (
         takes_rows(inputs, dataset.info)
@@ -365,7 +365,7 @@ def formula_inputs(spec: dict, dataset: Dataset) -> dict:
     check_filed(spec, kinds)
     if is_columns(info) and near:
         raise ValueError(
-            f"式「{spec['formula']}」の入力 {'、'.join(near)} は、前後の行の値を"
+            f"式「{spec['formula']}」の入力 {'、'.join(near)} は前後の行の値を"
             "並べたものです。表だけのデータセットでは、前後の行の値の列を作り、列"
             "の名前で書いてください。推論パッケージを作れません。"
         )
@@ -374,7 +374,7 @@ def formula_inputs(spec: dict, dataset: Dataset) -> dict:
         return inputs
 
     # 足した入力データを受ける入力には, 入力データの名前も書く. ファイルで測った値を渡す入力
-    # は, 件の形がデータと違ってよい
+    # は件の形がデータと違ってよい
     filed, inputs = filed_inputs(spec), {}
     for name, item in spec["inputs"].items():
         if name in placed:
@@ -422,15 +422,15 @@ def refuse_formula(
     places = [name for name, item in items.items() if "low" in item]
     if places:
         raise ValueError(
-            f"{text}は、座標 ({'、'.join(places)}) とデータの両方から計算しま"
-            "す。両方を渡す式の推論パッケージは、まだ作れません。"
+            f"{text}は座標 ({'、'.join(places)}) とデータの両方から計算しま"
+            "す。両方を渡す式の推論パッケージはまだ作れません。"
         )
 
     if columns:
         return
 
     # 正解の無い新しいデータで, 正解の代わりに別の値を渡さない. 表の列とほかの値を
-    # 混ぜた並びは, どの値かが決まらない
+    # 混ぜた並びはどの値かが決まらない
     sources = {name: source if isinstance(source, str) else None
                for name, item in items.items()
                for source in [item.get("source")]}
@@ -438,14 +438,14 @@ def refuse_formula(
               if source == TRUTH and source not in kinds]
     if truths:
         raise ValueError(
-            f"{text}は、正解 ({'、'.join(truths)}) も使って計算します。新しい"
+            f"{text}は正解 ({'、'.join(truths)}) も使って計算します。新しい"
             "データには正解が無いので、推論パッケージを作れません。"
         )
     main, *added = kinds.values()
     if main in TABLE_KINDS and {*added} != {"text"}:
         raise ValueError(
-            f"{text}のデータは、表に画像などを足したものです。この形のデータの式"
-            "の推論パッケージは、まだ作れません。画像のフォルダを先に選び、表は"
+            f"{text}のデータは表に画像などを足したものです。この形のデータの式"
+            "の推論パッケージはまだ作れません。画像のフォルダを先に選び、表は"
             "その直下に metadata.csv として置いてください。"
         )
     unknown = [name for name, source in sources.items()
@@ -594,7 +594,7 @@ def formula_output(spec: dict, dataset: Dataset) -> dict:
     elif len(shape) == 2 and shape[1] == 3 and shape not in valued and (
         kind == "pointcloud" or shape[0] > 3 and "pointcloud" in kinds
     ):
-        # 写真と点群の組では, 写真から作った点の集まりも点群. 3 行 3 列は, 向きを
+        # 写真と点群の組では, 写真から作った点の集まりも点群. 3 行 3 列は向きを
         # 表す行列のことが多いので, 点の集まりとはみなさない. 点ごとに 3 つの値 (面
         # にかかる力など) を持つデータでは, それと同じ形の答えは点の位置でなく値
         output = {"form": "point_cloud", "shape": [*shape]}
@@ -651,7 +651,7 @@ def array_fields(
         form, channel_axis, channels, target_shape と, 複素数なら dtype.
         渡す配列か正解の配列と同じ形の値は, その配列の元の軸の並びで書き出す
         (両方と同じ形なら, 渡す配列の並び).
-        ほかの値は, 式の値の並びのまま書き出す
+        ほかの値は式の値の並びのまま書き出す
     """
     # 正解の配列を入れていないデータでは, target は空
     arrays = info.get("arrays") or {}
@@ -698,7 +698,7 @@ def check_formula_info(info: dict) -> list[str]:
     if info.get("procedure") is not None:
         errors.append("式の推論パッケージは procedure を持てません。")
 
-    # データセットが無いのは, 座標か測ったデータだけを受け取る式と, 何も受け取ら
+    # データセットが無いのは座標か測ったデータだけを受け取る式と, 何も受け取ら
     # ない式だけ
     inputs = info.get("inputs")
     sources = [
@@ -804,16 +804,16 @@ def check_formula_bundle(
     ) else None
     if (number if number in versions else None) != wanted:
         raise ValueError(
-            "この式の推論パッケージは、バージョン "
+            "この式の推論パッケージはバージョン "
             f"{wanted} にしてください。" if wanted else
-            f"バージョン {'、'.join(map(str, versions))} は、式でつないだモデル"
+            f"バージョン {'、'.join(map(str, versions))} は式でつないだモデル"
             "の推論パッケージだけに使えます。"
         )
     if not bundle.from_formula:
         return
 
     # 座標か測ったデータだけを受け取る式はデータセットを持たず, データを受け取る
-    # 式は必ず持つ. 何も受け取らない式は, 答えの形を決めるためだけに使うので,
+    # 式は必ず持つ. 何も受け取らない式は答えの形を決めるためだけに使うので,
     # どちらでもよい
     if not is_draws(bundle.spec) and (
         is_points(bundle.spec) or bundle.from_takes
@@ -880,7 +880,7 @@ def formula_seed(bundle: "Bundle", seed: Optional[int]) -> Optional[int]:
         return settled
     if seed is not None:
         raise ValueError(
-            f"式「{bundle.spec['formula']}」は、計算の中で乱数を引きません。"
+            f"式「{bundle.spec['formula']}」は計算の中で乱数を引きません。"
             "乱数の種 (seed) は渡さないでください。"
         )
 
@@ -891,7 +891,7 @@ def used_state(state: Mapping, expected: Mapping) -> dict:
     """
     重みのファイルから, 式で使うものだけを取り出す関数
 
-    1 つの実験の式は, 1 つの重みのファイルを一緒に使うので, ほかの式のモデルの
+    1 つの実験の式は 1 つの重みのファイルを一緒に使うので, ほかの式のモデルの
     重みも入っている
 
     Parameters
@@ -1083,9 +1083,9 @@ def run_formula(
         乱数の種の有る無しが式と合わない場合, 値の先頭に件が並ばない場合, 式の
         値の形が, 定義に書いた形と違う場合
     """
-    # 件どうしで計算する式は, 全ての件を一度に渡す. 件ごとに乱数を引く式は, 件数
+    # 件どうしで計算する式は全ての件を一度に渡す. 件ごとに乱数を引く式は件数
     # を増やしても前の件の答えが変わらないように 1 件ずつ. 全ての件で同じ乱数を使
-    # う式は, 最初に引いた値を使い回す
+    # う式は最初に引いた値を使い回す
     model = bundle.model()
     settled = bundle.info["model"].get("seed")
     if ("generator" in model.needs) != (settled is not None):
@@ -1129,7 +1129,7 @@ def run_formula(
                 "式の定義を書き出し直してください。"
             )
         if output["form"] == "table" and value.is_complex():
-            # 表の列は, 実部と虚部に分ける
+            # 表の列は実部と虚部に分ける
             value = torch.view_as_real(value)
         parts.append(value.reshape(len(value), *shape))
     model.to("cpu")
@@ -1141,7 +1141,7 @@ def is_whole(model: Mapping[str, Any]) -> bool:
     """
     渡した件を必ず一度に計算する式かを返す関数
 
-    引く乱数が件数に依らない式は, 引いた値を使い回せば分けて計算できる. 古い読む
+    引く乱数が件数に依らない式は引いた値を使い回せば分けて計算できる. 古い読む
     側は値を使い回さないので, whole は true のまま書き, shared_draws を足す
 
     Parameters
@@ -1226,7 +1226,7 @@ def whole_items(resized: torch.Tensor, tensor: torch.Tensor) -> torch.Tensor:
     """
     大きさを変えた値のうち, もとが整数だけの列を, もとの範囲の中の整数にする関数
 
-    表の列は, 番号も小数の型で渡る. もとの範囲に収めるのは, 3 から始まる番号から
+    表の列は番号も小数の型で渡る. もとの範囲に収めるのは 3 から始まる番号から
     3 を引いて使うような式で, 負の番号にしないため
 
     Parameters
@@ -1381,7 +1381,7 @@ def changes_together(
             != [value.shape for value in drawn.values]
         ):
             # randint(件数, 件数) のように, 件数で範囲が変わる整数の乱数. 値を
-            # 替えて比べると違いが見えない. 使い回せるのは, 件数で大きさが変わら
+            # 替えて比べると違いが見えない. 使い回せるのは件数で大きさが変わら
             # ない乱数だけ
             return True
         if not torch.isclose(
@@ -1428,7 +1428,7 @@ def settle_places(bundle: "Bundle") -> dict:
     渡しても答えが変わらない座標を確かめ, その列を空にした inputs を返す関数
 
     式の書き方から見分けた後, 効かないとした座標を別の値に替えて計算し直す. 答
-    えが変わった座標は, 見分け方に漏れがあったとみなして, 列を求める座標に戻す
+    えが変わった座標は見分け方に漏れがあったとみなして, 列を求める座標に戻す
 
     Parameters
     ----------
@@ -1562,7 +1562,7 @@ def written_formula(spec: dict) -> str:
     """
     結果に出す, 使う人が書いた式を返す関数
 
-    画面は, 範囲を分けた点を並べる長い式に書き換えて渡すことがある. 定義の ui に,
+    画面は範囲を分けた点を並べる長い式に書き換えて渡すことがある. 定義の ui に,
     書き換える前の式が残る
 
     Parameters
@@ -1896,13 +1896,13 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
     )
     if names and made:
         sentences.append(
-            "学習に使ったデータの値は、前処理 "
+            "学習に使ったデータの値は前処理 "
             f"({'、'.join(names)}) で変えたものです。学習に使ったデータと同じ"
             "ものを作る式では、答えも前処理の後の値になります。"
         )
     elif names:
         sentences.append(
-            f"渡したデータの値は、前処理 ({'、'.join(names)}) で変えてから式に"
+            f"渡したデータの値は前処理 ({'、'.join(names)}) で変えてから式に"
             "入れています。渡したデータと同じものを求める式では、答えも前処理の"
             "後の値になります。"
         )
@@ -1914,7 +1914,7 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
             rows_sentence(bundle), scaling_sentence(bundle.dataset)
         ] if text]
 
-    # 目標の写真は, 今の写真とは別に撮って渡す
+    # 目標の写真は今の写真とは別に撮って渡す
     if bundle.from_beside:
         sentences += [text for text in (
             goal_words(bundle, str(item.get("column")))
@@ -1931,7 +1931,7 @@ def formula_sentences(bundle: "Bundle") -> list[str]:
     ) if target and info.get("task") != "classification" else {}
     if changed:
         sentences.append(
-            f"学習に使った正解の値は、前処理 ({'、'.join(changed)}) で変えた"
+            f"学習に使った正解の値は前処理 ({'、'.join(changed)}) で変えた"
             "ものです。正解と同じものを求める式では、答えも前処理の後の値に"
             "なります。"
         )

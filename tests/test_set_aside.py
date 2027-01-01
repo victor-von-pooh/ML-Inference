@@ -303,7 +303,7 @@ def test_split_target_is_written_after_split(
     tmp_path: Path, derived: bool
 ) -> None:
     """
-    条件で分けた目的変数は, 評価の行の正解だけ分けた後の値で書き, 残りの
+    条件で分けた目的変数は評価の行の正解だけ分けた後の値で書き, 残りの
     行は元の値のままで, 数にできない正解は残りの側に入ることを確かめる関数
 
     Parameters
@@ -369,7 +369,7 @@ def test_derived_target_becomes_a_column(
     tmp_path: Path, before: str, load: dict, after: str
 ) -> None:
     """
-    読み込みの設定で作る目的変数は, 評価の行に分けた後の値の列を足し, 返す
+    読み込みの設定で作る目的変数は評価の行に分けた後の値の列を足し, 返す
     設定では作り方を外すことを, 列の名前の決め方ごとに確かめる関数
 
     Parameters
@@ -483,7 +483,7 @@ def test_other_derived_columns_stay(tmp_path: Path) -> None:
 
 def test_renamed_classes_are_written(tmp_path: Path) -> None:
     """
-    表記をそろえてから番号にしたクラスは, 番号ではなく, そろえた後の名前で
+    表記をそろえてから番号にしたクラスは番号ではなく, そろえた後の名前で
     評価の行に書くことを確かめる関数
 
     Parameters
@@ -528,7 +528,7 @@ def test_changed_classes_stay_as_written(
     tmp_path: Path, changes: list[tuple[str, dict]]
 ) -> None:
     """
-    番号に変えるか目盛りを変えた後に型を変えたクラスは, 評価の行に書いてある
+    番号に変えるか目盛りを変えた後に型を変えたクラスは評価の行に書いてある
     値を残し, 次のモデルとも同じ値で比べられることを確かめる関数
 
     Parameters
@@ -572,7 +572,7 @@ def test_changed_classes_stay_as_written(
 
 def test_same_rows_stay_together(tmp_path: Path) -> None:
     """
-    書き方だけが違う同じ中身の行は, 評価と残りの同じ側に入ることを確かめる
+    書き方だけが違う同じ中身の行は評価と残りの同じ側に入ることを確かめる
     関数
 
     Parameters
@@ -694,7 +694,7 @@ def test_dropped_duplicates_stay_in_rest(
     tmp_path: Path, steps: list[dict]
 ) -> None:
     """
-    前処理が重複として落とした行は, 学習に使った行と同じ中身なら評価に入ら
+    前処理が重複として落とした行は学習に使った行と同じ中身なら評価に入ら
     ないことを確かめる関数
 
     Parameters
@@ -807,7 +807,7 @@ def test_dropped_rows_go_to_neither_side(
     assert {member[place] for place in left} <= held_members
     assert (len(left) == 0) == ("y" in columns)
 
-    # 測る件は, 学習のときのテスト用と同じ (正解の違う行を残す学習では, 同じ
+    # 測る件は学習のときのテスト用と同じ (正解の違う行を残す学習では, 同じ
     # 会員の行が学習用にもあれば評価に入れないので減る)
     metric = "accuracy" if load else "mae"
     measured = measure_bundle(bundle, held["path"], metric,
@@ -936,7 +936,7 @@ def test_next_model_keeps_the_same_rows(
     kinds: tuple[str, str]
 ) -> None:
     """
-    残りの行から同じ重みで作ったモデルは, 表の読み方が前のモデルと違っても,
+    残りの行から同じ重みで作ったモデルは表の読み方が前のモデルと違っても,
     評価の行の同じ来店の値で予測し, 正解率が同じになることを確かめる関数
 
     Parameters
@@ -972,7 +972,7 @@ def test_next_model_keeps_the_same_rows(
     ]}
     first = bundle_from(tmp_path, "first", source, recipe, SIGN)
 
-    # 増えた行は, 新しいので先頭に足す
+    # 増えた行は新しいので先頭に足す
     write_lines(source, head, [
         f"{number},{'m' if added == 'visits' else 'n'}{number % 100},"
         f"2026-08-0{1 + number % 2},{x},{int(x > 0)}"
@@ -1255,12 +1255,12 @@ def test_rows_dropped_early_leave_the_rest(
     assert {place // 3 for place in left} <= people
     assert left & early and result["excluded"] == len(left)
 
-    # 評価で測る行の無い会員の行は, 落ちた行も残りに入る
+    # 評価で測る行の無い会員の行は落ちた行も残りに入る
     assert kept & early and {place // 3 for place in kept & early} & set(
         range(0, 100, 5)
     )
 
-    # 測る行は, 落ちる行が初めから無い表を取り分けたときと同じ
+    # 測る行は落ちる行が初めから無い表を取り分けたときと同じ
     plain = write_lines(tmp_path / "plain.csv", "id,member,shop,x,z,y", [
         line for place, line in enumerate(lines) if place not in early
     ])
@@ -1274,7 +1274,7 @@ def test_rows_without_number_stay_in_the_rest(
     tmp_path: Path, names: list[str]
 ) -> None:
     """
-    会員の番号が空の行は, 前処理が同じ会員とみなしても別の人のことがあるので,
+    会員の番号が空の行は前処理が同じ会員とみなしても別の人のことがあるので,
     先に落ちた行なら, 評価で測る行に空の行があっても残りに入ることを確かめる
     関数
 
@@ -2046,7 +2046,7 @@ def test_texts_are_set_aside(tmp_path: Path) -> None:
 
 def test_rows_out_of_reach_stay_in_rest(tmp_path: Path) -> None:
     """
-    前処理で除かれて予測できない行は, 学習に使っていなくても残りの側に入る
+    前処理で除かれて予測できない行は学習に使っていなくても残りの側に入る
     ことを確かめる関数
 
     Parameters
@@ -2115,7 +2115,7 @@ def test_time_sorted_table_keeps_file_order(tmp_path: Path) -> None:
 @pytest.mark.parametrize("suffix", ["xlsx", "parquet", "json"])
 def test_other_formats_become_csv(tmp_path: Path, suffix: str) -> None:
     """
-    CSV でない表は, CSV に書いても値が変わらなければ取り分け, 空の値に変わる
+    CSV でない表は CSV に書いても値が変わらなければ取り分け, 空の値に変わる
     「NA」や, 数に変わる「001」の文字があれば理由を返すことを確かめる関数
 
     Parameters
@@ -2350,7 +2350,7 @@ def test_changed_reading_is_refused(
     ----------
     None
     """
-    # 1 行だけ「不明」のある列は, その行の無い評価の CSV では数として読まれ,
+    # 1 行だけ「不明」のある列はその行の無い評価の CSV では数として読まれ,
     # 1 と 1.0 の違いが消える. 違いが無ければ取り分けられる
     for name, kinds, refused in (("same", "123", False),
                                  ("mixed", ("1", "1.0", "2"), True)):

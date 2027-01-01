@@ -2,7 +2,7 @@
 画像か音声のフォルダから, 次のモデルとも比べられる評価の件を取り分ける
 
 元のフォルダと同じ並びのまま, 1 件ごとのファイルを 2 つのフォルダのどちらかに
-置く. 次の問題は, 利用者が自分で用意したフォルダと同じように読める. 件の選び方
+置く. 次の問題は利用者が自分で用意したフォルダと同じように読める. 件の選び方
 は表と同じ (side_rules.py)
 
 metadata.csv の列も入力データに使う推論パッケージでは, 学習に使った件を, ファイルの中身
@@ -69,11 +69,11 @@ NOT_FOLDER = (
     "ファイルを集めたフォルダだけです。"
 )
 WITH_PARTNERS = (
-    "この推論パッケージは、1 件に 2 つ以上のファイルを合わせて予測に使います。"
+    "この推論パッケージは 1 件に 2 つ以上のファイルを合わせて予測に使います。"
     "この形のデータでは、まだ評価に使う件を取り分けられません。"
 )
 MADE_COLUMNS = (
-    f"この推論パッケージは、表 {BESIDE_TABLE} の列のほかに、画像の幅や音声の長さなど"
+    f"この推論パッケージは表 {BESIDE_TABLE} の列のほかに、画像の幅や音声の長さなど"
     "の、読み込みが作る列も予測に使います。この形のデータでは、まだ評価に使う件を"
     "取り分けられません。"
 )
@@ -86,7 +86,7 @@ TIME_ORDER = (
     "つながりが切れるので、評価に使う件を取り分けられません。"
 )
 OTHER_ROWS = (
-    "この推論パッケージは、前後の件の値も使って予測します。件を抜き出すと"
+    "この推論パッケージは前後の件の値も使って予測します。件を抜き出すと"
     "予測が変わるので、評価に使う件を取り分けられません。"
 )
 NO_RECORD = (
@@ -334,7 +334,7 @@ def load_folder(loader: str, path: Path, options: dict) -> Data:
     """
     画像か音声のフォルダを, 学習のときと同じ読み方で読む関数
 
-    推論の読み込みは, 直下のラベルの表を使わずに全ての画像を読む. ここでは,
+    推論の読み込みは直下のラベルの表を使わずに全ての画像を読む. ここでは,
     次の問題が読むときと同じ件と正解にするために, 表も使う
 
     Parameters
@@ -429,7 +429,7 @@ def part_digests(
     """
     件ごとの, 画像か音声の指紋と, 列の値も合わせた指紋を返す関数
 
-    書き出しは, 文が空の件や, 埋めない欠損のある件も学習に入れる. 推論はどちらも
+    書き出しは文が空の件や, 埋めない欠損のある件も学習に入れる. 推論はどちらも
     予測しないが, 学習に使ったかは分かるように, 書き出しと同じ手順で指紋を取る
 
     Parameters
@@ -466,7 +466,7 @@ def part_digests(
     given = [None if reason else item_digest(rows[index])
              for index, reason in enumerate(reasons)]
 
-    # 予測できない件は, 中身と文を読み直す (空の文は番号になっていない)
+    # 予測できない件は中身と文を読み直す (空の文は番号になっていない)
     lost = [index for index, reason in enumerate(reasons) if reason]
     if lost:
         again, texts = part_of(part, lost), text_materials(bundle)
@@ -536,7 +536,7 @@ def read_folder(
         given += values
         reasons += found
 
-        # 予測できない件は, 推論では記録と照らしていない
+        # 予測できない件は推論では記録と照らしていない
         learned += [bool(split) or digest in known
                     for split, digest in zip(splits, values)]
     folder = ReadFolder(
@@ -587,7 +587,7 @@ def file_keys(folder: ReadFolder) -> list[Optional[str]]:
     keys: list[Optional[str]]
         中身の指紋 (読まないファイルと読めないファイルは None)
     """
-    # 画像の読み込みは, 中身の指紋の列を付ける (設定で外せる)
+    # 画像の読み込みは中身の指紋の列を付ける (設定で外せる)
     frame = folder.rows.frame
     known = frame["digest"] if "digest" in frame.columns else (
         [None] * len(frame)
@@ -750,8 +750,8 @@ def place_files(
         source = folder.root / folder.paths[index]
         place = target / folder.paths[index]
 
-        # 外を指すリンクは, 中身を置くと読める件に変わるので, リンクのまま
-        # 置く. 中を指すリンクは, 指す先が別の側に入りうるので中身を置く
+        # 外を指すリンクは中身を置くと読める件に変わるので, リンクのまま
+        # 置く. 中を指すリンクは指す先が別の側に入りうるので中身を置く
         if not is_unread_link(folder, index):
             place_file(source, place)
             continue
@@ -852,7 +852,7 @@ def read_texts(path: Path) -> tuple[pd.DataFrame, str]:
     NotSetAside
         読めない場合と, 同じ名前の列がある場合
     """
-    # 区切り文字は, フォルダの読み込みと同じく拡張子で決まる
+    # 区切り文字はフォルダの読み込みと同じく拡張子で決まる
     sep = "\t" if path.suffix.lower() == ".tsv" else ","
     try:
         encoding = load_data(path, loader="csv").source["encoding"]

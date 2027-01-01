@@ -455,7 +455,7 @@ def store_table(rng: np.random.Generator, stores: np.ndarray) -> pd.DataFrame:
 
 def test_rows_of_a_new_store() -> None:
     """
-    前に少ししか無い店の新しい行は, 店から決まる列が全て同じでも多くは外さず, そ
+    前に少ししか無い店の新しい行は店から決まる列が全て同じでも多くは外さず, そ
     の店の行の 1 つの列を書き直した行は外すことを確かめる関数
 
     Parameters
@@ -479,7 +479,7 @@ def test_rows_of_a_new_store() -> None:
         assert found_rows(table[:1000], rows)[0].all()
     assert np.mean(lost) <= 0.2
 
-    # 正解は, 同じだった列の組に入れない
+    # 正解は同じだった列の組に入れない
     pairs = np.arange(400) // 2 + 1
     known = np.stack([pairs, pairs, *([np.arange(1, 401)] * 2)], axis=1)
     fresh = np.array([[7, 7, 999, known[12, 3]]])
@@ -674,7 +674,7 @@ def test_rows_with_a_known_answer() -> None:
 
 def test_rows_with_the_same_blank() -> None:
     """
-    珍しい空の値が前からある行と同じだけの新しい行は, 外さないことを確かめる関数
+    珍しい空の値が前からある行と同じだけの新しい行は外さないことを確かめる関数
 
     Parameters
     ----------

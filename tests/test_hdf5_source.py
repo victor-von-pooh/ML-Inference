@@ -150,7 +150,7 @@ def test_order_of_many(tmp_path: Path) -> None:
 @pytest.mark.parametrize("way", WAYS)
 def test_lacking_array(tmp_path: Path, own_temp: Path, way: str) -> None:
     """
-    使う配列が無いときは, 渡した HDF5 の名前と, 広げて読んだことを伝える
+    使う配列が無いときは渡した HDF5 の名前と, 広げて読んだことを伝える
 
     Parameters
     ----------
@@ -179,7 +179,7 @@ def test_lacking_array(tmp_path: Path, own_temp: Path, way: str) -> None:
 
 def test_truth_is_asked(tmp_path: Path) -> None:
     """
-    正解の配列が無いときの文は, 同じ中身の .npz と同じになる
+    正解の配列が無いときの文は同じ中身の .npz と同じになる
 
     Parameters
     ----------

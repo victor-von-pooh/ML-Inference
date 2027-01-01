@@ -241,7 +241,7 @@ def test_shaped_sentence() -> None:
 
 def test_table_rows_skip_bad_shaped_rows(tmp_path: Path) -> None:
     """
-    整えた後の 1 行の値で前処理の全体が失敗したときは, 整えた後の行ごとに
+    整えた後の 1 行の値で前処理の全体が失敗したときは整えた後の行ごとに
     かけ直し, その行だけを理由付きで飛ばすことを確かめる関数
 
     Parameters
@@ -270,7 +270,7 @@ def test_table_rows_skip_bad_shaped_rows(tmp_path: Path) -> None:
 
 def test_shape_error_names_the_step(tmp_path: Path) -> None:
     """
-    表を整える手順が失敗したときは, 整えずに進まず, 手順の名前を挙げた
+    表を整える手順が失敗したときは整えずに進まず, 手順の名前を挙げた
     エラーで止まることを確かめる関数
 
     Parameters
@@ -293,7 +293,7 @@ def test_shape_error_names_the_step(tmp_path: Path) -> None:
 
 def test_table_without_shape_steps_is_unchanged(tmp_path: Path) -> None:
     """
-    表を整える手順の無い推論パッケージは, 渡した表の行のまま予測し,
+    表を整える手順の無い推論パッケージは渡した表の行のまま予測し,
     整えた記録を持たないことを確かめる関数
 
     Parameters

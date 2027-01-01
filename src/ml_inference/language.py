@@ -76,7 +76,7 @@ NO_TALKS = (
     "だけを渡してください。"
 )
 NO_JOINED_TALKS = (
-    "このモデルは、いくつかの列をつないで 1 つの文として学習したので、発言の並"
+    "このモデルはいくつかの列をつないで 1 つの文として学習したので、発言の並"
     "びは渡せません。文だけを渡してください。"
 )
 NO_ROOM = (
@@ -181,7 +181,7 @@ def make_language_bundle(
         モデルの定義 (文を書ける Hugging Face の部品を 1 つ持つもの) かそのファ
         イル
     network: nn.Module
-        定義から組み立てて学習したモデル. LoRA を足したものは, 足したまま渡す
+        定義から組み立てて学習したモデル. LoRA を足したものは足したまま渡す
     tokenizer: Any
         学習に使った Hugging Face の tokenizer
     column: Union[str, Sequence[str]]
@@ -229,7 +229,7 @@ def make_language_bundle(
         文を書けるモデルが定義に無い場合, 足した重みの形が分からない場合, 設定の
         値が合わない場合
     """
-    # 置き換えられるのは, 前に作った推論パッケージだけ
+    # 置き換えられるのは前に作った推論パッケージだけ
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
@@ -284,7 +284,7 @@ def make_language_bundle(
             language["lora"] = LORA_FILE
             torch.save(layers, writing / LORA_FILE)
         tokenizer.save_pretrained(writing / TOKENIZER_DIR)
-        # 保存する関数は, 配られたままの設定でも, 使わない値があると断ることがある
+        # 保存する関数は配られたままの設定でも, 使わない値があると断ることがある
         (writing / TOKENIZER_DIR / SETTINGS_FILE).write_text(
             model.generation_config.to_json_string(), encoding="utf-8"
         )
@@ -442,7 +442,7 @@ def split_state(network: nn.Module) -> tuple[dict, dict]:
             isinstance(part, nn.Linear) for part in parts
         ):
             raise ValueError(
-                f"層 {name} の LoRA は、2 つの行列の積を 1 組だけ足す形ではあり"
+                f"層 {name} の LoRA は 2 つの行列の積を 1 組だけ足す形ではあり"
                 "ません。まだ推論パッケージにできません。"
             )
         layers[name] = {
@@ -620,7 +620,7 @@ def asked_talk(value: Any) -> tuple[Optional[list[dict]], str]:
         broken = isinstance(value, str) and seems_talk(value)
         return None, BROKEN_TALK if broken else ""
 
-    # 使えない並びの決まりは, 学習のデータを読むときと同じにする. 読む関数は答え
+    # 使えない並びの決まりは学習のデータを読むときと同じにする. 読む関数は答え
     # のある会話だけを受け取るので, 答えの無い会話には仮の答えを足す
     talk = read_conversation(value)
     if talk.cut or talk.fault == "answer":
@@ -694,7 +694,7 @@ def number_text(
         return [], EMPTY_TEXT
     if language["chat"]:
         # 発言の前後の空白は, 学習のときと同じく除く. 文のすぐ後の続きを書くとき
-        # は, 空白にも意味があるので残す
+        # は空白にも意味があるので残す
         text = spoken_text(tokenizer, talk or asked_once(
             str(value).strip(), language["system"]
         ))
@@ -903,7 +903,7 @@ def compared_texts(
     """
     学習のコードが書いた文と, 推論パッケージが書く文を比べる関数
 
-    GPU で学習したモデルは, 同じ推論パッケージでも, CPU では丸めの差で違う文を書
+    GPU で学習したモデルは同じ推論パッケージでも, CPU では丸めの差で違う文を書
     くことがある. 推論パッケージの中身が正しいかは学習と同じ機器で, 使うときに同
     じ文になるかは CPU で確かめる
 
@@ -1081,7 +1081,7 @@ def free_memory(device: Union[str, torch.device]) -> None:
     """
     使い終わった GPU のメモリを, OS に返す関数
 
-    PyTorch は, 使い終わったメモリを次に使うために持ち続ける. 返さないと, 学習の
+    PyTorch は使い終わったメモリを次に使うために持ち続ける. 返さないと, 学習の
     後に推論パッケージを作る所で, 学習の間よりも多くのメモリが要る
 
     Parameters
@@ -1170,8 +1170,8 @@ def language_sentences(bundle: Bundle, prediction: pd.DataFrame) -> list[str]:
     count = sum(value is True for value in prediction[CUT])
     limit = bundle.info["language"]["new_tokens"]
     sentences += [
-        f"{count:,} 件の文は、長さの上限の {limit:,} トークンに届いたので、途中"
-        f"で切れています。その行は、表の {CUT} の列が True です。"
+        f"{count:,} 件の文は長さの上限の {limit:,} トークンに届いたので、途中"
+        f"で切れています。その行は表の {CUT} の列が True です。"
     ] if count else []
 
     return sentences
@@ -1216,7 +1216,7 @@ def check_language(language: Any, joined: bool) -> list[str]:
         )
     elif not joined and "columns" in language:
         errors.append(
-            "language.columns は、2 つ以上の列をつなぐ推論パッケージだけに"
+            "language.columns は 2 つ以上の列をつなぐ推論パッケージだけに"
             f"書いてください (バージョンは {JOINED_LANGUAGE_VERSION})。"
         )
     if not isinstance(language.get("chat"), bool):

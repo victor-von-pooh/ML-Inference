@@ -195,7 +195,7 @@ def test_next_photo_and_angle(tmp_path: Path) -> None:
     assert told["model"]["inputs"]["after"]["rows"] == ["path_next1"]
     assert told["formula"]["sentences"][-1] == (
         "1 件の計算に、続けて記録した 2 行を使います (その行と、後の 1 行)。写真"
-        "は、続けて撮った 2 枚が要ります。同じ回の行を一緒に渡してください。足り"
+        "は続けて撮った 2 枚が要ります。同じ回の行を一緒に渡してください。足り"
         "ない行は計算しません。フォルダのファイルは名前の順に読むので、2 の前に "
         "10 が来ないように、名前の数字の桁をそろえてください (0002、0010)。"
     )
@@ -274,7 +274,7 @@ def test_time_gaps_are_split(tmp_path: Path) -> None:
 
 def test_first_photo_is_repeated(tmp_path: Path) -> None:
     """
-    端の写真を繰り返して学習した式は, 回の始めの 1 枚だけを渡しても計算できること
+    端の写真を繰り返して学習した式は回の始めの 1 枚だけを渡しても計算できること
     を確かめる関数
 
     Parameters
@@ -288,7 +288,7 @@ def test_first_photo_is_repeated(tmp_path: Path) -> None:
     """
     bundle, model = runs_bundle(tmp_path, "R(recent)", RECENT, edge="repeat")
     told = describe_bundle(bundle)["formula"]["sentences"][-1]
-    assert "写真は、続けて撮った 3 枚を使います。" in told
+    assert "写真は続けて撮った 3 枚を使います。" in told
     assert "同じ回の端の行の値を使います" in told
     assert "計算しません" not in told
 
@@ -356,7 +356,7 @@ def test_recent_photos_in_order(tmp_path: Path) -> None:
 
 def test_single_photo_is_enough(tmp_path: Path) -> None:
     """
-    前後の行の値を使わない式は, 学習のデータで次の写真を並べていても, 1 枚だけの写
+    前後の行の値を使わない式は学習のデータで次の写真を並べていても, 1 枚だけの写
     真で計算できる. 推論パッケージの形も今までと同じ
 
     Parameters
@@ -433,7 +433,7 @@ def test_other_split_is_not_used(tmp_path: Path) -> None:
 
 def test_robot_states_from_table(tmp_path: Path) -> None:
     """
-    カメラのある実演の記録で, 状態だけを使う式は, 記録のフォルダでも, カメラの列の
+    カメラのある実演の記録で, 状態だけを使う式は記録のフォルダでも, カメラの列の
     無い表でも, 次の行の状態が渡る
 
     Parameters
@@ -499,7 +499,7 @@ def test_changed_bundle_refused(
     tmp_path: Path, change: dict, told: str
 ) -> None:
     """
-    並べる行を書き替えた推論パッケージは, 今の行の写真を渡さずに, 読むのを断る
+    並べる行を書き替えた推論パッケージは今の行の写真を渡さずに, 読むのを断る
 
     Parameters
     ----------
@@ -564,7 +564,7 @@ def test_wrong_source_refused(tmp_path: Path) -> None:
     None
     """
     taken = {**AFTER["after"], "seen": {"low": 0.0, "high": 1.0}}
-    with pytest.raises(ValueError, match="after は、ファイルで渡せません"):
+    with pytest.raises(ValueError, match="after はファイルで渡せません"):
         check_filed({"formula": "E(after)", "inputs": {"after": taken}},
                     {"x": "image"})
 

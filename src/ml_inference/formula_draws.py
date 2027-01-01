@@ -7,7 +7,7 @@ import torch
 
 # 作る件どうしで計算する式の注意
 DRAWN_NOTE = (
-    "この式は、一緒に作る件どうしで計算します。作る件数を変えると、同じ種でも"
+    "この式は一緒に作る件どうしで計算します。作る件数を変えると、同じ種でも"
     "答えが変わります。"
 )
 
@@ -51,11 +51,11 @@ def check_draws(spec: dict, needs: list[str]) -> None:
     ValueError
         乱数を引かない式の場合と, 件数を使わない式の場合
     """
-    text = f"式「{spec['formula']}」は、"
+    text = f"式「{spec['formula']}」は"
     if "generator" not in needs:
         raise ValueError(
             f"{text}データも乱数も使わないので、いつも同じ答えになります。"
-            "新しく求める値が無いので、推論パッケージを作れません。答えは、"
+            "新しく求める値が無いので、推論パッケージを作れません。答えは"
             "学習の結果で見てください。"
         )
     if "count" not in needs:

@@ -411,7 +411,7 @@ def test_numbers_of_classes_are_refused(tmp_path: Path) -> None:
 
 def test_cut_numbers_are_not_restored(tmp_path: Path) -> None:
     """
-    標準化した値を整数にしたクラスは, 端数が無くなって元の値が分からないので,
+    標準化した値を整数にしたクラスは端数が無くなって元の値が分からないので,
     別の値の名前を付けず, 元の値の正解を渡すと止まることを確かめる関数
 
     Parameters
@@ -475,7 +475,7 @@ def test_names_that_cannot_be_undone(
     tmp_path: Path, y: list, steps: list, names: list
 ) -> None:
     """
-    元の値と 1 つずつ対応しない手順の後のクラスは, 元の値の名前にしないこと
+    元の値と 1 つずつ対応しない手順の後のクラスは元の値の名前にしないこと
     を確かめる関数
 
     Parameters
@@ -761,7 +761,7 @@ def test_learned_rows_with_float32(tmp_path: Path) -> None:
     assert result["left_out"]["learned"] == 1
     assert result["learned_checked"] is False
 
-    # float32 で学習した列は, 評価が float64 でも合う
+    # float32 で学習した列は評価が float64 でも合う
     path = fixed_bundle(tmp_path, "narrow", narrow, {
         "target": "y", "task": "regression"
     }, [[2.0]], [0.0], suffix="parquet")
@@ -773,7 +773,7 @@ def test_learned_rows_with_float32(tmp_path: Path) -> None:
 
 def test_classes_starting_with_zero(tmp_path: Path) -> None:
     """
-    01 のようなクラスは, 評価の CSV が数だけでも書かれた文字で比べ, 整数に
+    01 のようなクラスは評価の CSV が数だけでも書かれた文字で比べ, 整数に
     なった表では止まることを確かめる関数
 
     Parameters
@@ -953,7 +953,7 @@ def test_target_is_a_target(tmp_path: Path) -> None:
         assert [top for top, _ in values_of(result, "mae").values()] == (
             pytest.approx(wrong, abs=1e-3)
         )
-    with pytest.raises(ValueError, match="c は、.*目的変数では.* a、b から"):
+    with pytest.raises(ValueError, match="c は.*目的変数では.* a、b から"):
         measure_bundle(path, frame, "mae", target="c")
 
 
@@ -1018,7 +1018,7 @@ def test_version_does_not_move_with_the_date() -> None:
 
 def test_ranking_is_refused(tmp_path: Path) -> None:
     """
-    ランキングの推論パッケージは, できない渡し方を案内せずに断ることを
+    ランキングの推論パッケージはできない渡し方を案内せずに断ることを
     確かめる関数
 
     Parameters
@@ -1104,7 +1104,7 @@ def test_tables_with_other_names(tmp_path: Path, name: str) -> None:
     table = infer(narrow, source)["frame"]
     assert table["prediction"].tolist() == pytest.approx([3.0, 5.0, 7.0])
 
-    # 1 行に 1 件ずつ書いた JSON の配列は, CSV にも見える
+    # 1 行に 1 件ずつ書いた JSON の配列は CSV にも見える
     rows = json.loads(train.to_json(orient="records"))
     origin = tmp_path / "train.json"
     origin.write_text(json.dumps(rows), "utf-8")

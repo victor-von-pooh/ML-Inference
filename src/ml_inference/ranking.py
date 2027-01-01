@@ -269,7 +269,7 @@ def read_index(path: Path) -> dict:
             isinstance(v, (dict, list)) or v is None for v in values
         ):
             raise ValueError(
-                f"番号の表の {key} は、空でない値 (文字か数) の並びにして"
+                f"番号の表の {key} は空でない値 (文字か数) の並びにして"
                 "ください。"
             )
         if len({str(v) for v in values}) != len(values):
@@ -559,7 +559,7 @@ def make_rank_bundle(
     ユーザーごとに上位 K 件の品物を並べる推論パッケージを, 品物の埋め込みの索引ととも
     に作る関数
 
-    モデルは, ユーザーと品物の番号のワンホットを入力 user と item で
+    モデルはユーザーと品物の番号のワンホットを入力 user と item で
     受け, 点数 score と埋め込み user_embedding, item_embedding を出す
     もの. 点数は埋め込みの内積の正の定数倍でなければならない
 
@@ -606,7 +606,7 @@ def make_rank_bundle(
         定義, 重み, 番号の表がワンホットの入力の約束に合わない場合と,
         点数が埋め込みの内積の定数倍でない場合
     """
-    # 置き換えられるのは, 前に作った推論パッケージだけ
+    # 置き換えられるのは前に作った推論パッケージだけ
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
@@ -1125,7 +1125,7 @@ def rank_metrics(
         users (数えたユーザーの数), k, recall_at_k, ndcg (数えるユーザーが
         いなければ 0.0)
     """
-    # 正解は, 番号の表にある品物のうち前に反応していないもの
+    # 正解は番号の表にある品物のうち前に反応していないもの
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
     if not bundle.from_rank:
@@ -1147,7 +1147,7 @@ def rank_metrics(
 
     # 並べたユーザーごとの上位 K 件 (表の順はユーザーごとの順位の順. 同じ
     # ユーザーを 2 度渡した表は初めの並びだけ). 前に反応した品物を除くと
-    # 残りが無いユーザーは, 空の上位として数える (ML-Quest の骨組みと同じ)
+    # 残りが無いユーザーは空の上位として数える (ML-Quest の骨組みと同じ)
     index = bundle.cache["rank_index"]
     users = {str(v): n for n, v in enumerate(index["users"])}
     items = {str(v): n for n, v in enumerate(index["items"])}

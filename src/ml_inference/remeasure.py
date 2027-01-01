@@ -315,7 +315,7 @@ def history_length(bundle: Bundle) -> int:
         和の 2 倍と 2 (日の抜けなどへの余裕)
     """
     # lag の手順の lags と windows の最大 (移動平均を gap つ前から始める
-    # 手順は, その分だけ長く)
+    # 手順はその分だけ長く)
     longest = 1
     for spec in bundle.dataset.recipe.get("steps", []):
         if spec["op"] != "lag":
@@ -357,7 +357,7 @@ def step_errors(
     errors: pd.DataFrame
         origin (予測を始めた時刻), step, prediction, actual
     """
-    # 予測を始める時刻は, 測る行の時刻を horizon おきに (新しい方から
+    # 予測を始める時刻は測る行の時刻を horizon おきに (新しい方から
     # MAX_ORIGINS まで)
     target = str(bundle.dataset.info.get("target"))
     when = pd.to_datetime(frame[time], errors="coerce", format="mixed")
@@ -433,7 +433,7 @@ def step_time(
     settings = lag_settings(bundle)
     target = bundle.dataset.info.get("target")
     if bundle.task == "classification" or target not in settings["columns"]:
-        raise ValueError("何期も先の予測誤差は、目的変数の列の過去の値を使う回帰"
+        raise ValueError("何期も先の予測誤差は目的変数の列の過去の値を使う回帰"
                          "と予測の推論パッケージだけで測れます。")
     if not isinstance(horizon, (int, np.integer)) or horizon < 2:
         raise ValueError("horizon は 2 以上の整数にしてください。")
@@ -473,7 +473,7 @@ def step_quantiles(errors: pd.DataFrame, kind: str) -> dict:
         期 (文字) ごとの, 1 % から 99 % の分位点 (予測誤差が 20 より少ない期は
         除く) と, rows (期ごとの予測誤差の数)
     """
-    # 比の形は, 予測と実際の値が正の行だけ
+    # 比の形は予測と実際の値が正の行だけ
     usable = errors
     if kind == "relative":
         usable = errors[(errors["prediction"] > 0) & (errors["actual"] > 0)]
@@ -522,7 +522,7 @@ def step_sentence(uncertainty: dict) -> str:
     sentence = (
         f"何期も先の予測誤差 (予測を始める時刻 {uncertainty['origins']} 個): "
         "80 % の幅は " + "、".join(parts) + "。"
-        if parts else "何期も先の予測誤差は、測れる行が少なく測れませんでした。"
+        if parts else "何期も先の予測誤差は測れる行が少なく測れませんでした。"
     )
 
     return sentence
@@ -558,14 +558,14 @@ def remeasure_sentences(
         if coverage:
             low = coverage["80"] < 0.75
             sentences.append(
-                f"今の記録の 80 % の幅は、渡した実績の {rows - excluded:,} "
+                f"今の記録の 80 % の幅は渡した実績の {rows - excluded:,} "
                 f"行の {coverage['80'] * 100:.0f} % を覆った (90 % の幅は "
                 f"{coverage['90'] * 100:.0f} %)"
                 + ("。予測誤差を小さく見積もっていた。" if low else "。")
             )
         if excluded:
             sentences.append(
-                f"予測が 0 以下の {excluded:,} 行は、今の記録 (比の形) では"
+                f"予測が 0 以下の {excluded:,} 行は今の記録 (比の形) では"
                 "幅を出せないので確認から除いた。"
             )
         kind = uncertainty["kind"]

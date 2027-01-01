@@ -224,7 +224,7 @@ def revision_mismatch(node: dict, op: Any, revision: Any) -> str:
         f"推論パッケージを作ったときの定義では、ノード {node['node']} の "
         f"revision は {value} でした。これは"
         if node["recorded"] else
-        f"ノード {node['node']} の revision {value} は、"
+        f"ノード {node['node']} の revision {value} は"
     )
     text = (
         f"{head}前処理の手順 {op} の revision {revision} と違います。"
@@ -291,7 +291,7 @@ def compare_sources(
             if node["model"] != model:
                 raise ValueError(
                     f"ノード {node['node']} が読む学習済みのモデル "
-                    f"{node['model']} は、前処理の手順 {op} が使うモデル "
+                    f"{node['model']} は前処理の手順 {op} が使うモデル "
                     f"{model} と違います。" + (rebuild if reading else (
                         "前処理と重みでモデルが違うと、エラーにならずに予測"
                         "だけが悪くなります。ノードの model_name を "
@@ -310,7 +310,7 @@ def compare_sources(
                 continue
             if is_local(model):
                 messages.append(
-                    f"ノード {node['node']} と前処理の手順 {op} は、手元の"
+                    f"ノード {node['node']} と前処理の手順 {op} は手元の"
                     f"ディレクトリ {model} から読んだので、学習と推論で同じ"
                     "ファイルかは確かめられません。ディレクトリの中身を"
                     "変えないでください。"

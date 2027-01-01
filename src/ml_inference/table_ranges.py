@@ -1,7 +1,7 @@
 """
 渡した表の列を, 学習に使った行の値の範囲と比べ, 外れた行と列を伝える部分
 
-範囲は, データセットの説明の written から読む. 前処理をかける前の値で, 学習用の分
+範囲はデータセットの説明の written から読む. 前処理をかける前の値で, 学習用の分
 割に残った行だけから取ったもの. 検証用とテスト用の行の値は入っていない
 """
 from numbers import Real
@@ -18,7 +18,7 @@ from ml_inference.formula_takes import number_text
 if TYPE_CHECKING:
     from ml_inference.bundle import Bundle
 
-# 範囲の幅の何倍を超えて外れたら伝えるか. 学習で 1 つの値しか無かった列は, 値の大
+# 範囲の幅の何倍を超えて外れたら伝えるか. 学習で 1 つの値しか無かった列は値の大
 # きさの何倍か. 式のモデルの途中の値を比べるとき (ML-ModelControl) と同じ境目にし,
 # 渡し方で答えが変わらないようにする
 SPREAD_MARGIN = 0.25
@@ -28,7 +28,7 @@ END_MARGIN = 0.1
 # を書く
 SHOWN = 3
 
-# 範囲を比べる列の型. 文字の型は, 前処理で数に直す列だけ範囲 (min と max) がある
+# 範囲を比べる列の型. 文字の型は前処理で数に直す列だけ範囲 (min と max) がある
 NUMBERS = ("integer", "float", "text")
 
 # 文字を数に直す, 型の変換の手順の行き先
@@ -179,7 +179,7 @@ def compare_columns(
         f"計算した行のうち {count:,} 行に、学習した値の範囲の外の列があります。"
         "範囲の外は学習していないので、答えが大きく外れることがあります。外れた"
         f"列は、{'、'.join(parts)} {f'と、ほかの {rest:,} 列' if rest else ''}"
-        f"です。その行は、表の {OUTSIDE} の列に、外れた列の名前が入っています。"
+        f"です。その行は表の {OUTSIDE} の列に、外れた列の名前が入っています。"
     )
 
     return outside, [told]

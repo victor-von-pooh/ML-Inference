@@ -868,7 +868,7 @@ def test_demand_evaluation_columns(tmp_path: Path, form: str) -> None:
 def test_demand_evaluation_partial(tmp_path: Path) -> None:
     """
     読み替えられない形の評価は写さないことを確かめる関数 (古い列が片方だけ
-    の行は, 新しい列が 2 つそろっていても写さない)
+    の行は新しい列が 2 つそろっていても写さない)
 
     Parameters
     ----------

@@ -160,7 +160,7 @@ def test_next_model_is_compared_on_same_images(
         assert side["rows"] == len(stems(side))
         assert side["options"] == {} and side["loader"] == "image_folder"
 
-    # 次のモデルは, 残りの側を設定を足さずに書き出して学習する
+    # 次のモデルは残りの側を設定を足さずに書き出して学習する
     second = color_bundle(tmp_path / "second", Path(rest["path"]), bias=2.0)
     results = [measure_bundle(path, evaluation["path"], "iou", id_column="id")
                for path in (first, second)]
@@ -179,7 +179,7 @@ def test_next_model_is_compared_on_same_images(
 
 def test_same_images_stay_on_one_side(tmp_path: Path) -> None:
     """
-    学習に使った画像と同じ中身の画像は, 名前や形式や大きさが違っても評価に
+    学習に使った画像と同じ中身の画像は名前や形式や大きさが違っても評価に
     入れないことを確かめる関数
 
     Parameters
@@ -342,7 +342,7 @@ def test_images_and_masks_without_a_partner(tmp_path: Path) -> None:
         os.symlink(tmp_path / "far" / folder / "遠く.png",
                    raw / folder / "遠く.png")
 
-    # フォルダの中を指すリンクは, 指す先の画像を組にする
+    # フォルダの中を指すリンクは指す先の画像を組にする
     write_pair(raw, "中/元", box, box, number=73)
     (raw / "images" / "中" / "元.png").rename(raw / "images" / "元.data")
     os.symlink(raw / "images" / "元.data", raw / "images" / "中" / "元.png")

@@ -90,7 +90,7 @@ def test_kinds_are_taken_by_name(tmp_path: Path) -> None:
     assert result["status"].tolist() == ["ok", "ok", "skipped", "skipped",
                                          "ok"]
     assert result["reason"].tolist()[2:4] == [
-        "材質 の列「材質」の値「金」は、学習に使ったデータに無い種類です。渡せる"
+        "材質 の列「材質」の値「金」は学習に使ったデータに無い種類です。渡せる"
         "のは、木、鉄、銅 のどれかか、番号の 0 から 2 です。",
         "材質 の列「材質」が空です。"
     ]
@@ -100,7 +100,7 @@ def test_kinds_are_taken_by_name(tmp_path: Path) -> None:
     assert result["求めた値"][[0, 1, 4]].tolist() == pytest.approx(answers)
     assert answers[0] - answers[1] == pytest.approx(20)
 
-    # 表に書いた名前は, 結果の表にもそのまま残る
+    # 表に書いた名前は結果の表にもそのまま残る
     assert result["材質"].tolist()[:2] == ["銅", "木"]
     takes = describe_bundle(bundle)["formula"]["takes"]
     assert [take.get("kinds") for take in takes] == [None, METALS]
@@ -182,7 +182,7 @@ def test_numbers_are_needed_without_names(tmp_path: Path) -> None:
 ])
 def test_changed_numbers_have_no_names(later: dict, kept: bool) -> None:
     """
-    番号に直した後の手順で値が変わる列は, 番号の順の名前と合わなくなるので, 名前で
+    番号に直した後の手順で値が変わる列は番号の順の名前と合わなくなるので, 名前で
     渡せるようにしないことを確かめる関数
 
     Parameters

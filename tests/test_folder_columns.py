@@ -203,7 +203,7 @@ def fitted(
     dataset, spec = load_dataset(place), joined_spec(place)
     x, y = dataset.tensors("train")
 
-    # 学習済みのモデルの tokenizer の文は, 1 つの入力データを 2 つの入力に分ける
+    # 学習済みのモデルの tokenizer の文は 1 つの入力データを 2 つの入力に分ける
     plan = model_inputs(place)["inputs"]
     parts = dict(zip(dict.fromkeys(item["material"] for item in plan), x))
     given = {
@@ -456,7 +456,7 @@ def test_same_content_with_other_values_stays_on_one_side(
     tmp_path: Path
 ) -> None:
     """
-    中身が同じで列の値だけが違うか空の件は, 学習に使った件と同じ側に入り, 後から
+    中身が同じで列の値だけが違うか空の件は学習に使った件と同じ側に入り, 後から
     も足されないことを確かめる関数
 
     Parameters
@@ -597,7 +597,7 @@ def test_unusable_values_are_told_by_column(
     tmp_path: Path, steps: list
 ) -> None:
     """
-    列の値が空か, 数の列に数でない値がある件は, 空を平均で埋めるモデルでも足さず,
+    列の値が空か, 数の列に数でない値がある件は空を平均で埋めるモデルでも足さず,
     列ごとの数を伝えることを確かめる関数
 
     Parameters
@@ -651,7 +651,7 @@ def test_unusable_values_are_told_by_column(
 
 def test_values_like_the_learned_ones_are_added(tmp_path: Path) -> None:
     """
-    学習した値にも空があるモデルには, 値が空の件も足し, 前処理で除かれる件は, その
+    学習した値にも空があるモデルには, 値が空の件も足し, 前処理で除かれる件はその
     理由を伝えて外すことを確かめる関数
 
     Parameters
@@ -875,7 +875,7 @@ def test_labels_in_the_same_table(tmp_path: Path) -> None:
 
 def test_links_are_not_blamed_on_columns(tmp_path: Path) -> None:
     """
-    フォルダの外を指すリンクで, 列の値も空の件は, リンクの件として数えることを確か
+    フォルダの外を指すリンクで, 列の値も空の件はリンクの件として数えることを確か
     める関数
 
     Parameters
@@ -910,7 +910,7 @@ def test_links_are_not_blamed_on_columns(tmp_path: Path) -> None:
 def test_other_forms_are_refused(tmp_path: Path) -> None:
     """
     別のファイルか読み込みが作る列も使うモデル, 時間の順で分けたモデル, 前後の件を
-    使うモデルは, 取り分けも追加も断ることを確かめる関数
+    使うモデルは取り分けも追加も断ることを確かめる関数
 
     Parameters
     ----------
@@ -1035,7 +1035,7 @@ def test_column_model_follows_a_plain_one(tmp_path: Path) -> None:
 
 def test_broken_files_are_not_blamed_on_columns(tmp_path: Path) -> None:
     """
-    中身を読めない件はファイルの理由に数え, 値が空の件は, その列の名前を例に書くこ
+    中身を読めない件はファイルの理由に数え, 値が空の件はその列の名前を例に書くこ
     とを確かめる関数
 
     Parameters

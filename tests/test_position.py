@@ -186,7 +186,7 @@ def test_position_one_column(tmp_path: Path) -> None:
 
 def test_position_partial_output_skipped(tmp_path: Path) -> None:
     """
-    座標の成分が 1 つでも数でない行は, 予測しなかった行になることを
+    座標の成分が 1 つでも数でない行は予測しなかった行になることを
     確かめる関数
 
     Parameters

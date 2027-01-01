@@ -266,7 +266,7 @@ def test_advice_for_single_values(tmp_path: Path) -> None:
 @pytest.mark.parametrize("trained", ["npz", "stacked", "folder"])
 def test_file_is_all_items_or_one(tmp_path: Path, trained: str) -> None:
     """
-    種類ごとに 1 つのファイルは, 先頭の軸があれば全ての件, 無ければ 1 件として読む.
+    種類ごとに 1 つのファイルは先頭の軸があれば全ての件, 無ければ 1 件として読む.
     名前の順で先に来る, 軸の数の違う配列では決めない
 
     Parameters
@@ -316,7 +316,7 @@ def test_chosen_options_are_kept(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="どの配列が入力かを決められません"):
         read_source(bundle, place, {"extra_arrays": False})
 
-    # 名前を変えて保存した入力の配列は, 選べる配列を伝え, 選べば読める
+    # 名前を変えて保存した入力の配列は選べる配列を伝え, 選べば読める
     place = write_sets(tmp_path / "renamed", "npz", used,
                        names={"force": "load"})
     with pytest.raises(ValueError) as found:
@@ -346,7 +346,7 @@ def test_lacking_arrays_are_named(
     tmp_path: Path, trained: str, way: str, kinds: tuple, lacking: str
 ) -> None:
     """
-    使う配列が足りないときは, 名前を全て並べ, 渡された置き方での足し方を伝える
+    使う配列が足りないときは名前を全て並べ, 渡された置き方での足し方を伝える
 
     Parameters
     ----------
@@ -442,7 +442,7 @@ def test_unfit_arrays_are_explained(
     tmp_path: Path, way: str, ending: str, changed: dict, told: str
 ) -> None:
     """
-    名前の配列があるのに使えないときは, 無いと言わず, 理由と直し方を伝える. 大文字と
+    名前の配列があるのに使えないときは無いと言わず, 理由と直し方を伝える. 大文字と
     小文字だけの違いも伝える
 
     Parameters
@@ -517,7 +517,7 @@ def test_names_with_breaks(tmp_path: Path) -> None:
 
 def test_one_kind_of_folder_given(tmp_path: Path) -> None:
     """
-    種類ごとのフォルダの 1 つだけを渡したときは, 分類のフォルダの話をせず, 要る配列の
+    種類ごとのフォルダの 1 つだけを渡したときは分類のフォルダの話をせず, 要る配列の
     名前を全て伝えることを確かめる関数
 
     Parameters

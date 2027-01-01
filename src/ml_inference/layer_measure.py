@@ -346,7 +346,7 @@ def measure_layers(
 
     件を 5 つの組に分け, 1 組ずつ外して当てはめた線形の読み取り器で, 外した組の
     答えを当てる. 分け方は全ての層で同じ. まとまりが同じ件と, モデルに渡す値が
-    同じ件は, 同じ組に入れる. 推論パッケージが学習に使った件は, 読み取り器の当て
+    同じ件は同じ組に入れる. 推論パッケージが学習に使った件は読み取り器の当て
     はめにだけ使い, 測った件に入れない
 
     Parameters
@@ -357,7 +357,7 @@ def measure_layers(
         ディレクトリ)
     source: Union[str, Path, Data]
         評価のデータ. 公開のモデルでは画像, 音声, 文. 推論パッケージでは
-        measure_bundle に渡せるもの. 数の答えは, フォルダの直下の表
+        measure_bundle に渡せるもの. 数の答えはフォルダの直下の表
         (metadata.csv) の列に書く
     target: str
         読み取る答えの列 (音の高さ, 話している人など). 推論パッケージの目的変数
@@ -393,7 +393,7 @@ def measure_layers(
     progress: Optional[Callable[[int, int], None]] = None
         終わった手間の数と全ての手間の数を受け取る関数. 前の半分は特徴の計算 (推論
         パッケージでは, 測る件を選ぶ分も), 後の半分は読み取り器の当てはめ. 初めの
-        0 は, 公開のモデルを組み立てる前と後に知らせる. 組み立てる間は, 計算に使
+        0 は公開のモデルを組み立てる前と後に知らせる. 組み立てる間は, 計算に使
         う数の型と乱数の種がプログラム全体で変わるので, ほかのモデルの計算と重ね
         ないようにする
 
@@ -416,7 +416,7 @@ def measure_layers(
           じ形の名前から, 理由
         - over_limit: 上限を超えたので使わなかった件の数
         - reasons: 読めなかった理由から件の数 (多い順. 数とファイルの名前だけが
-          違う理由は, 始めの件の文にまとめる)
+          違う理由は始めの件の文にまとめる)
         - unit, data_version: measure_bundle と同じ
         - model: 測ったモデル. 公開のモデルなら渡したデータの種類 kind (audio,
           image, text) と name と revision と, 読んだ重みの配布元での変更の番号
@@ -439,7 +439,7 @@ def measure_layers(
     names = checked_metrics(metrics, choices, positive)
     if set(names) & set(CLASS_METRICS) and set(names) & set(VALUE_METRICS):
         raise ValueError(
-            "種類を答えるときの指標と、数を答えるときの指標は、一緒に測れません。"
+            "種類を答えるときの指標と、数を答えるときの指標は一緒に測れません。"
         )
     if not isinstance(model, dict) or ("name" in model) == (
         "bundle" in model
@@ -457,7 +457,7 @@ def measure_layers(
         torch.empty(0, device=device)
     except Exception as error:
         raise ValueError(
-            f"計算するデバイス {device} は、この環境では使えません。"
+            f"計算するデバイス {device} はこの環境では使えません。"
         ) from error
 
     # 評価のデータと, 読み取る答え
@@ -569,12 +569,12 @@ def probed(
     numbers = fold_numbers(groups, ids, None if classes is None else part)
     count = None if classes is None else len(classes)
 
-    # 学習に使った件は, 当てはめにだけ使って測らない. モデルが答えを覚えている件
+    # 学習に使った件は当てはめにだけ使って測らない. モデルが答えを覚えている件
     # の数が混ざると, 新しい件より良く見える
     shown = ~learned[kept]
     if not shown.any():
         raise ValueError(
-            "読めた件は、全てこの推論パッケージの学習に使った件です。学習に使って"
+            "読めた件は全てこの推論パッケージの学習に使った件です。学習に使って"
             "いない件を渡してください。"
         )
 

@@ -69,7 +69,7 @@ def ready_license(info: dict) -> dict:
         license["alert"] = license["status"] != "commercial"
 
     # 分からない理由 (unknown_reason) は unknown のときだけ (表に無ければ
-    # 読めなかったもの). 分類の根拠 (basis) は, 書いていなければ配布元の記載
+    # 読めなかったもの). 分類の根拠 (basis) は書いていなければ配布元の記載
     names, texts = reason_texts()
     if license["status"] != "unknown":
         license["unknown_reason"] = None

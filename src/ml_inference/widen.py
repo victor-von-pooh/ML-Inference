@@ -70,7 +70,7 @@ FEW_LEFT = (
     "評価に使う {total:,} 行のうち、測れるのは {kept:,} 行だけです ({counts})。"
     "残った行が偏っているかもしれないので、前のモデルとは比べません。{advice}"
 )
-NONE_LEFT = "評価に使う {total:,} 行は、どれも測れません ({counts})。{advice}"
+NONE_LEFT = "評価に使う {total:,} 行はどれも測れません ({counts})。{advice}"
 COUNTS = {
     "learned": "新しいモデルが学習に使った行が {:,} 行",
     "undecided": "同じ行を 1 つに決められない行が {:,} 行",
@@ -270,7 +270,7 @@ def joint_column(
     """
     2 つの表の同じ列を, 値の書き方をそろえてつなぐ関数
 
-    一部の行だけの列は, 元の表と違う型で読まれることがある (「不明」の行が
+    一部の行だけの列は元の表と違う型で読まれることがある (「不明」の行が
     無ければ, 文字の列が数の列になる). 型が違うか, 小数で読まれて番号の下の桁
     が落ちていれば, 書かれている文字で比べる
 
@@ -328,7 +328,7 @@ def compared_columns(
     Returns
     ----------
     names: list[str]
-        評価の CSV にある列. 読み込みの設定で作った正解は, 評価の CSV では
+        評価の CSV にある列. 読み込みの設定で作った正解は評価の CSV では
         後ろに足した列なので除く (元の列を比べる)
     """
     recorded = (previous.dataset.info.get("source") or {}).get("options")
@@ -1027,8 +1027,8 @@ def write_rest(
     target.write_bytes(raw)
     rest = check_file(target, fixed, table, places["rest"], ())
 
-    # 正解の列は, 評価の行だけ名前を変えていることがあるので比べない. 前から
-    # ある列は, 評価の行でも残りの行でも数なら, 元のデータで文字でもよい
+    # 正解の列は評価の行だけ名前を変えていることがあるので比べない. 前から
+    # ある列は評価の行でも残りの行でも数なら, 元のデータで文字でもよい
     lost = [
         name for name in changed_words(
             table, places, rest.frame, wide,
@@ -1102,7 +1102,7 @@ def write_wide(
             ), table_rows(path, options))
         raise
 
-    # 足した列. 読み込みの設定で作る列は, 作り方を評価の行の設定にも足す
+    # 足した列. 読み込みの設定で作る列は作り方を評価の行の設定にも足す
     known = {*before.rows.frame.columns, *previous.targets}
     names = [name for name in file_columns(table.rows, options)
              if name not in known]
@@ -1115,7 +1115,7 @@ def write_wide(
     kept, places = chosen_rows(previous, bundle, before.rows, table,
                                evaluation_options, options, names, result)
 
-    # CSV でないデータは, 先に全体を CSV にする
+    # CSV でないデータは先に全体を CSV にする
     csv_names = side_names(path)
     new, plain = table, directory / "table.csv"
     if table.data.source["loader"] != "csv":
@@ -1162,8 +1162,8 @@ def widen_evaluation(
     取り分けた評価の行に, 列を足した新しいデータから, 足した列の値を入れて
     CSV に書く関数
 
-    同じ行かどうかは, 前からある列の中身が全て同じかで決める (日付や数の
-    書き方の違いは, 同じ値とみなす)
+    同じ行かどうかは前からある列の中身が全て同じかで決める (日付や数の
+    書き方の違いは同じ値とみなす)
 
     Parameters
     ----------
@@ -1174,7 +1174,7 @@ def widen_evaluation(
     path: Union[str, Path]
         列を足した新しいデータ (表のファイル)
     directory: Union[str, Path]
-        CSV を書くディレクトリ (新しく作る). CSV の名前は, 新しいデータの
+        CSV を書くディレクトリ (新しく作る). CSV の名前は新しいデータの
         名前の後ろに _evaluation と _rest を付けたもの
     bundle: Optional[Union[str, Path, Bundle]] = None
         新しいデータで学習した推論パッケージ. 渡すと, 学習に使った行を評価

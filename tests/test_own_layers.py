@@ -960,7 +960,7 @@ def test_random_side_reads_no_public_weights(
     }
     model = build_model(spec, seed=3).eval()
     assert len(read) == 1
-    # (はじめの重みのファイルは, 推論パッケージには入っていない)
+    # (はじめの重みのファイルは推論パッケージには入っていない)
     spec["nodes"]["body"]["weights"] = {"path": "none.pt"}
     bundle = Bundle(path=Path("."), info={"model": {}}, dataset=None,
                     spec=spec, cache={"model": model})
@@ -1075,7 +1075,7 @@ def test_random_side_of_own_parts(tmp_path: Path) -> None:
         patch.setattr(own_layers, "build_model",
                       lambda _, seed, **__: Own(seed, 1))
         blank = blank_model(bundle, 0)
-        # (値が全て同じ重みは, 読んだ重みとは決められない)
+        # (値が全て同じ重みは読んだ重みとは決められない)
         assert fixed_nodes(bundle, blank, 0) == ["same", "body"]
     # 入力の幅の直し方と同じ名前の関数は, 学習したモデルのものに替えない
     assert "transform_input" not in vars(blank.nodes["turn"])

@@ -71,7 +71,7 @@ def evened(shape: tuple, side: dict) -> tuple:
     if not fitted:
         return shape
 
-    # 足りない軸や多い軸は, 先頭の軸とみなす. 長さ 1 の軸は 1 件に足した軸のこと
+    # 足りない軸や多い軸は先頭の軸とみなす. 長さ 1 の軸は 1 件に足した軸のこと
     # もあるので, 替えない
     raw, axis = raw_shape(side), fitted["axis"]
     place = axis + len(shape) - len(raw)
@@ -99,8 +99,8 @@ def is_single(shape: tuple, side: dict) -> bool:
         学習の 1 件と同じ形か, 先頭の軸を除いても学習の 1 件と合わず, 軸が
         学習の 1 件より多くなければ True
     """
-    # 1 チャンネルの件は, 長さ 1 の軸を足しても省いても同じ 1 件. 値が
-    # 1 つの件は, 軸の無い 1 つの数にもなる
+    # 1 チャンネルの件は長さ 1 の軸を足しても省いても同じ 1 件. 値が
+    # 1 つの件は軸の無い 1 つの数にもなる
     space = raw_shape({**side, "channel_axis": None})
     raw, shape = raw_shape(side), evened(shape, side)
     items = {raw}
@@ -109,7 +109,7 @@ def is_single(shape: tuple, side: dict) -> bool:
         if space == (1,):
             items.add(())
 
-    # 学習の 1 件が (16, 12) のときの (1, 16, 12) は, 1 件だけを並べた配列.
+    # 学習の 1 件が (16, 12) のときの (1, 16, 12) は 1 件だけを並べた配列.
     # 軸を足した 1 件として読むと, チャンネルの軸を無しと選んで学習した
     # ときに, 空間の軸が 1 つ多くなって推論できない
     stacked = shape not in (raw, ()) and shape[1:] in items
@@ -152,7 +152,7 @@ def holds_frames(
     if shape is None:
         return None
 
-    # 長さ 1 の軸は, 1 件に足した軸のこともあるので, 時刻とはみなさない
+    # 長さ 1 の軸は 1 件に足した軸のこともあるので, 時刻とはみなさない
     raw = raw_shape(side)
     framed = None
     if evened(shape, side)[1:] == raw and shape[0] > 1:
@@ -466,7 +466,7 @@ def read_arrays(
             data = read_arrays(place, info, options, columns)
         except ValueError as error:
             raise ValueError(
-                f"{path.name} は、中の配列を .npz に広げて読んでいます。"
+                f"{path.name} は中の配列を .npz に広げて読んでいます。"
                 f"{inner(error)}。"
             ) from error
         return data
@@ -482,7 +482,7 @@ def read_arrays(
 
     # 学習と違う読み込みでは, 学習のときの配列の名前は使えない (フォルダで
     # 学習した名前 targets は .npz に無い). 何種類かの配列を組にして学習したと
-    # きは, 名前がどの置き方でも同じなので使う
+    # きは名前がどの置き方でも同じなので使う
     side = info["arrays"]["input"]
     recorded = info.get("source") or {}
     kept = recorded.get("options") or {}
@@ -610,7 +610,7 @@ def missing_target(source: Any, info: dict, options: dict) -> str:
                   "比べるときは、入力と正解の配列を 1 つの .npz に入れてください。")
         return reason
 
-    # 学習のときの名前は, 学習と同じ読み方のときと, 何種類かの配列を組にして学習
+    # 学習のときの名前は学習と同じ読み方のときと, 何種類かの配列を組にして学習
     # したときだけ使っている
     switched = loader not in (None, recorded.get("loader")) and not (
         set_options(info, loader == FILE_LOADER, options)

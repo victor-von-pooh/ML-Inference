@@ -492,7 +492,7 @@ def make_search_bundle(
         成果物が約束に合わない場合, 重みの hash が索引を作ったものと違う
         場合, 埋め込みを取り出せない場合, 埋め込みの幅が索引と違う場合
     """
-    # 置き換えられるのは, 前に作った推論パッケージだけ
+    # 置き換えられるのは前に作った推論パッケージだけ
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
