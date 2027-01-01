@@ -88,7 +88,7 @@ def test_answered_part_is_told(
     ]
     told = [text for text in result["sentences"] if "だけから" in text]
     assert result["sentences"][1:2] == told == [
-        "1 件の音は、学習でそろえた長さの 0.25 秒より長いので、"
+        "1 件の音は学習でそろえた長さの 0.25 秒より長いので、"
         f"{place}の 0.25 秒だけから答えを出しています。残りの部分は使っていないの"
         "で、全体の答えが要るときは、音を 0.25 秒ごとのファイルに分けて渡してくだ"
         "さい。"
@@ -132,7 +132,7 @@ def test_labels_of_long_sounds_are_told(tmp_path: Path) -> None:
     result = infer(bundle, tmp_path / "long")
     told, = result["heard_sentences"]
     assert result["sentences"][1] == told and result["outside_sentences"] == []
-    assert told.startswith("1 件の音は、学習でそろえた長さの 0.1 秒より長いので")
+    assert told.startswith("1 件の音は学習でそろえた長さの 0.1 秒より長いので")
 
 
 def test_tables_have_nothing_to_hear(tmp_path: Path) -> None:
