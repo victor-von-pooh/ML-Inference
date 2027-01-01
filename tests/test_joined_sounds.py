@@ -399,7 +399,7 @@ def test_parts_are_compared_with_the_truth(tmp_path: Path) -> None:
 
 def test_silence_does_not_mark_a_recording_as_learned(tmp_path: Path) -> None:
     """
-    学習の録音と同じように完全な無音で始まる新しい録音は無音の区間だけを学習に使っ
+    学習の録音と同じように完全な無音で始まる新しい録音は, 無音の区間だけを学習に使っ
     たものとし, 残りは正解と比べる. 無音で始まる学習の録音をもう一度渡すと, 無音でな
     い区間も一致するので, 録音の全体を学習に使ったものとする
     """

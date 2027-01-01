@@ -528,7 +528,7 @@ def test_changed_classes_stay_as_written(
     tmp_path: Path, changes: list[tuple[str, dict]]
 ) -> None:
     """
-    番号に変えるか目盛りを変えた後に型を変えたクラスは評価の行に書いてある
+    番号に変えるか目盛りを変えた後に型を変えたクラスは, 評価の行に書いてある
     値を残し, 次のモデルとも同じ値で比べられることを確かめる関数
 
     Parameters

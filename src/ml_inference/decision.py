@@ -1328,7 +1328,7 @@ def caveats(
             f"分割の {calibrate.get('rows', 0):,} 行で、"
             f"{CALIBRATE_NAMES.get(method, method)}で補正した"
             + ("。テスト用の分割のずれ (確率と実際の当たり方の差の平均、"
-               f"ECE) は補正の前が {earlier * 100:.1f} ポイント、補正の"
+               f"ECE) は、補正の前が {earlier * 100:.1f} ポイント、補正の"
                f"後が {later * 100:.1f} ポイント。"
                if earlier is not None and later is not None else "。")
         )
@@ -2311,7 +2311,7 @@ def backtest(
         sentences.append(
             f"今のやり方は、決まり ({baseline_text(rule)}) から作った"
             + (f"。今のやり方の値が無い {int(dropped.sum()):,} 行 (前の期の"
-               "値が無い始めの行、列の空欄など) はどの方針でも数えない。"
+               "値が無い始めの行、列の空欄など) は、どの方針でも数えない。"
                if dropped.any() else "。")
         )
     result = {

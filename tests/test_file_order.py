@@ -82,7 +82,7 @@ def test_uneven_digits_refused(
     trained: tuple, tmp_path: Path, by_name: bool
 ) -> None:
     """
-    名前の数字の桁がそろわず, 同じ回の写真を撮った順に読めないときは表がどの順でも
+    名前の数字の桁がそろわず, 同じ回の写真を撮った順に読めないときは, 表がどの順でも
     計算しないで, 名前の付け方を伝える
 
     Parameters

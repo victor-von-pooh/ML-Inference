@@ -4472,7 +4472,7 @@ def describe_bundle(bundle: Union[str, Path, Bundle]) -> dict:
         の推論パッケージだけ, 文の渡し方と書かせ方 (language.
         language_of_bundle の形) も入る.
         種類ごとの欄 (items, ready, rank, group, anomaly,
-        uplift, price, demand, search) はその種類の推論パッケージで
+        uplift, price, demand, search) は, その種類の推論パッケージで
         なければ None. ready には, 重みのファイルを置く場所
         (weights_file) とそこにあるか (weights_cached) も入る
     """

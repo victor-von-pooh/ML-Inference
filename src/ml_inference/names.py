@@ -51,7 +51,7 @@ NAME_ONLY_FORMS = ("action", "boxes", "structured")
 
 # 出力の形 (output.form. bundle.py の FORMS と NAME_ONLY_FORMS) の日本語の
 # 名前. 学習のプロジェクトの出力の形と同じ値 (class, value, distribution,
-# action など) は ML-Quest の OUTPUT_NAMES と同じ名前にする
+# action など) は, ML-Quest の OUTPUT_NAMES と同じ名前にする
 FORM_NAMES = {
     "class": "クラス",
     "value": "値",

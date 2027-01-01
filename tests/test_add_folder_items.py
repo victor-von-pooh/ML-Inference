@@ -461,7 +461,7 @@ def test_same_names_with_other_contents(tmp_path: Path) -> None:
 
 def test_same_names_in_other_folders(tmp_path: Path) -> None:
     """
-    前からある別の場所の件と名前だけが同じ件は月ごとのフォルダの連番かもしれ
+    前からある別の場所の件と名前だけが同じ件は, 月ごとのフォルダの連番かもしれ
     ないので足し, 数と例を知らせることを確かめる関数
 
     Parameters

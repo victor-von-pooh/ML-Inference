@@ -112,7 +112,7 @@ def fit_length(item: np.ndarray, fitted: dict) -> np.ndarray:
     """
     if fitted["fill"] not in FILLS:
         raise ValueError(
-            f"短い件の埋め方「{fitted['fill']}」で学習した推論パッケージはこのバ"
+            f"短い件の埋め方「{fitted['fill']}」で学習した推論パッケージは、このバ"
             "ージョンでは推論できません。ML-Inference を新しくしてください。"
         )
     axis, length = fitted["axis"], fitted["length"]

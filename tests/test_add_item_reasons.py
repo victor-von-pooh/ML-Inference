@@ -121,7 +121,7 @@ def test_items_are_counted_once() -> None:
 
 def test_same_names_are_told_for_added_items() -> None:
     """
-    前からある件を保存し直したものかもしれない件は足したものだけを, どちらの
+    前からある件を保存し直したものかもしれない件は, 足したものだけを, どちらの
     モデルの分も理由ごとに数えることを確かめる関数
 
     Parameters

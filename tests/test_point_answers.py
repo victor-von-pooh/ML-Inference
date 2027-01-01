@@ -287,7 +287,7 @@ def test_kinds_are_whole_numbers(tmp_path: Path) -> None:
 
 def test_three_values_are_not_places(tmp_path: Path) -> None:
     """
-    点ごとに 3 つの値を求める式の答えは点の位置でなく, 数値の配列として返す. 点の位
+    点ごとに 3 つの値を求める式の答えは, 点の位置でなく, 数値の配列として返す. 点の位
     置と書いてある, 前に作った推論パッケージも読める
     """
     bundle, trained = shape_bundle(tmp_path, made=3)

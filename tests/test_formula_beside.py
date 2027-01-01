@@ -371,7 +371,7 @@ def test_robot_records_or_photos(tmp_path: Path) -> None:
 
 def test_photo_of_the_goal(tmp_path: Path) -> None:
     """
-    実演の最後の写真を目標の写真として学んだ式は目標の写真に何の写真を渡すかを, 結
+    実演の最後の写真を目標の写真として学んだ式は, 目標の写真に何の写真を渡すかを, 結
     果に添える文と, その列が無いときの文で伝える. 目標の写真を使わない式では, 伝えない
 
     Parameters

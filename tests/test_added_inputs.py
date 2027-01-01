@@ -106,7 +106,7 @@ def test_rows_with_a_rewritten_column(tmp_path: Path, name: str) -> None:
 
 def test_new_rows_with_a_known_answer(tmp_path: Path) -> None:
     """
-    数の正解が前からある行の 1 つと同じだけの新しい行は外さないことを確かめる
+    数の正解が前からある行の 1 つと同じだけの新しい行は, 外さないことを確かめる
     関数
 
     Parameters
@@ -807,7 +807,7 @@ def test_members_that_are_renamed(tmp_path: Path) -> None:
 
 def test_rows_that_the_steps_never_took(tmp_path: Path) -> None:
     """
-    今の評価の行に, 重複を落とす前の前処理をかけられないモデルがあるときはその
+    今の評価の行に, 重複を落とす前の前処理をかけられないモデルがあるときは, その
     行との重複を確かめられないので, 行を足さないことを確かめる関数
 
     Parameters

@@ -368,7 +368,7 @@ def test_one_strange_item_does_not_decide() -> None:
 
 def test_room_is_left_for_measured_items() -> None:
     """
-    当てはめた件の値の幅の 1 つ分外までの件は収めずにそのまま当てることを確かめ
+    当てはめた件の値の幅の 1 つ分外までの件は, 収めずにそのまま当てることを確かめ
     る関数
 
     Parameters

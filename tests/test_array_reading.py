@@ -524,7 +524,7 @@ def test_missing_target_reason(tmp_path: Path, bundle: Path) -> None:
 
 def test_names_of_training(tmp_path: Path) -> None:
     """
-    .npz で学習した後の .npz に入力か正解が無いときは学習で使った配列の
+    .npz で学習した後の .npz に入力か正解が無いときは, 学習で使った配列の
     名前で保存し直す案内をすることを確かめる関数
 
     Parameters
