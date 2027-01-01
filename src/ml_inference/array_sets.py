@@ -1,11 +1,9 @@
 """
-1 件に何種類かの数値の配列を使う推論パッケージ (力, 形, 温度から動いた量を求める
-モデルなど) に渡したデータを, 置き方が学習と違っても, 学習のときの配列の名前で読む
-ための部品
+1 件に何種類かの数値の配列を使う推論パッケージに渡したデータを, 置き方が学習と
+違っても学習のときの名前で読むための部品
 
-置き方は全ての種類を 1 つの .npz に入れたもの, 全ての件をまとめた種類ごとの
-ファイル (force.npy), 種類ごとのフォルダ (force/000.npy), 計算ごとのフォルダ
-(run_000/force.npy), 計算ごとの .npz (run_000.npz)
+置き方は 1 つの .npz, 種類ごとのファイル (force.npy), 種類ごとのフォルダ
+(force/000.npy), 計算ごとのフォルダ (run_000/force.npy), 計算ごとの .npz
 """
 import re
 import zipfile
@@ -14,8 +12,8 @@ from typing import Iterable, Optional
 
 import numpy as np
 
-# 種類ごとの配列を組にして読む ML-EDA の設定. フォルダと, 1 つのファイルで名前が
-# 違う. フォルダは名前の違う所を決めずに探す値にする
+# 種類ごとの配列を組にして読む ML-EDA の設定 (フォルダと 1 つのファイルで名前が
+# 違う)
 FOLDER_SETS, FILE_SETS = {"folders": "pair"}, {"extra_arrays": True}
 
 # 全ての件をまとめたファイルを, 種類ごとに置いたフォルダを読む設定
@@ -38,18 +36,17 @@ NAME_BREAKS = re.compile(r"[\s_.\-]+")
 
 def set_names(info: dict) -> dict[str, str]:
     """
-    学習のときに入力と組にして読んだ配列の, 列の名前と元の名前を返す関数
+    入力と組にして読んだ配列の, 列の名前と元の名前を返す関数
 
     Parameters
     ----------
     info: dict
-        推論パッケージのデータセットの dataset.yaml の中身
+        dataset.yaml の中身
 
     Returns
     ----------
     names: dict[str, str]
-        読んだデータの列の名前から, .npz の中かフォルダの名前 (組にした配列が無け
-        れば空)
+        列の名前から, .npz の中かフォルダの名前 (組の配列が無ければ空)
     """
     records = (info.get("source") or {}).get("paired_arrays") or []
     names = {str(item["column"]): str(item["place"]) for item in records}
@@ -64,15 +61,14 @@ def main_name(info: dict, options: dict) -> Optional[str]:
     Parameters
     ----------
     info: dict
-        推論パッケージのデータセットの dataset.yaml の中身
+        dataset.yaml の中身
     options: dict
         推論に渡した読み込みの設定
 
     Returns
     ----------
     name: Optional[str]
-        推論で選んだ名前か, 学習のときの名前 (学習で組の配列を読んでいなければ
-        None)
+        推論で選んだ名前か, 学習のときの名前 (組の配列が無ければ None)
     """
     source = info.get("source") or {}
     records = source.get("paired_arrays") or []
@@ -92,7 +88,7 @@ def set_options(info: dict, is_file: bool, options: dict) -> dict:
     Parameters
     ----------
     info: dict
-        推論パッケージのデータセットの dataset.yaml の中身
+        dataset.yaml の中身
     is_file: bool
         渡されたのが 1 つのファイルか
     options: dict
@@ -101,8 +97,7 @@ def set_options(info: dict, is_file: bool, options: dict) -> dict:
     Returns
     ----------
     given: dict
-        読み込みの設定 (学習で組の配列を読んでいないか, 組にするかをユーザーが選ん
-        でいれば空)
+        読み込みの設定 (組の配列が無いか, ユーザーが選んでいれば空)
     """
     way = FILE_SETS if is_file else FOLDER_SETS
     if not set_names(info) or any(key in options for key in way):
@@ -118,26 +113,23 @@ def placed_options(
     path: Path, info: dict, options: dict, framed: Optional[bool]
 ) -> dict:
     """
-    渡されたフォルダのすぐ下に入力の配列のファイル (force.npy) があるときに, それを
-    全ての件をまとめた配列と 1 件の配列のどちらで読むかの設定を返す関数
+    すぐ下の入力の配列を, まとめた配列と 1 件の配列のどちらで読むかの設定を返す関数
 
     Parameters
     ----------
     path: Path
         渡されたファイルかフォルダ
     info: dict
-        推論パッケージのデータセットの dataset.yaml の中身
+        dataset.yaml の中身
     options: dict
         推論に渡した読み込みの設定
     framed: Optional[bool]
-        入力の配列のファイルが, 学習の 1 件を先頭の軸に並べた形か (どちらとも言え
-        なければ None)
+        学習の 1 件を先頭の軸に並べた形か (言えなければ None)
 
     Returns
     ----------
     given: dict
-        読み込みの設定 (すぐ下に無いか, 読み方をユーザーが選んでいるか, 時刻を並べ
-        た配列で学習していれば空)
+        読み込みの設定 (すぐ下に無いか, ユーザーが選んでいれば空)
     """
     name = main_name(info, options)
     chosen = any(key in options for key in ("folders", FRAMES_OPTION))
@@ -159,7 +151,7 @@ def needed_names(
     Parameters
     ----------
     info: dict
-        推論パッケージのデータセットの dataset.yaml の中身
+        dataset.yaml の中身
     columns: Iterable[str]
         推論パッケージが使う, 組の配列の列の名前
     options: dict
@@ -184,7 +176,7 @@ def learned_names(info: dict) -> set[str]:
     Parameters
     ----------
     info: dict
-        推論パッケージのデータセットの dataset.yaml の中身
+        dataset.yaml の中身
 
     Returns
     ----------
@@ -238,8 +230,7 @@ def name_parts(file: Path, root: Path) -> set[str]:
     Returns
     ----------
     names: set[str]
-        中のフォルダの名前と, ファイルの名前とその一部 (000_heat_map なら heat_map
-        も)
+        中のフォルダの名前と, ファイルの名前とその一部
     """
     breaks = [*NAME_BREAKS.finditer(file.stem)]
     starts = [0, *(found.end() for found in breaks)]
@@ -340,9 +331,8 @@ def held_names(path: Path) -> set[str]:
     Returns
     ----------
     names: set[str]
-        .npz では中の配列の名前. 他は渡されたフォルダと中のフォルダの名前と, ファ
-        イルの名前とその一部 (読めないファイルでは空. .npz を並べたフォルダでは,
-        その中の配列の名前も)
+        .npz では中の配列の名前. 他はフォルダの名前と, ファイルの名前とその一部
+        (読めないファイルでは空)
     """
     if path.suffix.lower() == ".npz" and path.is_file():
         names = {*pack_shapes(path)}
@@ -371,9 +361,8 @@ def held_form(
     Returns
     ----------
     form: Optional[tuple[str, Optional[tuple], str]]
-        名前 (まとめた配列なら heat.npy, .npz を並べたフォルダなら run_000.npz/heat
-        の形), 形 (1 件ずつのファイルなら, 始めのファイルの形), 型. 無ければ None.
-        数値の型でなければ形は None で, 読めなければ型も空
+        名前, 形, 型 (無ければ None). 数値の型でなければ形は None で, 読めなけ
+        れば型も空
     """
     file, label = path, name
     pack = next((
@@ -418,7 +407,7 @@ def unfit_advice(
     path: Path
         渡されたファイルかフォルダ
     info: dict
-        推論パッケージのデータセットの dataset.yaml の中身
+        dataset.yaml の中身
     main: str
         入力の配列の名前
     lacking: list[str]
@@ -427,8 +416,8 @@ def unfit_advice(
     Returns
     ----------
     advice: dict[str, str]
-        配列の名前から, 画面の文 (件の数の違うものは 1 つの文にまとめて先頭の名前に
-        入れ, 残りは空. 場所に無い配列は入れない)
+        配列の名前から, 画面の文 (件の数の違うものは先頭の名前にまとめて残りは
+        空. 場所に無い配列は入れない)
     """
     shapes = {str(item["place"]): tuple(item["shape"]) for item
               in (info.get("source") or {}).get("paired_arrays") or []}
@@ -478,15 +467,14 @@ def lacking_advice(
     """
     足りない配列の名前と, 置き方を伝える文を返す関数
 
-    場所にあるのに使えない配列では, その理由を伝える. 大文字と小文字だけの違う名前の
-    配列があれば, その名前も伝える
+    場所にあるのに使えない配列では, その理由も伝える
 
     Parameters
     ----------
     path: Path
         渡されたファイルかフォルダ
     info: dict
-        推論パッケージのデータセットの dataset.yaml の中身
+        dataset.yaml の中身
     needed: list[str]
         推論パッケージが 1 件に使う配列の名前
     lacking: list[str]
@@ -543,7 +531,7 @@ def set_advice(info: dict, source: dict, columns: Iterable[str]) -> str:
     Parameters
     ----------
     info: dict
-        推論パッケージのデータセットの dataset.yaml の中身
+        dataset.yaml の中身
     source: dict
         読み込みの記録 (Data の source)
     columns: Iterable[str]
@@ -552,7 +540,7 @@ def set_advice(info: dict, source: dict, columns: Iterable[str]) -> str:
     Returns
     ----------
     advice: str
-        画面の文 (学習で組の配列を読んでいないか, 場所の記録が無ければ空)
+        画面の文 (組の配列が無いか, 場所の記録が無ければ空)
     """
     needed = needed_names(info, columns, {})
     lacking = absent_names(source, needed)

@@ -1,10 +1,8 @@
 """
 音の長さをそろえる手順で切った音の推論で, 答えがどの部分のものかを伝える
 
-学習で 1 件を 10 秒にそろえたモデルに 10 分の録音を渡すと, 前処理が録音の 10 秒だけ
-を残すので, 答えもその部分だけになる. 答えの長さだけでは気付きにくいので, 件ごとの理
-由と, 結果の文で伝える. 切る長さはデータセットのレシピにあるので, 前に作った推論パッ
-ケージでも分かる
+学習で 1 件を 10 秒にそろえたモデルに 10 分の録音を渡すと, 答えもその 10 秒だけの
+ものになる. 答えの長さだけでは気付きにくいので, 件ごとの理由と結果の文で伝える
 """
 from pathlib import Path
 from typing import NamedTuple, Optional, Sequence
@@ -19,8 +17,8 @@ from ml_inference.joined_sounds import SPLIT_RECORD
 # 推論の表の attrs に置く, 結果に添える文の並び
 HEARD_TOLD = "heard_sentences"
 
-# 伝えないで済ませる, 切った部分の長さ (秒). 同じ長さに録った音でも, 録音の機器やファ
-# イルの形式によって, 端の長さが少し違う
+# 伝えないで済ませる, 切った部分の長さ (秒). 同じ長さに録った音でも, 機器や形式
+# によって端の長さが少し違う
 SPARE = 0.05
 
 # 残す位置の呼び方 (ML-EDA の fix_length の align)
@@ -45,7 +43,7 @@ def kept_part(steps: Optional[Sequence[dict]]) -> Optional[Kept]:
     Returns
     ----------
     part: Optional[Kept]
-        残す部分 (長さをそろえる手順が無ければ None. 2 つ以上あれば短い方)
+        残す部分 (手順が無ければ None. 2 つ以上あれば短い方)
     """
     parts = [
         Kept(float(step["seconds"]), PLACES[step.get("align", "start")])
@@ -72,7 +70,7 @@ def sound_seconds(data: Data, column: Optional[str]) -> np.ndarray:
     seconds: np.ndarray
         行ごとの秒 (分からなければ NaN)
     """
-    # 録音を区間に分けたデータでは, 足した音も同じ秒数の区間になっている
+    # 録音を区間に分けたデータでは, 足した音も同じ秒数の区間
     if column is None or data.source.get(SPLIT_RECORD):
         lengths = data.frame.get("duration")
         seconds = np.full(len(data.frame), np.nan) if lengths is None else (
@@ -87,7 +85,7 @@ def sound_seconds(data: Data, column: Optional[str]) -> np.ndarray:
             sound = load_data(root / str(place), loader="audio_folder")
             found.append(float(sound.frame["duration"].iloc[0]))
         except (ValueError, OSError, ImportError):
-            # 読めない音は, 読む所で理由を付けて飛ばしてある
+            # 読めない音は, 読む所で理由を付けて飛ばす
             found.append(np.nan)
     seconds = np.array(found, dtype=np.float64)
 
@@ -112,9 +110,9 @@ def tell_heard(
     Returns
     ----------
     reasons: list[str]
-        行ごとの理由 (音の全体に答えた件と, 予測しなかった件は空)
+        行ごとの理由 (全体に答えた件と, 予測しなかった件は空)
     sentences: list[str]
-        結果に添える文 (モデルが使う音ごとに 1 つ. 切った音が無ければ空)
+        結果に添える文 (音ごとに 1 つ. 切った音が無ければ空)
     """
     reasons, sentences = [""] * len(data.frame), []
     recipe, plan = bundle.dataset.recipe or {}, bundle.input_plan().values()
@@ -129,7 +127,7 @@ def tell_heard(
         if part["name"] in used and part.get("kind") == "audio"
     ]
 
-    # 組の音は同じ長さにそろえてあるので, 同じ件で同じことを 2 度は言わない
+    # 組の音は同じ長さなので, 同じ件で同じことを 2 度は言わない
     known: dict[Kept, np.ndarray] = {}
     for column, part in parts:
         kept = kept_part(part.get("item_steps"))

@@ -83,29 +83,8 @@ from ml_inference.weights import (
     unchecked_notes
 )
 
-# 推論の推論パッケージの形のバージョン (読める最も新しいバージョン. バージョン 1 のデータセットの推論パッケージは
-# バージョン 3, バージョン 2 のデータセットの推論パッケージはバージョン 4, 雑音だけの推論パッケージはバージョン 5 (表の出力は
-# バージョン 7), 学習済みのモデルの推論パッケージはバージョン 6, ランキングの推論パッケージはバージョン 8, 群分けの推論パッケージは
-# バージョン 9, 学習済みの埋め込みの群分けの推論パッケージはバージョン 10, 異常の度合いの推論パッケージはバージョン 11,
-# 効果の推論パッケージはバージョン 12, 値段の推論パッケージはバージョン 13, 需要の推論パッケージはバージョン 14, 検索の推論パッケージは
-# バージョン 15 で書き, 群の中心から遠い行の上限を持つ群分けの推論パッケージはバージョン 16 (学習済みの埋め込みはバージョン 17), 処置の列を
-# 入力に入れる効果の推論パッケージはバージョン 18 で書く. inputs.<名前>.row で 1 件の配列の行
-# を選ぶ入力がある推論パッケージはバージョン 19 で書く. 学習済みのモデルの tokenizer で番号に
-# した文と, 注意のマスクも書いた音声が当たる. 文の出力に CTC の空白の番号
-# (output.blank) を持つ推論パッケージは, 行を選ぶ入力があってもバージョン 20 で書く.
-# 出力の形が時間の区間 (segments) の推論パッケージは, 行を選ぶ入力があっても
-# バージョン 21 で書く. 出力の形が音声 (audio) の推論パッケージは, 行を選ぶ入力が
-# あってもバージョン 22 で書く. 出力の形が数値の配列 (array) の推論パッケージは
-# バージョン 23 で書く. 入力データを 2 つ以上持つデータセットの推論パッケージは, 出力の
-# 形や入力の行の選び方によらずバージョン 24 で書く. 入力か正解の配列が複素数の
-# データセットの推論パッケージは入力データの数にもよらずバージョン 25 で書く.
-# 式でつないだモデルの推論パッケージは, データセットによらずバージョン 26 で書く.
-# 途中の名前に測った値を渡す式の推論パッケージだけは, バージョン 27 で書く.
-# 渡した文の続きを書く言語モデルの推論パッケージは, バージョン 28 で書く.
-# 前後の行の写真などの値を渡す式の推論パッケージだけは, バージョン 29 で書く.
-# 2 つ以上の列をつないだ文の続きを書く言語モデルの推論パッケージだけは, バー
-# ジョン 30 で書く.
-# 1 件が表の何行かになる値を渡す式の推論パッケージは, バージョン 31 で書く)
+# 推論パッケージの形のバージョン (読める最も新しいバージョン). 種類ごとの
+# 番号は下の定数で, どれで書くかは bundle_version と form_version が決める
 BUNDLE_FORMAT_VERSION = 31
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
@@ -129,35 +108,28 @@ SEGMENTS_BUNDLE_VERSION = 21
 AUDIO_BUNDLE_VERSION = 22
 ARRAY_BUNDLE_VERSION = 23
 
-# 入力データを 2 つ以上持つデータセット (ML-EDA のバージョン 4) の推論パッケージの
-# バージョン. 出力の形や行の選び方で番号を分けない (組み合わせの数だけ番号が
-# 増えるため). 形ごとの決まりは入力データが 1 つのときの番号 (form_version) で見る
+# 入力データを 2 つ以上持つデータセットの推論パッケージのバージョン. 出力の形や
+# 行の選び方で番号を分けない (組み合わせの数だけ番号が増えるため)
 MATERIAL_BUNDLE_VERSION = 24
 
-# 入力か正解の配列が複素数のデータセットの推論パッケージのバージョン. 複素数を
-# 知らない古い読む側が, 虚部を捨てて予測せずに, 読めないバージョンとして止まる
-# ように番号を分ける. 残りの決まりはバージョン 24 と同じ
+# 入力か正解の配列が複素数のデータセットの推論パッケージのバージョン (複素数を
+# 知らない読む側が, 虚部を捨てて予測しないように番号を分ける)
 COMPLEX_BUNDLE_VERSION = 25
 
-# 式でつないだモデルの推論パッケージのバージョン. 渡した件どうしで計算する式を,
-# 古い読む側が小分けに計算して違う答えを出さずに, 読めないバージョンとして
-# 止まるように番号を分ける. 残りの決まりはバージョン 24 と 25 と同じ
+# 式でつないだモデルの推論パッケージのバージョン (古い読む側が小分けに計算して
+# 違う答えを出さないように番号を分ける)
 FORMULA_BUNDLE_VERSION = 26
 
-# 途中の名前に測った値を渡す式の推論パッケージのバージョン. 古い読む側が, 件数と
-# 種を受け取る推論パッケージや, 学習と同じデータを渡す推論パッケージと読み違えず
-# に, 読めないバージョンとして止まるように番号を分ける. 残りの決まりはバージョン
-# 26 と同じ
+# 途中の名前に測った値を渡す式の推論パッケージのバージョン (古い読む側がほかの
+# 推論パッケージと読み違えないように番号を分ける)
 TAKES_BUNDLE_VERSION = 27
 
-# 渡した文の続きを書く, 言語モデルの推論パッケージのバージョン. LoRA で足した重
-# みを知らない古い読む側が, 学習する前のモデルの文を返さずに, 読めないバージョン
-# として止まるように番号を分ける
+# 渡した文の続きを書く, 言語モデルの推論パッケージのバージョン (LoRA の重みを
+# 知らない読む側が, 学習する前のモデルの文を返さないように番号を分ける)
 LANGUAGE_BUNDLE_VERSION = 28
 
-# 前後の行の写真などの値を渡す式の推論パッケージのバージョン. 古い読む側が, 次の
-# 行の写真の代わりに今の行の写真を渡して違う答えを出さずに, 読めないバージョンと
-# して止まるように番号を分ける. 残りの決まりはバージョン 26 と同じ
+# 前後の行の写真などの値を渡す式の推論パッケージのバージョン (古い読む側が違う
+# 行の写真を渡して違う答えを出さないように番号を分ける)
 NEAR_BUNDLE_VERSION = 29
 
 # 2 つ以上の列をつないだ文の続きを書く, 言語モデルの推論パッケージのバージョ
@@ -167,24 +139,19 @@ JOINED_LANGUAGE_VERSION = 30
 # 言語モデルの推論パッケージのバージョン
 LANGUAGE_VERSIONS = (LANGUAGE_BUNDLE_VERSION, JOINED_LANGUAGE_VERSION)
 
-# グラフの頂点と辺のように, 1 件が表の何行かになる値を渡す式の推論パッケージのバー
-# ジョン. 古い読む側が, 頂点を 1 件とみなして小分けに計算し, つながりの違う答えを
-# 出さずに, 読めないバージョンとして止まるように番号を分ける. 渡す表と, 同じ 1 件
-# かを見分ける列は tables に書くので, ほかの表を渡す式を足しても番号は増やさない.
-# 残りの決まりはバージョン 26 と同じ
+# 1 件が表の何行かになる値を渡す式の推論パッケージのバージョン (古い読む側が
+# 頂点を 1 件とみなして計算し, 違う答えを出さないように番号を分ける)
 TABLES_BUNDLE_VERSION = 31
 
 # 式でつないだモデルの推論パッケージのバージョン (formula_version で選ぶ順)
 FORMULA_VERSIONS = (FORMULA_BUNDLE_VERSION, TAKES_BUNDLE_VERSION,
                     NEAR_BUNDLE_VERSION, TABLES_BUNDLE_VERSION)
 
-# 足した入力データを受ける入力を持てるバージョン (出力の形や行の決まりは, 入力データが 1 つ
-# のときの番号で見る)
+# 足した入力データを受ける入力を持てるバージョン
 MIXED_VERSIONS = (MATERIAL_BUNDLE_VERSION, COMPLEX_BUNDLE_VERSION,
                   *FORMULA_VERSIONS)
 
-# 学習済みのモデルの前処理 (ML-EDA の model_inputs の入力が持つキー) ごとの,
-# 推論に必要なものの注意書きの主語, 述語, ファイルの呼び方
+# 学習済みのモデルの前処理ごとの, 注意書きの主語, 述語, ファイルの呼び方
 SOURCE_NOTES = {
     "tokenizer": ("文は学習済みのモデルの tokenizer", "番号にします", "tokenizer"),
     "feature_extractor": (
@@ -198,11 +165,9 @@ SOURCE_NOTES = {
 }
 
 # 1 件の配列の行を入力ごとに分けるデータセットの, データの種類の呼び方
-# (エラーの文に使う)
 ROW_KIND_NAMES = {"text": "文", "audio": "音声"}
 
-# 群分けの推論パッケージのバージョン (列の符号化か, 学習済みのモデルの埋め込み. 後ろの 2 つは群の
-# 中心から遠い行の上限を持つバージョン)
+# 群分けの推論パッケージのバージョン
 GROUP_VERSIONS = (GROUP_BUNDLE_VERSION, READY_GROUP_BUNDLE_VERSION,
                   FAR_GROUP_BUNDLE_VERSION, READY_FAR_GROUP_BUNDLE_VERSION)
 
@@ -231,15 +196,13 @@ RANKING_VERSIONS = (RANK_BUNDLE_VERSION, SEARCH_BUNDLE_VERSION)
 READY_VERSIONS = (READY_BUNDLE_VERSION, *READY_GROUP_VERSIONS,
                   SEARCH_BUNDLE_VERSION)
 
-# 効果の推論パッケージのバージョン (2 つの予測 (t_learner) と, 処置の列を入力に入れる 1 つの
-# 予測 (s_learner))
+# 効果の推論パッケージのバージョン (t_learner と s_learner)
 UPLIFT_VERSIONS = (UPLIFT_BUNDLE_VERSION, SINGLE_UPLIFT_BUNDLE_VERSION)
 
 # 出力の形 effect の推論パッケージのバージョン (効果の推論パッケージと値段の推論パッケージ)
 EFFECT_VERSIONS = (*UPLIFT_VERSIONS, PRICE_BUNDLE_VERSION)
 
-# 1 件の配列の行を選ぶ入力を持てる推論パッケージのバージョン (行を選ぶ入力, CTC の
-# 空白の番号, 時間の区間, 音声)
+# 1 件の配列の行を選ぶ入力を持てる推論パッケージのバージョン
 ROW_VERSIONS = (ROW_BUNDLE_VERSION, CTC_BUNDLE_VERSION,
                 SEGMENTS_BUNDLE_VERSION, AUDIO_BUNDLE_VERSION)
 
@@ -258,8 +221,7 @@ OUTPUT_KINDS = ("logits", "probabilities", "value")
 # 役割 (ML-Quest の役割と同じ値)
 ROLES = ("predict", "generate", "rank", "group", "effect")
 
-# 出力の形と, 形ごとに使える出力の扱い方 (先頭が既定). 座標 (position) は
-# 正解の列ごとの値を出すので, 読み方も値と同じ (正解の列が座標の成分)
+# 出力の形と, 形ごとに使える出力の扱い方 (先頭が既定)
 FORM_KINDS = {
     "class": ("logits", "probabilities"),
     "value": ("value",),
@@ -298,15 +260,13 @@ ORIGIN_TYPES = ("process", "annotation", "measurement", "synthetic",
 # 入力の中身の出どころ (state と time は繰り返しの手順の中身と時刻)
 INPUT_SOURCES = ("features", "items", "state", "time", COLUMN, TAKES, TABLES)
 
-# 式の推論パッケージだけに書ける出どころと, そのバージョン (表の列の座標と, 途
-# 中の名前に渡す測ったデータと, 1 件が表の何行かになる値)
+# 式の推論パッケージだけに書ける出どころと, そのバージョン
 SOURCE_VERSIONS = {COLUMN: (FORMULA_BUNDLE_VERSION, NEAR_BUNDLE_VERSION),
                    TAKES: (TAKES_BUNDLE_VERSION,),
                    TABLES: (TABLES_BUNDLE_VERSION,)}
 
-# 推論パッケージを作るときに確かめる見本の件数 (雑音だけの推論パッケージは作る件数).
-# 式の推論パッケージは見本を一度に計算するので, 1 件の計算が大きくてもメモリが足
-# りるように, 件どうしで計算する式かを確かめる件数と同じにする
+# 推論パッケージを作るときに確かめる見本の件数 (雑音だけの推論パッケージは作る
+# 件数). 式は見本を一度に計算するので, メモリが足りるように小さくしておく
 SAMPLE_ROWS = CHECKED_ITEMS
 NOISE_SAMPLE_ROWS = 2
 
@@ -316,16 +276,14 @@ NOISE_SOURCES = ("state", "time")
 # 読める ML-Found の run.json のバージョン
 RUN_FORMAT_VERSION = 1
 
-# 実験の記録と比べるときに推論する行の上限, 比べられないときの行の数,
-# 1 回に推論する行の数, 合うとみなす差 (割合)
+# 実験の記録と比べるときの, 推論する行の上限, 比べられないときの行の数,
+# 1 回に推論する行の数, 合うとみなす差
 CHECK_ROWS = 50000
 CHECK_SAMPLE_ROWS = 256
 CHECK_BATCH = 256
 CHECK_TOLERANCE = 0.02
 
-# 実験の監視した指標の名前 (/ の後) から, 比べられる指標. miou は
-# 画像の領域のテンプレートが iou と同じ値 (背景を除くクラスの IoU の平均) で記録
-# する名前
+# 実験の監視した指標の名前から, 比べられる指標
 METRIC_NAMES = {
     "acc": "acc", "accuracy": "acc", "mae": "mae", "iou": "iou",
     "miou": "iou", "chamfer": "chamfer",
@@ -350,24 +308,21 @@ EFFECT_ONLY = (
     "make_price_bundle で作ってください。"
 )
 
-# 時間の区間の出力の形を, データセットの無い推論パッケージかファイルの組の
-# データセットに渡したときのエラー
+# 時間の区間の出力の形を, 渡せないデータセットに渡したときのエラー
 SEGMENTS_ONLY = (
     "時間の区間の出力の形 (segments) は、データの分析の段階で 1 件ごとの配列に"
     "書き出したデータセット (ファイルの組ではないもの) から作る推論パッケージ"
     "だけに使えます。"
 )
 
-# 音声の出力の形を, 音声を 1 件ごとの配列にしたデータセットの無い推論
-# パッケージかファイルの組のデータセットに渡したときのエラー
+# 音声の出力の形を, 渡せないデータセットに渡したときのエラー
 AUDIO_ONLY = (
     "音声の出力の形 (audio) はデータの分析の段階で音声を 1 件ごとの配列に"
     "書き出したデータセット (ファイルの組ではないもの) から作る推論パッケージ"
     "だけに使えます。"
 )
 
-# 数値の配列の出力の形を, データセットの無い推論パッケージかファイルの組の
-# データセットに渡したときのエラー
+# 数値の配列の出力の形を, 渡せないデータセットに渡したときのエラー
 ARRAY_ONLY = (
     "数値の配列の出力の形 (array) は、データの分析の段階で数値の配列を 1 件"
     "ごとに書き出したデータセット (ファイルの組ではないもの) から作る推論"
@@ -402,8 +357,7 @@ class Bundle:
         task: str
             classification, regression, forecasting など
         """
-        # データセットの説明の task (学習済みのモデルの推論パッケージは出力の形から.
-        # 式の答えはデータセットの正解と同じものとは限らないので空)
+        # データセットの説明の task (式の答えは正解と同じとは限らないので空)
         if self.from_formula:
             return ""
         if self.from_ready:
@@ -427,8 +381,7 @@ class Bundle:
         classes: list[str]
             クラスの名前 (分類でなければ空)
         """
-        # データセットの説明の classes (学習済みのモデルの推論パッケージは出力の形の
-        # classes. 重みの説明の種類の名前の表. 時間の区間も出力の形の classes)
+        # データセットの説明の classes (学習済みのモデルと時間の区間は出力の形)
         if self.from_ready or self.form == "segments":
             classes = [
                 str(c) for c in self.output_info.get("classes") or []
@@ -452,17 +405,12 @@ class Bundle:
         Returns
         ----------
         kind: str
-            table, timeseries, image, text, pointcloud, audio, array, items
-            (バージョン 2 のデータセットの推論パッケージ), noise (雑音だけの推論パッケージ),
-            points (座標の式の推論パッケージ), takes (測ったデータを渡す式の推論
-            パッケージ), graph (頂点の表と辺の表を渡す式の推論パッケージ),
-            ready (学習済みのモデルの推論パッケージ), rank (ランキングの推論パッケー
-            ジ), group (群分けの推論パッケージ), anomaly (異常の度合いの推論パッ
-            ケージ), uplift (効果の推論パッケージ), price (値段の推論パッケージ),
-            demand (需要の推論パッケージ), search (検索の推論パッケージ)
+            データセットの種類 (table, timeseries, image, text, pointcloud,
+            audio, array, items) か, 推論パッケージの種類 (noise, points,
+            takes, graph, ready, rank, group, anomaly, uplift, price,
+            demand, search)
         """
-        # 効果の推論パッケージ (バージョン 12 と 18) の uplift, 値段の推論パッケージ (バージョン 13) の price,
-        # 需要の推論パッケージ (バージョン 14) の demand
+        # 効果の uplift, 値段の price, 需要の demand
         if self.from_uplift:
             kind = "uplift"
             return kind
@@ -522,7 +470,7 @@ class Bundle:
         Returns
         ----------
         formula: bool
-            モデルの定義が式 (バージョン 26, 27, 29) なら True
+            モデルの定義が式なら True
         """
         formula = is_formula(self.spec)
 
@@ -540,7 +488,7 @@ class Bundle:
         Returns
         ----------
         points: bool
-            モデルの定義が, 座標だけを受け取る式なら True
+            座標だけを受け取る式なら True
         """
         points = self.from_formula and is_points(self.spec)
 
@@ -576,7 +524,7 @@ class Bundle:
         Returns
         ----------
         takes: bool
-            モデルの定義が, 測ったデータの配列か表だけを受け取る式なら True
+            測ったデータだけを受け取る式なら True
         """
         takes = self.from_formula and is_takes(self.spec)
 
@@ -594,9 +542,7 @@ class Bundle:
         Returns
         ----------
         columns: bool
-            モデルの定義が式で, 学習に使ったデータセットが表か, 写真などと一緒に
-            置いた表の列か, 前後の行の写真などを受け取るなら True (何も受け取ら
-            ない式は False)
+            式で, 表の列か前後の行の写真などを受け取るなら True
         """
         columns = self.from_formula and not self.from_draws and (
             is_columns(self.dataset.info) or self.from_beside and any(
@@ -619,8 +565,7 @@ class Bundle:
         Returns
         ----------
         near: bool
-            前後の行の値を並べる入力があれば True. どの行が続いているかを, 表の
-            列から決める
+            前後の行の値を並べる入力があれば True
         """
         near = self.from_formula and bool(
             near_inputs(self.info.get("inputs") or {})
@@ -631,8 +576,8 @@ class Bundle:
     @property
     def from_beside(self) -> bool:
         """
-        写真などに組にしたものや表の列を足したデータか, 表に文の列を足したデー
-        タの, 式の推論パッケージかを返す関数
+        ファイルの中身に入力データを足したデータか, 表に文の列を足したデータの,
+        式の推論パッケージかを返す関数
 
         Parameters
         ----------
@@ -641,8 +586,8 @@ class Bundle:
         Returns
         ----------
         beside: bool
-            モデルの定義が, データを受け取る式で, 学習に使ったデータセットがファイ
-            ルの中身に入力データを足したものか, 表に文の列を足したものなら True
+            データを受け取る式で, データセットがファイルの中身に入力データを足した
+            ものか, 表に文の列を足したものなら True
         """
         beside = self.from_formula and not self.from_draws and (
             is_beside(self.dataset.info)
@@ -662,7 +607,7 @@ class Bundle:
         Returns
         ----------
         draws: bool
-            モデルの定義が, データも座標も受け取らない式なら True
+            データも座標も受け取らない式なら True
         """
         draws = self.from_formula and is_draws(self.spec)
 
@@ -680,7 +625,7 @@ class Bundle:
         Returns
         ----------
         items: bool
-            items (1 件の扱い) を持つ推論パッケージなら True
+            items を持てば True
         """
         # バージョン 4 の items の有無
         items = self.info.get("items") is not None
@@ -699,18 +644,13 @@ class Bundle:
         Returns
         ----------
         noise: bool
-            dataset が null の推論パッケージ (バージョン 5) か, 乱数だけから
-            作る式の推論パッケージなら True
+            dataset が null か, 乱数だけから作る式なら True
         """
         # 式は答えの形を決めるためのデータセットを持っていても, 渡すのは件数と種
         if self.from_draws:
             return True
 
-        # dataset が null で, 学習済みのモデルの推論パッケージでもランキングの推論パッケージでも群分け
-        # の推論パッケージでも異常の度合いの推論パッケージでも効果の推論パッケージでも値段の推論パッケージでも需要の
-        # 推論パッケージでも座標の式や測ったデータを渡す式の推論パッケージでも言語
-        # モデルの推論パッケージでもない推論パッケージ
-        # (バージョン 5 と, 表の出力のバージョン 7)
+        # dataset が null で, ほかのどの種類でもない推論パッケージ
         noise = self.info.get("dataset") is None and not (
             self.from_ready or self.from_rank or self.from_group
             or self.from_anomaly or self.from_uplift or self.from_price
@@ -732,8 +672,7 @@ class Bundle:
         Returns
         ----------
         language: bool
-            language (文の渡し方と書かせ方) を持つ推論パッケージ (バージョン
-            28 と 30) なら True
+            language を持てば True
         """
         language = self.info.get("language") is not None
 
@@ -751,8 +690,7 @@ class Bundle:
         Returns
         ----------
         ready: bool
-            ready (学習済みのモデルの出どころと前処理) を持つ推論パッケージ (バージョン 6) なら
-            True
+            ready を持てば True
         """
         # バージョン 6 の ready の有無
         ready = self.info.get("ready") is not None
@@ -771,8 +709,7 @@ class Bundle:
         Returns
         ----------
         rank: bool
-            rank (番号の表と品物の埋め込みの索引) を持つ推論パッケージ (バージョン 8) なら
-            True
+            rank を持てば True
         """
         # バージョン 8 の rank の有無
         rank = self.info.get("rank") is not None
@@ -791,8 +728,7 @@ class Bundle:
         Returns
         ----------
         group: bool
-            group (列の符号化と群の中心) を持つ推論パッケージ (バージョン 9, 10, 16, 17) なら
-            True
+            group を持てば True
         """
         # バージョン 9, 10, 16, 17 の group の有無
         group = self.info.get("group") is not None
@@ -811,8 +747,7 @@ class Bundle:
         Returns
         ----------
         anomaly: bool
-            anomaly (度合いの決め方と前処理のレシピ) を持つ推論パッケージ (バージョン 11)
-            なら True
+            anomaly を持てば True
         """
         # バージョン 11 の anomaly の有無
         anomaly = self.info.get("anomaly") is not None
@@ -831,8 +766,7 @@ class Bundle:
         Returns
         ----------
         uplift: bool
-            uplift (効果の決め方と前処理のレシピ) を持つ推論パッケージ (バージョン 12 と 18)
-            なら True
+            uplift を持てば True
         """
         # バージョン 12 と 18 の uplift の有無
         uplift = self.info.get("uplift") is not None
@@ -851,8 +785,7 @@ class Bundle:
         Returns
         ----------
         price: bool
-            price (値段の決め方と前処理のレシピ) を持つ推論パッケージ (バージョン 13) なら
-            True
+            price を持てば True
         """
         # バージョン 13 の price の有無
         price = self.info.get("price") is not None
@@ -871,8 +804,7 @@ class Bundle:
         Returns
         ----------
         demand: bool
-            demand (需要の決め方と前処理のレシピ) を持つ推論パッケージ (バージョン 14) なら
-            True
+            demand を持てば True
         """
         # バージョン 14 の demand の有無
         demand = self.info.get("demand") is not None
@@ -891,8 +823,7 @@ class Bundle:
         Returns
         ----------
         search: bool
-            search (索引の写真の並びと埋め込み) を持つ推論パッケージ (バージョン 15) なら
-            True
+            search を持てば True
         """
         # バージョン 15 の search の有無
         search = self.info.get("search") is not None
@@ -911,7 +842,7 @@ class Bundle:
         Returns
         ----------
         values: Optional[list[int]]
-            番号ごとの値 (バージョン 2 のデータセットの領域の推論パッケージでなければ None)
+            番号ごとの値 (領域の推論パッケージでなければ None)
         """
         # items の values
         values = (self.info.get("items") or {}).get("values")
@@ -930,7 +861,7 @@ class Bundle:
         Returns
         ----------
         role: str
-            predict, generate, rank, group, effect (バージョン 2 までは predict)
+            predict, generate, rank, group, effect のどれか
         """
         # バージョン 2 までの推論パッケージは列の予測
         role = str(self.info.get("role") or "predict")
@@ -949,7 +880,7 @@ class Bundle:
         Returns
         ----------
         output: dict
-            form と形ごとの欄 (バージョン 2 までは form をタスクから)
+            form と形ごとの欄
         """
         # バージョン 2 までは分類がクラス, 他は値
         output = dict(self.info.get("output") or {})
@@ -971,7 +902,7 @@ class Bundle:
         ----------
         width: Optional[int]
             埋め込みの推論パッケージは output.shape の幅, 学習済みの埋め込みの群分けの
-            推論パッケージは group.width, 検索の推論パッケージは search.width (他は None)
+            group.width, 検索の推論パッケージは search.width (他は None)
         """
         # 1 件の形は (幅,). 群分けは群の中心の幅, 検索は索引の幅
         if self.from_group:
@@ -1023,8 +954,7 @@ class Bundle:
             class, value, distribution, position なら True (異常の度合いの
             推論パッケージと需要の推論パッケージは False)
         """
-        # 1 行に 1 つのクラスか値 (確率でも目的の列の値でもない異常の度合い
-        # と, 発注を決める日の行だけを返す需要の分位点は除外)
+        # 1 行に 1 つのクラスか値 (異常の度合いと需要の分位点は除外)
         column = self.form in COLUMN_FORMS and not (
             self.from_anomaly or self.from_demand
         )
@@ -1044,7 +974,7 @@ class Bundle:
         ----------
         rate: Optional[int]
             式で求めた音は, 出力の欄に書いた rate. ほかは, レシピの 1 件ごとの
-            前処理の最後の resample の rate (無ければ None)
+            前処理の最後の resample の rate
         """
         sound = kept_sound(self)
         if sound is not None:
@@ -1072,7 +1002,7 @@ class Bundle:
         Returns
         ----------
         procedure: Optional[dict]
-            name, steps, seed, options (無ければ None)
+            name, steps, seed, options
         """
         # 書かれていなければ 1 回の推論
         procedure = self.info.get("procedure") or None
@@ -1093,8 +1023,7 @@ class Bundle:
         kind: str
             logits, probabilities, value のどれか
         """
-        # 書かれていなければ, 出力の形の既定 (分類は logits, 値は value.
-        # モデルを持たない推論パッケージも)
+        # 書かれていなければ, 出力の形の既定
         kind = (self.info.get("model") or {}).get("kind") or FORM_KINDS[
             self.form
         ][0]
@@ -1113,7 +1042,7 @@ class Bundle:
         Returns
         ----------
         path: Path
-            重みのファイル (推論パッケージからの相対パスは推論パッケージの中に解決)
+            重みのファイル
         """
         # 絶対パスはそのまま, 相対パスは推論パッケージから
         path = Path(self.info["model"]["weights"]).expanduser()
@@ -1137,8 +1066,7 @@ class Bundle:
             配列の行を選ぶ入力は row も, 番号にした tokenizer を書いた入力は
             tokenizer も)
         """
-        # 書かれていない入力は, データの種類から選ぶ (雑音だけの推論パッケージは
-        # 手順の中身)
+        # 書かれていない入力は, データの種類から選ぶ
         written = self.info.get("inputs") or {}
         default = (
             COLUMN if self.from_points or self.from_columns else
@@ -1152,8 +1080,7 @@ class Bundle:
                 "source": item.get("source", default),
                 "prepend": [int(v) for v in item.get("prepend") or []],
             }
-            # 1 件の配列の行を選ぶ入力 (学習済みのモデルの tokenizer の文の
-            # input_ids と attention_mask) と, 番号にした tokenizer
+            # 1 件の配列の行を選ぶ入力と, 番号にした tokenizer
             if item.get("row") is not None:
                 plan[name]["row"] = int(item["row"])
             if item.get("tokenizer") is not None:
@@ -1170,8 +1097,7 @@ class Bundle:
     @property
     def added_materials(self) -> dict[str, dict]:
         """
-        足した入力データのうち, 中身を列の値から読むものを返す関数 (表の列は
-        学習に使う列 features に入るので除く)
+        足した入力データのうち, 中身を列の値から読むものを返す関数
 
         Parameters
         ----------
@@ -1180,8 +1106,7 @@ class Bundle:
         Returns
         ----------
         materials: dict[str, dict]
-            入力データの名前から, データセットの説明の入力データ (kind と column). 式の推論
-            パッケージでは, 式が使うものだけ
+            入力データの名前から, データセットの説明の入力データ
         """
         used = {item["name"] for item in needed_materials(self)} if (
             self.from_beside
@@ -1202,14 +1127,9 @@ class Bundle:
         番号の並びから始まる手順で, source が state の入力を何から始めるかを
         返す関数
 
-        データセットの種類ではなく入力の出どころで決める. state の入力の
-        ほかにデータの入力 (features, items) があれば, モデルはデータを
-        条件として受け, 文を出す側の入力を別に持つ (encoder-decoder の
-        decoder_input_ids など). このときは始まりの番号 (prepend) だけから
-        生成する. 無ければ state の入力がデータの入力そのもので, 渡した
-        番号の並びの続きを書く (文の続きを書くモデル). データの入力を
-        受けながら続きを書くモデル (attention_mask を items で受ける
-        CausalLM など) は, この見分け方では表せない
+        データセットの種類ではなく入力の出どころで決める. state のほかに
+        データの入力があれば始まりの番号から生成し, 無ければ渡した番号の
+        並びの続きを書く
 
         Parameters
         ----------
@@ -1253,10 +1173,8 @@ class Bundle:
         ValueError
             列の出力でない推論パッケージの場合
         """
-        # 結論と意思決定は 1 行に 1 つのクラスか値が前提. 学習済みのモデルの
-        # 推論パッケージは測るデータ無し. 異常の度合いは確率でなく, 効果は 2 つの予測
-        # の差, 値段の推論パッケージは候補の値段ごとの予測, 需要の推論パッケージは商品ごとの
-        # 発注を決める日の分位点, 検索の推論パッケージは問いごとの上位 K 件なのでエラー
+        # 結論と意思決定は 1 行に 1 つのクラスか値が前提なので, ほかの形は
+        # エラー
         if self.from_search:
             raise ValueError(
                 f"検索の推論パッケージには {what} を使えません (使えるのは検索の判断 "
@@ -1334,15 +1252,13 @@ class Bundle:
         Returns
         ----------
         model: nn.Module
-            推論のモードのモデル (cpu)
+            推論のモードのモデル
         """
         # 2 回目からは作ったものを使う
         if "model" in self.cache:
             return self.cache["model"]
 
-        # 定義から組み立て, 重みだけを読み込む (pickle の任意のコードは不可).
-        # 外部の重みは学習した重みに含まれるので読まない. 出どころから読む
-        # ノードがあれば, 読めないときにノードと出どころを添えたエラー
+        # 定義から組み立て, 重みだけを読み込む (pickle の任意のコードは不可)
         sourced = [
             record for record in self.info["model"].get("pretrained") or []
             if record.get("place") == "source"
@@ -1387,8 +1303,7 @@ class Bundle:
                 model, state, sourced, self.spec, self.from_ready
             )
         else:
-            # 半分の精度で配られたモデルは, 組み立てた直後の型が学習のときと違う
-            # ことがある. 値が丸められないように, 型ごと置き換える
+            # 値が丸められないように, 型ごと置き換える
             model.load_state_dict(state, assign=whole)
         if self.from_language:
             finish_model(self, model)
@@ -1407,35 +1322,31 @@ def load_sourced(
     """
     出どころから読むノードの重みを hash で確かめる関数
 
-    出どころから読むノードを除いた推論パッケージの重みを読み込み, 出どころの重みを
-    記録の hash と比べる
+    推論パッケージの重みを読み込んでから比べる
 
     Parameters
     ----------
     model: nn.Module
-        定義から組み立てたモデル (出どころの重みを読んだもの)
+        定義から組み立てたモデル
     state: dict
-        推論パッケージの重み (出どころから読むノードを除いたもの)
+        推論パッケージの重み
     sourced: list
         出どころから読むノードの記録
     spec: dict
         推論パッケージのモデルの定義
     pinned: bool = False
-        hash の違いをエラーにするか (学習済みのモデルの推論パッケージは重みを hash で
-        固定する)
+        hash の違いをエラーにするか
 
     Returns
     ----------
     messages: list[str]
-        hash の違ったノードの警告の文 (無ければ空)
+        hash の違ったノードの警告の文
 
     Raises
     ----------
     ValueError
-        足りない重みが出どころから読むノードのものだけでない場合と, hash の
-        違ったノードが外部の重み (weights) を重ねる場合 (外部の重みを
-        読まずに組み立てるので, 出どころの重みと違う) と, 学習済みのモデルの
-        推論パッケージで hash が違う場合
+        足りない重みが出どころのものだけでない場合と, hash の違いをエラーに
+        する場合 (pinned か, 外部の重みを重ねたノード)
     """
     # 足りないキーは出どころから読むノードのものだけ
     built = model.state_dict()
@@ -1451,8 +1362,8 @@ def load_sourced(
         )
     model.load_state_dict(state, strict=False)
 
-    # 出どころの重みと推論パッケージを作ったときの重みの比べ (違えば警告. 推論は続行.
-    # 外部の重みを重ねたノードは, 重ねた重みが推論パッケージに無いのでエラー)
+    # 出どころの重みと, 作ったときの重みの比べ (違えば警告して続ける. 外部の
+    # 重みを重ねたノードは, 重ねた重みが推論パッケージに無いのでエラー)
     messages = []
     for record in sourced:
         node = str(record["node"])
@@ -1552,7 +1463,7 @@ def check_info(info: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 一番上の形と必須の項目
     if not isinstance(info, dict):
@@ -1631,9 +1542,8 @@ def check_info(info: Any) -> list[str]:
             f"{COMPLEX_BUNDLE_VERSION} にしてください。"
         )
 
-    # 足した入力データを受ける入力はバージョン 24 から 26 だけ (知らない読む側が,
-    # 先頭の入力データを渡して読み違えないように). 24 から 26 の残りの決まりは入力データが
-    # 1 つのときの番号で確かめる
+    # 足した入力データを受ける入力は, 知らない読む側が読み違えないように
+    # バージョンを分ける
     added = any(isinstance(item, dict) and item.get("material") is not None
                 for item in inputs.values())
     if added and version not in MIXED_VERSIONS:
@@ -1646,8 +1556,7 @@ def check_info(info: Any) -> list[str]:
             output if isinstance(output, dict) else {}, inputs
         )
 
-    # 行を選ぶ入力とバージョン 19 は必ずセットにする (バージョン 20, 21, 22
-    # も行を選ぶ入力を持てる)
+    # 行を選ぶ入力とバージョン 19 は必ずセットにする
     rows = any(
         isinstance(item, dict) and item.get("row") is not None
         for item in inputs.values()
@@ -1688,8 +1597,8 @@ def check_info(info: Any) -> list[str]:
             "番号 (output.blank) が必要です。"
         )
 
-    # 時間の区間の出力の形とバージョン 21 は必ずセットにする (知らない読む側が
-    # 区間に戻さずに読み違えないため)
+    # 時間の区間とバージョン 21 は必ずセットにする (知らない読む側が区間に
+    # 戻さずに読み違えないため)
     if (output.get("form") == "segments") != (
         version == SEGMENTS_BUNDLE_VERSION
     ):
@@ -1699,8 +1608,8 @@ def check_info(info: Any) -> list[str]:
             "の出力の形は segments だけです。"
         )
 
-    # 音声の出力の形とバージョン 22 は必ずセットにする (音声を知らない古い
-    # 読む側が, 形のエラーでなく, 読めないバージョンとして止まるように)
+    # 音声とバージョン 22 は必ずセットにする (知らない読む側が読めない
+    # バージョンとして止まるように)
     if (output.get("form") == "audio") != (version == AUDIO_BUNDLE_VERSION):
         errors.append(
             f"出力の形 audio はバージョン {AUDIO_BUNDLE_VERSION} の推論"
@@ -1843,15 +1752,14 @@ def form_version(output: dict, inputs: dict) -> int:
     Parameters
     ----------
     output: dict
-        出力の形 (form と blank を読む)
+        出力の形
     inputs: dict
         モデルの入力ごとの出どころ
 
     Returns
     ----------
     version: int
-        数値の配列は 23, 音声は 22, 時間の区間は 21, CTC の空白の番号が
-        あれば 20, 行を選ぶ入力があれば 19, 他は 3
+        推論パッケージの形のバージョン
     """
     forms = {"array": ARRAY_BUNDLE_VERSION, "audio": AUDIO_BUNDLE_VERSION,
              "segments": SEGMENTS_BUNDLE_VERSION}
@@ -1878,7 +1786,7 @@ def check_row(name: str, item: dict) -> list[str]:
     name: str
         入力の名前
     item: dict
-        入力の出どころ (inference.yaml の inputs の 1 つ)
+        入力の出どころ
 
     Returns
     ----------
@@ -1951,7 +1859,7 @@ def check_target_scale(scale: Any) -> list[str]:
     Parameters
     ----------
     scale: Any
-        center と scale の辞書 (正解の列が複数なら, 列ごとの数の並び)
+        center と scale の辞書
 
     Returns
     ----------
@@ -1981,7 +1889,7 @@ def check_ready_info(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # ready が要り, データセット, items, 手順を持たない
     if info.get("ready") is None:
@@ -1997,8 +1905,7 @@ def check_ready_info(info: dict) -> list[str]:
             "(データセットと正解が無く、学習しないため)。"
         )
 
-    # 出力は種類の名前の表を持つ分類か幅の決まった埋め込み, 入力は画像,
-    # 重みは出どころから
+    # 出力は分類か埋め込み, 入力は画像, 重みは出どころから
     output = info.get("output") if isinstance(info.get("output"), dict) else {}
     classes = output.get("classes")
     shape = output.get("shape")
@@ -2055,7 +1962,7 @@ def check_sourced(model: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 重みは写さず, 全てのノードを出どころから
     errors = []
@@ -2083,7 +1990,7 @@ def check_noise(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # データセットと items を持たず, 雑音から始まる手順だけ
     errors = []
@@ -2146,7 +2053,7 @@ def check_kinds(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 役割
     errors = []
@@ -2255,12 +2162,12 @@ def check_table_output(output: dict) -> list[str]:
     Parameters
     ----------
     output: dict
-        inference.yaml の output (form が table)
+        inference.yaml の output
 
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 列の符号化と, 1 件の形が符号化した行の幅か
     errors = check_table_columns(output.get("columns"))
@@ -2312,7 +2219,7 @@ def check_procedure(procedure: Any, info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 手順の中身と時刻の入力の数
     inputs = info.get("inputs") if isinstance(info.get("inputs"), dict) else {}
@@ -2326,8 +2233,7 @@ def check_procedure(procedure: Any, info: dict) -> list[str]:
             errors.append("入力の state と time は procedure が必要です。")
         return errors
 
-    # 時間の区間は 1 回の推論の刻みごとの logits から戻し, 音声と数値の配列は
-    # 1 回の推論の出力なので, 手順を持たない
+    # 時間の区間, 音声, 数値の配列は 1 回の推論で求めるので, 手順を持たない
     output = info.get("output") if isinstance(info.get("output"), dict) else {}
     if output.get("form") in ("segments", "audio", "array"):
         errors.append(
@@ -2417,7 +2323,7 @@ def check_options(name: str, options: dict, steps: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 数の設定の型と範囲
     errors = []
@@ -2480,7 +2386,7 @@ def check_pretrained(records: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # ノードの名前, 置き方, 出どころから読むものは hash
     errors: list[str] = []
@@ -2506,25 +2412,24 @@ def check_pretrained(records: Any) -> list[str]:
 
 def load_bundle(path: Union[str, Path]) -> Bundle:
     """
-    推論の推論パッケージを読み込む関数
+    推論パッケージを読み込む関数
 
     Parameters
     ----------
     path: Union[str, Path]
-        推論パッケージのディレクトリ (inference.yaml を持つ)
+        推論パッケージのディレクトリ
 
     Returns
     ----------
     bundle: Bundle
-        推論パッケージ (モデルは使うときに組み立てる)
+        推論パッケージ
 
     Raises
     ----------
     FileNotFoundError
         inference.yaml が無い場合
     ValueError
-        新しいバージョンの場合と, 中身にエラーがある場合 (登録されていない部品は
-        子の UnregisteredUnitError)
+        新しいバージョンの場合と, 中身にエラーがある場合
     """
     # 説明とバージョン
     root = Path(path).expanduser().resolve()
@@ -2542,8 +2447,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
     if errors:
         raise ValueError("inference.yaml のエラー: " + "".join(errors))
 
-    # モデルの定義 (部品は登録簿から引くだけ. 名前から何も読み込まない)
-    # と前処理 (データセットの説明とレシピ)
+    # モデルの定義と前処理 (データセットの説明とレシピ)
     if info.get("model") is None:
         # 距離に基づく度合いの推論パッケージはモデル無し
         spec: dict = {"name": None, "inputs": {}, "outputs": {}}
@@ -2551,8 +2455,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
         spec = load_spec(inside(root, str(info["model"]["spec"])))
         check_units(spec)
     if info.get("dataset") is None:
-        # 雑音だけの推論パッケージと学習済みのモデルの推論パッケージは説明とレシピが空の
-        # データセット
+        # 雑音だけと学習済みのモデルは, 説明とレシピが空のデータセット
         dataset = Dataset(path=root, info={}, frames={}, recipe={})
         if info.get("language") is not None:
             # 渡す文は文のデータセットの推論パッケージと同じように読む
@@ -2597,8 +2500,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
             f"出力の形 {form} は {bundle.task or 'タスクの無い'} の"
             f"データセットに使えません ({'、'.join(FORM_TASKS[form])} だけ)。"
         )
-    # 番号の並びから始まる手順は, 文を出す側の入力なら始まりの番号が要り,
-    # 渡した並びの続きを書くなら文のデータセットが要る
+    # 番号の並びから始まる手順は, 始まりの番号か文のデータセットが要る
     procedure = info.get("procedure")
     started = any(
         item["source"] == "state" and item["prepend"]
@@ -2622,8 +2524,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
     check_audio_bundle(bundle)
     check_formula_bundle(bundle, FORMULA_VERSIONS)
     if form == "array" and not bundle.from_formula:
-        # 出力の欄が, 推論パッケージの中のデータセットの正解の配列と同じか
-        # (複素数の型だけは, 欄が無ければ実数の意味になるので, 無いことも)
+        # 出力の欄が, データセットの正解の配列と同じか
         known = array_output(dataset.info, bundle.output_info)
         if known.get("dtype") != bundle.output_info.get("dtype"):
             raise ValueError(
@@ -2674,8 +2575,7 @@ def load_bundle(path: Union[str, Path]) -> Bundle:
                 "ノードにありません。"
             )
 
-    # 前処理と重みのモデルの比べ (違えば止め, リビジョンを確かめられないときと
-    # transformers のバージョンが違うときは警告)
+    # 前処理と重みのモデルの比べ (違えば止め, 確かめられないときは警告)
     if info.get("model") is not None:
         found = source_warnings(
             spec, getattr(dataset, "recipe", None) or {},
@@ -2740,11 +2640,10 @@ def check_audio_bundle(bundle: Bundle) -> None:
     Raises
     ----------
     ValueError
-        出力の形 audio の推論パッケージのデータセットが音声でない場合と,
-        レシピに resample が無い場合 (出力の欄に周波数を書いた式を除く)
+        データセットが音声でない場合と, レシピに resample が無い場合
     """
-    # 出力の波形を書くサンプリング周波数はレシピの resample から. 周波数を書いた
-    # 式の音は画像や雑音から作ることもある
+    # 出力の波形を書くサンプリング周波数は, レシピの resample から (周波数を
+    # 書いた式は, 画像や雑音から音を作ることもあるので除く)
     if bundle.form != "audio" or kept_sound(bundle) is not None:
         return
     kind = bundle.dataset.info.get("kind")
@@ -2778,9 +2677,8 @@ def check_material_bundle(bundle: Bundle) -> None:
     Raises
     ----------
     ValueError
-        バージョン 24 とデータセットの入力データの数が合わない場合, バージョン 25 と
-        データセットの配列の型が合わない場合と, 入力の material がデータ
-        セットの足した入力データに無い場合
+        バージョンがデータセットと合わない場合と, 入力の material が
+        データセットの足した入力データに無い場合
     """
     # 式の推論パッケージは入力データの数と配列の型によらずバージョン 26, 27, 29
     version = bundle.info.get("format_version")
@@ -2799,8 +2697,7 @@ def check_material_bundle(bundle: Bundle) -> None:
             f"{COMPLEX_BUNDLE_VERSION} にできません。"
         )
 
-    # 入力データを 2 つ以上持つデータセットとバージョン 24 は組 (複素数ならバージョン
-    # 25 のまま)
+    # 入力データを 2 つ以上持つデータセットとバージョン 24 は組
     if version != COMPLEX_BUNDLE_VERSION and (
         bool(bundle.dataset.info.get("materials"))
         != (version == MATERIAL_BUNDLE_VERSION)
@@ -2862,8 +2759,8 @@ def check_items_bundle(bundle: Bundle) -> None:
     Raises
     ----------
     ValueError
-        バージョン 2 のデータセットの推論パッケージが items を持たない場合と, その逆, 出力
-        の形や項目が合わない場合
+        items の有る無しがバージョンと合わない場合と, 出力の形や項目が
+        合わない場合
     """
     # バージョン 2 と 3 のデータセット と items とバージョン 4 は組
     info = bundle.info
@@ -2913,7 +2810,7 @@ def check_entries(info: dict) -> None:
     """
     バージョン 2 のデータセットの説明の項目が読める形かを確かめる関数
 
-    推論パッケージのコピーは件の表を持たないので, load_items の代わりに説明だけを見る
+    推論パッケージのコピーは件の表を持たないので, 説明だけを見る
 
     Parameters
     ----------
@@ -2951,17 +2848,15 @@ def read_dataset(
     Parameters
     ----------
     path: Path
-        dataset.yaml (とバージョン 1 は recipe.yaml) を持つディレクトリ
+        dataset.yaml を持つディレクトリ
     frames: bool
-        分割の表 (バージョン 2 と 3 は件の表) も読むか (推論パッケージの中のコピーには表が
-        無い)
+        分割の表も読むか
 
     Returns
     ----------
     dataset: Union[Dataset, ItemDataset]
-        データセット (表まで読むバージョン 2 と 3 は ItemDataset, バージョン 5 は
-        値まで読む GraphDataset. コピーはバージョンに依らず, 説明だけの Dataset
-        で, バージョン 2 と 3 のレシピは空)
+        データセット (バージョン 2 と 3 は ItemDataset, バージョン 5 は
+        GraphDataset, 推論パッケージの中のコピーは Dataset)
 
     Raises
     ----------
@@ -2985,8 +2880,7 @@ def read_dataset(
         dataset = Dataset(path=path, info=info, frames={}, recipe={})
         return dataset
 
-    # バージョン 1 とグラフのコピーは説明とレシピ (バージョンの確認と, レシピが外を指
-    # さないことの確認)
+    # バージョン 1 とグラフのコピーは説明とレシピ
     if version != GRAPHS_FORMAT_VERSION and not readable_version(version):
         raise ValueError(
             f"format_version {version} のデータセットは、入っている ML-EDA "
@@ -3009,10 +2903,8 @@ def row_inputs(
     1 件の配列の行を選ぶデータセットで, モデルの入力ごとに行と使った
     tokenizer を書き足す関数
 
-    学習済みのモデルの tokenizer で番号にした文と, 注意のマスクも書いた音声
-    では, 1 件の配列の 0 行目と 1 行目が別の入力になる (ML-EDA の書き出し
-    の決まり). 行と tokenizer は ML-EDA の model_inputs から引き, 手順の
-    名前では分けない
+    行と tokenizer は ML-EDA の model_inputs から引き, 手順の名前では
+    分けない
 
     Parameters
     ----------
@@ -3021,23 +2913,21 @@ def row_inputs(
     data_dir: Path
         ML-EDA で書き出したデータセットのディレクトリ
     dataset: Dataset
-        データセット (バージョン 1. レシピを持つ)
+        データセット
     inputs: Optional[dict]
         渡されたモデルの入力ごとの出どころ
 
     Returns
     ----------
     inputs: Optional[dict]
-        行と tokenizer を書き足した入力ごとの出どころ (行を選ぶ入力が
-        無ければ渡したまま)
+        行と tokenizer を書き足した入力ごとの出どころ
     notes: list[str]
-        推論に必要なものの注意書き (学習済みのモデルの前処理でなければ空)
+        推論に必要なものの注意書き
 
     Raises
     ----------
     ValueError
-        モデルの入力の名前が model_inputs のどの入力とも合わず, row も
-        書いていない場合
+        モデルの入力の名前が model_inputs と合わない場合
     """
     # 中身の配列に 1 件ごとの前処理をかけたデータセットだけ
     if not (dataset.recipe or {}).get("item_steps"):
@@ -3050,8 +2940,7 @@ def row_inputs(
     if not rows:
         return inputs, notes
 
-    # ML-EDA の入力の名前ごとの行と tokenizer (tokenizer は 0 行目だけが
-    # 持つ)
+    # ML-EDA の入力の名前ごとの行と tokenizer
     written = dict(inputs or {})
     for name in spec["inputs"]:
         item = dict(written.get(name) or {})
@@ -3092,7 +2981,7 @@ def material_plan(
     dataset: Dataset
         データセット
     inputs: Optional[dict]
-        渡されたモデルの入力ごとの出どころ (prepend など)
+        渡されたモデルの入力ごとの出どころ
 
     Returns
     ----------
@@ -3104,7 +2993,7 @@ def material_plan(
     Raises
     ----------
     ValueError
-        定義の入力の名前がデータセットの入力の名前と合わない場合
+        定義の入力の名前がデータセットと合わない場合
     """
     # データから受け取る入力 (手順の中身と時刻を除く) の名前をそろえる
     found = {item["name"]: item for item in model_inputs(data_dir)["inputs"]}
@@ -3151,7 +3040,7 @@ def source_notes(found: list) -> list[str]:
     ----------
     notes: list[str]
         tokenizer, feature extractor, image processor を使った入力ごとの
-        注意書き (無ければ空)
+        注意書き
     """
     # 推論でも同じ前処理器を読むための注意書き
     notes = []
@@ -3190,7 +3079,7 @@ def run_summary(run_dir: Path) -> dict:
     Returns
     ----------
     summary: dict
-        場所, 状態, 監視した指標とベストの値とエポック (無いものは None)
+        場所, 状態, 監視した指標, ベストの値とエポック
     """
     # run.json が無い (古い実験など) 場合は場所だけ
     summary: dict = {"path": str(run_dir.resolve())}
@@ -3215,7 +3104,7 @@ def bundle_notes(
     dataset: Union[Dataset, ItemDataset]
         データセット
     run: Optional[dict]
-        実験の状態 (run_summary の結果. 重みのファイルを渡した場合は None)
+        実験の状態
 
     Returns
     ----------
@@ -3276,44 +3165,28 @@ def make_bundle(
     sound: Optional[dict] = None, rates: Optional[dict] = None
 ) -> dict:
     """
-    推論の推論パッケージを作り, 見本を推論できることを確かめる関数
+    推論パッケージを作り, 見本を推論できることを確かめる関数
 
     Parameters
     ----------
     path: Union[str, Path]
         作るディレクトリ
     spec: Union[str, Path, dict]
-        モデルの定義 (ML-ModelControl の形) かそのファイル. 式でつないだ
-        モデルの定義 (バージョン 4) では, 入力と出力の形を定義から決めるので,
-        name, copy_weights, overwrite, role, pretrained, seed, sound, rates
-        だけを渡せる
+        モデルの定義かそのファイル
     dataset: Union[str, Path, None]
-        ML-EDA で書き出したデータセットのディレクトリ (バージョン 1 か, 入力データを
-        2 つ以上持つバージョン 4 か, バージョン 2 のファイルの組か, 式で使う
-        バージョン 5 のグラフ). None は雑音だけの推論パッケージ (データセットを持たず, 件数
-        と種で推論する. バージョン 5. 表の出力はバージョン 7) か, 座標だけか乱数
-        だけから計算する式 (画像などを作る式は, 学習に使ったデータセットを渡す
-        と, 答えを画像として書く)
+        ML-EDA で書き出したデータセットのディレクトリ (要らなければ None)
     weights: Union[str, Path]
-        重み (state_dict) のファイルか, ML-Found の実験のディレクトリ
-        (final_model.pt を使い, 実験の状態を記録する. 式でつないだモデルでは
-        formulas/ の重みを使う)
+        重みのファイルか, ML-Found の実験のディレクトリ
     inputs: Optional[dict] = None
-        モデルの入力ごとの source と prepend (入力が 1 つなら省略可).
-        source は features, items, state, time のどれかで, state と time
-        は繰り返しの手順の中身と時刻. 入力データを 2 つ以上持つデータセットでは,
-        定義の入力の名前を入力データの名前 (ML-EDA の model_inputs の名前) に
-        そろえる. source と, 足した入力データの中身を受ける入力の material (入力データの
-        名前) は名前から決めて書く
+        モデルの入力ごとの source, prepend, material (入力が 1 つなら
+        省略可)
     output: Optional[str] = None
         出力が辞書のモデルで使う出力の名前
     kind: Optional[str] = None
-        出力の扱い方 (logits, probabilities, value. 省略するとタスクから)
+        出力の扱い方 (logits, probabilities, value)
     target_scale: Union[dict, str, None] = None
-        学習のスクリプトが目的の値を (y - center) / scale にして学習した
-        場合の center と scale (出力を元に戻す). "train" はデータセット
-        の学習用の分割の目的の値の平均と標準偏差 (よくある決め方).
-        数値の配列では, center と scale はチャンネルごとの数の並び
+        目的の値を (y - center) / scale にして学習したときの center と
+        scale ("train" はデータセットの学習用の分割から求める)
     conclusion: Optional[dict] = None
         結論の決め方の既定値 (項目は conclude の rules)
     decision: Optional[dict] = None
@@ -3321,80 +3194,50 @@ def make_bundle(
     name: Optional[str] = None
         推論パッケージの名前 (省略するとディレクトリの名前)
     copy_weights: bool = True
-        重みを推論パッケージにコピーするか (コピーしない場合は絶対パスで
-        指す). コピーする場合も, 再配布できると確かめられなかった学習済み
-        の重みはコピーせず, 使うときに出どころから読んで hash で確かめる.
-        ただし, 次の重みは確かめられなくても推論パッケージに含める: 定義
-        で外部の重み (weights) を重ねたもの, 学習で変わったもの,
-        ライセンスかリビジョンを読めなかったもの. 確かめられなかった重み
-        は含めたものも出どころから読むものも notes に注意を書く
+        重みを推論パッケージにコピーするか (再配布できると確かめられなかった
+        学習済みの重みは, 一部を除いて写さず, 使うときに出どころから読む)
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     role: Optional[str] = None
-        役割 (predict, generate, rank, group, effect. 省略すると
-        predict. 雑音だけの推論パッケージは generate)
+        役割 (predict, generate, rank, group, effect)
     form: Optional[str] = None
         出力の形 (class, value, distribution, mask, point_cloud, vector,
-        text, image, table, position, segments, audio, array. 省略すると
-        タスクから. 雑音だけの推論パッケージは要る. table は雑音だけの推論
-        パッケージだけ)
+        text, image, table, position, segments, audio, array)
     output_options: Optional[dict] = None
-        出力の形ごとの欄 (distribution の quantiles, 雑音から始まる手順の
-        shape, mask の classes, table の columns (列の符号化の並びか, その
-        JSON のファイル. shape は省くと符号化した行の幅), text の blank
-        (CTC の空白の番号. 渡すと文に戻す前に縮める), segments の
-        classes, step (1 刻みの秒), threshold, min_seconds (省くと 0.5
-        と 0.1. 意味は segments_from_logits と同じ), array の
-        channel_axis, channels, target_shape (省くとデータセットの正解の
-        配列の値. 違う値を渡すと止まる)). データセットの
-        レシピで正解の文の手順が CTC の戻し方 (decoding: ctc) なら,
-        blank は state.blank と同じ値で必ず書く. CTC の戻し方でなければ
-        書かない. どちらかに反すると止まる
+        出力の形ごとの欄 (distribution の quantiles, 手順の shape, mask の
+        classes, table の columns, text の blank, segments の classes,
+        step, threshold, min_seconds, array の channel_axis, channels,
+        target_shape)
     target: Optional[dict] = None
-        正解の種類 (kind) と出どころ (origin. ML-EDA のバージョン 2 の
-        target.origin の形). 省略すると列の出力は kind: column, 他は null
+        正解の種類 (kind) と出どころ (origin)
     procedure: Optional[dict] = None
         繰り返しの手順 (name, steps, seed, options)
     pretrained: Optional[dict] = None
-        ノードの名前 (部分モデルの中のノードは <外のノード>.<中のノード>)
-        ごとの重みのライセンスの情報 (ML-ModelControl の pretrained_info
-        の形). 省略すると pretrained_info で読む
+        ノードの名前ごとの重みのライセンスの情報 (省略すると
+        pretrained_info で読む)
     items: Optional[dict] = None
         バージョン 2 のデータセットの 1 件の扱い (input, target, prepare,
-        options, values, restore. 省いた欄はデータセットから. 点を選ぶ
-        扱い方は options.points が要る)
+        options, values, restore)
     calibrate: Optional[str] = None
-        分類の確率の補正の選び方 (platt か isotonic. 検証用の分割で当て
-        はめる). 補正すると, 予測と意思決定は補正した確率を使う. 省くと
-        補正しない
+        分類の確率の補正の選び方 (platt か isotonic. 省くと補正しない)
     seed: Optional[int] = None
-        式の中の乱数の種 (乱数を引く式だけ. 省くと 0)
+        式の中の乱数の種 (省くと 0)
     sound: Optional[dict] = None
-        式の値を音として書く決まり (式だけ. rate (サンプリング周波数), axis
-        (1 件の値の形のうち, サンプルの並ぶ軸), apart (チャンネルを左右の音で
-        なく別々の音とみなすか)). 渡すと, 答えを WAV に書く. ML-Found の実験の
-        値の一覧にある
+        式の値を音として書く決まり (rate, axis, apart)
     rates: Optional[dict] = None
-        式の入力の名前から, 学習に使った音のサンプリング周波数 (式だけ). 違う
-        周波数の音は理由を付けて飛ばす
+        式の入力の名前から, 学習に使った音のサンプリング周波数
 
     Returns
     ----------
     info: dict
-        書き出した inference.yaml の中身. check は検証用の分割を推論
-        した評価 (accuracy, MAE, IoU, Chamfer 距離のどれか) を実験の記録
-        と比べた結果. 記録と比べられないときは, recorded と matches が
-        None になる. 目的の列が無いとき, 推論に失敗したとき, 雑音だけの
-        推論パッケージのときなどは, check が None になる. matches が
-        False のときは notes に注意を足す. そのときは, 学習のスクリプト
-        が前処理の外でしたこと (目的の値の標準化など) を書き忘れたか,
-        指標の計算方法が違うことを疑う
+        書き出した inference.yaml の中身. check は検証用の分割を推論して
+        実験の記録と比べた結果 (記録と比べられなければ recorded と matches
+        が None, 推論できなければ check が None)
 
     Raises
     ----------
     FileExistsError
-        ディレクトリが既にあり, overwrite が False の場合と, 推論パッケージではない
-        ディレクトリを上書きしようとした場合
+        ディレクトリが既にあり, overwrite が False の場合
     ValueError
         定義, 重み, 入力と出力のつなぎ方が合わない場合
     """
@@ -3462,8 +3305,7 @@ def make_bundle(
             "取らない式では要りません。"
         )
     if dataset is None:
-        # 雑音だけの推論パッケージと, 座標か乱数か測ったデータの式の推論パッケー
-        # ジ (データセットを持たず, 説明とレシピが空)
+        # データセットを持たない推論パッケージ (説明とレシピが空)
         full: Union[Dataset, ItemDataset] = Dataset(
             path=final, info={}, frames={}, recipe={}
         )
@@ -3515,8 +3357,7 @@ def make_bundle(
         inputs, token_notes = (
             material_plan if full.info.get("materials") else row_inputs
         )(spec_dict, data_dir, full, inputs)
-        # 前処理と重みのモデルの比べ (違えば保存の前に止め, リビジョンを確かめ
-        # られなければ注意に残す)
+        # 前処理と重みのモデルの比べ (違えば保存の前に止める)
         unchecked = compare_sources(spec_dict, full.recipe or {})
         for message in unchecked:
             warnings.warn(message)
@@ -3551,10 +3392,7 @@ def make_bundle(
                                  "名前ではありません。")
             shutil.copy(data_dir / recipe_name,
                         writing / "dataset" / recipe_name)
-            # 学習に使った件の指紋 (推論で学習に使った件を示すため).
-            # 画像などは前処理の後の件で, 列を予測する表と時系列は元の行で
-            # 比べる. 表が先頭で写真を足したものは写真の場所の文字で比べない
-            # ように, 学習に使う列と写真の配列の組で比べる
+            # 学習に使った件の指紋 (推論で学習に使った件を示すため)
             written = write_learned(full, writing / "dataset")
             if not written and full.info.get("kind") in (
                 "table", "timeseries"
@@ -3641,8 +3479,7 @@ def make_bundle(
         if decision:
             from ml_inference.decision import check_decision
 
-            # 既定値の今のやり方は列の名前だけ (推論パッケージのバージョン 3 の形のまま.
-            # 決まりはたどり直しで渡す)
+            # 既定値の今のやり方は列の名前だけ
             errors = check_decision(decision, bundle)
             if isinstance(decision.get("current"), dict):
                 errors.append(
@@ -3753,12 +3590,10 @@ def plan_weights(
     Returns
     ----------
     plan: tuple[dict, list, Optional[dict], list[str], list]
-        リビジョンを固定した定義, model.pretrained の記録, 推論パッケージに写す重み (丸ごと
-        写すなら None), 注意の文, model.external の記録 (ノードの weights で
-        重ねた外部の重みについて)
+        リビジョンを固定した定義, model.pretrained の記録, 推論パッケージに
+        写す重み, 注意の文, model.external の記録
     """
-    # 学習済みの重みを読むノードの置き方 (無ければ丸ごとのコピー)
-    # 式の重みのファイルはほかの式のモデルの重みも入っているので, 使うものだけ
+    # 学習済みの重みを読むノードの置き方 (式の重みは使うものだけ)
     infos, notes = lookup_pretrained(spec, pretrained)
     records: list = []
     kept = None
@@ -3775,8 +3610,7 @@ def plan_weights(
         )
         notes.extend(placed)
 
-    # ライセンスを確かめずに推論パッケージに写す重みの注意 (写す場合だけ. 置き方の
-    # 注意でライセンスを確かめるよう書いたノードは除く)
+    # ライセンスを確かめずに推論パッケージに写す重みの注意
     if copy_weights:
         noted = {
             str(r["node"]) for r in records if not r["redistributable"]
@@ -3786,8 +3620,7 @@ def plan_weights(
         }
         notes.extend(unchecked_notes(spec, noted, looked))
 
-    # 重ねた外部の重みのライセンス (情報を渡した場合はネットワークを使わずに
-    # 作成)
+    # 重ねた外部の重みのライセンス
     external = external_records(spec, pretrained is None)
     plan = (spec, records, kept, notes, external)
 
@@ -3804,11 +3637,9 @@ def make_ready_bundle(
     """
     学習しない学習済みのモデルの推論パッケージを, 重みのバージョンと hash を固定して作る関数
 
-    重みは推論パッケージに写さず, 使うときに出どころ (ライブラリ) から読む (ユーザー
-    が置いたファイルか, 初回に取りに行ったもの). ネットワークを使えない
-    場合は, 重みのファイルを PyTorch の保存場所 (torch.hub.get_dir() の
-    checkpoints) に置く. 置いたファイルは hash を確かめる前に読み込まれる
-    ので, 信頼できるものだけを置く
+    重みは推論パッケージに写さず, 使うときに出どころから読む. ネットワーク
+    を使えないときは torch.hub.get_dir() の checkpoints に重みを置く. 置いた
+    ファイルは hash を確かめる前に読み込まれるので, 信頼できるものだけを置く
 
     Parameters
     ----------
@@ -3817,23 +3648,21 @@ def make_ready_bundle(
     model: str
         モデルの名前 (resnet18 など)
     weights: str
-        重みの名前 (IMAGENET1K_V1 など. DEFAULT はその時の名前に直す)
+        重みの名前 (IMAGENET1K_V1 など)
     library: str = "torchvision"
-        出どころのライブラリ (READY_LIBRARIES の名前)
+        出どころのライブラリ
     sha256: Optional[str] = None
-        決めておいた重みの hash (渡すと, 読んだ重みと違えば作らない)
+        決めておいた重みの hash
     name: Optional[str] = None
         推論パッケージの名前 (省略するとディレクトリの名前)
     license: Optional[dict] = None
-        重みのライセンスの情報 (ML-ModelControl の pretrained_info の
-        形). 省略すると pretrained_info で読む
+        重みのライセンスの情報 (省略すると pretrained_info で読む)
     conclusion: Optional[dict] = None
-        結論の決め方の既定値 (種類の予測の推論パッケージだけ)
+        結論の決め方の既定値
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     form: str = "class"
-        出力の形 (class は種類の予測, vector は分類の最後の層の手前の
-        出力の埋め込み)
+        出力の形 (class は種類の予測, vector は埋め込み)
 
     Returns
     ----------
@@ -3843,8 +3672,7 @@ def make_ready_bundle(
     Raises
     ----------
     FileExistsError
-        ディレクトリが既にあり, overwrite が False の場合と, 推論パッケージではない
-        ディレクトリを上書きしようとした場合
+        ディレクトリが既にあり, overwrite が False の場合
     ValueError
         出どころ, モデル, 重みの名前, 出力の形が無い場合と, 重みを読めない
         場合, hash が sha256 と違う場合, 埋め込みを取り出せない場合
@@ -3948,15 +3776,14 @@ def ready_spec(found: dict, model: str) -> dict:
     Parameters
     ----------
     found: dict
-        出どころの重みの説明 (READY_LIBRARIES の関数の結果)
+        出どころの重みの説明
     model: str
         モデルの名前
 
     Returns
     ----------
     spec: dict
-        前処理の後の画像を入力にし, 出どころの部品の出力を logits にする
-        定義
+        前処理の後の画像を入力にし, 部品の出力を logits にする定義
 
     Raises
     ----------
@@ -3990,26 +3817,25 @@ def ready_output(form: str, found: dict, built: Any, crop: int) -> dict:
     Parameters
     ----------
     form: str
-        出力の形 (class か vector)
+        出力の形
     found: dict
-        出どころの重みの説明 (READY_LIBRARIES の関数の結果)
+        出どころの重みの説明
     built: Any
-        出どころの重みを読んで組み立てたモデル
+        組み立てたモデル
     crop: int
         前処理の後の画像の辺
 
     Returns
     ----------
     output: dict
-        種類の予測は種類の名前の表, 埋め込みは 1 件の形 ([幅])
+        種類の予測は種類の名前の表, 埋め込みは 1 件の形
 
     Raises
     ----------
     ValueError
         埋め込みを取り出せない場合
     """
-    # 埋め込みの幅は最後の層の入力を確かめた幅 (確かめた後に hook は
-    # 外す)
+    # 埋め込みの幅は, 最後の層の入力を確かめた幅
     if form == "class":
         output = {"form": "class", "classes": list(found["classes"])}
         return output
@@ -4033,9 +3859,9 @@ def ready_record(
     Parameters
     ----------
     spec: dict
-        1 つのノード (model) の定義
+        1 つのノードの定義
     found: dict
-        出どころの重みの説明 (READY_LIBRARIES の関数の結果)
+        出どころの重みの説明
     library: str
         出どころのライブラリ
     model: str
@@ -4131,14 +3957,12 @@ def check_ready_sample(bundle: Bundle) -> None:
     Raises
     ----------
     ValueError
-        推論できない場合と, 出力が種類の名前の表か埋め込みの幅と合わない
-        場合
+        推論できない場合と, 出力が出力の欄と合わない場合
     """
     # 予測の関数はこのモジュールを読むので, 使うときに読み込む
     from ml_inference.predict import shape_inputs
 
-    # 前処理の後の (3, crop, crop) の 0 の画像を数件 (埋め込みは読んだ
-    # 推論パッケージでも最後の層を確かめる)
+    # 前処理の後の (3, crop, crop) の 0 の画像を数件
     crop = int(bundle.info["ready"]["preprocess"]["crop"])
     images = np.zeros((NOISE_SAMPLE_ROWS, 3, crop, crop), dtype=np.float32)
     tensors = shape_inputs(bundle, {"items": images}, NOISE_SAMPLE_ROWS)
@@ -4152,15 +3976,15 @@ def check_ctc_blank(recipe: dict, blank: Any) -> None:
     出力の空白の番号が, データセットのレシピの正解の文の手順の戻し方と
     合うかを確かめる関数
 
-    戻し方を決めるのはレシピの 1 か所だけなので, 推論パッケージがそれと
-    食い違ったまま作られないようにする. 足りない値を自動では埋めない
+    戻し方を決めるのはレシピの 1 か所だけなので, 食い違えば止め, 足りない
+    値を自動では埋めない
 
     Parameters
     ----------
     recipe: dict
         データセットのレシピ
     blank: Any
-        出力の空白の番号 (output.blank. 無ければ None)
+        出力の空白の番号 (無ければ None)
 
     Returns
     ----------
@@ -4169,12 +3993,9 @@ def check_ctc_blank(recipe: dict, blank: Any) -> None:
     Raises
     ----------
     ValueError
-        戻し方が ctc なのに空白の番号が無い場合, 空白の番号がレシピの
-        state の blank と違う場合, 戻し方が ctc でないのに空白の番号が
-        ある場合
+        空白の番号が, レシピの戻し方と合わない場合
     """
-    # 正解の文の手順が無ければ照らさない. decoding の無い古い state は
-    # 1 語ずつ生成する戻し方
+    # 正解の文の手順が無ければ照らさない
     step = target_tokenizer_step(recipe)
     if step is None:
         return
@@ -4215,32 +4036,28 @@ def bundle_version(
     Parameters
     ----------
     data_dir: Optional[Path]
-        データセットのディレクトリ (雑音だけの推論パッケージは None)
+        データセットのディレクトリ
     item_info: Optional[dict]
-        バージョン 2 のデータセットの 1 件の扱い (バージョン 1 のデータセットは None)
+        バージョン 2 のデータセットの 1 件の扱い
     form: str
         出力の形
     inputs: Optional[dict] = None
         モデルの入力ごとの出どころ
     blank: bool = False
-        出力に CTC の空白の番号 (output.blank) があるか
+        出力に CTC の空白の番号があるか
 
     Returns
     ----------
     version: int
-        表の出力は 7, 他の雑音だけの推論パッケージは 5, 数値の配列の出力は
-        23, 音声の出力は 22, 時間の区間の出力は 21, CTC の空白の番号があれば
-        20, 1 件の配列の行を選ぶ入力があれば 19, バージョン 2 のデータセット
-        の推論パッケージは 4, 他は 3
+        推論パッケージの形のバージョン
 
     Raises
     ----------
     ValueError
-        バージョン 2 のデータセットの推論パッケージに CTC の空白の番号が
-        ある場合と, 時間の区間か音声か数値の配列の出力がある場合
+        バージョン 2 のデータセットで, 使えない出力の形か CTC の空白の番号が
+        ある場合
     """
-    # 読む側が知る古いバージョンで書けるものは古いバージョンで (表の出力の形を持つバージョンは
-    # 雑音だけの推論パッケージでなくても 7 にし, 読むときのエラーにする)
+    # 読む側が知る古いバージョンで書けるものは, 古いバージョンで
     if form == "table":
         version = TABLE_BUNDLE_VERSION
     elif data_dir is None:
@@ -4291,28 +4108,28 @@ def noise_fields(
     spec: dict
         モデルの定義
     inputs: Optional[dict]
-        モデルの入力ごとの出どころ (入力が 1 つなら省略可)
+        モデルの入力ごとの出どころ
     role: Optional[str]
         役割 (省略すると generate)
     form: Optional[str]
         出力の形
     options: Optional[dict]
-        出力の形ごとの欄 (shape が要る)
+        出力の形ごとの欄
     target: Optional[dict]
-        正解の種類と出どころ (使えない. 正解は null)
+        正解の種類と出どころ (使えない)
     procedure: Optional[dict]
         繰り返しの手順
     target_scale: Union[dict, str, None]
         目的の値の標準化 (使えない)
     items: Optional[dict]
-        バージョン 2 のデータセットの 1 件の扱い (使えない)
+        1 件の扱い (使えない)
 
     Returns
     ----------
     fields: dict
         role, output, target
     inputs: dict
-        入力ごとの出どころ (省いた 1 つの入力は state)
+        入力ごとの出どころ
 
     Raises
     ----------
@@ -4348,8 +4165,7 @@ def noise_fields(
     if form == "array":
         raise ValueError(ARRAY_ONLY)
 
-    # 出力の形 (役割は省くと生成する. 正解は無し. 表の列の符号化は
-    # 推論パッケージにコピーし, 1 件の形は省くと符号化した行の幅)
+    # 出力の形 (役割は省くと生成する. 正解は無し)
     if (options or {}).get("blank") is not None:
         raise ValueError(
             "ノイズだけの推論パッケージ (データセット無し) に、CTC の空白の番号 "
@@ -4425,7 +4241,7 @@ def sample_inference(
     tensors: list
         モデルの入力の順のテンソル
     count: Optional[int] = None
-        件数 (入力の無い式だけで要る)
+        件数
 
     Returns
     ----------
@@ -4439,8 +4255,7 @@ def sample_inference(
     # 予測の関数はこのモジュールを読むので, 使うときに読み込む
     from ml_inference.predict import decode, run_model
 
-    # 形のエラーは分かりやすい文に (つなぎ方のエラーメッセージはそのまま. 長いエラー
-    # の文は始めだけ)
+    # 形のエラーは分かりやすい文に
     try:
         outputs = run_model(bundle, tensors, 64, "cpu", count=count)
         decode(bundle, outputs)
@@ -4467,8 +4282,6 @@ def measure_column(
     """
     列の出力の推論パッケージの, 記録との比べと予測誤差を測る関数
 
-    実験の記録との比べと予測誤差を測って説明に書く
-
     Parameters
     ----------
     bundle: Bundle
@@ -4476,12 +4289,11 @@ def measure_column(
     dataset: Dataset
         分割の表を持つデータセット
     run: Optional[dict]
-        実験の状態 (run_summary の結果)
+        実験の状態
     info: dict
-        書き足す inference.yaml の中身 (check, uncertainty, notes.
-        補正すれば calibrate)
+        書き足す inference.yaml の中身
     calibrate: Optional[str] = None
-        確率の補正の選び方 (省くと補正しない)
+        確率の補正の選び方
 
     Returns
     ----------
@@ -4492,8 +4304,7 @@ def measure_column(
     ValueError
         補正するのに, 検証用の分割と目的の列が無い場合
     """
-    # 記録との比べは注意のためなので, 失敗しても作るのは止めない (記録は
-    # 補正の前のモデルの指標なので, 補正の前に比べる)
+    # 記録との比べは注意のためなので, 失敗しても作るのは止めない
     try:
         info["check"] = check_against_run(bundle, dataset, run)
     except Exception as error:
@@ -4505,8 +4316,7 @@ def measure_column(
     if info["check"] and info["check"]["matches"] is False:
         info["notes"].append(check_note(info["check"]))
 
-    # 確率の補正 (頼まれたものなので, できなければ止める). 予測誤差は補正
-    # した確率で測る
+    # 確率の補正 (頼まれたものなので, できなければ止める)
     from ml_inference.uncertainty import (
         fit_column_calibration, measure_uncertainty
     )
@@ -4516,8 +4326,7 @@ def measure_column(
             bundle, dataset, calibrate
         )
 
-    # 意思決定のための予測誤差 (失敗しても作るのは止めない. 正解の列が
-    # 複数なら意思決定を使えないので測らない)
+    # 意思決定のための予測誤差 (失敗しても作るのは止めない)
     if len(bundle.targets) > 1:
         info["uncertainty"] = None
         return
@@ -4540,7 +4349,7 @@ def mark_unit(bundle: Bundle, measured: Optional[dict]) -> None:
     bundle: Bundle
         推論パッケージ
     measured: Optional[dict]
-        予測誤差か, 実験の記録との比べ (書き換える)
+        予測誤差か, 実験の記録との比べ
 
     Returns
     ----------
@@ -4562,7 +4371,7 @@ def units_changed(bundle: Bundle) -> bool:
     Returns
     ----------
     changed: bool
-        単位が違うか (分類は値を戻さないので, いつも違わない)
+        単位が違うか
     """
     changed = bundle.task != "classification" and restoring_changed(
         bundle.dataset.recipe, bundle.targets
@@ -4575,13 +4384,12 @@ def drop_old_records(bundle: Bundle) -> None:
     """
     前のバージョンが今と違う単位で測った値を, 使わないようにする関数
 
-    今の単位の予測に, 違う単位の予測誤差を当てると, 幅と量の判断が何も
-    言わずに誤るため
+    違う単位の予測誤差を当てると, 幅と量の判断が何も言わずに誤るため
 
     Parameters
     ----------
     bundle: Bundle
-        読み込んだ推論パッケージ (info を書き換える. ファイルは変えない)
+        読み込んだ推論パッケージ
 
     Returns
     ----------
@@ -4631,8 +4439,7 @@ def compared_across_units(bundle: Bundle) -> bool:
     Returns
     ----------
     across: bool
-        違う単位のまま比べたか (今のバージョンは, 元の単位で合わなければ単位を
-        そろえた 2 つの値を scaled に残す)
+        違う単位のまま比べたか
     """
     check = bundle.info.get("check") or {}
     across = (
@@ -4654,7 +4461,7 @@ def old_unit_note(bundle: Bundle, old: list[str]) -> str:
     bundle: Bundle
         推論パッケージ
     old: list[str]
-        使わない記録 (uncertainty, check)
+        使わない記録
 
     Returns
     ----------
@@ -4764,15 +4571,14 @@ def split_sources(
     split: str
         分割の名前
     start: int
-        最初の行 (前後の行の値を渡す式では, 前後の行がそろう行だけを数える)
+        最初の行
     stop: int
         最後の行の次
 
     Returns
     ----------
     sources: dict
-        features と items の配列 (あるものだけ). 表の列の式と, 前後の行の値を並
-        べる入力では, 式の入力ごとの値
+        features と items の配列
     """
     if bundle.from_near:
         sources = near_split(bundle, dataset, split, slice(start, stop))
@@ -4786,8 +4592,7 @@ def split_sources(
         if is_all_columns(bundle.info["inputs"]):
             return sources
 
-    # 中身の配列はファイルから必要な行だけを読む (入力データが 2 つ以上なら, 足した
-    # 入力データはその名前で)
+    # 中身の配列はファイルから必要な行だけを読む
     found = dataset.materials(split)
     main, *added = found
     if bundle.kind in ("table", "timeseries") and not bundle.from_beside:
@@ -4823,13 +4628,12 @@ def column_split(
     bundle: Bundle
         from_columns の推論パッケージ
     frame: pd.DataFrame
-        分割の表 (全ての行)
+        分割の表
 
     Returns
     ----------
     values: dict[str, np.ndarray]
-        表の列を受け取る入力の名前から, 件ごとの値 (前後の行の値を渡す式では,
-        前後の行がそろう行だけ)
+        表の列を受け取る入力の名前から, 件ごとの値
     """
     if not bundle.from_near:
         values, _ = column_values(bundle, frame)
@@ -4861,7 +4665,7 @@ def near_split(
     Returns
     ----------
     sources: dict
-        near_sources の値. 写真などは使うときに, その件の分だけを読む
+        near_sources の値
     """
     frame = numbered_split(bundle, dataset.frames[split])
     values, reasons = column_values(bundle, frame)
@@ -4893,21 +4697,20 @@ def train_scale(dataset: Dataset, how: str) -> dict:
     """
     学習用の分割の目的の値から, 目的の値の標準化に使う平均と標準偏差を求める関数
 
-    複素数の配列は位相が変わらないように平均を引かず (center は 0), 標準偏差
-    の代わりに大きさの二乗の平均の平方根で割る
+    複素数の配列は位相が変わらないように平均を引かず, 大きさの二乗の平均の
+    平方根で割る
 
     Parameters
     ----------
     dataset: Dataset
         分割の表を持つデータセット
     how: str
-        求め方 (今は train だけ. 平均と標準偏差 (不偏))
+        求め方
 
     Returns
     ----------
     scale: dict
-        center と scale (正解の列が複数なら列ごと, 数値の配列ならチャンネル
-        ごとの並び)
+        center と scale
 
     Raises
     ----------
@@ -4921,8 +4724,7 @@ def train_scale(dataset: Dataset, how: str) -> dict:
         raise ValueError("学習用の分割の目的の値が無いので求められません。")
     _, y = dataset.tensors("train")
     if y.is_complex():
-        # 学習のスクリプトと同じ, チャンネルごとの大きさ. 全て 0 のチャンネルは
-        # 割れないので 1
+        # 学習のスクリプトと同じ, チャンネルごとの大きさ (全て 0 なら 1)
         axes = [axis for axis in range(y.ndim) if axis != 1]
         width = y.abs().double().square().mean(dim=axes).sqrt()
         scale = {"center": [0.0] * len(width),
@@ -4930,9 +4732,8 @@ def train_scale(dataset: Dataset, how: str) -> dict:
         return scale
     values = y.float()
     if (dataset.info.get("arrays") or {}).get("target"):
-        # 数値の配列は (件数, チャンネル, 空間...) のチャンネルごと. 101325 Pa
-        # の周りの小さな揺れでも桁が落ちないように float64 で求め, 全て同じ
-        # 値のチャンネルは割れないので 1
+        # 数値の配列はチャンネルごと (小さな揺れで桁が落ちないように float64
+        # で求め, 全て同じ値のチャンネルは 1)
         axes = [axis for axis in range(y.ndim) if axis != 1]
         fields = y.double()
         width = fields.std(dim=axes)
@@ -4984,7 +4785,7 @@ def train_split(dataset: Dataset) -> str:
     Returns
     ----------
     split: str
-        train (無ければ先頭の分割)
+        train か先頭の分割
     """
     split = "train" if "train" in dataset.frames else next(
         iter(dataset.frames)
@@ -5027,9 +4828,8 @@ def check_against_run(
     """
     データセットの分割を推論パッケージで推論した評価を, 実験の記録と比べる関数
 
-    学習のスクリプトが前処理の外でしたこと (並びの先頭の番号, 目的の値の
-    標準化など) を推論パッケージに書き忘れると, 形は合っても予測が誤る. 検証用の
-    分割の accuracy か MAE が, 実験の記録 (ベストの値) と合うかで見つける
+    前処理の外でしたことを推論パッケージに書き忘れると, 形は合っても予測が
+    誤るので, 検証用の分割の指標が実験の記録と合うかで見つける
 
     Parameters
     ----------
@@ -5038,12 +4838,12 @@ def check_against_run(
     dataset: Dataset
         分割の表を持つデータセット
     run: Optional[dict]
-        実験の状態 (run_summary の結果)
+        実験の状態
 
     Returns
     ----------
     check: Optional[dict]
-        check_record の結果 (recorded と matches は, 記録と比べられなければ
+        check_record の結果 (記録と比べられなければ recorded と matches が
         None). 目的の値の無いデータセットは None
     """
     # 予測の関数はこのモジュールを読むので, 使うときに読み込む
@@ -5062,13 +4862,11 @@ def check_against_run(
         return None
     metric = "acc" if bundle.task == "classification" else "mae"
 
-    # 監視した指標が同じで, 最終の重みがベストのときだけ記録と比べる.
-    # 比べられない場合は, 値を残すだけなので少しの行で済ませる
+    # 監視した指標が同じで, 最終の重みがベストのときだけ記録と比べる
     comparable = comparable_run(run, split, len(y), metric)
     rows = len(y) if comparable else min(len(y), CHECK_SAMPLE_ROWS)
 
-    # 学習のスクリプトは目的変数の単位を変えたデータセットの誤差を, 変えた
-    # 後の単位で記録する. 比べるときは, その単位の誤差も求める
+    # 記録は単位を変えた後の誤差なので, その単位の誤差も求める
     recipe = bundle.dataset.recipe
     scaled = replace(bundle, dataset=replace(
         bundle.dataset, recipe={**recipe, "steps": []}
@@ -5111,7 +4909,7 @@ def summed_error(
     Parameters
     ----------
     bundle: Bundle
-        推論パッケージ (誤差は, このレシピの手順を戻した単位)
+        推論パッケージ
     outputs: np.ndarray
         モデルの出力
     answers: np.ndarray
@@ -5120,7 +4918,7 @@ def summed_error(
     Returns
     ----------
     total: float
-        行の合計 (正解の列が複数なら, 列の平均の誤差. 学習の mae と同じ)
+        行の合計
     """
     # 予測の関数はこのモジュールを読むので, 使うときに読み込む
     from ml_inference.predict import decode, inverse_target
@@ -5144,19 +4942,18 @@ def comparable_run(
     Parameters
     ----------
     run: Optional[dict]
-        実験の状態 (run_summary の結果)
+        実験の状態
     split: str
         評価する分割
     rows: int
-        分割の行 (件) の数
+        分割の行の数
     metric: str
-        推論パッケージの評価の指標 (acc, mae, iou, chamfer)
+        推論パッケージの評価の指標
 
     Returns
     ----------
     comparable: bool
-        監視した指標が同じ分割の同じ指標で, 最終の重みがベストで, 行の数
-        が上限までなら True
+        同じ分割の同じ指標を監視し, 最終の重みがベストなら True
     """
     # 監視した指標の分割と名前 (<分割>/<名前>)
     monitor = str((run or {}).get("monitor") or "")
@@ -5187,7 +4984,7 @@ def check_record(
     split: str
         評価した分割
     rows: int
-        評価した行 (件) の数
+        評価した行の数
     metric: str
         指標
     value: float
@@ -5198,9 +4995,7 @@ def check_record(
     Returns
     ----------
     check: dict
-        split, rows, metric, value, recorded, matches. 記録が変えた後の単位
-        なら, 単位の違う value と並べないように recorded は None にし, 比べた
-        2 つの値を scaled (value と recorded) に入れる
+        split, rows, metric, value, recorded, matches
     """
     # 比べられれば, 記録との差の割合が許す範囲か
     recorded, matches = None, None
@@ -5290,7 +5085,7 @@ def item_fields(
     form: Optional[str]
         出力の形 (省くと正解の種類)
     options: Optional[dict]
-        出力の形ごとの欄 (省いた領域の classes は値の名前)
+        出力の形ごとの欄
     target: Optional[dict]
         正解の種類と出どころ (省くとデータセットの target)
     items: Optional[dict]
@@ -5304,8 +5099,7 @@ def item_fields(
     Raises
     ----------
     ValueError
-        予測の領域か点群のデータセットでない場合と, 出力の形が正解の
-        種類と違う場合
+        使えないデータセットの場合と, 出力の形が正解の種類と違う場合
     """
     # 作れるのは予測で, 正解の種類が領域か点群のものだけ
     from ml_inference.items import item_form, resolve_items
@@ -5358,8 +5152,7 @@ def item_batches(
     Returns
     ----------
     batches: tuple[list, list]
-        件ごとのモデルの入力の配列と, 比べる正解 (領域の値か点. 正解の
-        項目が無ければ None)
+        件ごとのモデルの入力の配列と, 比べる正解
     """
     # 件の位置は分割の中の番号 (点を選ぶ乱数に使う)
     from ml_inference.items import prepare_item, target_points
@@ -5398,8 +5191,7 @@ def check_item_sample(bundle: Bundle, dataset: ItemDataset) -> None:
     Raises
     ----------
     ValueError
-        見本を扱えない場合と, モデルに渡せない場合, 出力の形が合わない
-        場合
+        見本を扱えない場合と, 出力の形が合わない場合
     """
     # 予測の関数はこのモジュールを読むので, 使うときに読み込む
     from ml_inference.predict import infer_arrays
@@ -5436,9 +5228,8 @@ def check_items_against_run(
     バージョン 2 のデータセットの分割を推論パッケージで推論した評価を, 実験の記録と比べる
     関数
 
-    1 件の扱い (点の数, 選ぶ乱数, 領域の値) の書き違いは, 形が合っても
-    予測を黙って変える. 検証用の分割の IoU か Chamfer 距離が, 実験の記録
-    (ベストの値) と合うかで見つける
+    1 件の扱いの書き違いは形が合っても予測を変えるので, 検証用の分割の指標が
+    実験の記録と合うかで見つける
 
     Parameters
     ----------
@@ -5447,13 +5238,12 @@ def check_items_against_run(
     dataset: ItemDataset
         バージョン 2 のデータセット
     run: Optional[dict]
-        実験の状態 (run_summary の結果)
+        実験の状態
 
     Returns
     ----------
     check: Optional[dict]
-        split, rows, metric, value, recorded, matches (正解の項目か分割が
-        無ければ None)
+        split, rows, metric, value, recorded, matches
     """
     # 予測の関数はこのモジュールを読むので, 使うときに読み込む
     from ml_inference.items import chamfer, mask_counts, mean_iou
@@ -5472,8 +5262,7 @@ def check_items_against_run(
     comparable = comparable_run(run, split, total, metric)
     rows = total if comparable else min(total, CHECK_SAMPLE_ROWS)
 
-    # 少しずつ推論して, 画素数か距離の合計だけを積み上げる (正規化した
-    # 座標のまま比べる)
+    # 少しずつ推論して, 画素数か距離の合計だけを積み上げる
     values = bundle.mask_values or []
     counts = np.zeros((3, len(values)))
     distance = 0.0
@@ -5509,14 +5298,13 @@ def measure_items(
     run: Optional[dict]
         実験の状態
     info: dict
-        書き足す inference.yaml の中身 (check, uncertainty, notes)
+        書き足す inference.yaml の中身
 
     Returns
     ----------
     None
     """
-    # 記録との比べは注意のためなので, 失敗しても作るのは止めない. 予測誤差
-    # は列の出力だけ
+    # 記録との比べは注意のためなので, 失敗しても作るのは止めない
     info["uncertainty"] = None
     try:
         info["check"] = check_items_against_run(bundle, dataset, run)

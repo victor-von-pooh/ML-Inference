@@ -27,7 +27,7 @@ from ml_inference.written import group_key
 # 測り直すのに要る行の数の下限
 REMEASURE_MIN_ROWS = 20
 
-# 何期も先の予測誤差で, 予測を始める時刻の数の上限 (新しい方から)
+# 何期も先の予測誤差で, 予測を始める時刻の数の上限
 MAX_ORIGINS = 30
 
 
@@ -35,12 +35,12 @@ def counted_rows(
     bundle: Bundle, table: pd.DataFrame, count: Optional[Any]
 ) -> np.ndarray:
     """
-    測る行 (予測でき, 目的の値が分かり, 数える目印のある行) を返す関数
+    測る行 (予測でき, 目的の値が分かる行) を返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
     table: pd.DataFrame
         predict の表
     count: Optional[Any]
@@ -54,8 +54,7 @@ def counted_rows(
     Raises
     ----------
     ValueError
-        目的の列が無い場合, 目印の数が行の数と違う場合, 測る行が少ない
-        場合
+        目的の列が無い場合, 目印の数が行の数と違う場合, 測る行が少ない場合
     """
     # 目的の列と, backtest と同じ行の選び方
     target = bundle.dataset.info.get("target")
@@ -101,10 +100,10 @@ def regression_remeasure(
     Returns
     ----------
     result: tuple[dict, dict]
-        前の記録の当たり具合 (coverage と, 比の形で幅を出せずに除いた
-        行の数 excluded. 記録が無ければ空) と, 新しい予測誤差の分位点
+        前の記録の当たり具合 (coverage と, 除いた行の数 excluded) と, 新しい
+        予測誤差の分位点
     """
-    # 前の記録の 80 % と 90 % の幅 (比の形は正の予測の行だけ)
+    # 前の記録の 80 % と 90 % の幅
     before: dict = {}
     if old.get("kind") and old.get(old["kind"]):
         usable = prediction > 0 if old["kind"] == "relative" else (
@@ -134,7 +133,7 @@ def class_remeasure(
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
     old: dict
         前の uncertainty (無ければ空)
     table: pd.DataFrame
@@ -145,9 +144,8 @@ def class_remeasure(
     Returns
     ----------
     result: tuple[dict, dict]
-        前の記録のずれ (ece. 記録したときの値で, 渡した実績で測った
-        値ではない) と推論パッケージのクラスに無いラベルで除いた行の数 (dropped),
-        新しい calibration と calibration_of
+        前の記録のずれ (ece) と除いた行の数 (dropped), 新しい calibration と
+        calibration_of
 
     Raises
     ----------
@@ -189,7 +187,7 @@ def measure_groups(
     Parameters
     ----------
     part: pd.DataFrame
-        測る行の予測の表 (予測と目的の値がそろった行)
+        測る行の予測の表
     column: str
         分ける列
     prediction: np.ndarray
@@ -197,13 +195,13 @@ def measure_groups(
     answers: np.ndarray
         実際の値
     kind: str
-        全ての行で選んだ予測誤差の形 (種類ごとも同じ形)
+        予測誤差の形
 
     Returns
     ----------
     groups: dict
-        column, values (種類ごとの予測誤差の 1 % から 99 % の分位点), rows
-        (種類ごとの行の数), few (行が少なく測らなかった種類の数)
+        column, values (種類ごとの分位点), rows (種類ごとの行の数), few (行が
+        少なく測らなかった種類の数)
 
     Raises
     ----------
@@ -300,22 +298,20 @@ def group_sentence(groups: dict, kind: str) -> str:
 
 def history_length(bundle: Bundle) -> int:
     """
-    過去の値の列を作るのに要る, 予測を始める時刻より前の時刻の数を返す
-    関数
+    過去の値の列を作るのに要る, 予測を始める時刻より前の時刻の数を返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     count: int
-        過去の値の手順の最も長いずらしとウィンドウ (と移動平均の始まりの gap) の
-        和の 2 倍と 2 (日の抜けなどへの余裕)
+        過去の値の手順の最も長いずらしとウィンドウの和の 2 倍と 2 (日の抜けへの
+        余裕)
     """
-    # lag の手順の lags と windows の最大 (移動平均を gap つ前から始める
-    # 手順はその分だけ長く)
+    # lag の手順の lags と windows の最大 (gap の分だけ長く)
     longest = 1
     for spec in bundle.dataset.recipe.get("steps", []):
         if spec["op"] != "lag":
@@ -334,31 +330,29 @@ def step_errors(
     time: str, data: Optional[Data] = None
 ) -> pd.DataFrame:
     """
-    予測を始める時刻をずらしながら何期も先まで予測し, 期ごとの予測と実際
-    の値を集める関数
+    時刻をずらしながら何期も先まで予測し, 期ごとの予測と実際の値を集める関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ (目的の列の過去の値を使う回帰と予測の推論パッケージ)
+        推論パッケージ
     frame: pd.DataFrame
-        読み込んだ実績 (目的の列が分かる)
+        読み込んだ実績
     keep: np.ndarray
-        測る行の目印 (予測を始める時刻と, 予測誤差を数える行はこの中だけ)
+        測る行の目印
     horizon: int
         何期先まで
     time: str
         時刻の列
     data: Optional[Data] = None
-        read_source で読んだデータ (表を整えた記録を引き継ぐため)
+        read_source で読んだデータ
 
     Returns
     ----------
     errors: pd.DataFrame
         origin (予測を始めた時刻), step, prediction, actual
     """
-    # 予測を始める時刻は測る行の時刻を horizon おきに (新しい方から
-    # MAX_ORIGINS まで)
+    # 予測を始める時刻は測る行の時刻を horizon おきに
     target = str(bundle.dataset.info.get("target"))
     when = pd.to_datetime(frame[time], errors="coerce", format="mixed")
     times = np.sort(when[keep].dropna().unique())
@@ -367,8 +361,7 @@ def step_errors(
     history = history_length(bundle)
     parts = []
     for origin in origins:
-        # 始めの時刻から horizon 個の時刻の目的の値は空にし, それより後の
-        # 行と, 過去の値に要らない前の行は除く (計算を軽くするため)
+        # 始めから horizon 個の時刻の目的の値は空にし, 要らない行は除く
         later = every[every >= origin]
         end = later[min(horizon, len(later)) - 1]
         earlier = every[every < origin]
@@ -410,7 +403,7 @@ def step_time(
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
     table: pd.DataFrame
         predict の表
     horizon: Any
@@ -426,8 +419,8 @@ def step_time(
     Raises
     ----------
     ValueError
-        分類の推論パッケージ, 目的の列の過去の値を使わない推論パッケージ, 期の数が 2 より
-        小さい場合, 時刻の列が無い場合と日時として読めない場合
+        分類の推論パッケージ, 目的の列の過去の値を使わない推論パッケージ, 期の数
+        が 2 より小さい場合, 時刻の列が無いか日時として読めない場合
     """
     # 何期も先まで予測できる推論パッケージと, 時刻の列
     settings = lag_settings(bundle)
@@ -441,8 +434,7 @@ def step_time(
     column = time or (times[0] if times else None)
     if column is None or column not in table.columns:
         raise ValueError("予測を始める時刻の列 (time) を指定してください。")
-    # 整数の列 (期の番号) は順番として認め, 他の数の列と, 日時として
-    # 読めない値の多い列の除外
+    # 整数の列は順番として認め, 他の数の列と日時として読めない列は除く
     values = table[column]
     if pd.api.types.is_integer_dtype(values) and not (
         pd.api.types.is_bool_dtype(values)
@@ -465,13 +457,12 @@ def step_quantiles(errors: pd.DataFrame, kind: str) -> dict:
     errors: pd.DataFrame
         step_errors の結果
     kind: str
-        relative か absolute (1 期先の記録と同じ形)
+        relative か absolute
 
     Returns
     ----------
     steps: dict
-        期 (文字) ごとの, 1 % から 99 % の分位点 (予測誤差が 20 より少ない期は
-        除く) と, rows (期ごとの予測誤差の数)
+        期ごとの 1 % から 99 % の分位点と, rows (期ごとの予測誤差の数)
     """
     # 比の形は予測と実際の値が正の行だけ
     usable = errors
@@ -537,7 +528,7 @@ def remeasure_sentences(
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
     rows: int
         測った行の数
     before: dict
@@ -609,7 +600,7 @@ def write_uncertainty(bundle: Bundle, uncertainty: dict) -> None:
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ (info も書き換える)
+        推論パッケージ (info も書き換える)
     uncertainty: dict
         新しい uncertainty
 
@@ -617,8 +608,7 @@ def write_uncertainty(bundle: Bundle, uncertainty: dict) -> None:
     ----------
     None
     """
-    # 一時のファイル (呼び出しごとに別の名前) への書き込みと置き換え
-    # (途中で止まっても壊さないため)
+    # 一時のファイルへの書き込みと置き換え (途中で止まっても壊さないため)
     path = bundle.path / "inference.yaml"
     info = yaml.safe_load(path.read_text(encoding="utf-8"))
     info["uncertainty"] = uncertainty
@@ -650,42 +640,35 @@ def remeasure(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の推論パッケージかそのディレクトリ
+        推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict]
-        目的の列を持つ新しい実績 (書き出したデータセットの分割の辞書も)
+        目的の列を持つ新しい実績
     options: Optional[dict] = None
         読み込みの設定
     count: Optional[Any] = None
-        測る行の目印 (行ごとの真偽値. 過去の値の列を作るために前の行も
-        渡し, 新しい期間だけで測る場合など. 省略は全ての行)
+        測る行の目印 (行ごとの真偽値. 省略は全ての行)
     write: bool = True
         推論パッケージに反映するか
     horizon: Optional[int] = None
-        何期も先の予測誤差も測る場合の期の数 (目的の列の過去の値を使う
-        回帰と予測の推論パッケージだけ. 予測を始める時刻を horizon おきにずらし
-        ながら何期も先まで予測し, 期ごとの予測誤差の分位点を steps に残す)
+        何期も先の予測誤差も測る場合の期の数 (期ごとの分位点を steps に残す)
     time: Optional[str] = None
         horizon で予測を始める時刻の列 (省略は前処理の時刻でずらす列)
     groups: Optional[str] = None
-        予測誤差を種類ごとに分けて測る列 (店や品など. 回帰と予測の推論パッケージ
-        だけ. 量の判断はその種類の行に種類ごとの予測誤差を当てる)
+        予測誤差を種類ごとに分けて測る列 (回帰と予測の推論パッケージだけ)
 
     Returns
     ----------
     result: dict
-        rows (測った行), before (回帰は今の記録の幅が渡した実績を
-        覆った割合 coverage と除いた行の数 excluded, 分類は記録した
-        ときの確率のずれ ece と除いた行の数 dropped. 分類の確率は
-        直さないので, 渡した実績でのずれは uncertainty の方),
-        uncertainty (新しい記録), sentences, written
+        rows (測った行), before (回帰は覆った割合 coverage と除いた行の数
+        excluded, 分類は確率のずれ ece と除いた行の数 dropped), uncertainty
+        (新しい記録), sentences, written
 
     Raises
     ----------
     ValueError
-        目的の列が無い場合, 目印の数が行の数と違う場合, 測れる行が少ない
-        場合, 推論パッケージのクラスに合うラベルの行が少ない場合, horizon が使え
-        ない場合, groups の列が無いか分類の推論パッケージか目的の列の場合, 20 行
-        以上の種類が無い場合
+        目的の列が無い場合, 目印の数が行の数と違う場合, 測れる行が少ない場合,
+        horizon が使えない場合, groups の列が無いか目的の列の場合, 分類の推論
+        パッケージに groups を渡した場合, 20 行以上の種類が無い場合
     """
     # 予測と, 測る行
     if not isinstance(bundle, Bundle):
@@ -737,8 +720,8 @@ def remeasure(
         key: old.get(key) for key in ("split", "rows", "kind")
         if old.get(key) is not None
     }
-    # 推論パッケージを作ったときの記録は丸ごと残す (restore_uncertainty で戻すため.
-    # 何度測り直しても最初の記録)
+    # 推論パッケージを作ったときの記録は丸ごと残す (restore_uncertainty で
+    # 戻すため)
     original = old.get("original") if old.get("split") == "recent" else (
         {key: value for key, value in old.items() if key != "original"}
         if old else None
@@ -747,7 +730,7 @@ def remeasure(
         uncertainty["original"] = original
     mark_unit(bundle, uncertainty)
 
-    # 何期も先の予測誤差 (1 期先の記録と同じ形)
+    # 何期も先の予測誤差
     if horizon is not None:
         time = step_time(bundle, table, horizon, time)
         frame = data.frame.reset_index(drop=True)
@@ -773,12 +756,12 @@ def remeasure(
 
 def restore_uncertainty(bundle: Union[str, Path, Bundle]) -> dict:
     """
-    測り直した推論パッケージの予測誤差を, 推論パッケージを作ったときの記録に戻す関数
+    測り直した予測誤差を, 推論パッケージを作ったときの記録に戻す関数
 
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の推論パッケージかそのディレクトリ
+        推論パッケージかそのディレクトリ
 
     Returns
     ----------

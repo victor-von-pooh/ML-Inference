@@ -28,26 +28,26 @@ from ml_inference.shaped import (
 )
 from ml_inference.units import check_units
 
-# 実験の中の成果物 (ML-Quest の異常の検知の骨組みが書く名前)
+# 実験の中の成果物 (ML-Quest の骨組みが書く名前)
 SCORER_FILE = "anomaly_scorer.json"
 RECIPE_FILE = "anomaly_recipe.yaml"
 SCORES_FILE = "anomaly_scores.csv"
 EVALUATION_FILE = "evaluations/anomaly_{split}.json"
 
-# 読める度合いの決め方の成果物のバージョン
+# 読める成果物のバージョン
 SCORER_VERSION = 1
 
 # 度合いの決め方の成果物の鍵
 SCORER_KEYS = ("format_version", "score", "recipe", "scores", "features",
                "id", "capacity", "k", "normal", "model", "distance")
 
-# 学習用の正常の行の度合いの分布の鍵
+# 正常の行の度合いの分布の鍵
 NORMAL_KEYS = ("rows", "mean", "p50", "p90", "p95", "p99", "max")
 
-# 行ごとの度合いの表の, 行の id の列の他の列
+# 行ごとの度合いの表の, 行の id 以外の列
 SCORES_COLUMNS = ("split", "score", "anomaly")
 
-# 実験の評価を写す分割と, 評価の行の鍵
+# 評価を写す分割と, 評価の行の鍵
 EVALUATION_SPLITS = ("valid", "test", "unlabeled")
 EVALUATION_KEYS = ("rows", "anomalies", "k", "precision_at_k",
                    "average_precision")
@@ -57,10 +57,10 @@ ANOMALY_KEYS = ("scorer", "recipe", "score", "features", "id", "input",
                 "output", "capacity", "k", "rows", "normal", "evaluations",
                 "check")
 
-# 推論パッケージを作るときに再構成を確かめる 0 の行の数
+# 再構成を確かめる 0 の行の数
 PROBE_ROWS = 2
 
-# 実験の度合いと同じとみなす差 (絶対と相対) と, 通知する一致の割合の下限
+# 同じとみなす差 (絶対と相対) と, 通知する一致の割合の下限
 ABSOLUTE_GAP = 1e-6
 RELATIVE_GAP = 1e-4
 AGREEMENT = 0.99
@@ -80,9 +80,8 @@ NOT_FINITE = "異常スコアが数ではありません。"
 TRIAGE_KEYS = ("type", "capacity")
 ACTION_COLUMN = "action"
 
-# 振り分けの欄の名前. 持ち主は ML-Quest の DECISION_FIELD_NAMES.
-# ML-Inference は ML-Quest に依存できないのでコピーを置き, 両方を入れた
-# 環境で ML-Quest のテスト (tests/test_names.py) が同じことを確かめる
+# 振り分けの欄の名前. 持ち主は ML-Quest の DECISION_FIELD_NAMES で, ここはコピー
+# (ML-Quest に依存できないため). 食い違いは ML-Quest のテストが確かめる
 TRIAGE_NAMES = {"capacity": "回せる件数の上限"}
 
 
@@ -142,7 +141,7 @@ def finite_matrix(value: Any, shape: tuple) -> bool:
 
 def check_scorer(scorer: Any) -> list[str]:
     """
-    度合いの決め方の成果物 (anomaly_scorer.json) のエラーを一覧で返す関数
+    度合いの決め方の成果物のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -152,7 +151,7 @@ def check_scorer(scorer: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # バージョンと決め方
     if not isinstance(scorer, dict):
@@ -170,7 +169,7 @@ def check_scorer(scorer: Any) -> list[str]:
         errors.append(f"score は {'、'.join(SCORE_NAMES)} のどちらかにして"
                       "ください。")
 
-    # 列, 行の id, 件数の上限と K, 正常の行の分布
+    # 列, 行の id, 上限と K, 分布
     features = scorer["features"]
     if not isinstance(features, list) or not features or not all(
         isinstance(name, str) and name for name in features
@@ -193,7 +192,7 @@ def check_scorer(scorer: Any) -> list[str]:
         errors.append(f"normal は {'、'.join(NORMAL_KEYS)} の数にして"
                       "ください。")
 
-    # 決め方ごとのモデルの入力と出力か, 距離の中心と精度行列
+    # モデルの入力と出力か, 距離の中心と精度行列
     model, distance = scorer["model"], scorer["distance"]
     if score == "autoencoder":
         if distance is not None:
@@ -368,10 +367,9 @@ def read_evaluations(root: Path) -> dict:
     Returns
     ----------
     evaluations: dict
-        分割の名前から rows, anomalies, k, precision_at_k,
-        average_precision (評価の無い分割は無い)
+        分割の名前から rows, anomalies, k, precision_at_k, average_precision
     """
-    # ML-Found の evaluations の形の最初の行 (形の違う評価は写さずに除外)
+    # ML-Found の evaluations の形の最初の行 (形の違う評価は除外)
     evaluations = {}
     for split in EVALUATION_SPLITS:
         path = root / EVALUATION_FILE.format(split=split)
@@ -391,7 +389,7 @@ def read_evaluations(root: Path) -> dict:
 
 def run_sources(run: Union[str, Path]) -> dict:
     """
-    異常の検知の実験のディレクトリから, 推論パッケージに要るものを読む関数
+    実験のディレクトリから, 推論パッケージに要るものを読む関数
 
     Parameters
     ----------
@@ -401,8 +399,8 @@ def run_sources(run: Union[str, Path]) -> dict:
     Returns
     ----------
     sources: dict
-        root, scorer, recipe_file, recipe, scores, evaluations, weights と
-        spec (距離は None), run (実験の状態)
+        root, scorer, recipe_file, recipe, scores, evaluations, weights,
+        spec, run
 
     Raises
     ----------
@@ -421,7 +419,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     recipe = read_recipe(recipe_file)
     scores = read_scores(inside(root, scorer["scores"]), scorer["id"])
 
-    # 自己符号化器の重みと定義 (仮のモデルで学習した実験は定義無し)
+    # 自己符号化器の重みと定義 (仮のモデルの実験は定義無し)
     weights = spec = None
     if scorer["score"] == "autoencoder":
         weights = root / "final_model.pt"
@@ -446,7 +444,7 @@ def run_sources(run: Union[str, Path]) -> dict:
 
 def check_anomaly_info(info: dict) -> list[str]:
     """
-    バージョン 11 の推論パッケージの anomaly の欄と, 決め方と model の食い違いを確かめる関数
+    anomaly の欄と, 決め方と model の食い違いを確かめる関数
 
     Parameters
     ----------
@@ -456,7 +454,7 @@ def check_anomaly_info(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 欄と出力の形
     anomaly = info.get("anomaly")
@@ -504,7 +502,7 @@ def check_anomaly_spec(spec: dict, names: dict) -> None:
     Parameters
     ----------
     spec: dict
-        モデルの定義 (ML-ModelControl の形)
+        モデルの定義
     names: dict
         input と output (成果物の model)
 
@@ -515,8 +513,7 @@ def check_anomaly_spec(spec: dict, names: dict) -> None:
     Raises
     ----------
     ValueError
-        入力が成果物の入力の名前の 1 つでない場合と, 出力の名前が無い
-        場合
+        入力が成果物の入力の名前の 1 つでない場合と, 出力の名前が無い場合
     """
     # 入力は行の特徴の 1 つ, 出力に再構成
     inputs = list(spec.get("inputs") or {})
@@ -549,7 +546,7 @@ def anomaly_dataset(root: Path, recipe: dict, features: list) -> Dataset:
     Returns
     ----------
     dataset: Dataset
-        分割の表を持たないデータセット (transform だけに使う)
+        分割の表を持たないデータセット
     """
     # 目的の列 (異常の正解) は前処理の手順の外
     info = {"kind": "table", "task": "anomaly",
@@ -576,7 +573,7 @@ def reconstruct(model: Any, x: torch.Tensor, names: dict) -> torch.Tensor:
     Returns
     ----------
     recon: torch.Tensor
-        再構成 (出力が複数のモデルは出力の名前の値)
+        再構成
     """
     # 出力が 1 つの定義はテンソル, 複数の定義は辞書
     outputs = model(**{names["input"]: x})
@@ -651,10 +648,9 @@ def precision_root(precision: np.ndarray) -> np.ndarray:
     Returns
     ----------
     root: np.ndarray
-        (列の数, 列の数) の float64 の対称な行列 (二乗が精度行列. 負の
-        固有値は 0)
+        (列の数, 列の数) の float64 の対称な行列 (二乗が精度行列)
     """
-    # 対称にした精度行列の固有値の平方根での組み直し (骨組みと同じ)
+    # 対称にした精度行列の固有値の平方根での組み直し
     values, vectors = np.linalg.eigh((precision + precision.T) / 2)
     root = (vectors * np.sqrt(np.clip(values, 0.0, None))) @ vectors.T
 
@@ -675,10 +671,9 @@ def distance_parts(x: np.ndarray, distance: dict) -> np.ndarray:
     Returns
     ----------
     parts: np.ndarray
-        (件数, 列の数) の float64 の 0 以上の値 (行の和が二乗の距離,
-        行の平均が度合い)
+        (件数, 列の数) の float64 (行の平均が度合い)
     """
-    # 精度行列の対称な平方根で白色化した差の二乗 (骨組みと同じ)
+    # 精度行列の対称な平方根で白色化した差の二乗
     center = np.asarray(distance["center"], dtype=np.float64)
     precision = np.asarray(distance["precision"], dtype=np.float64)
     diff = x.astype(np.float64) - center
@@ -691,25 +686,25 @@ def score_parts(
     bundle: Bundle, x: np.ndarray, batch_size: int, device: str
 ) -> np.ndarray:
     """
-    推論パッケージの度合いの決め方で, 行ごと, 列ごとの度合いの分を求める関数
+    決め方に合わせて, 行ごと, 列ごとの度合いの分を求める関数
 
     Parameters
     ----------
     bundle: Bundle
-        異常の度合いの推論パッケージ
+        推論パッケージ
     x: np.ndarray
         (件数, 列の数) の float32 の行の特徴
     batch_size: int
-        1 回に渡す行の数 (自己符号化器)
+        1 回に渡す行の数
     device: str
-        使うデバイス (自己符号化器)
+        使うデバイス
 
     Returns
     ----------
     parts: np.ndarray
         (件数, 列の数) の float64
     """
-    # 自己符号化器は重みのモデル, 距離は成果物の中心と精度行列
+    # 自己符号化器は重みのモデル, 距離は中心と精度行列
     scorer = bundle.cache["anomaly_scorer"]
     if scorer["score"] == "autoencoder":
         parts = autoencoder_parts(bundle.model(), x, scorer["model"],
@@ -729,31 +724,28 @@ def row_features(
     Parameters
     ----------
     dataset: Dataset
-        前処理だけのデータセット (異常の度合いの推論パッケージと効果の推論パッケージ)
+        前処理だけのデータセット
     frame: pd.DataFrame
-        元の列の表 (レシピに表を整える手順があれば, shape_table で整えた
-        後の表)
+        元の列の表 (表を整える手順があれば, 整えた後の表)
 
     Returns
     ----------
     found: tuple[np.ndarray, list[str]]
         (件数, 列の数) の float32 の配列と, 行ごとの値を出さない理由
-        (出す行は空の文字)
 
     Raises
     ----------
     ValueError
-        前処理に要る列が無い場合 (ML-EDA のエラー) と, 重複を除く手順が
-        あり, ML-EDA が古くて別の行の値になる場合
+        前処理に要る列が無い場合と, ML-EDA が古く, 重複を除く手順で別の行の値
+        になる場合
     """
-    # 当てはめた値のままの前処理 (行を落とす手順で落ちた行は欠損. 表を
-    # 整える手順は呼ぶ側がかけたので, かけ直さない)
+    # 当てはめた値のままの前処理 (表を整える手順はかけ直さない)
     transformed = transform_shaped(dataset, frame, bool(shape_steps(dataset)))
     reasons = [""] * len(transformed)
     for row, op in (transformed.attrs.get("dropped") or {}).items():
         reasons[int(row)] = dropped_reason(str(op))
 
-    # 数にできない値も欠損とした, 欠けた列の理由
+    # 数にできない値も欠損とした列の理由
     numbers = transformed.apply(lambda c: pd.to_numeric(c, errors="coerce"))
     values = numbers.to_numpy(dtype=np.float64, na_value=np.nan)
     with np.errstate(over="ignore"):
@@ -781,11 +773,11 @@ def predict_anomaly(
     Parameters
     ----------
     bundle: Bundle
-        異常の度合いの推論パッケージ
+        推論パッケージ
     source: Any
         表のファイル, 表, 表の ML-EDA の Data
     options: Optional[dict] = None
-        ファイルの読み込みの設定 (load_data に渡す)
+        ファイルの読み込みの設定
     batch_size: int = 256
         1 回に渡す行の数
     device: str = "cpu"
@@ -794,15 +786,15 @@ def predict_anomaly(
     Returns
     ----------
     result: pd.DataFrame
-        元の列 (予測の列と同じ名前は「(入力)」付き) と, status, reason,
-        score, rank (Int64), column, column_share
+        元の列 (予測の列と同じ名前は「(入力)」付き) と, status, reason, score,
+        rank (Int64), column, column_share
 
     Raises
     ----------
     ValueError
         表でない場合と, 前処理に要る列が無い場合
     """
-    # 表の読み込みと前処理, 出せる行だけの度合い
+    # 読み込みと前処理, 出せる行の度合い
     frame = read_table(source, options, "異常スコアを出す表")
     frame, record = shape_table(bundle.cache["anomaly_dataset"], frame)
     x, reasons = row_features(bundle.cache["anomaly_dataset"], frame)
@@ -831,7 +823,7 @@ def predict_anomaly(
     for rank, row in enumerate(order, 1):
         ranks[row] = rank
 
-    # 元の列の後ろに予測の列 (同じ名前の元の列は「(入力)」)
+    # 元の列の後ろに予測の列
     added = list(ANOMALY_FRAME_COLUMNS)
     result = frame.rename(
         columns={c: f"{c} (入力)" for c in frame.columns if c in added}
@@ -860,17 +852,16 @@ def id_column(bundle: Bundle, prediction: pd.DataFrame) -> Optional[str]:
     Parameters
     ----------
     bundle: Bundle
-        異常の度合いの推論パッケージ
+        推論パッケージ
     prediction: pd.DataFrame
         predict_anomaly の表
 
     Returns
     ----------
     name: Optional[str]
-        行の id の列 (予測の列と同じ名前なら「(入力)」付き. 無ければ
-        None)
+        行の id の列 (予測の列と同じ名前なら「(入力)」付き)
     """
-    # 予測の列と同じ名前の元の列の「(入力)」付きの名前
+    # 同じ名前の元の列の「(入力)」付きの名前
     key = bundle.info["anomaly"]["id"]
     if key in ANOMALY_FRAME_COLUMNS:
         key = f"{key} (入力)"
@@ -884,7 +875,7 @@ def score_check(
     batch_size: int
 ) -> tuple[Optional[dict], list[str]]:
     """
-    元の表の度合いを推論パッケージで出し, 実験の行ごとの度合いと比べる関数
+    元の表の度合いを出し, 実験の行ごとの度合いと比べる関数
 
     Parameters
     ----------
@@ -902,9 +893,9 @@ def score_check(
     Returns
     ----------
     found: tuple[Optional[dict], list[str]]
-        rows, agreement, max_diff (比べられなければ None) と注意の文
+        rows, agreement, max_diff と注意の文
     """
-    # 行の id の値で実験の度合いと突き合わせ
+    # 行の id で実験の度合いと突き合わせ
     prediction = predict_anomaly(bundle, data, options, batch_size, "cpu")
     key = id_column(bundle, prediction)
     if key is None:
@@ -958,7 +949,7 @@ def probe_autoencoder(bundle: Bundle, width: int, batch_size: int) -> None:
     Parameters
     ----------
     bundle: Bundle
-        自己符号化器の推論パッケージ (cache に anomaly_scorer)
+        自己符号化器の推論パッケージ
     width: int
         度合いに使う列の数
     batch_size: int
@@ -999,7 +990,7 @@ def anomaly_section(sources: dict) -> dict:
     anomaly: dict
         anomaly の欄 (check は None)
     """
-    # 成果物のコピー (中心と精度行列は anomaly_scorer.json の中だけ)
+    # 成果物のコピー
     scorer = sources["scorer"]
     model = scorer["model"] or {}
     anomaly = {
@@ -1029,7 +1020,7 @@ def make_anomaly_bundle(
     batch_size: int = 256
 ) -> dict:
     """
-    新しい行の異常の度合いを出す推論パッケージを, 異常の検知の実験から作る関数
+    異常の度合いを出す推論パッケージを, 異常の検知の実験から作る関数
 
     Parameters
     ----------
@@ -1037,21 +1028,20 @@ def make_anomaly_bundle(
         作るディレクトリ
     run: Union[str, Path]
         ML-Found の実験のディレクトリ (anomaly_scorer.json,
-        anomaly_recipe.yaml, anomaly_scores.csv, evaluations の
-        anomaly_<分割>.json と, 自己符号化器は final_model.pt と
-        model_spec.yaml を使い, 実験の状態を記録する)
+        anomaly_recipe.yaml, anomaly_scores.csv, evaluations と, 自己符号化器
+        は final_model.pt, model_spec.yaml を使う)
     name: Optional[str] = None
-        推論パッケージの名前 (省略するとディレクトリの名前)
+        推論パッケージの名前
     data: Any = None
         学習に使った元の表 (渡すと度合いを出して実験の度合いと比べる)
     options: Optional[dict] = None
-        data のファイルの読み込みの設定 (load_data に渡す)
+        data のファイルの読み込みの設定
     copy_weights: bool = True
-        自己符号化器の重みを推論パッケージに写すか (コピーしない場合は絶対パスで指す)
+        自己符号化器の重みを推論パッケージに写すか (写さなければ絶対パスで指す)
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     pretrained: Optional[dict] = None
-        ノードの名前ごとの重みのライセンスの情報 (make_bundle と同じ)
+        ノードの名前ごとの重みのライセンスの情報
     batch_size: int = 256
         1 回に渡す行の数
 
@@ -1063,14 +1053,14 @@ def make_anomaly_bundle(
     Raises
     ----------
     FileExistsError
-        ディレクトリが既にあり, overwrite が False の場合と, 推論パッケージではない
-        ディレクトリを上書きしようとした場合
+        ディレクトリが既にあり overwrite が False の場合と, 推論パッケージでな
+        い場合
     FileNotFoundError
         成果物が無い場合
     ValueError
         定義, 重み, 成果物が約束に合わない場合
     """
-    # 前に作った推論パッケージだけの置き換え
+    # 前に作った推論パッケージだけ置き換え
     final = Path(path).expanduser().resolve()
     if final.exists():
         if not overwrite:
@@ -1080,7 +1070,7 @@ def make_anomaly_bundle(
     if batch_size < 1:
         raise ValueError("batch_size は 1 以上にしてください。")
 
-    # 実験の成果物と, 自己符号化器の入力と出力の約束
+    # 成果物と, 入力と出力の約束
     sources = run_sources(run)
     scorer = sources["scorer"]
     autoencoder = scorer["score"] == "autoencoder"
@@ -1147,7 +1137,7 @@ def make_anomaly_bundle(
             "anomaly": anomaly_section(sources),
         }
 
-        # 0 の行の再構成と, 元の表の度合いと実験の度合いの比べ
+        # 0 の行の再構成と, 実験の度合いとの比べ
         building = Bundle(path=writing, info=info, spec=spec_dict,
                           dataset=empty)
         building.cache["anomaly_scorer"] = scorer
@@ -1178,12 +1168,12 @@ def make_anomaly_bundle(
 
 def check_anomaly_bundle(bundle: Bundle) -> None:
     """
-    異常の度合いの推論パッケージの成果物を確かめて cache に置く関数
+    成果物を確かめて cache に置く関数
 
     Parameters
     ----------
     bundle: Bundle
-        異常の度合いの推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
@@ -1196,7 +1186,7 @@ def check_anomaly_bundle(bundle: Bundle) -> None:
     ValueError
         成果物の形が違う場合と, 成果物と推論パッケージの欄が食い違う場合
     """
-    # 度合いの決め方とレシピのコピー (推論パッケージの外はエラー)
+    # 度合いの決め方とレシピのコピー
     anomaly = bundle.info["anomaly"]
     scorer = read_scorer(inside(bundle.path, anomaly["scorer"]))
     recipe = read_recipe(inside(bundle.path, anomaly["recipe"]))
@@ -1235,7 +1225,7 @@ def distribution_of(scores: np.ndarray) -> Optional[dict]:
     Returns
     ----------
     distribution: Optional[dict]
-        p50, p90, p99, max (行が無ければ None)
+        p50, p90, p99, max
     """
     # 分位点は線形の補間 (骨組みの normal と同じ)
     if not len(scores):
@@ -1281,11 +1271,11 @@ def top_rows(
     Parameters
     ----------
     bundle: Bundle
-        異常の度合いの推論パッケージ (anomaly.k)
+        推論パッケージ
     prediction: pd.DataFrame
         predict_anomaly の表
     key: Optional[str]
-        行の id の列 (無ければ None)
+        行の id の列
 
     Returns
     ----------
@@ -1322,10 +1312,9 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        分割ごとの Precision@K と PR-AUC の文 (無ければ, 人が見て
-        確かめる文)
+        分割ごとの Precision@K と PR-AUC の文
     """
-    # 正解の無い実験の, 分布と上位の行を人が見る文
+    # 正解の無い実験で人が見る文
     if not evaluations:
         sentences = ["異常の正解の無い実験なので、異常スコアの分布と上位の行を"
                      "人が見て確認する。"]
@@ -1347,16 +1336,15 @@ def conclude_anomaly(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        異常の度合いの推論パッケージ
+        推論パッケージ
     prediction: pd.DataFrame
         predict_anomaly の表
 
     Returns
     ----------
     conclusion: dict
-        frame (decision を足した表. 予測した行は空, しなかった行は予測
-        なし), summary (rows, predicted, skipped, score, id,
-        distribution, normal, beyond_normal, top, evaluations),
+        frame (decision を足した表), summary (rows, predicted, skipped, score,
+        id, distribution, normal, beyond_normal, top, evaluations),
         sentences, rules (空)
     """
     # 予測したかと, 度合いの分布
@@ -1377,7 +1365,7 @@ def conclude_anomaly(bundle: Bundle, prediction: pd.DataFrame) -> dict:
         "evaluations": copy.deepcopy(anomaly["evaluations"]),
     }
 
-    # 件数, 分布と学習用の正常の行の 99 % 点, 実験の評価の文
+    # 件数, 分布と正常の行の 99 % 点, 実験の評価の文
     head = (f"{summary['rows']:,} 行のうち {summary['predicted']:,} 行の"
             f"異常スコア ({SCORE_NAMES[anomaly['score']]}) を出した")
     if summary["skipped"]:
@@ -1401,7 +1389,7 @@ def conclude_anomaly(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
 def check_anomaly_decision(decision: dict) -> list[str]:
     """
-    異常の度合いの推論パッケージの振り分けの決め方のエラーを一覧で返す関数
+    振り分けの決め方のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -1411,7 +1399,7 @@ def check_anomaly_decision(decision: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 振り分けの型と書ける項目 (type, capacity)
     if decision.get("type") != "triage":
@@ -1438,18 +1426,17 @@ def decide_anomaly(
     Parameters
     ----------
     bundle: Bundle
-        異常の度合いの推論パッケージ
+        推論パッケージ
     prediction: pd.DataFrame
-        predict_anomaly の表 (か conclude_anomaly の表)
+        predict_anomaly の表
     decision: dict
         {type: triage, capacity}
 
     Returns
     ----------
     result: dict
-        frame (action を足した表), summary (rows, acted, capacity,
-        lowest, normal_p99, left_beyond), sentences, notes (前提),
-        decision (使った決め方)
+        frame (action を足した表), summary (rows, acted, capacity, lowest,
+        normal_p99, left_beyond), sentences, notes (前提), decision
 
     Raises
     ----------
@@ -1465,7 +1452,7 @@ def decide_anomaly(
     if errors:
         raise ValueError("意思決定の決め方のエラー: " + "".join(errors))
 
-    # 予測した行の度合いの高い順 (同じ度合いは前の行が先) の上限までの選び方
+    # 予測した行の度合いの高い順に, 上限までの選び方
     capacity = int(decision["capacity"])
     ok = (prediction["status"] == OK).to_numpy()
     scores = prediction["score"].to_numpy(dtype=np.float64)
@@ -1489,7 +1476,7 @@ def decide_anomaly(
         frame = frame.rename(columns={ACTION_COLUMN: f"{ACTION_COLUMN} (入力)"})
     frame[ACTION_COLUMN] = action
 
-    # 回す件数と度合いの下限, 上限で回さない外れた行の文と前提
+    # 回す件数と度合いの下限, 回さない外れた行の文と前提
     sentence = (f"異常スコアの高い順に {summary['acted']:,} 件を人の確認に回す "
                 f"({TRIAGE_NAMES['capacity']} {capacity:,} 件)")
     if summary["lowest"] is not None:
@@ -1514,19 +1501,19 @@ def decide_anomaly(
 
 def anomaly_of_bundle(bundle: Bundle) -> Optional[dict]:
     """
-    異常の度合いの推論パッケージの anomaly の欄を, 説明の形で返す関数
+    anomaly の欄を, 説明の形で返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     anomaly: Optional[dict]
-        anomaly の欄のコピー (異常の度合いの推論パッケージでなければ None)
+        anomaly の欄のコピー
     """
-    # 画面が度合いの読み方と実験の評価を出すためのコピー
+    # 画面が度合いの読み方と評価を出すためのコピー
     if not bundle.from_anomaly:
         return None
     anomaly = copy.deepcopy(bundle.info["anomaly"])

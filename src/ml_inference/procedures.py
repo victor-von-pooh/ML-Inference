@@ -1,8 +1,8 @@
 """
 繰り返しの手順 (拡散のサンプリング, 文の生成) の登録簿
 
-PyTorch だけを使う純粋な関数で, 推論の推論パッケージ, ML-EDA, ML-Provide に
-依らない. 学習の途中の見本 (ML-Found) からも同じ名前で使える
+PyTorch だけを使う純粋な関数で, ほかのライブラリに依らない. 学習の途中の見本
+からも同じ名前で使える
 """
 from dataclasses import dataclass
 import inspect
@@ -12,7 +12,7 @@ from typing import Any, Callable, Optional
 
 import torch
 
-# 始まりの中身の種類 (雑音から, 渡した中身から)
+# 始まりの中身の種類
 STARTS = ("noise", "given")
 
 
@@ -61,14 +61,14 @@ def start_noise(
     Parameters
     ----------
     shape: tuple
-        雑音の形 (件数を含む)
+        雑音の形 (件数も)
     generator: torch.Generator
         乱数の生成器
 
     Returns
     ----------
     noise: torch.Tensor
-        標準正規分布の雑音 (float32, cpu)
+        標準正規分布の雑音
     """
     # 標準正規分布
     noise = torch.randn(
@@ -90,7 +90,7 @@ def draw_noise(
     like: torch.Tensor
         形とデバイスを合わせる中身
     generator: torch.Generator
-        乱数の生成器 (cpu)
+        乱数の生成器
 
     Returns
     ----------
@@ -144,13 +144,13 @@ def ddim(
     Parameters
     ----------
     model: Callable[..., torch.Tensor]
-        model(x, t) で加えた雑音を予測するもの (t は (件数,) の整数)
+        model(x, t) で加えた雑音を予測するもの
     state: torch.Tensor
         始まりの雑音
     steps: int
         繰り返しの回数 (train_steps 以下)
     generator: torch.Generator
-        乱数の生成器 (eta が 0 より大きいときだけ使う)
+        乱数の生成器
     train_steps: int = 1000
         学習の時刻の数
     beta_start: float = 1e-4
@@ -158,14 +158,14 @@ def ddim(
     beta_end: float = 0.02
         線形の雑音の予定の終わり
     eta: float = 0.0
-        各回に足す雑音の大きさ (0 で決まった道)
+        各回に足す雑音の大きさ
 
     Returns
     ----------
     x: torch.Tensor
         作った中身
     """
-    # 線形の雑音の予定と, 間引いた時刻 (大きい順)
+    # 線形の雑音の予定と, 間引いた時刻
     if not isinstance(train_steps, int) or isinstance(train_steps, bool):
         raise ValueError("ddim の train_steps は整数にしてください。")
     if not 1 <= steps <= train_steps:
@@ -210,9 +210,9 @@ def euler(
     Parameters
     ----------
     model: Callable[..., torch.Tensor]
-        model(x, t) で速度を返すもの (t は (件数,) の小数)
+        model(x, t) で速度を返すもの
     state: torch.Tensor
-        時刻 t_start の中身 (雑音)
+        時刻 t_start の中身
     steps: int
         繰り返しの回数
     generator: torch.Generator
@@ -247,13 +247,12 @@ def token_ids(ids: Any) -> Optional[list[int]]:
     Parameters
     ----------
     ids: Any
-        番号の並び (list, tuple, numpy の配列, 1 次元の tensor. 要素は
-        整数. 真偽値は受けない)
+        整数の並び (list, tuple, numpy の配列, 1 次元の tensor)
 
     Returns
     ----------
     values: Optional[list[int]]
-        int の list (並びでないか, 整数でない要素があれば None)
+        int の list (整数の並びでなければ None)
     """
     if isinstance(ids, torch.Tensor):
         ids = ids.tolist()
@@ -278,24 +277,21 @@ def fixed_start(ids: Any, count: int) -> torch.Tensor:
     """
     決まった始まりの番号を, 件数の分だけ並べる関数
 
-    学習済みの文字起こしのモデルの言語と課題を表す番号のように, データでなく
-    モデルで決まる番号から文を生成するときの始まりの並びを作る
+    データでなくモデルで決まる番号から文を生成するときの, 始まりの並びを作る
 
     Parameters
     ----------
     ids: Any
-        始まりの番号の並び (0 以上の整数. 1 つ以上)
+        始まりの番号の並び
     count: int
         件数 (1 以上)
 
     Returns
     ----------
     state: torch.Tensor
-        (件数, 始まりの番号の数) の番号の並び (int64. cpu に置くので,
-        モデルが別の機器にあれば呼ぶ側が移す)
+        (件数, 始まりの番号の数) の番号の並び (cpu に置く)
     """
-    # 番号は 0 以上の整数だけ (真偽値と小数は受けない. numpy の整数は
-    # 受ける)
+    # 番号は 0 以上の整数だけ
     values = token_ids(ids)
     if not values or min(values) < 0:
         raise ValueError(
@@ -319,16 +315,14 @@ def suppressed(
     logits: torch.Tensor
         (件数, 語彙) の logits
     suppress: Any
-        選ばない番号の並び (None か空なら何もしない. 語彙の外の番号と負の
-        番号は無視)
+        選ばない番号の並び (語彙の外の番号と負の番号は無視)
     eos: Any = None
-        終わりの番号 (選ばない番号に入っていればエラー. 入れると文が
-        終わらないため)
+        終わりの番号 (選ばない番号に入っていればエラー)
 
     Returns
     ----------
     masked: torch.Tensor
-        選ばない番号を -inf にした logits (元の tensor は変えない)
+        選ばない番号を -inf にした logits
     """
     if suppress is None:
         return logits
@@ -354,13 +348,12 @@ def suppressed(
 
 def first_suppressed(logits: torch.Tensor, suppress: Any) -> torch.Tensor:
     """
-    最初に足す 1 つでだけ選ばない番号を掛け, 選べる番号が残るかを確かめる
-    関数
+    最初の 1 つでだけ選ばない番号を掛け, 選べる番号が残るかを確かめる関数
 
     Parameters
     ----------
     logits: torch.Tensor
-        (件数, 語彙) の logits (どの回でも選ばない番号を掛けた後)
+        (件数, 語彙) の logits
     suppress: Any
         最初に足す 1 つでだけ選ばない番号の並び
 
@@ -369,7 +362,7 @@ def first_suppressed(logits: torch.Tensor, suppress: Any) -> torch.Tensor:
     masked: torch.Tensor
         選ばない番号を -inf にした logits
     """
-    # 2 つの設定を合わせて全ての番号が消える件は, 黙って番号を選ばずに止める
+    # 全ての番号が消える件は, 黙って番号を選ばずに止める
     masked = suppressed(logits, suppress)
     if bool(torch.isneginf(masked).all(dim=-1).any()):
         raise ValueError(
@@ -425,7 +418,7 @@ def extend_tokens(
     done: torch.Tensor
         (件数,) の終わったか
     eos: Any
-        終わりの番号 (None なら終わらない)
+        終わりの番号
 
     Returns
     ----------
@@ -464,10 +457,9 @@ def greedy(
     eos: Any = None
         終わりの番号 (全ての件が出したら止める)
     suppress: Any = None
-        選ばない番号の並び (学習済みのモデルの generate が選ばない番号など)
+        選ばない番号の並び
     begin_suppress: Any = None
-        最初に足す 1 つでだけ選ばない番号の並び (学習済みのモデルの generate
-        が最初の 1 語でだけ選ばない空白や終わりの番号など)
+        最初の 1 つでだけ選ばない番号の並び
 
     Returns
     ----------
@@ -509,22 +501,21 @@ def sample(
     generator: torch.Generator
         乱数の生成器
     temperature: float = 1.0
-        温度 (0 より大きい. 小さいほど確率の高い番号に寄る)
+        温度 (小さいほど確率の高い番号に寄る)
     eos: Any = None
         終わりの番号 (全ての件が出したら止める)
     suppress: Any = None
-        選ばない番号の並び (学習済みのモデルの generate が選ばない番号など)
+        選ばない番号の並び
     begin_suppress: Any = None
-        最初に足す 1 つでだけ選ばない番号の並び (学習済みのモデルの generate
-        が最初の 1 語でだけ選ばない空白や終わりの番号など)
+        最初の 1 つでだけ選ばない番号の並び
 
     Returns
     ----------
     state: torch.Tensor
         番号を足した並び
     """
-    # 確率は cpu の float64 で求めて引く (デバイスに依らず同じ値). Apple の
-    # GPU (mps) は float64 を持てないので, cpu に移してから型を変換
+    # 確率は cpu の float64 で求めて引く (デバイスに依らず同じ値). mps は
+    # float64 を持てないので, cpu に移してから型を変換
     if steps < 1:
         raise ValueError("sample の回数は 1 以上にしてください。")
     if not temperature > 0:
@@ -587,7 +578,7 @@ def register_procedure(
     description: str = ""
         説明
     overwrite: bool = False
-        同じ名前の自作の手順を置き換えるか (組み込みは置き換えない)
+        同じ名前の自作の手順を置き換えるか
 
     Returns
     ----------
@@ -657,7 +648,7 @@ def option_params(name: str) -> Optional[list[inspect.Parameter]]:
     params: Optional[list[inspect.Parameter]]
         設定の引数 (引数を読めない関数は None)
     """
-    # 引数を読めない呼べるもの (組み込みの関数など) は None
+    # 引数を読めない呼べるものは None
     try:
         signature = inspect.signature(get_procedure(name).function)
     except (TypeError, ValueError):
@@ -669,7 +660,7 @@ def option_params(name: str) -> Optional[list[inspect.Parameter]]:
 
 def option_names(name: str) -> Optional[list[str]]:
     """
-    手順の設定 (関数の 5 つ目からの引数) の名前を返す関数
+    手順の設定の名前を返す関数
 
     Parameters
     ----------
@@ -679,10 +670,9 @@ def option_names(name: str) -> Optional[list[str]]:
     Returns
     ----------
     names: Optional[list[str]]
-        設定の名前 (設定の無い手順は空. **kwargs を持つ関数と, 引数を
-        読めない関数は None で, 何でも受け取る)
+        設定の名前 (**kwargs を持つ関数と, 引数を読めない関数は None)
     """
-    # model, state, steps, generator の後の引数 (**kwargs なら何でも)
+    # model, state, steps, generator の後の引数
     params = option_params(name)
     if params is None or any(
         p.kind == inspect.Parameter.VAR_KEYWORD for p in params
@@ -707,16 +697,15 @@ def procedure_options(name: str) -> dict[str, Any]:
     Returns
     ----------
     options: dict[str, Any]
-        names (設定の名前. 設定の無い手順は空, **kwargs を持つ関数と引数を
-        読めない関数は None) と defaults (設定の名前ごとの既定値. 有限の数,
-        真偽値, 文字の既定値だけ)
+        names (設定の名前) と defaults (設定の名前ごとの既定値. 有限の数,
+        真偽値, 文字だけ)
 
     Raises
     ----------
     KeyError
         登録簿に無い名前の場合
     """
-    # 既定値は JSON の 1 つの値で書けるものだけ (None, inf, NaN は除く)
+    # 既定値は JSON の 1 つの値で書けるものだけ
     params = option_params(name) or []
     defaults = {
         p.name: p.default for p in params
@@ -742,11 +731,11 @@ def run_procedure(
     model: Callable[..., torch.Tensor]
         呼べるもの (nn.Module に限らない)
     state: torch.Tensor
-        始まりの中身 (雑音か番号の並び)
+        始まりの中身
     steps: int
         繰り返しの回数
     generator: torch.Generator
-        乱数の生成器 (make_generator で作る)
+        乱数の生成器
     **options: Any
         手順ごとの設定
 

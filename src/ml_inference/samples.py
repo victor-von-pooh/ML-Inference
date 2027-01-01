@@ -28,7 +28,7 @@ def sample_spec(dataset: Dataset, outputs: int) -> dict[str, Any]:
     dataset: Dataset
         ML-EDA のデータセット (表か文)
     outputs: int
-        出力の幅 (分類はクラスの数, 回帰と予測は 1)
+        出力の幅 (分類はクラスの数, ほかは 1)
 
     Returns
     ----------
@@ -113,16 +113,14 @@ def train_sample(
     Returns
     ----------
     result: tuple[nn.Module, Optional[dict[str, float]]]
-        学習したモデルと, 回帰と予測で目的の値を標準化した平均と標準偏差
-        (推論パッケージの target_scale. 分類は None)
+        学習したモデルと, 目的の値を標準化した平均と標準偏差 (分類は None)
 
     Raises
     ----------
     ValueError
-        目的の値が一定の場合 (標準化の幅が 0)
+        目的の値が一定の場合
     """
-    # 回帰と予測の目的の値の標準化 (推論パッケージの target_scale で戻す. 幅が 0 なら
-    # 学習できないのでエラー)
+    # 回帰と予測の目的の値の標準化 (幅が 0 なら学習できないのでエラー)
     model = build_model(spec, seed=seed)
     x, y = dataset.tensors("train")
     scale: Optional[dict[str, float]] = None
@@ -159,23 +157,21 @@ def make_sample_bundle(
     steps: int = SAMPLE_STEPS, seed: int = 0, overwrite: bool = False
 ) -> dict:
     """
-    表か文のデータから, 小さなモデルをその場で学習して見本の推論の推論パッケージを
-    作る関数
+    表か文のデータから, 小さなモデルを学習して見本の推論パッケージを作る関数
 
-    画面で操作を試すための推論パッケージで, 課題のモデルではない. データセットの
-    書き出し (ML-EDA), モデルの定義と組み立て (ML-ModelControl), 学習,
-    推論パッケージづくり (make_bundle) までを行う
+    画面で操作を試すためのもので, 課題のモデルではない. データセットの書き出し
+    から推論パッケージづくりまでを行う
 
     Parameters
     ----------
     path: Union[str, Path]
         作る推論パッケージのディレクトリ
     source: Union[str, Path]
-        学習に使うデータのファイル (表か, 文の列を持つ表)
+        学習に使うデータのファイル
     recipe: dict
-        ML-EDA のレシピ (target, task, steps, item_steps, split)
+        ML-EDA のレシピ
     options: Optional[dict] = None
-        ML-EDA の読み込みの設定 (文の列 text_column など)
+        ML-EDA の読み込みの設定
     conclusion: Optional[dict] = None
         結論の決め方の既定値
     decision: Optional[dict] = None
@@ -199,16 +195,15 @@ def make_sample_bundle(
     FileExistsError
         推論パッケージが既にあり, overwrite が False の場合
     ValueError
-        表, 時系列, 文でないデータの場合, 目的の値が一定の場合と,
-        make_bundle のエラー
+        表, 時系列, 文でないデータか, 目的の値が一定の場合と, make_bundle の
+        エラー
     """
     # 学習の前の, 置き換えの確認
     final = Path(path).expanduser()
     if final.exists() and not overwrite:
         raise FileExistsError(f"{final} は既にあります。")
 
-    # データセットと重みの一時の保存場所 (推論パッケージは写したデータセットの説明と
-    # レシピと重みだけで読める)
+    # データセットと重みの一時の保存場所
     with tempfile.TemporaryDirectory() as work:
         place = Path(work)
         data = load_data(Path(source).expanduser(), **(options or {}))

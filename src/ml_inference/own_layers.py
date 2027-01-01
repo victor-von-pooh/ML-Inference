@@ -2,8 +2,7 @@
 学習したモデル (推論パッケージ) に評価のデータを通し, 部品ごとの, 1 件に 1 つの
 特徴を集める
 
-件の並びと前処理は measure_bundle と同じ. 公開のモデルの層と同じ読み取り器で比べ
-ると, 知りたい情報がどこで減ったかが分かる
+件の並びと前処理は measure_bundle と同じ. 知りたい情報がどこで減ったかが分かる
 """
 import copy
 import hashlib
@@ -29,7 +28,7 @@ from ml_inference.predict import (
     OK, SPLIT_RECORD, predict, read_inputs, shape_inputs, trained_shape
 )
 
-# 1 件ずつの中身を持つ種類. 件が多いと全ては一度に持てないので, 分けて読む
+# 1 件ずつの中身を持つ種類 (件が多いと一度に持てないので分けて読む)
 ITEM_KINDS = ("image", "audio", "text")
 
 # 予測できない理由の無い件に付ける文
@@ -41,7 +40,7 @@ INPUT_SCALE = "transform_input"
 
 def check_kind(bundle: Bundle) -> None:
     """
-    部品ごとの特徴を取り出せる種類の推論パッケージかを確かめる関数
+    部品ごとの特徴を取り出せる推論パッケージかを確かめる関数
 
     Parameters
     ----------
@@ -109,7 +108,7 @@ def offline_of(unit: str) -> dict:
 
 def blank_spec(value: Any) -> Any:
     """
-    定義の写しを, 配布元の学習済みの重みを使わない設定にして返す関数
+    定義の写しを, 学習済みの重みを使わない設定にして返す関数
 
     Parameters
     ----------
@@ -119,9 +118,8 @@ def blank_spec(value: Any) -> Any:
     Returns
     ----------
     blank: Any
-        重みを読む引数を, 読まない値にした写し. 引数の名前は部品によって違う
-        (pretrained, weights など). 省くと重みを読む部品もあるので, 書いていなく
-        ても足す
+        重みを読む引数 (pretrained, weights など) を読まない値にした写し (書いて
+        いなくても足す)
     """
     if isinstance(value, dict):
         blank = {key: blank_spec(item) for key, item in value.items()}
@@ -161,16 +159,13 @@ def blank_model(bundle: Bundle, seed: int) -> Any:
         base_dir=bundle.path, pretrained=False
     ).eval()
 
-    # 重みを持たない部品の値 (学習のデータの平均と幅など) は, 学習で得た情報ではな
-    # いので同じにする. 重みから求める値 (重みの大きさをそろえる部品の途中の値) は,
-    # 乱数の重みに合わせたまま
+    # 重みを持たない部品の値は, 学習で得た情報ではないので同じにする
     for name, part in model.named_modules():
         kept = parts.get(name)
         if kept is None:
             continue
         if isinstance(getattr(part, INPUT_SCALE, None), bool):
-            # torchvision の部品が, 読む重みに合わせて決める, 入力の幅の直し方 (自分
-            # で書いた部品には, 同じ名前の関数があるかもしれない)
+            # torchvision の部品が読む重みに合わせて決める, 入力の幅の直し方
             setattr(part, INPUT_SCALE, getattr(kept, INPUT_SCALE))
         if any(True for _ in part.parameters(recurse=False)) or (
             hasattr(part, "running_mean") or "parametrizations" in name
@@ -198,9 +193,8 @@ def node_weights(model: Any) -> dict[str, list[torch.Tensor]]:
     """
     weights: dict[str, list[torch.Tensor]] = {}
     for name, value in model.named_parameters():
-        # 部品は nodes の中. 部分モデルではその中の nodes の中, 式のモデルでは
-        # models の中のモデルの nodes の中. 自分で書いた部品が, 同じ名前の入れ物を
-        # 持つことがあるので, 名前だけでは決めない
+        # 部品は nodes の中 (式のモデルでは models の中のモデルの nodes の中).
+        # 同じ名前の入れ物を持つ部品もあるので, 名前だけでは決めない
         part, path, places = model, name.split("."), []
         while path[0] == "nodes" if isinstance(part, GraphModel) else (
             part is model and path[0] == "models"
@@ -221,9 +215,8 @@ def fixed_nodes(bundle: Bundle, model: Any, seed: int) -> list[str]:
     """
     乱数の種を変えても, 重みの半分以上が同じになる部品を返す関数
 
-    自分で書いた部品が, 学習済みの重みを中で読むと, 乱数の重みにできない. 読んだ本
-    体の後ろに, 乱数で始まる頭を足した部品もある. 位置を表す決まった値のように, 学
-    習していない重みも同じになるので, 1 つでも同じなら, とはしない
+    自分で書いた部品が学習済みの重みを中で読むと, 乱数の重みにできない. 学習して
+    いない重みも同じになるので, 1 つでも同じなら, とはしない
 
     Parameters
     ----------
@@ -264,7 +257,7 @@ def item_order(places: np.ndarray, ids: Sequence[str]) -> np.ndarray:
     Returns
     ----------
     order: np.ndarray
-        並べた位置. どのモデルを測るときも同じ順になる
+        並べた位置 (どのモデルでも同じ順)
     """
     order = np.array(sorted(places.tolist(), key=lambda place: hashlib.sha256(
         f"layers {ids[place]}".encode()
@@ -275,7 +268,7 @@ def item_order(places: np.ndarray, ids: Sequence[str]) -> np.ndarray:
 
 def is_apart(bundle: Bundle, data: Data) -> bool:
     """
-    件を分けて読んでも, 全てをまとめて読んだときと同じ値になるかを返す関数
+    件を分けて読んでも, まとめて読んだときと同じ値になるかを返す関数
 
     Parameters
     ----------
@@ -287,8 +280,7 @@ def is_apart(bundle: Bundle, data: Data) -> bool:
     Returns
     ----------
     apart: bool
-        1 件ずつの中身だけを使うモデルなら True. 前後の行を使う前処理, 続きの録音,
-        ほかの件と比べて決める形があれば False
+        1 件ずつの中身だけを使うモデルなら True
     """
     apart = (
         bundle.kind in ITEM_KINDS and not bundle.from_columns
@@ -363,13 +355,12 @@ class OwnModel:
         self, places: np.ndarray, batch_size: int, device: str
     ) -> None:
         """
-        予測できない件と学習に使った件を, measure_bundle と同じ決め方で調べる関数
+        予測できない件と学習に使った件を, measure_bundle と同じ形で調べる関数
 
         Parameters
         ----------
         places: np.ndarray
-            件の, 評価のデータの中の位置. 分けて読めないモデルでは使わず, 全ての件
-            を調べる
+            件の, 評価のデータの中の位置 (分けて読めないモデルでは使わない)
         batch_size: int
             1 回に渡す件数の上限
         device: str
@@ -410,9 +401,9 @@ class OwnModel:
         Parameters
         ----------
         known: np.ndarray
-            評価のデータの件ごとの, 答えがあるか
+            件ごとの, 答えがあるか
         ids: Sequence[str]
-            評価のデータの件ごとの識別子
+            件ごとの識別子
         limit: int
             件数の上限
         batch_size: int = 32
@@ -420,13 +411,12 @@ class OwnModel:
         device: str = "cpu"
             使うデバイス
         progress: Optional[Callable[[float], None]] = None
-            調べ終えた割合を受け取る関数. 調べ始める前にも 0 を渡す
+            調べ終えた割合を受け取る関数 (始める前にも 0 を渡す)
 
         Returns
         ----------
         places: np.ndarray
-            測る件の位置 (小さい順). 学習に使っていない件が上限に足りなければ, 残
-            りは学習に使った件で埋める (読み取り器の当てはめに使える)
+            測る件の位置 (小さい順). 足りなければ学習に使った件で埋める
         """
         if progress is not None:
             progress(0.0)
@@ -457,7 +447,7 @@ class OwnModel:
         progress: Optional[Callable[[int, int], None]] = None
     ) -> LayerValues:
         """
-        件を通し, 部品ごとの特徴を集める関数 (choose の後に呼ぶ)
+        件を通して部品ごとの特徴を集める関数 (choose の後に呼ぶ)
 
         Parameters
         ----------
@@ -575,8 +565,7 @@ class OwnModel:
         Returns
         ----------
         told: dict
-            推論パッケージの場所 bundle と, 乱数の重みにできなかった部品の名前
-            fixed (gather の後に決まる)
+            推論パッケージの場所 bundle と, 乱数にできなかった部品の fixed
         """
         told = {"bundle": str(self.bundle.path), "fixed": self.fixed}
 

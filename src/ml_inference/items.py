@@ -13,11 +13,11 @@ PREPARE_KINDS = {
 }
 PREPARES = tuple(PREPARE_KINDS)
 
-# 点を選ぶ扱い方と, その入力の項目の種類 (選ぶ点の数が要る)
+# 点を選ぶ扱い方と, その入力の項目の種類
 POINT_PREPARES = ("capture_points", "points")
 POINT_KINDS = tuple(PREPARE_KINDS[p] for p in POINT_PREPARES)
 
-# バージョン 2 のデータセットから作れる出力の形 (正解の種類と同じ)
+# データセットから作れる出力の形 (正解の種類と同じ)
 ITEM_FORMS = ("mask", "point_cloud")
 
 # 出力を元の座標に戻す方法 (正規化の平行移動を引く)
@@ -49,7 +49,7 @@ def check_items(items: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 欄の名前と型
     if not isinstance(items, dict):
@@ -103,7 +103,7 @@ def check_options(prepare: Any, options: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 知らない設定と, 点の数と種の型
     if prepare not in OPTION_NAMES:
@@ -135,8 +135,8 @@ def mask_classes(entry: dict) -> tuple[list[int], list[str]]:
     """
     領域の項目の説明から, クラスの番号ごとの値と名前を決める関数
 
-    ML-Quest の骨組みと同じ決まり. classes の値 (無ければ values) の小さい
-    順で, 名前の無い値 0 は背景として足す
+    ML-Quest の骨組みと同じ決まり. classes (無ければ values) の小さい順で, 名前
+    の無い値 0 は背景として足す
 
     Parameters
     ----------
@@ -176,17 +176,17 @@ def mask_classes(entry: dict) -> tuple[list[int], list[str]]:
 
 def item_form(dataset: ItemDataset) -> str:
     """
-    バージョン 2 のデータセットから推論パッケージを作れるかを確かめ, 出力の形を返す関数
+    データセットから推論パッケージを作れるかを確かめ, 出力の形を返す関数
 
     Parameters
     ----------
     dataset: ItemDataset
-        バージョン 2 のデータセット
+        データセット
 
     Returns
     ----------
     form: str
-        出力の形 (正解の種類と同じ mask か point_cloud)
+        出力の形 (mask か point_cloud)
 
     Raises
     ----------
@@ -210,22 +210,21 @@ def item_defaults(
     dataset: ItemDataset, form: str, given: Optional[dict]
 ) -> tuple[dict, Optional[list[str]]]:
     """
-    バージョン 2 のデータセットと渡した欄から, 推論パッケージの items の省いた欄を埋める
-    関数 (扱い方の設定は確かめない)
+    データセットと渡した欄から, items の省いた欄を埋める関数 (設定は確かめない)
 
     Parameters
     ----------
     dataset: ItemDataset
-        バージョン 2 のデータセット
+        データセット
     form: str
         出力の形 (mask か point_cloud)
     given: Optional[dict]
-        渡した items (省いた欄はデータセットから)
+        渡した items
 
     Returns
     ----------
     filled: tuple[dict, Optional[list[str]]]
-        items と, 領域のクラスの名前 (領域でなければ None)
+        items と, 領域のクラスの名前
 
     Raises
     ----------
@@ -292,27 +291,26 @@ def resolve_items(
     dataset: ItemDataset, form: str, given: Optional[dict]
 ) -> tuple[dict, Optional[list[str]]]:
     """
-    バージョン 2 のデータセットと渡した欄から, 推論パッケージの items を決める関数
+    データセットと渡した欄から, 推論パッケージの items を決める関数
 
     Parameters
     ----------
     dataset: ItemDataset
-        バージョン 2 のデータセット
+        データセット
     form: str
         出力の形 (mask か point_cloud)
     given: Optional[dict]
-        make_bundle に渡した items (省いた欄はデータセットから)
+        make_bundle に渡した items
 
     Returns
     ----------
     resolved: tuple[dict, Optional[list[str]]]
-        items と, 領域のクラスの名前 (領域でなければ None)
+        items と, 領域のクラスの名前
 
     Raises
     ----------
     ValueError
-        項目が無い場合, 扱い方と項目の種類が合わない場合, 欄にエラーが
-        ある場合
+        項目が無い場合, 扱い方と項目の種類が合わない場合, 欄にエラーがある場合
     """
     # 省いた欄を埋めてから, 設定まで確かめる
     given = dict(given or {})
@@ -331,7 +329,7 @@ def resolve_items(
 
 def entry_rows(info: dict) -> list[dict]:
     """
-    バージョン 2 のデータセットの説明の項目を, 書き出した順の行にする関数
+    データセットの説明の項目を, 書き出した順の行にする関数
 
     Parameters
     ----------
@@ -341,8 +339,8 @@ def entry_rows(info: dict) -> list[dict]:
     Returns
     ----------
     rows: list[dict]
-        name, kind, role, shape, points (点を選ぶ数が要るか), steps
-        (書き出しでかけた中身の手順. バージョン 2 と手順の無い項目は空) の並び
+        name, kind, role, shape, points (点を選ぶ数が要るか), steps (中身の手
+        順) の並び
     """
     # 手順は辞書の並びだけ
     rows = []
@@ -372,7 +370,7 @@ def target_classes(info: dict) -> list[dict]:
     Returns
     ----------
     classes: list[dict]
-        value と name (名前の無い値は None) の並び. 領域でなければ空
+        value と name の並び (領域でなければ空)
     """
     # 正解の最初の項目の classes (無ければ values だけ)
     target = info.get("target") or {}
@@ -394,8 +392,7 @@ def target_classes(info: dict) -> list[dict]:
 
 def describe_items(path: Union[str, Path]) -> dict:
     """
-    バージョン 2 と 3 のデータセット (ファイルの組) を読み, 推論パッケージを作る前の説明と
-    items の既定を返す関数
+    データセット (ファイルの組) を読み, 作る前の説明と items の既定を返す関数
 
     Parameters
     ----------
@@ -405,17 +402,15 @@ def describe_items(path: Union[str, Path]) -> dict:
     Returns
     ----------
     description: dict
-        format_version, name, role, target (kind, entries, origin),
-        entries (項目の行), splits (分割ごとの件数), classes (正解の領域
-        の値と名前), normalized (撮影の正規化があるか), items (make_bundle
-        が省いた欄に使う items の既定. 決められなければ None), problem
-        (items を決められない理由. 決められれば None)
+        format_version, name, role, target (kind, entries, origin), entries
+        (項目の行), splits (分割ごとの件数), classes (正解の領域の値と名前),
+        normalized (撮影の正規化があるか), items (省いた欄に使う既定),
+        problem (決められない理由)
 
     Raises
     ----------
     ValueError
-        dataset.yaml が無い場合と, バージョン 2 と 3 のデータセットとして読めない
-        場合 (ML-EDA の load_items のエラーをそのまま)
+        dataset.yaml が無い場合と, データセットとして読めない場合
     """
     # 読めるかとバージョンの確認は ML-EDA の読み込み
     dataset = load_items(Path(path).expanduser())
@@ -439,7 +434,7 @@ def describe_items(path: Union[str, Path]) -> dict:
         "items": None, "problem": None,
     }
 
-    # items の既定 (点の数は学習と同じ値を書くので空のまま)
+    # items の既定 (点の数は学習と同じ値を書くので空)
     try:
         description["items"] = item_defaults(
             dataset, item_form(dataset), None
@@ -454,9 +449,7 @@ def defined_points(shape: Any) -> Optional[int]:
     """
     モデルの定義の入力の形から, 1 件の点の数を読む関数
 
-    1 件の点群は (点の数, 3) なので, 件の軸の後ろの 2 つの軸のうち, 3 の
-    軸を座標の軸 (後ろを先に見る. 前なら座標が前の並び), 他方を点の数の
-    軸とする
+    1 件の点群は (点の数, 3) なので, 3 の軸を座標の軸, 他方を点の数の軸とする
 
     Parameters
     ----------
@@ -466,7 +459,7 @@ def defined_points(shape: Any) -> Optional[int]:
     Returns
     ----------
     points: Optional[int]
-        点の数 (軸を決められない場合と, 可変 (None) の場合は None)
+        点の数 (決められなければ None)
     """
     # 件の軸と, 点の数と座標の 2 つの軸の形だけを読む
     if not isinstance(shape, (list, tuple)) or len(shape) != 3:
@@ -485,13 +478,12 @@ def defined_points(shape: Any) -> Optional[int]:
 
 def check_point_count(spec: dict, inputs: Optional[dict], items: dict) -> None:
     """
-    点を選ぶ推論パッケージで, 定義の入力の点の数と items.options.points を比べる
-    関数
+    定義の入力の点の数と items.options.points を比べる関数
 
     Parameters
     ----------
     spec: dict
-        モデルの定義 (ML-ModelControl の形)
+        モデルの定義
     inputs: Optional[dict]
         モデルの入力ごとの source (書いていない入力は items)
     items: dict
@@ -621,26 +613,24 @@ def match_channels(image: Any, channels: Any) -> Any:
     """
     画像のチャンネル数を学習の入力のチャンネル数にそろえる関数
 
-    ML-EDA の書き出しの手順 grayscale と rgb と同じ求め方にする. 透明度
-    は背景に合成せず, 落とす. 学習のチャンネル数が 1 と 3 以外のとき,
-    または画像の形が (高さ, 幅) か (高さ, 幅, チャンネル) でないときは,
-    何もしない (チャンネル数が違う件として後で飛ばす). 元の数を持つ深度などの
-    画像はもう 1 色なので, 1 チャンネルにそろえるときはそのまま返す
+    ML-EDA の書き出しの手順 grayscale と rgb と同じ求め方にする. 透明度は背景に
+    合成せず落とす. 学習のチャンネル数が 1 と 3 以外か, 画像の形が合わないときは
+    何もしない (チャンネル数が違う件として後で飛ばす)
 
-    ML-EDA の materials.match_channels は使わない. 5 チャンネルなどの画像も
-    先頭の 3 つに切り詰めて通すので, 色の数が違う件を飛ばせないため
+    ML-EDA の materials.match_channels は使わない. 5 チャンネルなどの画像も先頭
+    の 3 つに切り詰めて通し, 色の数が違う件を飛ばせないため
 
     Parameters
     ----------
     image: Any
         (高さ, 幅) か (高さ, 幅, チャンネル) の uint8 の画像
     channels: Any
-        学習の入力のチャンネル数 (分からなければ None)
+        学習の入力のチャンネル数
 
     Returns
     ----------
     matched: Any
-        チャンネル数をそろえた画像 (そろえられなければ元のまま)
+        チャンネル数をそろえた画像
     """
     # 配列にすると元の数が落ち, 元の数のまま使う手順 (raw_values) が止まる
     if channels == 1 and getattr(image, "numbers", None) is not None:
@@ -674,7 +664,7 @@ def prepare_item(
     items: dict, content: Any, position: int
 ) -> tuple[np.ndarray, Optional[np.random.Generator]]:
     """
-    1 件の入力の中身に, 学習のときと同じ扱いをかける関数
+    1 件の入力の中身に, 学習と同じ扱いをかける関数
 
     Parameters
     ----------
@@ -688,8 +678,7 @@ def prepare_item(
     Returns
     ----------
     prepared: tuple[np.ndarray, Optional[np.random.Generator]]
-        モデルに渡す 1 件の配列と, 点を選んだ乱数 (続けて正解を選ぶ.
-        点を選ばない扱い方は None)
+        モデルに渡す 1 件の配列と, 点を選んだ乱数
 
     Raises
     ----------
@@ -738,7 +727,7 @@ def target_points(
     Returns
     ----------
     points: np.ndarray
-        target_points 個の点 (省いた場合は全ての点)
+        target_points 個の点
     """
     # 入力に続けて同じ乱数で選ぶ (学習のスクリプトと同じ順)
     count = (items.get("options") or {}).get("target_points")
@@ -762,7 +751,7 @@ def mask_counts(
     truth: np.ndarray
         正解の領域の値 (高さ, 幅)
     values: list[int]
-        クラスの番号ごとの領域の値 (無い値の正解の画素は数えない)
+        クラスの番号ごとの領域の値
 
     Returns
     ----------
@@ -796,7 +785,7 @@ def restore_size(mask: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     Returns
     ----------
     restored: np.ndarray
-        元の画像の大きさの領域の値 (値を混ぜないので, mask の値だけ)
+        元の画像の大きさの領域の値
     """
     # 戻した画素の中心に最も近い出力の画素 (ML-EDA の書き出しが領域を
     # そろえる resize_mask と同じ式. テストが ML-EDA と比べる)
@@ -884,13 +873,12 @@ def captured(
     label: str
         写す先の名前
     steps: Optional[list] = None
-        各枚の画像にかける中身の手順 (バージョン 3 のデータセットの撮影の項目の
-        steps)
+        各枚の画像にかける中身の手順
 
     Returns
     ----------
     capture: tuple[dict, np.ndarray]
-        read_capture の撮影と, 足した平行移動 (かけない場合は 0)
+        read_capture の撮影と, 足した平行移動
 
     Raises
     ----------

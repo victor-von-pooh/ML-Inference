@@ -1,6 +1,6 @@
 """
-時刻ごとに 1 つずつ書いた答えの .npy を, 計算ごとに 1 つの .npy に並べ直す. 区間ごとの
-答えの WAV は録音ごとに 1 本の WAV につなぐ
+時刻ごとの答えの .npy を計算ごとに 1 つの .npy へ並べ直し, 区間ごとの答えの WAV を
+録音ごとに 1 本へつなぐ
 """
 from pathlib import Path
 from typing import Union
@@ -14,16 +14,15 @@ from ml_inference.runs import RUN_COLUMN, RUNS_KEY, STEP_COLUMN
 
 def write_run(result: dict, name: str, file: Union[str, Path]) -> Path:
     """
-    1 回の計算の答えを, 時刻を先頭の軸に並べた 1 つの .npy に書く関数. 録音を分けて求
-    めた音は 1 本の WAV に書く
+    1 回の計算の答えを, 時刻の順に並べた 1 つの .npy に書く関数
 
-    1 件ずつ写すので, 計算や録音の全てをメモリに置かない
+    録音を分けて求めた音は 1 本の WAV に書く. 1 件ずつ写すので, 計算や録音の
+    全てをメモリに置かない
 
     Parameters
     ----------
     result: dict
-        read_result の結果 (時刻ごとに分けたデータの配列の答えか, 区間ごとに分けた
-        録音の音の答え)
+        read_result の結果
     name: str
         計算か録音の名前 (result の output_runs の name)
     file: Union[str, Path]
@@ -32,13 +31,13 @@ def write_run(result: dict, name: str, file: Union[str, Path]) -> Path:
     Returns
     ----------
     place: Path
-        書いたファイル. 配列の形は (時刻の数, 1 件の形...) で, 答えの無い時刻は NaN.
-        音の長さは録音と同じで, 答えの無い区間は無音
+        書いたファイル. 配列は (時刻の数, 1 件の形...) で答えの無い時刻は NaN,
+        音は録音と同じ長さで答えの無い区間は無音
 
     Raises
     ----------
     ValueError
-        名前の計算か録音が無い場合, 答えのある時刻か区間が 1 つも無い場合
+        名前の計算か録音が無いか, 答えのある時刻か区間が 1 つも無い場合
     """
     known = [item["name"] for item in result.get(RUNS_KEY) or []]
     sounds = (result.get("artifacts") or {}).get("format") == "wav"

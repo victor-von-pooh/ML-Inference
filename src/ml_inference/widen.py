@@ -1,11 +1,9 @@
 """
 評価に使う行に, 列を足した新しいデータから, 足した列の値を入れる
 
-「この項目を足すと良くなるか」という問いでは, 新しいモデルが使う列が, 前に
-取り分けた評価の行に無い. 新しいデータから同じ行を前からある列の中身で探し,
-評価の CSV の後ろに足した列を書けば, 前のモデルも新しいモデルも同じ行で測れる.
-取り違えた行の値を入れると比べた結果が全て間違うので, 1 つに決まらない行と,
-新しいモデルが学習に使った行は外す
+前からある列の中身で同じ行を探し, 評価の CSV の後ろに足した列を書く. 取り
+違えた値を入れると比べた結果が狂うので, 1 つに決まらない行と, 新しいモデルが
+学習に使った行は外す
 """
 import contextlib
 import shutil
@@ -38,7 +36,7 @@ from ml_inference.set_aside import (
 )
 from ml_inference.written import derived_names, derived_specs, is_number
 
-# 外した理由 (結果の辞書の鍵. 1 つの行に 2 つ当てはまれば, 先のものに数える)
+# 外した理由 (1 つの行に 2 つ当てはまれば, 先のものに数える)
 LEFT_OUT = ("learned", "undecided", "missing")
 
 # 列の値を入れられない理由の文の終わり (取り分けの理由の終わりと置き換える)
@@ -65,7 +63,7 @@ CHANGED = (
 NEW_MODEL, PREVIOUS_MODEL = "新しいモデル", "前のモデル"
 NO_REST = f"評価に使う行を除くと、学習に使う行が残らないので、{END}"
 
-# 測れる行が半分より少ないときの文. 理由ごとの行の数と, 次にすることを続ける
+# 測れる行が半分より少ないときの文
 FEW_LEFT = (
     "評価に使う {total:,} 行のうち、測れるのは {kept:,} 行だけです ({counts})。"
     "残った行が偏っているかもしれないので、前のモデルとは比べません。{advice}"
@@ -121,7 +119,7 @@ def own_options(bundle: Bundle, options: dict) -> dict:
     Returns
     ----------
     result: dict
-        列の役割と作り方だけを引き継ぎ, 他は打ち消した設定
+        列の役割と作り方だけを引き継いだ設定
     """
     recorded = (bundle.dataset.info.get("source") or {}).get("options") or {}
     result = plain_options({
@@ -153,13 +151,13 @@ def read_new(
     Returns
     ----------
     found: tuple[ReadTable, dict]
-        読んだ表 (学習の前なら, 学習に使った行は無い) と, 使った設定
+        読んだ表と, 使った設定
 
     Raises
     ----------
     NotSetAside
-        1 つの表ではない場合, 前後の行の値を使うモデルの場合と, 学習に使っ
-        た行を見分けられない場合
+        1 つの表でない場合, 前後の行の値を使うモデルの場合, 学習に使った行を
+        見分けられない場合
     ValueError
         読めない場合
     """
@@ -202,7 +200,7 @@ def unmarked_table(rows: EvaluationRows, data: Data) -> ReadTable:
     Returns
     ----------
     table: ReadTable
-        表 (モデルに渡す値は無い)
+        表
     """
     none = np.zeros(len(rows.frame), dtype=bool)
     table = ReadTable(rows, data, rows.frame, {}, np.arange(len(none)), ~none,
@@ -225,7 +223,7 @@ def read_evaluation(path: Path, options: dict) -> ReadTable:
     Returns
     ----------
     table: ReadTable
-        読んだ表 (モデルに渡す値は無い)
+        読んだ表
 
     Raises
     ----------
@@ -270,9 +268,8 @@ def joint_column(
     """
     2 つの表の同じ列を, 値の書き方をそろえてつなぐ関数
 
-    一部の行だけの列は元の表と違う型で読まれることがある (「不明」の行が
-    無ければ, 文字の列が数の列になる). 型が違うか, 小数で読まれて番号の下の桁
-    が落ちていれば, 書かれている文字で比べる
+    一部の行だけの列は元の表と違う型で読まれることがある. 型が違うか, 番号の
+    下の桁が落ちていれば, 書かれている文字で比べる
 
     Parameters
     ----------
@@ -286,7 +283,7 @@ def joint_column(
     Returns
     ----------
     joint: pd.Series
-        つないだ列 (同じ値は同じ指紋になる)
+        つないだ列
     """
     # Excel などで数になった番号は, 先頭の 0 があったかが分からないので, どち
     # らも数で比べる
@@ -328,8 +325,7 @@ def compared_columns(
     Returns
     ----------
     names: list[str]
-        評価の CSV にある列. 読み込みの設定で作った正解は評価の CSV では
-        後ろに足した列なので除く (元の列を比べる)
+        評価の CSV にある列 (読み込みの設定で作った正解は除く)
     """
     recorded = (previous.dataset.info.get("source") or {}).get("options")
     made = {*derived_names(recorded or {}), *derived_names(options)}
@@ -390,8 +386,7 @@ def joint_rows(
     Returns
     ----------
     joint: pd.DataFrame
-        評価の行の後に新しいデータの行を並べた表 (全ての列が同じなら, 同じ
-        行とみなす)
+        評価の行の後に新しいデータの行を並べた表
 
     Raises
     ----------
@@ -433,7 +428,7 @@ def added_digests(rows: EvaluationRows, names: list[str]) -> list[bytes]:
     Returns
     ----------
     digests: list[bytes]
-        指紋 (足した列が無ければ, 全て同じ)
+        指紋
     """
     if not names:
         return [b""] * len(rows.frame)
@@ -457,13 +452,13 @@ def match_rows(
     added: list[bytes]
         新しいデータの行ごとの, 足した列の値の指紋
     blurred: np.ndarray
-        新しいデータの行ごとの, 番号の下の桁が落ちているかもしれないか
+        行ごとの, 番号の下の桁が落ちているかもしれないか
 
     Returns
     ----------
     matches: Matches
-        同じ行の位置. 前からある列の中身が同じ行が 2 つ以上あっても, 足した
-        列の値まで同じなら, どれを選んでも同じなので初めの行にする
+        同じ行の位置. 中身が同じ行が 2 つ以上あっても, 足した列の値まで同じ
+        なら初めの行にする
     """
     keys = row_digests(joint, list(joint.columns))
     same: dict[bytes, list[int]] = {}
@@ -504,16 +499,14 @@ def new_codes(
     Returns
     ----------
     codes: tuple[list[np.ndarray], list[np.ndarray]]
-        決まりごとの行の番号と, 重複を落とす手順ごとの行の番号. 2 つ目では,
-        先の手順で落ちた行も同じ会員の行などと同じ番号になる
+        決まりごとの行の番号と, 重複を落とす手順ごとの行の番号
 
     Raises
     ----------
     NotSetAside
         重複した行を落とす前の前処理をかけられない場合
     """
-    # 前からある列の中身が同じ行 (足した列だけが違う行と, 書き方だけが違う
-    # 行も)
+    # 前からある列の中身が同じ行 (書き方だけが違う行も)
     names = [name for name in content_columns(previous, evaluation,
                                               evaluation_options)
              if name in table.rows.frame.columns]
@@ -552,8 +545,7 @@ def left_out_rows(
     Returns
     ----------
     left_out: dict[str, np.ndarray]
-        LEFT_OUT の理由から, 評価の行ごとの真偽値 (1 つの行は 1 つの理由に
-        だけ数える)
+        LEFT_OUT の理由から, 評価の行ごとの真偽値
     """
     marks = {
         "learned": np.array([bool(learned[rows].any()) for rows in (
@@ -759,7 +751,7 @@ def check_values(
     Parameters
     ----------
     new: EvaluationRows
-        新しいデータ (CSV を読んだもの)
+        新しいデータ
     picked: np.ndarray
         評価の行ごとの, 新しいデータの同じ行の位置
     wide: EvaluationRows
@@ -802,7 +794,7 @@ def check_inputs(
     bundle: Bundle
         モデルの推論パッケージ
     table: ReadTable
-        元のデータ (bundle で読んだもの)
+        元のデータ
     picked: np.ndarray
         書いた評価の行ごとの, 元のデータの同じ行の位置
     path: Path
@@ -853,9 +845,8 @@ def check_previous(
     previous: Bundle
         前の問題の推論パッケージ
     sources: Sequence[tuple[Path, dict, np.ndarray]]
-        比べる元のデータの場所, 読み込みの設定, 書いた評価の行ごとの同じ行の
-        位置. 前のモデルで読める初めのものと比べる (間の問いで足した列を前の
-        モデルが使うなら, 元の評価の行は読めない)
+        比べる元のデータの場所, 読み込みの設定, 書いた評価の行ごとの同じ行
+        の位置. 前のモデルで読める初めのものと比べる
     path: Path
         書いた評価の CSV
     options: dict
@@ -936,8 +927,7 @@ def chosen_rows(
     Returns
     ----------
     chosen: tuple[np.ndarray, dict[str, np.ndarray]]
-        残す評価の行の位置と, 新しいデータの行の位置 (evaluation は残す行ご
-        との同じ行, rest は評価の行とつながらない行)
+        残す評価の行の位置と, 新しいデータの行の位置 (evaluation, rest)
 
     Raises
     ----------
@@ -1017,8 +1007,8 @@ def write_rest(
     Raises
     ----------
     NotSetAside
-        残りの行が無い場合と, 書いてある文字のまま取り出せない場合と, 評価の
-        行と違う種類の値で読まれる列がある場合
+        残りの行が無い場合, 書いてある文字のまま取り出せない場合, 評価の行と
+        違う種類の値で読まれる列がある場合
     """
     if not len(places["rest"]):
         raise NotSetAside(NO_REST)
@@ -1162,49 +1152,39 @@ def widen_evaluation(
     取り分けた評価の行に, 列を足した新しいデータから, 足した列の値を入れて
     CSV に書く関数
 
-    同じ行かどうかは前からある列の中身が全て同じかで決める (日付や数の
-    書き方の違いは同じ値とみなす)
+    同じ行かどうかは前からある列の中身が全て同じかで決める
 
     Parameters
     ----------
     previous: Union[str, Path, Bundle]
-        評価の行を取り分けた, 前の問題の推論パッケージかそのディレクトリ
+        評価の行を取り分けた, 前の問題の推論パッケージ
     evaluation: Union[str, Path]
         set_aside_rows か, この関数が書いた評価の CSV
     path: Union[str, Path]
         列を足した新しいデータ (表のファイル)
     directory: Union[str, Path]
-        CSV を書くディレクトリ (新しく作る). CSV の名前は新しいデータの
-        名前の後ろに _evaluation と _rest を付けたもの
+        CSV を書くディレクトリ (新しく作る)
     bundle: Optional[Union[str, Path, Bundle]] = None
-        新しいデータで学習した推論パッケージ. 渡すと, 学習に使った行を評価
-        から外す. 渡さなければ学習の前とみなし, 評価の行を除いた残りの行も
-        書く (残りの行だけで学習すれば, 評価の行を外さずに測れる)
+        新しいデータで学習した推論パッケージ. 渡さなければ学習の前とみなし,
+        評価の行を除いた残りの行も書く
     evaluation_options: Optional[dict] = None
-        評価の CSV の読み込みの設定 (set_aside_rows の返した options)
+        評価の CSV の読み込みの設定
     options: Optional[dict] = None
         新しいデータの読み込みの設定
 
     Returns
     ----------
     result: dict
-        - evaluation: 足した列を書いた評価の path (CSV の場所), rows (行の
-          数), options (measure_bundle に渡す読み込みの設定). 元の行は書いて
-          ある文字のまま. 書けなければ None
-        - rest: 新しいデータから, 評価の行と, それと同じ中身の行を除いた残り
-          の path, rows, options. bundle を渡した場合と, 書けなければ None
+        - evaluation: 足した列を書いた評価の path, rows, options. 書けなけ
+          れば None
+        - rest: 評価の行と同じ中身の行を除いた残りの path, rows, options.
+          bundle を渡したか, 書けなければ None
         - total: 元の評価の行の数
-        - left_out: 評価から外した行の数. learned (新しいモデルが学習か検証
-          に使った行と, その行と前からある列の中身が同じ行), undecided (前
-          からある列の中身が同じ行が 2 つ以上あり, 足した列の値が違うので
-          決められない行), missing (同じ中身の行が新しいデータに無い行).
-          まとまりで分けた推論パッケージでは, まとまりごと外す
+        - left_out: 評価から外した行の数. learned, undecided, missing の理由
+          ごとの辞書
         - corrected: missing のうち, 正解だけが新しいデータと違う行の数
-        - columns: 足した列の名前 (読み込みの設定で作る列も含む). 学習の前
-          なら, 足した列が無くても評価の行と残りの行を書く
-        - reason: 書けない理由の文 (書けたら None). 外した行が半分を超えた
-          ときも, 残った行が偏っているかもしれないので書かない. 外した行の
-          数は left_out で分かる
+        - columns: 足した列の名前
+        - reason: 書けない理由の文 (書けたら None)
 
     Raises
     ----------

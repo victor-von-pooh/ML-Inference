@@ -1,10 +1,10 @@
 """
 推論パッケージや今のやり方を, 決まった評価のデータで測る
 
-予測を正解と比べ, 1 件ごとの分子と分母を返す所までを受け持つ. 数をまとめて
-値と信頼区間にするのは ML-Quest (ml_quest.measured) で, ここで返す形は
-その引数にそのまま渡せる. 後から足したモデルも同じデータで測り, 同じ件
-どうしで差を数えられるように, 識別子は外す件を外す前の並びから決める
+予測を正解と比べ, 1 件ごとの分子と分母を返す. まとめて値と信頼区間にするのは
+ML-Quest (ml_quest.measured) で, 返す形はその引数にそのまま渡せる. 後から
+足したモデルとも同じ件どうしで比べられるように, 識別子は件を外す前の並びから
+決める
 """
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -45,10 +45,8 @@ from ml_inference.written import (
     as_words, group_key, read_times, through_loader
 )
 
-# 評価で測れる指標. 種類 (クラス, 値, 文) ごとの, 1 件ごとに分子と分母に
-# 分けられるもの (名前は ML-Quest の指標の名前. precision と recall は
-# ML-Quest の一覧に無いので, その他の指標として書く名前). 画像の領域の指標は
-# mask_pairs.py
+# 評価で測れる指標. 種類 (クラス, 値, 文) ごとの, 1 件ごとの分子と分母に
+# 分けられるもの. 画像の領域の指標は mask_pairs.py
 CLASS_METRICS = ("accuracy", "loss", "precision", "recall")
 VALUE_METRICS = ("mae", "rmse")
 TEXT_METRICS = ("cer",)
@@ -63,8 +61,7 @@ FORM_METRICS = {
 # 陽性のクラスが要る指標
 POSITIVE_METRICS = ("precision", "recall")
 
-# 全ての件をまとめて求めるので 1 件ごとに分けられない指標と, 代わりに
-# 使える指標
+# 1 件ごとに分けられない指標と, 代わりに使える指標
 WHOLE_METRICS = {
     "f1": POSITIVE_METRICS, "auc": ("loss", *POSITIVE_METRICS),
     "roc_auc": ("loss", *POSITIVE_METRICS),
@@ -74,8 +71,7 @@ WHOLE_METRICS = {
     "fid": (), "column_distance": (), "silhouette": (), "qini": (),
 }
 
-# 正解を, モデルの見る長さや音の細かさにそろえてから比べる指標. そろえ方を
-# モデルに依らずに決めないと公平に比べられないので, まだ測らない
+# まだ測らない指標. そろえ方をモデルに依らずに決めないと公平に比べられない
 LATER_METRICS = ("segment_error", "si_sdr")
 
 # 行の対応を決められないときの文
@@ -195,8 +191,7 @@ def file_places(loaded: Data, frame: pd.DataFrame) -> np.ndarray:
     Parameters
     ----------
     loaded: Data
-        推論パッケージの読み込みで読んだデータ (時系列は時刻の順に並べ
-        替わっている)
+        推論パッケージの読み込みで読んだデータ
     frame: pd.DataFrame
         同じファイルを, 書かれた順のまま読んだ表
 
@@ -210,8 +205,7 @@ def file_places(loaded: Data, frame: pd.DataFrame) -> np.ndarray:
     ValueError
         行の数が違うか, 行の中身が合わない場合
     """
-    # 時系列の並べ替え (ML-EDA の読み込みと同じく, 同じ時刻の行は書かれた
-    # 順, 時刻の無い行は最後)
+    # 時系列の並べ替え (ML-EDA の読み込みと同じ順)
     time = loaded.roles.get("time")
     if len(loaded.frame) != len(frame):
         raise ValueError(UNMATCHED)
@@ -222,8 +216,7 @@ def file_places(loaded: Data, frame: pd.DataFrame) -> np.ndarray:
         times = read_times(frame[time])
         places = times.sort_values(kind="stable").index.to_numpy()
 
-    # 両方にある列の値で, 対応が正しいかを確かめる (読み込みが型を変える
-    # 日時の列と, 欠損を空の文字にする文の列は除く)
+    # 両方にある列の値で対応を確かめる (読み込みで値の形が変わる日時と文の列は除く)
     names = [
         name for name in loaded.frame.columns
         if name in frame.columns and name != loaded.roles.get("text")
@@ -242,8 +235,8 @@ def timed_source(
     """
     時系列の推論パッケージに渡す行を, 学習のときと同じく時刻の順にする関数
 
-    場所を渡すと読み込みが並べ替えるが, 表は渡した順のままなので, 行の順で
-    値をずらす手順 (lag) が違う行の値を使ってしまう
+    表は渡した順のままなので, 並べ替えないと値をずらす手順 (lag) が違う行の
+    値を使う
 
     Parameters
     ----------
@@ -321,8 +314,7 @@ def shaped_places(
     Returns
     ----------
     shaped: tuple[Data, np.ndarray]
-        整えたデータと, その行ごとの評価のデータの行の位置 (記録の無い日を
-        埋めた行は -1)
+        整えたデータと, その行ごとの評価のデータの行の位置 (埋めた行は -1)
 
     Raises
     ----------
@@ -333,8 +325,7 @@ def shaped_places(
     if not ops or loaded.source.get(PREPROCESSED) is True:
         return loaded, places
 
-    # 位置の列を足して整える. まとめた行には最初の行の位置が, 埋めた行には
-    # 前の日の位置が入る
+    # 位置の列を足して整える. まとめた行と埋めた行には元の行の位置が入る
     marked = replace(
         loaded, frame=loaded.frame.assign(**{PLACE: places})
     )
@@ -374,9 +365,8 @@ def target_places(
     """
     予測の行ごとに, 正解が評価のデータのどの行にあるかを返す関数
 
-    正解を先へずらした推論パッケージは, 予測する行ではなく何期か先の行の
-    値を予測する. 正解のある行を件にすると, ずらしていないモデルとも同じ
-    正解どうしで比べられる
+    正解のある行を件にすると, 正解を先へずらしていないモデルとも同じ正解
+    どうしで比べられる
 
     Parameters
     ----------
@@ -461,8 +451,8 @@ def share_scores(metric: str, share: np.ndarray) -> np.ndarray:
     scores: np.ndarray
         1 件ごとの数
     """
-    # 正解のクラスと, それ以外の 2 列で item_scores に渡す (モデルの知らない
-    # クラスが正解の件も, 確率 0 の件として同じ式で数えるため)
+    # 正解のクラスとそれ以外の 2 列で item_scores に渡す (知らないクラスも
+    # 確率 0 として同じ式で数えるため)
     scores = item_scores(
         metric, np.column_stack([share, 1 - share]),
         np.zeros(len(share), dtype=np.int64), "probabilities"
@@ -532,7 +522,7 @@ def value_pairs(
     ----------
     pairs: dict[str, tuple[np.ndarray, np.ndarray]]
         指標の名前から分子と分母. 分子は正解の列で足した絶対誤差か 2 乗
-        誤差, 分母は正解の列の数 (学習のスクリプトと同じく列で平均する)
+        誤差, 分母は列の数
     """
     width = np.full(len(truth), float(truth.shape[1]))
     pairs = {
@@ -604,8 +594,7 @@ def truth_column(
     Returns
     ----------
     values: pd.Series
-        書いてある値. 書き出した分割は前処理の後の値なので, クラスの番号は
-        前処理の前の名前に戻す
+        書いてある値 (書き出した分割のクラスの番号は, 元の名前に戻す)
 
     Raises
     ----------
@@ -700,12 +689,11 @@ def bundle_counts(
     Returns
     ----------
     counts: dict
-        評価のデータの行ごとの真偽値 ok (予測できたか), has (正解が
-        あるか), learned (学習に使った件か), copied (重複とみなされて別の
-        行の値で予測した件か) と, checked (照らし合わせられたか), 比べる
-        件だけの pairs (指標の名前から分子と分母), unknown (答えに無い
-        クラスが正解だった件の名前), split_target (正解か陽性のクラスが
-        分ける前の値とも読めるか)
+        - ok, has, learned, copied: 行ごとの, 予測できたか, 正解があるか,
+          学習に使った件か, 別の行の値で予測した件か
+        - checked, pairs: 照らし合わせられたか, 比べる件だけの分子と分母
+        - unknown, split_target: 答えに無いクラスが正解だった件の名前,
+          正解が分ける前の値とも読めるか
 
     Raises
     ----------
@@ -720,7 +708,7 @@ def bundle_counts(
     lines[aims[inside]] = np.flatnonzero(inside)
     ok = (lines >= 0) & (table["status"] == OK).to_numpy()[lines]
 
-    # 学習に使った件 (埋めた行には書かれた文字が無い)
+    # 学習に使った件
     texts = rows.texts.reindex(places).reset_index(drop=True)
     marks, checked, _ = learned_marks(bundle, data, table, texts, same)
     learned = (lines >= 0) & marks[lines]
@@ -747,8 +735,7 @@ def bundle_counts(
                       "推論パッケージのクラス")
         chosen = positive_name(names, positive, classes)
 
-        # 書き出した分割の正解は分けた後の値と決まっているので, どちらとも
-        # 読めるのは陽性のクラスだけ
+        # 書き出した分割の正解は分けた後の値なので, 疑うのは陽性のクラスだけ
         doubt = rows.frame[targets[0]] if not split else pd.Series(
             [] if chosen is None else [chosen], dtype=object
         )
@@ -844,15 +831,15 @@ class PeriodRows:
     Attributes
     ----------
     form: Ahead
-        何期先の何を予測するか (正解の列は, 測るもの)
+        何期先の何を予測するか
     until: pd.Timestamp
         学習に使った最後の正解の時刻
     lines: np.ndarray
-        予測するデータの中の行の位置 (評価のデータに書かれた順)
+        予測するデータの中の行の位置
     marks: list[dict]
         行ごとの groups と at (期間に入らない行の groups は空)
     inside: np.ndarray
-        行ごとの, 期間に入るか. 入らないのは期間の始まりより前の行
+        行ごとの, 期間に入るか
     truth: np.ndarray
         (行の数, 予測の数) の正解 (分からなければ NaN)
     series: np.ndarray
@@ -901,7 +888,7 @@ def period_rows(
     ValueError
         期間を使えない場合と, 正解の列が無いか目的変数でない場合
     """
-    # 期間に, この推論パッケージが学習に使った時期が入らないことの確認
+    # 期間に学習に使った時期が入らないことの確認
     form = ahead_form(bundle)
     texts = rows.texts.reindex(places).reset_index(drop=True)
     until = learned_until(bundle, form, data, texts, same)
@@ -912,8 +899,7 @@ def period_rows(
             f"列は {'、'.join(form.targets)} から選んでください。"
         )
 
-    # 学習に使った時期の行は前の期の値として予測に使うだけで, 数えなかった件
-    # にも入れない
+    # 学習に使った時期の行は予測に使うだけで, 数えなかった件にも入れない
     times = read_times(data.frame[form.time].reset_index(drop=True))
     unused = (times > until) & (times <= pd.Timestamp(period["end"]))
     lines = np.flatnonzero(unused.to_numpy())
@@ -1119,8 +1105,7 @@ def gathered(
         "split_target": counts.get("split_target", False),
     }
 
-    # 数えた件のうち, 別の行の値で予測した件 (infer と同じく, 無ければ入れ
-    # ない)
+    # 数えた件のうち, 別の行の値で予測した件 (無ければ入れない)
     if "copied" in counts and (kept & counts["copied"]).any():
         result[COPIED] = int((kept & counts["copied"]).sum())
 
@@ -1179,8 +1164,8 @@ def evaluation_input(
     Returns
     ----------
     found: tuple[EvaluationRows, Data, np.ndarray, bool]
-        書かれた順の評価のデータ, 予測するデータ, 予測するデータの行ごとの,
-        評価のデータの行の位置, 学習のデータと同じ形式のファイルか
+        書かれた順の評価のデータ, 予測するデータ, その行ごとの評価のデータの
+        行の位置, 学習のデータと同じ形式のファイルか
 
     Raises
     ----------
@@ -1213,53 +1198,39 @@ def recent_period(
     """
     どの推論パッケージも学習に使っていない, いちばん新しい期間を選ぶ関数
 
-    時刻の順に分けて学習し, 何期か先の数を予測する推論パッケージどうしを,
-    評価に使う行を前もって取り分けずに比べるときに使う. 値を measure_bundle
-    の period に渡すと, その期間に出した予測だけを測る. 新しい行の増えた
-    データを渡すと期間も新しいほうへ動くので, 比べる推論パッケージは毎回,
-    同じデータと同じ期間で測り直す
+    時刻の順に分けて学習した推論パッケージどうしを, 評価の行を前もって取り
+    分けずに比べるときに使う. 値を measure_bundle の period に渡すと, その
+    期間に出した予測だけを測る. データが増えると期間も動くので, 毎回測り直す
 
     Parameters
     ----------
     bundles: Sequence[Union[str, Path, Bundle]]
         比べる推論パッケージかそのディレクトリの並び
     source: Union[str, Path, pd.DataFrame, Data]
-        評価のデータ. 学習に使った行も, 取り除かずに渡す (いつまでのデータで
-        学習したかを探すためと, 前の期の値として予測に使うため)
+        評価のデータ. 学習に使った行も取り除かずに渡す (学習した時期を探し,
+        前の期の値として使うため)
     options: Optional[dict] = None
         評価のデータの読み込みの設定 (推論パッケージの設定に上書きする)
 
     Returns
     ----------
     period: dict
-        - start, end: 測る予測を出した, 最初と最後の時刻 (ISO 8601 の文字.
-          予測した全ての期の正解が分かるものの中から)
-        - blocks, days: まとまりの数と, 1 つのまとまりの日数. 日数は予測
-          する最も先の期までの長さを, 1 日以上なら 1 週間の倍数に, 1 日に
-          満たなければ 1 日に切り上げたもの
-        - narrow: 信頼区間が実際より狭めに出やすいか. 予測する先が 1 日に
-          満たないと真. 外れ方が何日も続くと, 1 日ごとのまとまりどうしも
-          似るため
-        - learned_until: 推論パッケージごとの, 学習に使った最後の正解の時刻.
-          この後に出した予測だけが期間に入る
-        - series: 期間の中の系列 (店など) の, 列の名前 (columns) と数 (count)
-        - horizon, mode, freq, targets: 何期先の何を予測するか (mode は,
+        - start, end: 測る予測を出した最初と最後の時刻 (ISO 8601 の文字)
+        - blocks, days: まとまりの数と, 1 つのまとまりの日数
+        - narrow: 信頼区間が実際より狭めに出やすいか (予測する先が 1 日に
+          満たないと真)
+        - learned_until: 推論パッケージごとの, 学習に使った最後の正解の時刻
+        - series: 期間の中の系列 (店など) の列の名前 (columns) と数 (count)
+        - horizon, mode, freq, targets: 何期先の何を予測するか (mode は
           horizon 期先だけなら point, 1 期先からの全てなら range)
         - data_version: 評価のデータの中身の印 (measure_bundle と同じ)
 
     Raises
     ----------
     NoRecentPeriod
-        期間を選べない場合. 1 つの推論パッケージの理由なら, その位置が place
-        に入る
-        - 時刻の順に分けて学習し, 時刻の列で数えた先の数を予測するもので
-          ない
-        - 学習に使った最後の時刻が分からない (学習に使った行の記録が無いか,
-          記録のいちばん新しい行がデータに見つからない)
-        - 同じ系列に同じ時刻の行があり, どの正解を予測したかが決まらない
-        - 先へずらした後の目的変数の値で, 行を絞って学習している
-        - 推論パッケージによって, 予測する列か先の期が違う
-        - 学習に使っていない期間が, 1 つのまとまりに足りない
+        期間を選べない場合 (時刻の順に分けて学習したものでない, 学習に使った
+        最後の時刻が分からない, 推論パッケージごとに予測する先の期が違うなど).
+        1 つの推論パッケージの理由なら, その位置が place に入る
     ValueError
         推論パッケージを渡していない場合と, データを読めない場合
     """
@@ -1278,8 +1249,7 @@ def recent_period(
     if any(form.record() != forms[0].record() for form in forms):
         raise NoRecentPeriod(OTHER_FORM)
 
-    # 推論パッケージごとの, 学習に使った最後の時刻と, 正解の分かる予測を
-    # 出した時刻
+    # 推論パッケージごとの, 学習に使った最後の時刻と予測を出した時刻
     ends, origins = [], []
     for place, (bundle, form) in enumerate(zip(loaded, forms)):
         rows, data, places, same = evaluation_input(bundle, source, options)
@@ -1363,108 +1333,75 @@ def measure_bundle(
     """
     推論パッケージを評価のデータで測り, 1 件ごとの数を返す関数
 
-    同じ評価のデータを同じ渡し方 (場所, 表, ML-EDA で読んだデータのどれか)
-    で測れば, どの推論パッケージでも同じ件に同じ識別子が付く
+    同じ評価のデータを同じ渡し方で測れば, どの推論パッケージでも同じ件に
+    同じ識別子が付く
 
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
         推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict]
-        評価のデータ. infer の source と同じものを渡せる. 画像の領域を予測する
-        推論パッケージは画像の images と領域の masks を並べて置いたフォルダ
-        (中の images の場所でもよい)
+        評価のデータ (infer の source と同じもの). 画像の領域では images と
+        masks を並べて置いたフォルダ
     metrics: Union[str, Sequence[str]]
-        指標の名前の並び. 分類は accuracy, loss (cross-entropy),
-        precision, recall, 値は mae, rmse, 文は cer, 画像の領域は iou.
-        iou は 1 件の分子が重なりの画素数, 分母が和の画素数 (予測にも正解にも
-        無い画像は両方 0). 背景 (値 0) と, 推論パッケージの答えに無い値の
-        画素は数えない. miou は背景のほかのクラスが 1 つで iou と同じ値に
-        なるときだけ選べる
+        指標の名前の並び. 分類は accuracy, loss (cross-entropy), precision,
+        recall, 値は mae, rmse, 文は cer, 画像の領域は iou (miou は iou と同じ
+        値になるときだけ)
     options: Optional[dict] = None
         評価のデータの読み込みの設定 (推論パッケージの設定に上書きする).
-        画像の領域では masks (領域のフォルダが images の隣に無いときの
-        場所), mask_suffix (領域の名前の終わりに付く文字), groups (画像の
-        拡張子を除いた名前からまとまりへの辞書. group_column に group を選ぶ
-        とき) だけ
+        画像の領域では masks, mask_suffix, groups だけ
     target: Optional[str] = None
         正解の列. 推論パッケージの目的変数の 1 つで, 省くと全ての目的変数.
-        書いてある値をそのまま正解にし, 予測のほうを正解の単位や書き方に
-        戻して比べる. 数を 2 つに分けて学習した推論パッケージなら, 分けた
-        後の名前を入れておく. 画像の領域では省く (領域のファイルが正解)
+        書いてある値をそのまま正解にし, 予測をその書き方に戻して比べる
     id_column: Union[str, Sequence[str], None] = None
-        件の識別子の列 (複数なら値をつなぐ). 省くと評価のデータの中の位置
-        (0 から). 時刻の順に並べ替えて読む推論パッケージでも, ファイルに
-        書かれた順で数える. 画像の領域では画像の名前の順で, id を選ぶと
-        画像の名前になる
+        件の識別子の列 (複数なら値をつなぐ). 省くと, ファイルに書かれた順の
+        位置 (0 から. 画像の領域では画像の名前の順)
     group_column: Optional[str] = None
         まとまり (同じ人の行など) の列
     time_column: Optional[str] = None
         件の時刻の列
     positive: Any = None
-        precision と recall の陽性のクラス. 陽性と予測した件は予測した
-        クラスが陽性の件 (結論のしきい値は使わない). iou では, 測るクラスの
-        名前か領域の値 (背景のほかのクラスが 1 つなら省ける)
+        precision と recall の陽性のクラス. iou では, 測るクラスの名前か
+        領域の値
     batch_size: int = 256
         1 回に渡す件数
     device: str = "cpu"
         使うデバイス
     period: Optional[dict] = None
-        recent_period の値. 渡すと, その期間に出した予測だけを測る (値を予測
-        する推論パッケージだけ). 1 件は予測を出した 1 行で, 1 期先から N 期
-        先の全てを予測する推論パッケージなら, 分子は N 期の誤差の和, 分母は
-        N. 識別子は予測を出した行のもの, at は予測を出した時刻, groups は
-        期間を区切ったまとまりになるので, group_column は選べない
+        recent_period の値. 渡すと, その期間に出した予測だけを測る. 1 件は
+        予測を出した 1 行で, groups は期間を区切ったまとまりになるので,
+        group_column は選べない
 
     Returns
     ----------
     result: dict
         items, left_out, unit, data_version は ml_quest.measured の同じ
         名前の引数に渡せる
-        - items: 1 件ごとの id, groups, at, values (指標の名前から
-          [分子, 分母]. rmse の分子は 2 乗誤差). 数えた件だけ
-        - left_out: 数えなかった件の数. failed (予測できなかった件),
-          unlabeled (正解の無い件), learned (学習に使った件). period を
-          渡すと, 期間の外の行は入れない
+        - items: 数えた件ごとの id, groups, at, values (指標の名前から
+          [分子, 分母]. rmse の分子は 2 乗誤差)
+        - left_out: 数えなかった件の数. failed (予測できなかった),
+          unlabeled (正解が無い), learned (学習に使った)
         - unit: 数えた単位の名前 (表は行, 画像と音声は件)
-        - data_version: 評価のデータの中身の印. 置き場所やファイルの形式を
-          変えても同じで, 値か行の順が変わると変わる
-        - learned_checked: 学習に使った件かを照らし合わせられたか. 偽なら
-          left_out の learned が 0 でも, 学習に使った件が混ざりうる (指紋の
-          無い推論パッケージと, 日付の書き方や番号の先頭の 0 が分からず,
-          学習のときの値に戻せない場合)
-        - unknown_classes: 推論パッケージの答えに無いクラスが正解だった件の
-          数 (正解の名前から件数への辞書). 外れとして数えている. 学習に無い
-          クラスのほか, No と「no 」のような書き方の違いもここに出る
-        - split_target: 正解を, 条件で 2 つに分けた後の値として読んだことを
-          知らせるか. 目的変数を「0 なら 1」のように分けて学習した推論
-          パッケージで, 渡された正解が分ける前の値とも分けた後の値とも読め,
-          どちらと読むかで結果が変わるなら真. 分ける前の値を渡していたら,
-          正解の列を分けた後の値に直して測り直す. 書き出した分割の正解は
-          分けた後の値と決まっているので, 陽性のクラスがどちらとも読めるとき
-          だけ真. 分ける前の値で選んでいたら, 分けた後の値で選び直す
-        - copied_rows: items のうち, 前処理が重複とみなし, 自分と違う行の
-          値で予測した件の数. 推論でも同じ予測が返るので, 外さずに測る. 自分
-          の正解と合わずに誤差が大きく見えることがある (無いか, ML-EDA が
-          古くて数えられなければキーを入れない)
-        - unknown_values: 画像の領域だけの, 推論パッケージの答えに無い値が
-          正解にある画像の数 (領域の値から画像の数への辞書). その画素は学習の
-          段階と同じく数えていない
-        - recut: period を渡したときだけの, 違う期間で測ったほかの結果と, 重なる
-          期間に切りそろえるための記録. items は学習に使った時期の後だが期間
-          の始まりより前の件 (groups は空). times はその日も含めた時刻ごと
-          の, 数えなかった行の数 (failed, unlabeled) と, 正解の分かる系列の番号
-          (series)
+        - data_version: 評価のデータの中身の印. 値か行の順が変わると変わる
+        - learned_checked: 学習に使った件かを照らし合わせられたか (偽なら
+          learned が 0 でも混ざりうる)
+        - unknown_classes: 答えに無いクラスが正解だった件の数 (外れとして
+          数える)
+        - split_target: 正解が分ける前とも後とも読め, 分けた後の値として
+          読んだことを知らせるか
+        - copied_rows: 前処理が重複とみなして別の行の値で予測した件の数 (推論
+          でも同じ予測が返るので外さずに測る. 無ければキーを入れない)
+        - unknown_values: 画像の領域だけの, 答えに無い値が正解にある画像の数
+        - recut: period を渡したときだけの, ほかの結果と重なる期間に切り
+          そろえるための記録 (items と times)
 
     Raises
     ----------
     ValueError
-        測れない指標か推論パッケージの場合, 正解の列が無いか予測と書き方か
-        単位が合わない場合, 識別子が空か重なる場合, 行の対応か時刻の順を
-        決められない場合
+        測れない指標か推論パッケージの場合, 正解の列が無いか予測と合わない
+        場合, 識別子が空か重なる場合, 行の対応を決められない場合
     NoRecentPeriod
-        渡した period を, この推論パッケージに使えない場合 (学習に使った時期
-        が期間に入る場合など)
+        渡した period をこの推論パッケージに使えない場合
     """
     # 指標の確認
     if not isinstance(bundle, Bundle):
@@ -1571,9 +1508,10 @@ def class_answers(
     Returns
     ----------
     counts: dict
-        行ごとの真偽値 ok (答えがあるか), has (正解があるか) と, 答えも正解
-        もある件の pairs, unknown (確率の表に無いクラスが正解だった件の
-        名前. 答えの並びでは, ありうる答えが分からないので None)
+        - ok, has: 行ごとの, 答えがあるか, 正解があるか
+        - pairs: 答えも正解もある件の分子と分母
+        - unknown: 確率の表に無いクラスが正解だった件の名前 (答えの並びでは
+          None)
 
     Raises
     ----------
@@ -1681,8 +1619,8 @@ def measure_answers(
     今のやり方や簡単なやり方の答えを評価のデータで測り, 1 件ごとの数を
     返す関数
 
-    識別子とデータの中身の印は measure_bundle と同じ決まりで付くので, 推論
-    パッケージの結果と同じ件どうしで比べられる
+    識別子とデータの中身の印は measure_bundle と同じなので, 推論パッケージの
+    結果と同じ件どうしで比べられる
 
     Parameters
     ----------
@@ -1690,11 +1628,10 @@ def measure_answers(
         評価のデータ
     answers: Any
         答え. 次のどれか
-        - 答えの並び (評価のデータの行と同じ順. 場所を渡した場合は,
-          ファイルに書かれた行の順)
+        - 答えの並び (評価のデータの行と同じ順. 場所を渡した場合はファイルの行の順)
         - 答えが入っている評価のデータの列の名前
         - 今のやり方の決まりの辞書 (current_from_baseline の baseline)
-        - 列がクラスで, 値が確率の表 (分類だけ. loss を測るとき)
+        - 列がクラスで, 値が確率の表 (分類だけ)
         空の答えは予測できなかった件として数える
     metrics: Union[str, Sequence[str]]
         指標の名前の並び. accuracy, loss, precision, recall か, mae, rmse
@@ -1715,16 +1652,14 @@ def measure_answers(
     Returns
     ----------
     result: dict
-        measure_bundle と同じ形. 学習に使った件は無いので, left_out の
-        learned は 0 で, learned_checked は真. unknown_classes は確率の表に
-        無いクラスが正解だった件の数で, 答えの並びでは, ありうる答えが分から
-        ないので None. split_target は学習のときの分け方が無いので偽
+        measure_bundle と同じ形. 学習に使った件は無いので left_out の
+        learned は 0, learned_checked は真, split_target は偽. 答えの並びでは
+        unknown_classes は None
 
     Raises
     ----------
     ValueError
-        測れない指標の場合, 列が無い場合, 答えの数が行の数と違う場合,
-        答えと正解の書き方が合わない場合
+        測れない指標の場合, 列が無い場合, 答えの数か書き方が合わない場合
     """
     # 指標の種類は 1 つだけ
     kinds = (CLASS_METRICS, VALUE_METRICS, TEXT_METRICS)

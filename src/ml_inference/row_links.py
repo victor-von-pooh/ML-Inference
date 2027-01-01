@@ -2,8 +2,8 @@
 同じ側に置かないと評価が甘くなる行をつなぐ
 
 学習に使った行と中身が同じ行を評価に入れると, 学習で見た行で測ることになる.
-番号や表記だけが違う行は元の行の指紋では見つからない. そこで, 書き方をそろ
-えた値と, 前処理で重複を落とす手順が比べる値で, 同じ行に同じ番号を付ける
+番号や表記だけが違う行は元の行の指紋では見つからない. そこで, 書き方を
+そろえた値と, 前処理で重複を落とす手順が比べる値で, 同じ行に同じ番号を付ける
 """
 import unicodedata
 from typing import Any, Optional, Sequence
@@ -19,16 +19,15 @@ from ml_inference.written import group_key, is_number
 # 重複した行を落とす手順
 DEDUPLICATE = "drop_duplicates"
 
-# 同じ文字のつもりでも, 文字コードや入力の方法によって別の文字になる記号と, 比べる
-# ときにそろえる文字 (波線, 横線, 引用符, 平行の記号. 全角と半角は NFKC がそろ
-# える)
+# 文字コードや入力の方法で別の文字になる記号と, 比べるときにそろえる文字
+# (全角と半角は NFKC がそろえる)
 SAME_MARKS = {
     "~": "\u301c\u223c", "-": "\u2010\u2011\u2012\u2013\u2014\u2015\u2212",
     "'": "\u2018\u2019\u201a\u201b", '"': "\u201c\u201d\u201e\u201f",
     "\u2016": "\u2225"
 }
 
-# 画面に見えない文字 (幅の無い空白, 書く向きの印, 字の形を選ぶ印など)
+# 画面に見えない文字
 UNSEEN = (0xad, *range(0x200b, 0x2010), *range(0x202a, 0x202f),
           *range(0x2060, 0x2070), *range(0xfe00, 0xfe10), 0xfeff,
           *range(0xe0100, 0xe01f0))
@@ -51,7 +50,7 @@ def plain_text(text: str) -> str:
     Returns
     ----------
     plain: str
-        全角と半角, 同じ形の記号, 空白の数をそろえ, 見えない文字を消した文字
+        書き方をそろえ, 見えない文字を消した文字
     """
     if not text.isascii():
         text = unicodedata.normalize("NFKC", text).translate(PLAIN_MARKS)
@@ -72,8 +71,8 @@ def loose_key(value: Any) -> Optional[str]:
     Returns
     ----------
     key: Optional[str]
-        plain_text の文字の, 大文字と小文字, 数の書き方 (001 と 1.0) を
-        そろえたもの (空の値は None)
+        plain_text の文字の, 大文字と小文字と数の書き方をそろえたもの
+        (空の値は None)
     """
     if is_blank(value):
         return None
@@ -191,15 +190,14 @@ def stepped(
     frame: pd.DataFrame
         表
     spec: dict
-        レシピの手順 (他の行の値を使う手順は渡さない)
+        レシピの手順
     targets: Sequence[str]
         目的変数の名前
 
     Returns
     ----------
     result: pd.DataFrame
-        手順をかけた表 (目的変数だけを変えるか見る手順なら, 渡した表のまま.
-        行を落とす手順で落ちた行は無く, 残った行の名前は元のまま)
+        手順をかけた表 (残った行の名前は元のまま)
     """
     op = spec["op"]
     if op in ("condition", "filter_rows") and (
@@ -210,8 +208,7 @@ def stepped(
               if key not in ("op", "state")}
     state = dict(spec.get("state") or {})
 
-    # 学習に使わない行の目的変数は空のことがあり, 型を変える手順などが失敗
-    # するので, かける列から除く
+    # 学習に使わない行の目的変数は空のことがあり, 手順が失敗するので除く
     if isinstance(state.get("columns"), list):
         names = [name for name in state["columns"] if name not in targets]
         if not names:
@@ -245,8 +242,8 @@ def carried(
     if gone.empty:
         return gone
 
-    # 負の数を除いてから対数を取るレシピなど, 落ちた行にはかけられない手順が
-    # ある. 重複を比べる列は変えない手順がほとんどなので, 値をそのまま使う
+    # 落ちた行にはかけられない手順があり, 重複を比べる列は変えない手順が
+    # ほとんどなので, 失敗したら値をそのまま使う
     try:
         result = stepped(gone, spec, targets)
     except (KeyError, TypeError, ValueError):
@@ -289,30 +286,27 @@ def deduplicated_codes(
     apart: Sequence[str]
 ) -> tuple[list[np.ndarray], list[np.ndarray]]:
     """
-    重複した行を落とす手順ごとに, その手順が比べる値の同じ行に同じ番号を
-    付ける関数
+    重複した行を落とす手順ごとに, 比べる値の同じ行に同じ番号を付ける関数
 
-    落とした行は学習に使っていない行に見えるが, 残した行と同じ中身なので,
-    学習に使った行と同じに扱う必要がある. 目的変数は元の行の指紋と同じく
-    比べない
+    落とした行は残した行と同じ中身なので, 学習に使った行と同じに扱う. 目的
+    変数は元の行の指紋と同じく比べない
 
     Parameters
     ----------
     frame: pd.DataFrame
         前処理の前の表 (行の名前は 0 からの位置)
     steps: Sequence[dict]
-        レシピの手順 (他の行の値を使う手順は含まない)
+        レシピの手順
     targets: Sequence[str]
         目的変数の名前
     apart: Sequence[str]
-        比べない列の名前 (目的変数と, 目的変数を作る元の列)
+        比べない列の名前
 
     Returns
     ----------
     codes: tuple[list[np.ndarray], list[np.ndarray]]
-        手順ごとの行の番号を, 2 通りに付けたもの. それより前の手順で落ちた
-        行は 1 つ目ではどの行とも違う番号になり, 2 つ目では値が同じ行と
-        同じ番号になる (手順に書いた列に空の値があれば, 違う番号のまま)
+        手順ごとの行の番号を, 2 通りに付けたもの. 前の手順で落ちた行は, 1 つ
+        目ではどの行とも違う番号, 2 つ目では値が同じ行と同じ番号になる
 
     Raises
     ----------
@@ -357,8 +351,8 @@ def deduplicated_codes(
                 numbers = np.empty(len(frame), dtype=np.int64)
                 numbers[rows.index] = loose_codes(rows, names)
 
-                # 会員の番号などが空の行は, 同じ会員の行とは限らない (全て
-                # の列で比べるなら, 空の値も含めて同じ中身の行)
+                # 番号などが空の行は同じ人や物とは限らない (全ての列で比べ
+                # るなら, 空の値も含めて同じ中身の行)
                 if not whole:
                     early = gone.index[blank_rows(gone.reindex(columns=names))]
                     numbers[early] = len(frame) + np.arange(len(early))
@@ -374,10 +368,9 @@ def repeated_rows(frame: pd.DataFrame, steps: Sequence[dict]) -> np.ndarray:
     Parameters
     ----------
     frame: pd.DataFrame
-        前処理の前の表 (行の名前は 0 からの位置. 目的変数の値のある行だけを,
-        学習のときの順に並べたもの)
+        前処理の前の表 (行の名前は 0 からの位置. 学習のときの順)
     steps: Sequence[dict]
-        レシピの手順 (他の行の値を使う手順は含まない)
+        レシピの手順
 
     Returns
     ----------
@@ -422,10 +415,9 @@ def linked_rows(marked: np.ndarray, codes: Sequence[np.ndarray]) -> np.ndarray:
     Returns
     ----------
     linked: np.ndarray
-        行ごとの, 印の付いた行か, 印の付いた行とつながる行か
+        行ごとの, 印の付いた行か, それとつながる行か
     """
-    # 同じ中身の行からまとまりへ, まとまりから別の同じ中身の行へとつながる
-    # ので, 増えなくなるまで繰り返す
+    # つながりが次々と伝わるので, 増えなくなるまで繰り返す
     linked = marked.copy()
     while True:
         before = int(linked.sum())

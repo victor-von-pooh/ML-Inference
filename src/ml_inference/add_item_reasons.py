@@ -1,7 +1,7 @@
 """
 フォルダの件と, 画像と領域の組を足さない理由を数え, 例を添えて知らせる文を作る
 
-1 つの件は 1 つの理由だけに数えるので, 理由ごとの数を足すと, left_out の数になる
+1 つの件は 1 つの理由だけに数えるので, 数を足すと left_out の数になる
 """
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -19,7 +19,7 @@ from ml_inference.rewritten import plain_value
 class Cause(NamedTuple):
     # left_out のどの理由の中か
     kind: str
-    # 断る文での件の呼び方 (「〜件が 3 件」と続ける)
+    # 断る文での件の呼び方
     label: str
     # 知らせる文 ({} は件の数と, 例). 数だけで分かる理由なら空
     note: str
@@ -49,7 +49,7 @@ KEEP_NAMES = (
     "別のものなら、ファイルの名前を変えてから足してください。"
 )
 
-# 件を足さない細かい理由 (1 つの件に 2 つ以上当てはまれば, 先のものに数える)
+# 件を足さない細かい理由 (2 つ以上当てはまれば先のものに数える)
 CAUSES = {
     "names": Cause(
         "undecided", "同じ場所と名前で中身の違うファイルがある",
@@ -125,11 +125,11 @@ CAUSES = {
 # 同じ left_out の, ほかのどの理由でもない件を数える理由
 REMAINDERS = ("labels", "unlabeled", "unread")
 
-# CAUSES の columns に続ける, 列ごとの件の数の文と, 文に書く列の数の上限
+# CAUSES の columns に続ける文と, 文に書く列の数の上限
 BY_COLUMN = "列ごとの数は、{}です。"
 SHOWN_COLUMNS = 5
 
-# 足した件のうち, 前からある件を保存し直したものかもしれないものを知らせる文
+# 足した件のうち, 保存し直したものかもしれないものを知らせる文
 SAVED_AGAIN = (
     "前のものを保存し直したものなら、学習に使った件か、もう評価にある件が入って"
     "いるので、測った結果は実際より良く見えることがあります。次に足すときは、その"
@@ -151,17 +151,16 @@ KEPT_NOTES = {
 
 @dataclass(kw_only=True)
 class ItemFindings(Findings):
-    # 足すデータの件ごとの, 文に例として書く場所
+    # 件ごとの, 文に例として書く場所
     places: list[str]
     # CAUSES の名前から, 件ごとの, 当てはまるか (REMAINDERS は入れない)
     causes: dict[str, np.ndarray]
     # KEPT_NOTES の名前から, 件ごとの, 足すなら知らせるか
     suspects: dict[str, np.ndarray]
-    # CAUSES か KEPT_NOTES の名前から, 件の位置を例の文にする関数 (無ければ場所
-    # だけを書く)
+    # CAUSES か KEPT_NOTES の名前から, 件の位置を例の文にする関数
     examples: dict[str, Callable[[int], str]]
-    # モデルが使う列の名前と, 「空の」「数でない」などの組から, 件ごとの, 当ては
-    # まるか (causes の columns の内訳. 1 つの件が 2 つ以上に当てはまることもある)
+    # モデルが使う列の名前と状態の組から, 件ごとの, 当てはまるか (causes の
+    # columns の内訳)
     columns: dict[tuple[str, str], np.ndarray] = field(default_factory=dict)
 
 
@@ -194,7 +193,7 @@ def known_places(
 
 def first_twins(codes: np.ndarray, start: int) -> np.ndarray:
     """
-    足す件ごとに, 同じ番号の, 前からある初めの件を探す関数
+    足す件ごとに, 同じ番号の前からある初めの件を探す関数
 
     Parameters
     ----------
@@ -219,7 +218,7 @@ def twin_example(
     places: Sequence[str], known: Sequence[str], twins: np.ndarray
 ) -> Callable[[int], str]:
     """
-    足す件と, それに当たる前からある件の場所を並べる関数を作る関数
+    足す件と, 当たる前からある件の場所を並べる関数を返す関数
 
     Parameters
     ----------
@@ -277,9 +276,9 @@ def key_example(
     places: Sequence[str]
         足す件の場所
     columns: pd.DataFrame
-        同じ人や物を表す列 (前からある件と足す件)
+        同じ人や物を表す列
     unsure: dict[str, np.ndarray]
-        列の名前から, つないだ件ごとの, 番号を決められないか
+        列の名前から, 件ごとの, 番号を決められないか
     start: int
         足す件の始まりの位置
     label: str = "列 {} "
@@ -314,7 +313,7 @@ def counted_causes(
     Returns
     ----------
     counted: dict[str, np.ndarray]
-        CAUSES の名前から, 件ごとの真偽値 (当てはまる件の無い理由は入れない)
+        CAUSES の名前から, 件ごとの真偽値
     """
     left, counted = dict(left_out), {}
     for name, cause in CAUSES.items():
@@ -347,10 +346,10 @@ def example_text(
     Returns
     ----------
     text: str
-        初めに当てはまるモデルでの例 (無ければ件の場所)
+        初めに当てはまるモデルでの例
     """
     for one in found:
-        # 列を使わないモデルのように, その理由を見ないモデルもある
+        # その理由を見ないモデルもある
         marked = {**one.causes, **one.suspects}.get(name)
         if marked is not None and name in one.examples and marked[index]:
             return one.examples[name](index)
@@ -375,7 +374,7 @@ def column_counts(
     Returns
     ----------
     text: str
-        文 (当てはまる件が無ければ空の文字)
+        文 (無ければ空)
     """
     items = counted.get("columns")
     if items is None:
@@ -397,7 +396,7 @@ def cause_notes(
     found: Sequence[ItemFindings], counted: dict[str, np.ndarray]
 ) -> list[str]:
     """
-    足さなかった理由ごとの数と, 例と, 直し方を知らせる文を作る関数
+    足さなかった理由ごとの数と例と直し方を知らせる文を作る関数
 
     Parameters
     ----------
@@ -426,8 +425,7 @@ def kept_notes(
     found: Sequence[ItemFindings], kept: np.ndarray
 ) -> list[str]:
     """
-    足した件のうち, 前からある件を保存し直したものかもしれないものを知らせる文を
-    作る関数
+    足した件のうち, 保存し直したものかもしれないものを知らせる文を作る関数
 
     Parameters
     ----------
@@ -457,7 +455,7 @@ def refused_items(
     counted: dict[str, np.ndarray], found: Sequence[ItemFindings] = ()
 ) -> Optional[str]:
     """
-    選んだ件を足さない理由の文を, 数の多い理由と, その直し方も入れて返す関数
+    選んだ件を足さない理由の文を, 数の多い理由と直し方も入れて返す関数
 
     Parameters
     ----------
@@ -468,7 +466,7 @@ def refused_items(
     counted: dict[str, np.ndarray]
         counted_causes の結果
     found: Sequence[ItemFindings] = ()
-        モデルごとの結果 (列の値のために外した件の, 列ごとの数を書くため)
+        モデルごとの結果 (列ごとの数を書くため)
 
     Returns
     ----------

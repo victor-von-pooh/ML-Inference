@@ -1,9 +1,8 @@
 """
 途中の名前に測ったデータを渡す式の推論パッケージ
 
-学習では, 途中の値 (向きから計算した電波など) を式で作るので, データセットが無
-い. 学習の後はその値を測ったデータを, 配列のファイルか表で受け取る. 学習で見
-た値の範囲は定義の seen にあり, 範囲の外の件は計算した上で必ず伝える
+学習では途中の値を式で作るので, データセットが無い. 学習の後はその値を測った
+データを, 配列のファイルか表で受け取る. 学習で見た値の範囲は定義の seen にある
 """
 from math import isfinite, prod
 from pathlib import Path
@@ -26,7 +25,7 @@ if TYPE_CHECKING:
 # 入力の出どころと, 名前ごとに使う列を選ぶ読み込みの設定
 TAKES = "takes"
 
-# 推論パッケージに入れる見本のファイルと, 実験の中の見本の名前の終わり
+# 見本のファイルと, 実験の中の見本の名前の終わり
 SAMPLE_FILE, SAMPLE_END = "sample.npz", "_takes.npz"
 
 # 配列のファイルの拡張子
@@ -35,7 +34,7 @@ ARRAY_FILES = (".npy", ".npz")
 # 見本が無いときに作る件数
 MADE_COUNT = 8
 
-# 1 件の大きさが学習の何倍 (か何分の 1) なら, 行ごとの印に倍率も書くか
+# 行ごとの印に倍率も書く, 学習との大きさの比
 TOLD_RATIO = 5
 
 # 範囲と 1 度に比べる件数
@@ -44,13 +43,13 @@ CHUNK = 64
 # 文の中に並べる名前の数の上限
 LISTED = 10
 
-# 予測の表に添える, 範囲を外れたことを伝える文 (ほかの文は TAKES)
+# 予測の表に添える, 範囲を外れたことを伝える文
 OUTSIDE_TOLD = "outside_sentences"
 
 
 def is_takes(spec: dict) -> bool:
     """
-    測ったデータの配列か表だけを受け取る式かを返す関数
+    測ったデータだけを受け取る式かを返す関数
 
     Parameters
     ----------
@@ -60,8 +59,7 @@ def is_takes(spec: dict) -> bool:
     Returns
     ----------
     takes: bool
-        入力があり, 全ての入力に, 学習で見た値の範囲 (seen) があって, データセッ
-        トの中の名前 (source) が無ければ True
+        全ての入力に seen があり, source が無ければ True
     """
     inputs = spec.get("inputs") or {}
     takes = bool(inputs) and all(
@@ -84,8 +82,7 @@ def is_measured(spec: dict) -> bool:
     Returns
     ----------
     measured: bool
-        学習で見た値の範囲 (seen) を持つ入力が 1 つでもあれば True (配列か表で渡
-        す入力も, 音や画像のファイルで渡す入力も)
+        seen を持つ入力が 1 つでもあれば True
     """
     measured = any(
         item.get("seen") for item in (spec.get("inputs") or {}).values()
@@ -108,7 +105,7 @@ def item_columns(name: str, item: Mapping) -> list[str]:
     Returns
     ----------
     columns: list[str]
-        1 件の中の順の列の名前 (複素数は実部と虚部の 2 列ずつ)
+        1 件の中の順の列の名前
     """
     columns = column_names(name, item["shape"][1:], type_of(item))
 
@@ -167,7 +164,7 @@ def listed(names: Iterable[Any], limit: int = LISTED) -> str:
     Returns
     ----------
     text: str
-        「、」でつないだ名前 (多ければ「…」で終わる)
+        「、」でつないだ名前
     """
     names = [str(name) for name in names]
     text = "、".join(names[:limit] + ["…"] * (len(names) > limit))
@@ -187,7 +184,7 @@ def size_text(shape: tuple) -> str:
     Returns
     ----------
     text: str
-        「1 つの数」「8 個の数」「2 × 8 個の数」の形
+        「8 個の数」「2 × 8 個の数」の形
     """
     text = "1 つの数" if prod(shape) == 1 else (
         f"{' × '.join(map(str, shape))} 個の数"
@@ -203,14 +200,14 @@ def read_arrays(source: Any, names: list[str]) -> Optional[dict]:
     Parameters
     ----------
     source: Any
-        ファイルの場所, 配列, 名前から配列の辞書か, 表
+        ファイルの場所, 配列, 名前から配列の辞書, 表
     names: list[str]
         渡す名前
 
     Returns
     ----------
     arrays: Optional[dict]
-        渡す名前から配列 (表を渡されたら None)
+        渡す名前から配列 (表なら None)
 
     Raises
     ----------
@@ -273,8 +270,7 @@ def load_arrays(path: Path) -> Any:
             "ください。"
         )
 
-    # 拡張子が違っていても, 中身の形で読み分ける. 任意のコードが動く pickle は
-    # 読まない
+    # 拡張子が違っていても中身の形で読み分ける (pickle は読まない)
     try:
         loaded = np.load(path, allow_pickle=False)
         if isinstance(loaded, np.ndarray):
@@ -400,12 +396,12 @@ def settle_values(
     rows: np.ndarray
         (件数, 1 件の形) の値
     reasons: list[str]
-        件ごとの, 計算しない理由 (空なら計算する. 書き足す)
+        件ごとの, 計算しない理由 (書き足す)
 
     Returns
     ----------
     values: np.ndarray
-        式の型の値 (計算しない件は 0)
+        式の型の値
 
     Raises
     ----------
@@ -449,7 +445,7 @@ def taken_columns(
     frame: pd.DataFrame
         渡した表
     chosen: Any
-        渡す名前から, 使う列の名前の並び (書かない名前は決まった名前の列)
+        渡す名前から, 使う列の名前の並び
 
     Returns
     ----------
@@ -511,12 +507,12 @@ def table_array(
     reasons: list[str]
         件ごとの, 計算しない理由 (書き足す)
     kinds: Optional[list[str]] = None
-        名前でも渡せる値の, 番号の順の種類の名前
+        番号の順の種類の名前
 
     Returns
     ----------
     rows: np.ndarray
-        値 (数にできない所は nan)
+        値
     """
     numbers = np.column_stack([
         kind_numbers(frame, column, name, kinds, reasons) if kinds else
@@ -541,11 +537,11 @@ def read_takes(
     Parameters
     ----------
     bundle: Bundle
-        測ったデータを渡す式の推論パッケージ
+        式の推論パッケージ
     source: Any
-        配列のファイルか表のファイルの場所, 配列, 名前から配列の辞書, 表
+        配列か表のファイルの場所, 配列, 名前から配列の辞書, 表
     options: Optional[dict]
-        表の読み込みの設定と, takes (渡す名前から, 使う列の名前の並び)
+        表の読み込みの設定と, takes (使う列の名前の並び)
 
     Returns
     ----------
@@ -554,7 +550,7 @@ def read_takes(
     values: dict[str, np.ndarray]
         渡す名前から, 式の入力の形と型の値
     reasons: list[str]
-        件ごとの, 計算しない理由 (空なら計算する)
+        件ごとの, 計算しない理由
     notes: list[str]
         結果に添える, 値の読み方の文
 
@@ -618,9 +614,9 @@ def compare_takes(
     Parameters
     ----------
     bundle: Bundle
-        測ったデータを渡す式の推論パッケージ
+        式の推論パッケージ
     values: Mapping[str, np.ndarray]
-        渡す名前から値 (比べる名前だけでよい)
+        渡す名前から値
     keep: np.ndarray
         件ごとの, 計算したか
 
@@ -646,7 +642,7 @@ def compare_values(
     Parameters
     ----------
     items: Mapping[str, Mapping]
-        名前から, 値の説明 (shape, dtype, seen. 前処理の後の値なら prepared)
+        名前から, 値の説明 (shape, dtype, seen, prepared)
     values: Mapping[str, np.ndarray]
         名前から値 (先頭が件の軸)
     keep: np.ndarray
@@ -655,11 +651,11 @@ def compare_values(
     Returns
     ----------
     outside: list[str]
-        件ごとの, 範囲の外の名前 (無ければ空)
+        件ごとの, 範囲の外の名前
     told: list[str]
-        全体の大きさのずれと, 範囲の外の件があることを伝える文 (無ければ空)
+        全体の大きさのずれと, 範囲の外の件があることを伝える文
     within: list[str]
-        全ての件が範囲の中だったことを伝える文 (計算した件が無ければ空)
+        全ての件が範囲の中だったことを伝える文
     """
     marks: list[list[str]] = [[] for _ in keep]
     told: list[str] = []
@@ -706,7 +702,7 @@ def seen_gap(
     """
     計算した件の値を, 何件かずつ, 学習で見た範囲と比べる関数
 
-    写真を何千枚も渡されても, 倍の精度に直した全ての件を一度に持たないようにする
+    倍の精度に直した全ての件を, 一度に持たないようにするため
 
     Parameters
     ----------
@@ -720,8 +716,8 @@ def seen_gap(
     Returns
     ----------
     gap: tuple[np.ndarray, np.ndarray, Optional[float]]
-        計算した件ごとの範囲の外か, 件ごとの大きさが学習の中央値の何倍か, 全体の
-        大きさが何倍ずれているか (ずれていなければ None)
+        計算した件ごとの範囲の外か, 件ごとの大きさが学習の中央値の何倍か, 全体
+        の大きさが何倍ずれているか
     """
     gaps = [
         compare_seen(seen, torch.from_numpy(value[kept[start:start + CHUNK]]))
@@ -748,7 +744,7 @@ def times_text(ratio: float) -> str:
     Returns
     ----------
     text: str
-        「約 1,000 倍」か「約 1,000 分の 1」の形 (数で書けない倍率なら空)
+        「約 1,000 倍」か「約 1,000 分の 1」の形
     """
     if not (isfinite(ratio) and ratio > 0):
         return ""
@@ -771,7 +767,7 @@ def range_text(item: Mapping) -> str:
     Returns
     ----------
     text: str
-        1 つ 1 つの値の範囲と, 1 件が 2 つ以上の数なら 1 件の大きさの範囲の文
+        1 つ 1 つの値の範囲と, 1 件の大きさの範囲の文
     """
     seen = item["seen"]
     text = (
@@ -820,7 +816,7 @@ def run_sample(spec: Any) -> Optional[Path]:
     Returns
     ----------
     sample: Optional[Path]
-        定義の隣の, 同じ番号の見本 (無ければ None)
+        定義の隣の, 同じ番号の見本
     """
     if not isinstance(spec, (str, Path)):
         return None
@@ -837,14 +833,14 @@ def sample_takes(bundle: "Bundle") -> tuple[list[torch.Tensor], bool]:
     Parameters
     ----------
     bundle: Bundle
-        測ったデータを渡す式の推論パッケージ
+        式の推論パッケージ
 
     Returns
     ----------
     tensors: list[torch.Tensor]
         定義の順の値
     known: bool
-        学習が残した見本なら True (見本が無く, 範囲の中の乱数なら False)
+        学習が残した見本なら True
     """
     file = bundle.path / SAMPLE_FILE
     if file.is_file():
@@ -873,15 +869,14 @@ def takes_of(bundle: "Bundle") -> dict:
     Parameters
     ----------
     bundle: Bundle
-        測ったデータを渡す式の推論パッケージ
+        式の推論パッケージ
 
     Returns
     ----------
     fields: dict
-        takes (渡す名前ごとの name, shape (1 件の形), complex, columns (表で渡す
-        ときの列の名前. 多ければ空), low, high, size_low, size_high. 種類の名前で
-        も渡せる値だけ, kinds (番号の順の名前) も) と, sample (推論パッケージの
-        中の見本のファイルの名前. 無ければ None)
+        takes (渡す名前ごとの name, shape, complex, columns, low, high,
+        size_low, size_high. 種類の名前でも渡せる値は kinds も) と, sample
+        (見本のファイルの名前)
     """
     takes, kinds = [], kinds_of(bundle.spec)
     for name, item in bundle.spec["inputs"].items():

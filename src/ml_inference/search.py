@@ -25,7 +25,7 @@ from ml_inference.ready import (
 )
 from ml_inference.sentences import inner
 
-# 成果物と推論パッケージのファイルの名前 (ML-Quest の似た写真を探す骨組みと同じ)
+# 成果物と推論パッケージのファイルの名前
 INDEX_FILE = "search_index.json"
 EMBEDDINGS_FILE = "search_embeddings.npy"
 EVALUATION_FILE = "evaluations/search_valid.json"
@@ -73,7 +73,7 @@ def is_hash(value: Any) -> bool:
     found: bool
         hash の文字なら True
     """
-    # 文字で, 全体が 16 進の 64 文字
+    # 全体が 16 進の 64 文字
     found = isinstance(value, str) and HEX64.fullmatch(value) is not None
 
     return found
@@ -81,7 +81,7 @@ def is_hash(value: Any) -> bool:
 
 def is_limit(value: Any) -> bool:
     """
-    待ち時間の上限 (正の有限の数か null) かを返す関数
+    待ち時間の上限かを返す関数
 
     Parameters
     ----------
@@ -91,7 +91,7 @@ def is_limit(value: Any) -> bool:
     Returns
     ----------
     found: bool
-        null か, 真偽値でない正の有限の数なら True
+        null か正の有限の数なら True
     """
     # 上限の無い null も可
     if value is None:
@@ -115,9 +115,9 @@ def check_items(items: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
-    # 1 枚以上の辞書の並びで, 場所は重ならない文字
+    # 1 枚以上の辞書の並びで, 場所は重ならない
     if not isinstance(items, list) or not items or not all(
         isinstance(item, dict) for item in items
     ):
@@ -163,7 +163,7 @@ def check_index(index: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 項目と, 埋め込みを作った学習済みのモデル
     if not isinstance(index, dict):
@@ -193,7 +193,7 @@ def check_index(index: Any) -> list[str]:
             errors.append(f"{INDEX_FILE} の ready の sha256 は 64 文字の"
                           "小文字の 16 進にしてください。")
 
-    # 幅, 件数, 上限, 写真のディレクトリ, 写真の並び
+    # 幅, 件数, 上限, ディレクトリ, 写真の並び
     if "width" in index and not is_whole(index["width"], 1):
         errors.append(f"{INDEX_FILE} の width は 1 以上の整数にしてください。")
     if "k" in index and not is_whole(index["k"], 1):
@@ -294,7 +294,7 @@ def read_embeddings(path: Path, items: int, width: int) -> np.ndarray:
     ValueError
         形が違う場合, 数でない値がある場合, 長さが 0 の行がある場合
     """
-    # pickle の任意のコードの読み込みの禁止
+    # pickle は読まない
     if not path.is_file():
         raise FileNotFoundError(f"索引の埋め込み {path} がありません。")
     try:
@@ -375,8 +375,7 @@ def evaluation_of(path: Path, k: int) -> dict:
 
 def run_sources(run: Union[str, Path]) -> dict:
     """
-    似た写真を探す骨組みの成果物のディレクトリから, 推論パッケージに要るものを読む
-    関数
+    成果物のディレクトリから, 推論パッケージに要るものを読む関数
 
     Parameters
     ----------
@@ -386,8 +385,7 @@ def run_sources(run: Union[str, Path]) -> dict:
     Returns
     ----------
     sources: dict
-        root (ディレクトリ), index (索引の説明), embeddings, evaluation
-        (種類が無ければ None)
+        root, index (索引の説明), embeddings, evaluation
 
     Raises
     ----------
@@ -436,7 +434,7 @@ def search_section(sources: dict) -> dict:
     search: dict
         SEARCH_KEYS の辞書
     """
-    # 索引の大きさ, 既定の件数と上限, 評価のコピー
+    # 索引の大きさ, 件数, 上限, 評価
     index = sources["index"]
     search = {
         "index": INDEX_FILE,
@@ -459,22 +457,21 @@ def make_search_bundle(
     license: Optional[dict] = None
 ) -> dict:
     """
-    問いの写真に近い索引の写真を返す推論パッケージを, 似た写真を探す骨組みの成果物
-    から作る関数
+    似た写真を探す骨組みの成果物から, 検索の推論パッケージを作る関数
 
     Parameters
     ----------
     path: Union[str, Path]
         作るディレクトリ
     run: Union[str, Path]
-        成果物のディレクトリ (search_index.json, search_embeddings.npy と,
-        種類があれば evaluations/search_valid.json)
+        成果物のディレクトリ (search_index.json, search_embeddings.npy,
+        evaluations/search_valid.json)
     name: Optional[str] = None
         推論パッケージの名前 (省略するとディレクトリの名前)
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     license: Optional[dict] = None
-        学習済みのモデルの重みのライセンスの情報 (make_ready_bundle と同じ)
+        学習済みのモデルの重みのライセンスの情報
 
     Returns
     ----------
@@ -484,13 +481,13 @@ def make_search_bundle(
     Raises
     ----------
     FileExistsError
-        ディレクトリが既にあり, overwrite が False の場合と, 推論パッケージではない
-        ディレクトリを上書きしようとした場合
+        ディレクトリが既にあり overwrite が False の場合と, 推論パッケージ
+        でないディレクトリを上書きする場合
     FileNotFoundError
         成果物が無い場合
     ValueError
-        成果物が約束に合わない場合, 重みの hash が索引を作ったものと違う
-        場合, 埋め込みを取り出せない場合, 埋め込みの幅が索引と違う場合
+        成果物が約束に合わない場合と, 重みの hash か埋め込みの幅が索引と
+        違う場合
     """
     # 置き換えられるのは前に作った推論パッケージだけ
     final = Path(path).expanduser().resolve()
@@ -501,7 +498,7 @@ def make_search_bundle(
             raise FileExistsError(f"{final} は推論パッケージではないので上書きしません。")
     sources = run_sources(run)
 
-    # 出どころの重みの説明, 1 つのノードの定義, 出どころの重みの hash
+    # 出どころの重みの説明と hash, ノードの定義
     wanted = sources["index"]["ready"]
     library, model = wanted["library"], wanted["model"]
     if library not in READY_LIBRARIES:
@@ -536,7 +533,7 @@ def make_search_bundle(
             "と違います。"
         )
 
-    # 隣の一時ディレクトリでの作成と, 確かめた後の入れ替え (重みは空)
+    # 隣の一時ディレクトリで作り, 確かめてから入れ替え
     writing = final.with_name(f".{final.name}.writing")
     if writing.exists():
         shutil.rmtree(writing)
@@ -592,7 +589,7 @@ def make_search_bundle(
 
 def check_search_info(info: dict) -> list[str]:
     """
-    検索の推論パッケージ (バージョン 15) の ready と search の形を確かめる関数
+    検索の推論パッケージの ready と search の形を確かめる関数
 
     Parameters
     ----------
@@ -602,7 +599,7 @@ def check_search_info(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # ready と出どころから読む重みが要る
     errors = []
@@ -659,7 +656,7 @@ def check_search_info(info: dict) -> list[str]:
 
 def check_search_bundle(bundle: Bundle) -> None:
     """
-    読んだ検索の推論パッケージの索引が search の欄と ready と合うかを確かめる関数
+    索引が search の欄と ready に合うかを確かめる関数
 
     Parameters
     ----------
@@ -675,10 +672,9 @@ def check_search_bundle(bundle: Bundle) -> None:
     FileNotFoundError
         索引のファイルが無い場合
     ValueError
-        索引の写真の数, 幅, 埋め込みを作った学習済みのモデルと重みが推論パッケージと
-        違う場合
+        索引の写真の数, 幅, 学習済みのモデル, 重みが推論パッケージと違う場合
     """
-    # 索引の説明と, 埋め込みを作った学習済みのモデルと重み
+    # 索引の説明と, 埋め込みを作ったモデルと重み
     search = bundle.info["search"]
     index = read_index(inside(bundle.path, search["index"]))
     if (len(index["items"]), index["width"]) != (search["items"],
@@ -721,7 +717,7 @@ def search_k(bundle: Bundle, k: Any) -> int:
     bundle: Bundle
         検索の推論パッケージ
     k: Any
-        渡した件数 (None なら推論パッケージの k)
+        渡した件数
 
     Returns
     ----------
@@ -747,30 +743,30 @@ def top_items(
     unit: np.ndarray, point: np.ndarray, excluded: np.ndarray, k: int
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    1 つの問いの埋め込みに余弦の近さで近い索引の写真を上位 K 件選ぶ関数
+    問いの埋め込みに近い索引の写真を上位 K 件選ぶ関数
 
     Parameters
     ----------
     unit: np.ndarray
-        長さで割った索引の埋め込み ((写真の数, 幅))
+        長さで割った索引の埋め込み
     point: np.ndarray
         問いの埋め込み ((幅,))
     excluded: np.ndarray
-        除く索引の写真の目印 ((写真の数,) の真偽値)
+        除く索引の写真の目印
     k: int
         返す件数
 
     Returns
     ----------
     found: tuple[np.ndarray, np.ndarray]
-        近い順の索引の番号と余弦の近さ (同じ近さなら番号の小さい写真)
+        近い順の索引の番号と余弦の近さ
     """
     # 余弦の近さ (問いの長さで割る) と, 除く写真
     similarity = unit @ (point / np.linalg.norm(point))
     kept = np.flatnonzero(~excluded)
     values = similarity[kept]
 
-    # 近い順 (安定な並べ替えで番号の小さい写真が先)
+    # 安定な並べ替えで近い順
     order = np.argsort(-values, kind="stable")[:k]
     found = (kept[order], values[order])
 
@@ -791,16 +787,15 @@ def predict_search(
     source: Any
         問いの画像のファイルかディレクトリ
     k: Optional[int] = None
-        問いごとに返す件数 (省くと推論パッケージの search.k)
+        問いごとに返す件数
     device: str = "cpu"
         使うデバイス
 
     Returns
     ----------
     result: pd.DataFrame
-        問いと順位ごとの行. 画像の読み込みの表の列 (予測の列と同じ名前は
-        「(入力)」付き) と, status, reason, rank (Int64), item, label,
-        similarity, latency_ms. attrs に k
+        問いと順位ごとの行. 画像の読み込みの表の列と, status, reason,
+        rank (Int64), item, label, similarity, latency_ms. attrs に k
 
     Raises
     ----------
@@ -808,12 +803,12 @@ def predict_search(
         画像のファイルかディレクトリでない場合と, k が 1 以上の整数でない
         場合
     """
-    # 件数, 読み込みの表, 組み立てたモデル (組み立ては待ち時間に含めない)
+    # 件数, 読み込みの表, モデル (組み立ては待ち時間に含めない)
     k = search_k(bundle, k)
     preprocess = bundle.info["ready"]["preprocess"]
     started = time.perf_counter()
     frame, images, reasons = read_images(source, preprocess)
-    # (読み込みは全ての写真をまとめて読むので, 1 枚あたりの平均)
+    # 読み込みは全ての写真をまとめて読むので, 1 枚あたりの平均
     read_ms = (time.perf_counter() - started) * 1000 / max(len(frame), 1)
     model = bundle.model().to(device)
     unit = bundle.cache["search_unit"]
@@ -823,7 +818,7 @@ def predict_search(
         pd.Series([None] * len(frame))
     )
 
-    # 1 枚ずつの埋め込みと上位 K 件 (待ち時間は読み込みの 1 枚分を足す)
+    # 1 枚ずつの埋め込みと上位 K 件 (読み込みの 1 枚分も足す)
     rows = []
     try:
         for index in range(len(frame)):
@@ -917,7 +912,7 @@ def query_latency(prediction: pd.DataFrame) -> pd.Series:
     Returns
     ----------
     latency: pd.Series
-        並べた問いの最初の行の待ち時間 (問いの行の位置の順)
+        並べた問いの最初の行の待ち時間
     """
     # 同じ問いの行は同じ待ち時間なので, 1 位の行だけ
     first = prediction[(prediction["status"] == OK)
@@ -969,7 +964,7 @@ def evaluation_sentence(evaluation: Optional[dict]) -> str:
     Returns
     ----------
     sentence: str
-        評価の値と比べる相手の値の文 (評価が無ければ無い旨)
+        評価の値と比べる相手の値の文
     """
     # 種類の無い索引は正解が無い
     if evaluation is None:
@@ -1006,9 +1001,9 @@ def conclude_search(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     conclusion: dict
         frame (decision を足した表), summary (rows, predicted, skipped, k,
         items, latency, max_latency_ms, over_latency, evaluation),
-        sentences, rules (空)
+        sentences, rules
     """
-    # 問いの数 (並べた問いは 1 位の行, 並べられない問いは 1 行)
+    # 問いの数 (並べた問いは 1 位の行だけ数える)
     search = bundle.info["search"]
     frame = prediction.copy()
     ok = (frame["status"] == OK).to_numpy()
@@ -1026,7 +1021,7 @@ def conclude_search(bundle: Bundle, prediction: pd.DataFrame) -> dict:
         "evaluation": copy.deepcopy(search["evaluation"]),
     }
 
-    # 件数, 待ち時間, 上限, 索引の少なさ, 骨組みの評価の文
+    # 件数, 待ち時間, 上限, 索引の少なさ, 評価の文
     head = (f"クエリの写真 {summary['rows']:,} 枚のうち {predicted:,} 枚に、"
             f"索引の写真 {summary['items']:,} 枚から近い順に上位 {k} 件を"
             "並べた")
@@ -1057,7 +1052,7 @@ def conclude_search(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
 def check_search_decision(decision: Any) -> list[str]:
     """
-    検索の推論パッケージの検索の判断の決め方のエラーを一覧で返す関数
+    検索の判断の決め方のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -1067,9 +1062,9 @@ def check_search_decision(decision: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
-    # 検索の判断の型と書ける項目 (type, k)
+    # 検索の判断の型と書ける項目
     if not isinstance(decision, dict) or decision.get("type") != "search":
         return ["検索の推論パッケージの意思決定は検索の判断 (type: search) だけです。"]
     errors = [
@@ -1120,7 +1115,7 @@ def decide_search(
     bundle: Bundle
         検索の推論パッケージ
     prediction: pd.DataFrame
-        predict_search の表 (か conclude_search の表)
+        predict_search の表
     decision: dict
         {type: search, k}
 
@@ -1128,14 +1123,12 @@ def decide_search(
     ----------
     result: dict
         frame (action を足した表), summary (queries, returned, k,
-        max_latency_ms, over_latency, latency), sentences, notes (前提),
-        decision (使った決め方)
+        max_latency_ms, over_latency, latency), sentences, notes, decision
 
     Raises
     ----------
     ValueError
-        決め方にエラーがある場合, 表に列が無い場合, 並べた件数より大きい k
-        の場合
+        決め方にエラーがある場合, 表に列が無い場合, 並べた件数より大きい k の場合
     """
     # 決め方と表の確認
     decision = plain(dict(decision))
@@ -1154,7 +1147,7 @@ def decide_search(
     if errors:
         raise ValueError("意思決定の決め方のエラー: " + "".join(errors))
 
-    # 上位 K 件の行を返す (並べられない問いの行は空)
+    # 上位 K 件の行を返す
     k = int(decision["k"])
     ok = (prediction["status"] == OK).to_numpy()
     rank = prediction["rank"].to_numpy(dtype=float, na_value=math.nan)
@@ -1171,7 +1164,7 @@ def decide_search(
         "over_latency": over, "latency": latency,
     }
 
-    # 前提, 返す件数, 上限の文 (前提は notes にも)
+    # 前提, 返す件数, 上限の文
     notes = decision_notes(bundle)
     sentences = [
         *notes,
@@ -1201,7 +1194,7 @@ def search_of_bundle(bundle: Bundle) -> Optional[dict]:
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
@@ -1209,7 +1202,7 @@ def search_of_bundle(bundle: Bundle) -> Optional[dict]:
         search の欄のコピー (ファイルの名前を除く. 検索の推論パッケージでなければ
         None)
     """
-    # 画面が件数, 上限, 索引の大きさと評価を出すためのコピー
+    # 画面が件数, 上限, 評価などを出すためのコピー
     if not bundle.from_search:
         return None
     search = {key: copy.deepcopy(value)

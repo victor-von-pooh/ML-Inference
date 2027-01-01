@@ -1,9 +1,8 @@
 """
 続けて記録したファイルが, 記録した順に読まれているかを確かめる処理
 
-前後の行の値を使う式では, 行の順がそのまま時刻の順になる. フォルダのファイルは名前の
-順に読むので, 数字の桁がそろっていないと 2 の前に 10 が来て, 違う時刻の値を組にする.
-計算はできてしまい, 答えを見ても気付けないので, 計算する前に止める
+フォルダのファイルは名前の順に読むので, 数字の桁がそろっていないと 2 の前に 10 が
+来て, 違う時刻の値を組にする. 計算できてしまい答えでも気付けないので, 先に止める
 """
 import re
 import unicodedata
@@ -26,10 +25,10 @@ if TYPE_CHECKING:
 # フォルダに置いた表の, ファイルの場所の列
 NAME_COLUMN = "file_name"
 
-# 名前の中の数 (0.25 と 0.5 を逆の順と言わないように, 小数は 1 つの数とみなす)
+# 名前の中の数 (0.25 と 0.5 を逆と言わないよう, 小数は 1 つの数)
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
-# 読んだ順を確かめきれないことを伝える文を書く, 予測の表の attrs の鍵
+# 読んだ順を確かめきれないことを伝える文の, 予測の表の attrs の鍵
 ORDER_TOLD = "file_order"
 
 
@@ -45,7 +44,7 @@ def name_parts(name: str) -> tuple[tuple[str, ...], tuple[Decimal, ...]]:
     Returns
     ----------
     parts: tuple[tuple[str, ...], tuple[Decimal, ...]]
-        数字のほかの部分と, 前からの数 (桁の多い時刻でも比べられるように Decimal)
+        数字のほかの部分と, 前からの数 (桁が多くても比べられるよう Decimal)
     """
     parts = (tuple(NUMBER.split(name)),
              tuple(Decimal(number) for number in NUMBER.findall(name)))
@@ -57,8 +56,7 @@ def number_jump(names: list[str]) -> Optional[tuple[str, str]]:
     """
     名前の数が, 前の件より小さくなる所を返す関数
 
-    数字のほかの部分が同じ名前だけを比べる. 数が 2 つ以上ある名前は前から順に比べ
-    る (回の番号のように変わらない数は, 結果に影響しない)
+    数字のほかの部分が同じ名前だけを比べ, 数が 2 つ以上あれば前から順に見る
 
     Parameters
     ----------
@@ -68,7 +66,7 @@ def number_jump(names: list[str]) -> Optional[tuple[str, str]]:
     Returns
     ----------
     jump: Optional[tuple[str, str]]
-        1 つ前の行のファイルと, 数が小さくなった行のファイル (無ければ None)
+        1 つ前の行と, 数が小さくなった行のファイル (無ければ None)
     """
     last: dict[tuple[str, ...], tuple[Decimal, ...]] = {}
     for place, name in enumerate(names):
@@ -92,8 +90,8 @@ def is_numbered(names: list[str]) -> bool:
     Returns
     ----------
     numbered: bool
-        違いが 1 か所の整数だけなら True (日時のように数が何か所も変わる名前, 数字の
-        ほかの部分も違う名前, 回と番号を「.」でつないだのかもしれない小数は False)
+        違いが 1 か所の整数だけなら True. 日時のように何か所も変わる名前と,
+        小数は False
     """
     parts = [name_parts(name) for name in names]
     if len({texts for texts, _ in parts}) > 1:
@@ -121,9 +119,8 @@ def file_runs(bundle: "Bundle", data: Data) -> list[list[str]]:
     Returns
     ----------
     runs: list[list[str]]
-        回ごとの, 読んだ順のファイルの場所 (2 件以上の回だけ). フォルダを読んだデー
-        タでない場合, 前後の行の値を使わない式の場合, 時刻の列でも回を区切る式の場
-        合 (時刻が戻った所を続いた行とみなさない) は空
+        回ごとの, 読んだ順のファイルの場所 (2 件以上の回だけ). フォルダを読んだ
+        データでないか, 前後の行の値を使わないか, 時刻の列でも回を区切る式なら空
     """
     frame = data.frame
     if data.kind in TABLE_KINDS or FILE_COLUMN not in frame:
@@ -150,7 +147,7 @@ def file_runs(bundle: "Bundle", data: Data) -> list[list[str]]:
 
 def check_file_order(bundle: "Bundle", data: Data) -> None:
     """
-    続けて記録したファイルを, 名前の数字の大きさの順に読んでいるかを確かめる関数
+    続けて記録したファイルを, 数字の大きさの順に読んでいるかを確かめる関数
 
     Parameters
     ----------
@@ -180,7 +177,7 @@ def check_file_order(bundle: "Bundle", data: Data) -> None:
 
 def plain_place(name: str) -> str:
     """
-    表に書いた場所と, 読んだ場所を比べられる形にする関数
+    表の場所と読んだ場所を比べられる形にする関数
 
     Parameters
     ----------
@@ -224,9 +221,9 @@ def listed_places(data: Data) -> dict[str, int]:
 
 def order_note(bundle: "Bundle", data: Data) -> str:
     """
-    名前から順が決まらないファイルを, 表とは違う順に読んだことを伝える文を返す関数
+    名前から順が決まらないファイルを, 表と違う順に読んだと伝える文を返す関数
 
-    表の行は記録した順に書いてあるとは限らないので, 計算は止めない
+    表の行が記録した順とは限らないので, 計算は止めない
 
     Parameters
     ----------

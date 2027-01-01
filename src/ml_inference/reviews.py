@@ -25,7 +25,7 @@ ANOMALY_SUMMARY_KEYS = ("id", "score")
 
 def check_header(path: Path) -> None:
     """
-    前からある人の確認の記録の列が決まりと同じかを確かめる関数
+    前からある記録の列が決まりと同じかを確かめる関数
 
     Parameters
     ----------
@@ -114,7 +114,7 @@ def row_key(result: Path, row: Any) -> str:
     FileNotFoundError
         result.yaml が無い場合
     ValueError
-        異常の度合いの結果でない場合と, 行が無い場合
+        異常の度合いの結果でないか, 行が無い場合
     """
     # 異常の度合いの結果の summary の id の列
     meta_file = result / "result.yaml"
@@ -154,7 +154,7 @@ def row_key(result: Path, row: Any) -> str:
 
 def create_reviews(path: Path) -> None:
     """
-    見出しの行だけの人の確認の記録を, 無ければ排他で作る関数
+    見出しの行だけの記録を, 無ければ排他で作る関数
 
     Parameters
     ----------
@@ -165,9 +165,8 @@ def create_reviews(path: Path) -> None:
     ----------
     None
     """
-    # 見出しを書き終えた一時のファイルの, 排他の置き (os.link は置く先が
-    # あれば FileExistsError. 中身ごと一度に置くので, 同時に追記する側が
-    # 見出しの無いファイルを見ることも無し)
+    # 見出しを書き終えた一時のファイルを os.link で置く (中身ごと一度に置く
+    # ので, 同時に追記する側が見出しの無いファイルを見ない)
     if path.is_file():
         return
     writing = path.with_name(f".{path.name}.{os.getpid()}."
@@ -186,12 +185,12 @@ def record_review(
     reviewed_at: Any = None
 ) -> dict:
     """
-    人の確認の結果を 1 件, 結果のディレクトリの記録に足す関数
+    人の確認の結果を 1 件, 記録に足す関数
 
     Parameters
     ----------
     result: Union[str, Path]
-        異常の度合いの結果のディレクトリ (write_result で書いたもの)
+        異常の度合いの結果のディレクトリ
     row: Any
         行の id の値 (id の列が無い結果は行の位置)
     judgment: str
@@ -211,8 +210,8 @@ def record_review(
     FileNotFoundError
         result.yaml が無い場合
     ValueError
-        異常の度合いの結果でない場合, 行が無い場合, 判断, 確かめた人,
-        時刻の形が違う場合, 前からある記録の列が違う場合
+        異常の度合いの結果でないか, 行が無いか, 判断, 確かめた人, 時刻の形が
+        違うか, 前からある記録の列が違う場合
     """
     # 判断, 確かめた人, 時刻の形
     root = Path(result).expanduser()
@@ -228,8 +227,7 @@ def record_review(
     when = review_time(reviewed_at)
     key = row_key(root, row)
 
-    # 見出しの行だけのファイルを隣に書いて排他で置き (同時に最初の 1 件を
-    # 書いても見出しは 1 行), 記録は後ろへの 1 行の追記
+    # 見出しの行だけのファイルを隣に書いて排他で置き, 記録は 1 行の追記
     path = root / REVIEWS_FILE
     record = {"id": key, "judgment": judgment,
               "reviewer": reviewer.strip(), "reviewed_at": when}
@@ -243,7 +241,7 @@ def record_review(
 
 def read_reviews(result: Union[str, Path]) -> pd.DataFrame:
     """
-    結果のディレクトリの人の確認の記録を読む関数
+    人の確認の記録を読む関数
 
     Parameters
     ----------
@@ -253,8 +251,7 @@ def read_reviews(result: Union[str, Path]) -> pd.DataFrame:
     Returns
     ----------
     reviews: pd.DataFrame
-        書いた順の id, judgment, reviewer, reviewed_at の表 (全て文字.
-        記録が無ければ 0 行)
+        書いた順の id, judgment, reviewer, reviewed_at の表 (全て文字)
 
     Raises
     ----------

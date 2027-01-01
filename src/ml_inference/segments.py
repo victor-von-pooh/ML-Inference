@@ -2,10 +2,9 @@
 時間の区間の出力を, 刻みごとのクラスの logits から区間の並びに戻し, 区間で
 数える
 
-学習のスクリプト (ML-Quest の出力の部品) と推論が同じ戻し方と数え方を使う
-ための関数. 1 つの区間は start (秒), end (秒), label (クラスの名前) を持つ
-辞書. 1 件は区間の並び (区間が無ければ空の並び) で, 件の並びを数える関数に
-渡す. このモジュールは numpy だけを読む (学習のスクリプトが軽く読めるように)
+学習のスクリプトと推論が同じ戻し方と数え方を使うための関数. 1 つの区間は
+start (秒), end (秒), label (クラスの名前) を持つ辞書で, 1 件はその並び.
+numpy だけを読む (学習のスクリプトが軽く読めるように)
 """
 from collections.abc import Mapping
 from numbers import Real
@@ -19,7 +18,7 @@ DEFAULT_THRESHOLD = 0.5
 # これより短い区間と隙間を除く秒の既定
 DEFAULT_MIN_SECONDS = 0.1
 
-# この差より小さい秒は同じ長さとみなす (刻みの数 × 1 刻みの秒の丸めの差)
+# この差より小さい秒は同じ長さとみなす
 SECONDS_TOLERANCE = 1e-9
 
 # 区間の始まりと終わりの秒を丸める小数の桁
@@ -28,7 +27,7 @@ SECONDS_DIGITS = 6
 
 def is_number(value: Any) -> bool:
     """
-    有限の数 (真偽値を除く) かを返す関数
+    真偽値を除く有限の数かを返す関数
 
     Parameters
     ----------
@@ -53,7 +52,7 @@ def check_segment_settings(
     prefix: str = ""
 ) -> list[str]:
     """
-    区間に戻す設定 (クラスの名前, 1 刻みの秒, 境目, 除く秒) を確かめる関数
+    区間に戻す設定を確かめる関数
 
     Parameters
     ----------
@@ -66,12 +65,12 @@ def check_segment_settings(
     min_seconds: Any
         これより短い区間と隙間を除く秒
     prefix: str = ""
-        エラーの文で設定の名前の前に付ける文字 (推論パッケージは output.)
+        エラーの文で設定の名前の前に付ける文字
 
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # クラスの名前は空でない文字の並びで, 同じ名前を含めない
     errors = []
@@ -116,11 +115,10 @@ def segment_output(options: dict) -> dict:
     Returns
     ----------
     output: dict
-        省いた threshold と min_seconds に既定を入れた設定 (数は Python
-        の float. 既定が後で変わっても推論パッケージの予測が変わらない
-        ように, 値を推論パッケージに書く)
+        省いた threshold と min_seconds に既定を入れた設定 (既定が後で
+        変わっても推論パッケージの予測が変わらないように, 値を書き残す)
     """
-    # 数は float に (確かめられない値はそのまま残し, 確かめでエラーに)
+    # 数は float に (確かめられない値はそのまま残す)
     output = dict(options)
     output.setdefault("threshold", DEFAULT_THRESHOLD)
     output.setdefault("min_seconds", DEFAULT_MIN_SECONDS)
@@ -168,7 +166,7 @@ def is_short(count: int, step: float, min_seconds: float) -> bool:
     Returns
     ----------
     result: bool
-        min_seconds より短ければ True (丸めの差は同じ長さとみなす)
+        min_seconds より短ければ True
     """
     # 刻みの数 × 1 刻みの秒の丸めで, ちょうど同じ長さを短いとしない
     result = count * step < min_seconds - SECONDS_TOLERANCE
@@ -201,8 +199,8 @@ def class_runs(
     changes = np.flatnonzero(padded[1:] != padded[:-1])
     found = [(int(a), int(b)) for a, b in changes.reshape(-1, 2)]
 
-    # 短い隙間を先に埋める (1 つの区間が細かく割れたものを除かずに残す
-    # ため). 埋めるのは区間どうしの間だけで, 両端の外は埋めない
+    # 短い隙間を先に埋める (細かく割れた区間を除かずに残すため). 埋めるのは
+    # 区間どうしの間だけ
     joined: list[tuple[int, int]] = []
     for start, end in found:
         if joined and is_short(start - joined[-1][1], step, min_seconds):
@@ -227,37 +225,34 @@ def segments_from_logits(
     """
     1 件の刻みごとのクラスの logits を, 時間の区間の並びに戻す関数
 
-    シグモイドで確率にし, クラスごとに境目以上の刻みが続く所を区間にする.
-    min_seconds より短い隙間を埋めてから, min_seconds より短い区間を除き,
-    刻みの番号 × step で秒に戻す. 学習のスクリプトと推論で同じ戻し方に
-    するため, 両方がこの関数を使う
+    シグモイドで確率にし, クラスごとに境目以上の刻みが続く所を区間にする. 短い
+    隙間を埋めてから短い区間を除き, 刻みの番号 × step で秒に戻す
 
     Parameters
     ----------
     logits: Any
-        1 件の (刻みの数, クラスの数) の logits (配列か tensor)
+        1 件の (刻みの数, クラスの数) の logits
     classes: Sequence[str]
         クラスの名前の並び (logits の最後の軸の順)
     step: float
         モデルの出力の 1 刻みの秒
     threshold: float = DEFAULT_THRESHOLD
-        区間にする確率の境目 (この値以上の刻みを区間に入れる)
+        区間にする確率の境目
     min_seconds: float = DEFAULT_MIN_SECONDS
-        これより短い区間と隙間を除く秒 (0 なら除かない)
+        これより短い区間と隙間を除く秒
 
     Returns
     ----------
     segments: list[dict]
-        区間ごとの start (秒), end (秒), label (クラスの名前), score
-        (区間の刻みの確率の平均. 埋めた隙間の刻みも含む) の辞書の並び.
-        start の順で, 同じ start なら classes の順. 区間が無ければ空
+        区間ごとの start (秒), end (秒), label, score (区間の刻みの確率の
+        平均) の辞書の並び. start の順で, 同じ start なら classes の順
 
     Raises
     ----------
     ValueError
         設定の値, logits の形, 有限でない logits の場合
     """
-    # 設定と logits の形 (tensor は計算の記録を外して CPU の配列に)
+    # 設定と logits の形 (tensor は CPU の配列に)
     errors = check_segment_settings(classes, step, threshold, min_seconds)
     if errors:
         raise ValueError("".join(errors))
@@ -296,15 +291,14 @@ def segments_from_logits(
 
 def item_segments(item: Any, name: str, position: int) -> list[tuple]:
     """
-    1 件の区間の並びを確かめ, (start, end, label) の並びにする関数
+    1 件の区間を (start, end, label) の並びにする関数
 
     Parameters
     ----------
     item: Any
-        1 件の区間の並び (start, end, label を持つ辞書の並びか, その列を
-        持つ表)
+        1 件の区間の並び (辞書の並びか, その列を持つ表)
     name: str
-        エラーの文に出す呼び方 (予測, 正解など)
+        エラーの文に出す呼び方
     position: int
         件の位置 (0 から)
 
@@ -313,7 +307,7 @@ def item_segments(item: Any, name: str, position: int) -> list[tuple]:
     segments: list[tuple]
         (start, end, label) の並び
     """
-    # 表は行の辞書に. 1 つの区間 (辞書) や文字は件の並びの取り違え
+    # 表は行の辞書に. 1 つの区間や文字は件の並びの取り違え
     if hasattr(item, "to_dict") and hasattr(item, "columns"):
         item = item.to_dict("records")
     if isinstance(item, (Mapping, str)) or not isinstance(
@@ -356,7 +350,7 @@ def merged_spans(spans: list[tuple[float, float]]) -> list[list[float]]:
     Returns
     ----------
     merged: list[list[float]]
-        重ならない [start, end] の並び (start の順)
+        重ならない [start, end] の並び
     """
     # start の順に並べ, 前の範囲にかかる範囲をつなぐ
     merged: list[list[float]] = []
@@ -437,7 +431,7 @@ def class_spans(segments: list[tuple]) -> dict:
     spans: dict
         クラスの名前ごとの, 重ならない [start, end] の並び
     """
-    # 同じクラスの重なる区間は 1 つにつなぐ (同じ秒を 2 度数えない)
+    # 同じクラスの重なる区間は 1 つにつなぐ
     grouped: dict = {}
     for start, end, label in segments:
         grouped.setdefault(label, []).append((start, end))
@@ -448,14 +442,14 @@ def class_spans(segments: list[tuple]) -> dict:
 
 def items_of(segments: Any, name: str) -> list[list[tuple]]:
     """
-    件の並びを確かめ, 件ごとの (start, end, label) の並びにする関数
+    件の並びを (start, end, label) の並びにする関数
 
     Parameters
     ----------
     segments: Any
         件ごとの区間の並びの並び
     name: str
-        エラーの文に出す呼び方 (予測, 正解など)
+        エラーの文に出す呼び方
 
     Returns
     ----------
@@ -484,18 +478,14 @@ def segment_error(
     """
     時間の区間の出力の 1 件ごとの, 誤った秒と正解の区間の秒を求める関数
 
-    segment_error は比の指標なので, 件ごとの分子と分母を返す. 全体の値は
-    分子の和を分母の和で割る. クラスごとに, 予測の区間と正解の区間が食い
-    違う秒 (正解に無いのに出した秒と, 正解にあるのに出さなかった秒の和)
-    を数え, 全てのクラスで足して分子にする. 分母は正解の区間の秒の和
-    (違うクラスの重なりはクラスごとに数える). 区間で数え, 刻みでは数え
-    ない (刻みの細かさで値が変わらないようにするため)
+    比の指標なので, 件ごとの分子と分母を返す. 分子はクラスごとに予測と正解が
+    食い違う秒の和, 分母は正解の区間の秒の和. 刻みでなく区間で数える (刻みの
+    細かさで値が変わらないようにするため)
 
     Parameters
     ----------
     predictions: Sequence[Any]
-        件ごとの予測の区間の並び (start, end, label を持つ辞書の並びか,
-        その列を持つ表. 区間の無い件は空の並び)
+        件ごとの予測の区間の並び (辞書の並びか, その列を持つ表)
     targets: Sequence[Any]
         件ごとの正解の区間の並び (予測と同じ件数)
 
@@ -544,17 +534,15 @@ def segment_seconds(
     """
     件ごとの時間の区間から, クラスごとの秒の合計を求める関数
 
-    結論に使う. 1 件の中の同じクラスの重なる区間は 1 つにつないで数え,
-    違うクラスの重なりはクラスごとに数える
+    1 件の中の同じクラスの重なる区間は 1 つにつないで数え, 違うクラスの重なりは
+    クラスごとに数える
 
     Parameters
     ----------
     segments: Sequence[Any]
-        件ごとの区間の並び (start, end, label を持つ辞書の並びか, その列を
-        持つ表. 区間の無い件は空の並び)
+        件ごとの区間の並び (辞書の並びか, その列を持つ表)
     classes: Optional[Sequence[str]] = None
-        クラスの名前の並び. 渡すとこの順で, 区間の無いクラスも 0 秒で
-        入れる. 省くと区間に出たクラスを名前の順で
+        クラスの名前の並び (渡すとこの順で, 区間の無いクラスも 0 秒で入れる)
 
     Returns
     ----------
@@ -564,8 +552,8 @@ def segment_seconds(
     Raises
     ----------
     ValueError
-        件の並びでない場合, 区間の形が違う場合, classes に無いクラスの
-        区間がある場合
+        件の並びでない場合, 区間の形が違う場合, classes に無いクラスの区間が
+        ある場合
     """
     # 件ごとのクラスの秒を足す
     totals: dict = {}
@@ -573,7 +561,7 @@ def segment_seconds(
         for label, spans in class_spans(item).items():
             totals[label] = totals.get(label, 0.0) + spans_length(spans)
 
-    # 渡したクラスの順 (無いクラスは 0 秒), 省けば名前の順
+    # 渡したクラスの順, 省けば名前の順
     if classes is None:
         seconds = {label: totals[label] for label in sorted(totals)}
         return seconds

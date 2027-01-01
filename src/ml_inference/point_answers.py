@@ -1,12 +1,10 @@
 """
 点群の 1 点ずつの値を求める式で, 渡した点群の全ての点に答えるための部品
 
-- 学習では, 点の数をそろえるために, 点群ごとに一部の点を選ぶことが多い. 新しい点群でも
-  同じように選ぶと, 答えは選んだ点の分だけになり, どの点の値かも分からない
 - 有効な点を, 学習と同じ数ずつの組に分けて順に渡し, 答えを渡した点群の点の順に並べ直す.
   最後の組の足りない所はほかの点を重ねて埋め, その答えは捨てる
-- 答えが渡した点の順に並ぶ式だけに使う. 点の集まりを作り直す式の答えは渡した点とは対応
-  しないため
+- 学習と同じく一部の点を選ぶだけでは, 答えが選んだ点の分だけになる
+- 答えが渡した点の順に並ぶ式だけに使う (作り直す式の答えは渡した点と対応しないため)
 """
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple, Optional
@@ -23,18 +21,17 @@ if TYPE_CHECKING:
 # 点の数をそろえる手順の名前
 SAMPLE_STEP = "sample_points"
 
-# 点群と, その点ごとの値を並べた配列の, 出どころの名前
+# 点群と点ごとの値の配列の, 出どころの名前
 ITEMS = "items"
 
-# 入れ替えた点の答えを同じとみなす, 答えの大きさに対する差の割合 (足す順が変わると, 丸め
-# の差が出るため) と, 違ってもよい値の割合 (種類の番号は, 点数がほとんど同じ 2 つの間で,
-# 丸めの差だけで変わるため)
+# 入れ替えた点の答えを同じとみなす差の割合と, 違ってもよい値の割合 (足す順で丸めの
+# 差が出るため)
 SAME_RATE, MOST_APART = 1e-2, 0.05
 
-# 答えが, 渡した点群の全ての点の順に並んでいることの, 予測の表の印
+# 答えが渡した点の順に並んでいることの, 予測の表の印
 EVERY_POINT = "every_point"
 
-# まとめて計算する点の数の目安 (何百万点もある点群を並べても, メモリに載るように)
+# まとめて計算する点の数の目安 (大きな点群でもメモリに載るように)
 POINTS_AT_ONCE = 2_000_000
 
 # 答えを出さない点のある点群の, 理由の文
@@ -51,7 +48,7 @@ class PointParts(NamedTuple):
     row: int
         件の番号
     total: int
-        渡した点群の点の数
+        点の数
     rows: np.ndarray
         組の順に並べた, 有効な点の番号
     inputs: dict[str, np.ndarray]
@@ -65,7 +62,7 @@ class PointParts(NamedTuple):
 
 def point_count(bundle: "Bundle") -> Optional[int]:
     """
-    全ての点に答えられるかもしれない推論パッケージの, 1 回に渡す点の数を返す関数
+    全ての点に答えるときに, 1 回に渡す点の数を返す関数
 
     Parameters
     ----------
@@ -75,8 +72,7 @@ def point_count(bundle: "Bundle") -> Optional[int]:
     Returns
     ----------
     count: Optional[int]
-        学習の 1 件の点の数. 点ごとの値で学習した式でないか, 答えの先頭の軸がその数で
-        ないか, 渡した件を必ず一度に計算する式なら None
+        学習の 1 件の点の数. 全ての点には答えられない式なら None
     """
     if not bundle.from_formula or bundle.dataset is None or (
         bundle.from_near or is_whole(bundle.info["model"])
@@ -103,12 +99,12 @@ def turned_points(
     sources: Mapping[str, np.ndarray]
         出どころの名前から, 先頭の軸が件の配列
     order: np.ndarray
-        入れ替えた後の, 点の番号の並び
+        入れ替えた後の点の番号の並び
 
     Returns
     ----------
     turned: dict[str, np.ndarray]
-        入れ替えた配列 (点の並ばない出どころは, 渡したもののまま)
+        入れ替えた配列
     """
     pointed = {ITEMS, *point_materials(bundle.dataset)}
     turned = {name: values[:, order] if name in pointed else values
@@ -131,7 +127,7 @@ def is_same(answer: np.ndarray, turned: np.ndarray) -> bool:
     Returns
     ----------
     same: bool
-        違う値の割合が MOST_APART 以下なら True (数でない値は比べない)
+        違う値の割合が MOST_APART 以下なら True
     """
     known = np.isfinite(answer) & np.isfinite(turned)
     ours, theirs = answer[known], turned[known]
@@ -156,7 +152,7 @@ def filled_rows(rows: np.ndarray, count: int) -> np.ndarray:
     Returns
     ----------
     groups: np.ndarray
-        (組の数, count) の番号. 足りない所には, 先頭の番号から順に重ねて入れる
+        (組の数, count) の番号. 足りない所は先頭から順に重ねて埋める
     """
     lack = -len(rows) % count
     groups = np.concatenate([rows, np.resize(rows, lack)]).reshape(-1, count)
@@ -178,8 +174,7 @@ def shuffled_rows(valid: np.ndarray, count: int) -> np.ndarray:
     Returns
     ----------
     rows: np.ndarray
-        番号. どの組も形の全体から選んだ点になるように, 無作為に並べる (いつも同じ順).
-        1 組で足りるなら, 渡した順のまま
+        番号. どの組も形の全体から選んだ点になるよう無作為に並べる (いつも同じ順)
     """
     rows = np.flatnonzero(valid)
     if len(rows) != count:
@@ -190,7 +185,7 @@ def shuffled_rows(valid: np.ndarray, count: int) -> np.ndarray:
 
 def first_points(array: np.ndarray, count: int) -> np.ndarray:
     """
-    点の数をそろえずに学習した式に, 点の数の違う点群を渡したときの, 1 組目を返す関数
+    点の数の違う点群を渡したときの, 1 組目を返す関数
 
     Parameters
     ----------
@@ -202,8 +197,7 @@ def first_points(array: np.ndarray, count: int) -> np.ndarray:
     Returns
     ----------
     points: np.ndarray
-        (count, 値の数) の配列 (位置が数でない点は除く. 使える点が無ければ, 渡したもの
-        のまま)
+        (count, 値の数) の配列 (位置が数でない点は除く)
     """
     rows = shuffled_rows(np.isfinite(array).all(axis=1), count)
     points = array[filled_rows(rows, count)[0]] if len(rows) else array
@@ -242,22 +236,22 @@ def point_values(
     Parameters
     ----------
     dataset: Dataset
-        学習に使ったデータセット
+        データセット
     name: str
         入力データの名前
     value: Any
         表のセルの値 (配列の場所)
     source: dict
-        渡されたデータの読み込みの記録
+        読み込みの記録
     cloud: Mapping[str, Any]
         組の点群
     count: Optional[int]
-        全ての点に答えるときの, 1 回に渡す点の数 (答えないなら None)
+        1 回に渡す点の数 (全ての点に答えないなら None)
 
     Returns
     ----------
     values: np.ndarray
-        (点の数, 値の数) の配列. count があって点の数が違えば, 選んだ count 個
+        (点の数, 値の数) の配列. 点の数が count と違えば, 選んだ count 個
     """
     values = dataset.transform_material(name, value, source, cloud=cloud)
     if count is not None and len(values) != count:
@@ -286,7 +280,7 @@ def split_points(
     Returns
     ----------
     parts: PointParts
-        分けたもの (使える点が無ければ, rows が空で, inputs も空)
+        分けたもの (使える点が無ければ rows と inputs が空)
     """
     dataset, cloud = bundle.dataset, data.load_item(row)
     steps = dataset.recipe.get("item_steps") or []
@@ -355,13 +349,13 @@ def joined_inputs(
     held: list[PointParts]
         分けた点群 (1 つ以上)
     sources: Mapping[str, Any]
-        式の入力の, 出どころの名前から, 先頭の軸が件の配列
+        出どころの名前から, 先頭の軸が件の配列
 
     Returns
     ----------
     inputs: dict[str, np.ndarray]
-        出どころの名前から, 先頭の軸が組の配列. 1 件に 1 つの値 (表の列など) は, その件
-        のどの組にも同じものを渡す
+        出どころの名前から, 先頭の軸が組の配列 (1 件に 1 つの値はどの組にも
+        同じもの)
     owners: np.ndarray
         組ごとの, 件の番号
     """
@@ -378,19 +372,19 @@ def joined_inputs(
 
 def point_advice(bundle: "Bundle", column: str) -> str:
     """
-    渡したデータに, 点群の 1 点ずつの値が無いときの, 要るものと置き方の文を返す関数
+    点群の 1 点ずつの値が無いときに, 要るものと置き方を伝える文を返す関数
 
     Parameters
     ----------
     bundle: Bundle
         推論パッケージ
     column: str
-        渡したデータに無かった, 値の列
+        渡したデータに無かった値の列
 
     Returns
     ----------
     advice: str
-        画面に出す文 (点ごとの値の列でなければ空)
+        画面に出す文
     """
     info = bundle.dataset.info
     names = [name for name, item in bundle.added_materials.items()
@@ -419,12 +413,12 @@ def tell_points(
     sizes: Mapping[int, tuple[int, int]], count: int, length: int
 ) -> tuple[list[str], list[str]]:
     """
-    点群の分け方と, 答えの無い点のあることを伝える文を返す関数
+    点群の分け方と, 答えの無い点を伝える文を返す関数
 
     Parameters
     ----------
     sizes: Mapping[int, tuple[int, int]]
-        答えた件の番号から, 渡した点の数と, 答えの付いた点の数
+        件の番号から, 渡した点の数と答えの付いた点の数
     count: int
         1 回に渡した点の数
     length: int

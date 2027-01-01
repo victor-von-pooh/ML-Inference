@@ -1,12 +1,11 @@
 """
-表の列だけを使う推論パッケージ (風の速さと向きから場を求めるモデルなど) に渡した, 1 件
-に 1 つの値の .npy と .npz を, 表にして読む部品
+表の列だけを使う推論パッケージに渡した, 1 件に 1 つの値の .npy と .npz を, 表にして
+読む部品
 
-学習では, 場の配列と一緒に入れた条件の値を, 表の列にして読む. 新しいデータには求めたい
-場が無いので, 値の配列だけが残る. 置き方は全ての値を 1 つの .npz に入れたもの, 全ての
-件をまとめた値ごとのファイル (speed.npy), 値ごとのフォルダ (speed/000.npy か
-speed/speed_000.npy), 計算ごとのフォルダ (run_000/speed.npy), 計算ごとの .npz
-(run_000.npz), 平らに並べたファイル (000_speed.npy)
+新しいデータには求めたい場が無く, 値の配列だけが残る. 置き方は 1 つの .npz,
+値ごとのファイル (speed.npy), 値ごとのフォルダ (speed/000.npy), 計算ごとの
+フォルダ (run_000/speed.npy), 計算ごとの .npz (run_000.npz), 平らに並べた
+ファイル (000_speed.npy)
 """
 import re
 import zipfile
@@ -41,14 +40,14 @@ def value_names(info: Mapping, columns: list[str]) -> dict[str, str]:
     Parameters
     ----------
     info: Mapping
-        推論パッケージのデータセットの dataset.yaml の中身
+        データセットの dataset.yaml の中身
     columns: list[str]
         式が使う列
 
     Returns
     ----------
     names: dict[str, str]
-        値の名前から, 列の名前 (名前を替えた記録の無い列は, 列の名前のまま)
+        値の名前から, 列の名前
     """
     kinds = (info.get("source") or {}).get("array_kinds") or {}
     places = {str(item["column"]): str(item["place"])
@@ -71,7 +70,7 @@ def held_values(path: Path) -> Iterator[tuple[tuple[str, ...], Path, str]]:
     ----------
     held: tuple[tuple[str, ...], Path, str]
         フォルダとファイルと配列の名前の並び, ファイル, .npz の中の名前 (.npy なら空).
-        名前が「.」で始まるファイルとフォルダは除く (OS が作るため)
+        「.」で始まる名前は除く (OS が作るため)
     """
     single = path.is_file()
     files = [path] if single else [
@@ -105,7 +104,7 @@ def without_name(part: str, name: str) -> Optional[str]:
     Returns
     ----------
     left: Optional[str]
-        残り. 例: 000 (区切りで分かれた所に値の名前が無ければ None)
+        残り. 例: 000 (値の名前が無ければ None)
     """
     for at in range(len(part)):
         end = at + len(name)
@@ -128,7 +127,7 @@ def exact_places(
     Parameters
     ----------
     held: list[tuple[str, ...]]
-        配列ごとの, フォルダとファイルと配列の名前の並び
+        配列ごとの名前の並び
     name: str
         値の名前
 
@@ -155,7 +154,7 @@ def parted_places(
     Parameters
     ----------
     held: list[tuple[str, ...]]
-        配列ごとの, フォルダとファイルと配列の名前の並び
+        配列ごとの名前の並び
     name: str
         値の名前
 
@@ -205,23 +204,22 @@ def value_places(
     Parameters
     ----------
     held: list[tuple[str, ...]]
-        配列ごとの, フォルダとファイルと配列の名前の並び
+        配列ごとの名前の並び
     names: Sequence[str]
         値の名前
 
     Returns
     ----------
     places: dict[str, dict[int, tuple[str, ...]]]
-        値の名前から, held の番号と, 件の名前の並び. 名前がそのまま合うものがあれば,
-        それだけを使う. 無ければ, 名前の一部が合うもののうち, 残りが件の名前とみなせ
-        るものを使う
+        値の名前から, held の番号と, 件の名前の並び (名前がそのまま合うものを
+        先に使う)
     """
     places = {name: exact_places(held, name) for name in names}
     parted = {name: {} if places[name] else parted_places(held, name)
               for name in names}
 
-    # max_speed の max は件の名前とは限らないので, 数字があるか, 使う値の全てに同じ
-    # 残りがあるときだけ, 件の名前とみなす
+    # max_speed の max は件の名前とは限らないので, 数字があるか, 使う値の全てに
+    # 同じ残りがあるときだけ件の名前とみなす
     shared = set.intersection(*({*found.values()} for found
                                 in parted.values())) if len(names) > 1 else (
         set()
@@ -230,8 +228,8 @@ def value_places(
         places[name] |= {index: key for index, key in found.items()
                          if key in shared or DIGITS.search(key[-1])}
 
-    # speed/speed_000 のように, 件の名前にも値の名前が付くことがある. 外すと値どうし
-    # で件がそろい, 別の件と同じ名前にならないときだけ外す
+    # speed/speed_000 のように件の名前にも値の名前が付くので, 外すと値どうしで件が
+    # そろい, 別の件と同じ名前にならないときだけ外す
     bare = {name: {index: bare_key(key, name) for index, key in found.items()}
             for name, found in places.items()}
     counts = [len({key for found in way.values() for key in found.values()})
@@ -297,22 +295,20 @@ def read_value_files(
     path: Path
         .npz か .npy のファイルか, フォルダ
     info: Mapping
-        推論パッケージのデータセットの dataset.yaml の中身
+        データセットの dataset.yaml の中身
     columns: list[str]
         式が使う列
 
     Returns
     ----------
     frame: Optional[pd.DataFrame]
-        式が使う列と, 2 つ以上に分けたファイルなら ITEM_COLUMN の表 (件の名前の順. 値
-        の無い件は欠損). 配列が無いか, 式が使う列が分からないか, 名前の無い列を使う
-        式に .npy の行列を渡したなら None
+        式が使う列と, 分けたファイルなら ITEM_COLUMN の表 (件の名前の順). 表に
+        できなければ None
 
     Raises
     ----------
     ValueError
-        式が使う値が 1 つも無い列がある場合と, 値ごとに件の数が違う場合と, 値として読
-        めない場合
+        式が使う値が無い場合, 値ごとに件の数が違う場合, 値として読めない場合
     """
     if not columns:
         return None

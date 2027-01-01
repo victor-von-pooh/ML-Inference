@@ -349,11 +349,9 @@ def range_text(low: float, high: float) -> str:
     Returns
     ----------
     text: str
-        「1.5 から 3」の形の文字. 幅が値の大きさの 1% より狭ければ, 幅の
-        有効数字 2 桁まで見える桁で書く
+        「1.5 から 3」の形の文字 (狭い範囲は両端の違いが見える桁まで)
     """
-    # 大気圧のように 0 から離れた値の狭い範囲は, 短い桁では両端が同じに
-    # 見える
+    # 0 から離れた値の狭い範囲は, 短い桁では両端が同じに見える
     largest, width = max(abs(low), abs(high)), high - low
     texts = [number_text(low), number_text(high)]
     if 0 < width < 0.01 * largest:
@@ -437,14 +435,14 @@ def conclude(
     classes: list[str]
         分類のクラスの名前
     rules: Optional[dict] = None
-        結論の決め方. min_confidence は予測したクラスの確率がこれより
-        低い行を保留にする (分類だけ). positive と threshold は, positive
-        のクラスの確率が threshold 以上の行を positive に, 他の行をもう
-        一方のクラスにする (2 クラスの分類だけ. min_confidence とは一緒に
-        使えない). bands は {label, upper} の並びで, 値を upper より小さい
-        最初の区分の label にする (回帰と予測だけ. upper の小さい順に並べ,
-        最後の区分は upper を書かない). group_by は値ごとにも件数と判断
-        の内訳をまとめる列の名前
+        結論の決め方
+        - min_confidence: 確率がこれより低い行を保留にする (分類だけ)
+        - positive, threshold: positive のクラスの確率が threshold 以上の行を
+          positive に, 他をもう一方のクラスにする (2 クラスの分類だけ.
+          min_confidence とは一緒に使えない)
+        - bands: {label, upper} の並びで, 値を upper より小さい最初の区分の
+          label にする (回帰と予測だけ. 最後の区分は upper を書かない)
+        - group_by: 値ごとにも件数と判断の内訳をまとめる列の名前
 
     Returns
     ----------
@@ -457,7 +455,7 @@ def conclude(
     ValueError
         決め方にエラーがある場合
     """
-    # 列の出力でない予測 (prediction の無い表) は結論の決め方を使えない
+    # prediction の無い表は結論の決め方を使えない
     if "prediction" not in prediction.columns:
         raise ValueError(
             "予測の表に prediction の列がありません。出力の形が列 (class、"
@@ -465,7 +463,7 @@ def conclude(
             "結論は件数だけ (conclude_outputs) です。"
         )
 
-    # 決め方の確認 (numpy の数は Python の数に. 書き出せるように)
+    # 決め方の確認 (numpy の数は Python の数に)
     rules = plain(dict(rules or {}))
     errors = check_rules(rules, task, classes, list(prediction.columns))
     if errors:
@@ -487,9 +485,9 @@ def conclude(
 
 def conclude_outputs(prediction: pd.DataFrame) -> dict:
     """
-    列の出力でない推論パッケージの予測から件数だけの結論を出す関数
+    列の出力でない予測から件数だけの結論を出す関数
 
-    領域, 点群, ベクトルなどの出力の推論パッケージで使う
+    領域, 点群, ベクトルなどの出力で使う
 
     Parameters
     ----------
@@ -499,9 +497,8 @@ def conclude_outputs(prediction: pd.DataFrame) -> dict:
     Returns
     ----------
     conclusion: dict
-        frame (decision を足した表. 推論した行は空, しなかった行は
-        予測なし), summary (rows, predicted, skipped), sentences, rules
-        (空)
+        frame (decision を足した表), summary (rows, predicted, skipped),
+        sentences, rules (空)
     """
     # 判断は無く, 推論したかだけ
     frame = prediction.copy()
@@ -527,27 +524,23 @@ def conclude_outputs(prediction: pd.DataFrame) -> dict:
 
 def conclude_segments(prediction: pd.DataFrame, classes: list[str]) -> dict:
     """
-    時間の区間の予測から, 件数, 区間の数, クラスごとの秒の合計の結論を出す
-    関数
+    時間の区間の予測から, 件数と区間の数とクラスごとの秒の結論を出す関数
 
     Parameters
     ----------
     prediction: pd.DataFrame
-        predict の表 (1 行が 1 つの区間. 区間の無い件と予測しなかった件は
-        区間の列が空の 1 行)
+        predict の表 (1 行が 1 つの区間)
     classes: list[str]
         推論パッケージのクラスの名前の並び
 
     Returns
     ----------
     conclusion: dict
-        frame (decision を足した表. 推論した行は空, しなかった行は予測
-        なし), summary (rows (渡した件の数), predicted, skipped, segments
-        (区間の数), empty (推論した件のうち区間の無い件の数), seconds
-        (クラスごとの秒の合計)), sentences, rules (空)
+        frame (decision を足した表), summary (rows, predicted, skipped,
+        segments (区間の数), empty (区間の無い件の数), seconds (クラスごとの
+        秒の合計)), sentences, rules (空)
     """
-    # 件ごとに 1 度だけ数える (区間ごとの行を件の番号でまとめる). 区間の
-    # 無い件は推論した件の区間の列が空の 1 行
+    # 件ごとに 1 度だけ数える (区間ごとの行を件の番号でまとめる)
     frame = prediction.copy()
     ok = frame["status"] == OK_STATUS
     frame["decision"] = np.where(ok, "", NO_PREDICTION)
@@ -598,22 +591,21 @@ def conclude_segments(prediction: pd.DataFrame, classes: list[str]) -> dict:
 
 def conclude_audio(prediction: pd.DataFrame) -> dict:
     """
-    音声の予測から, 件数と, 出力の音声の秒の合計を結論にする関数
+    音声の予測から, 件数と出力の秒の合計を結論にする関数
 
     Parameters
     ----------
     prediction: pd.DataFrame
-        predict の表 (1 行が 1 件. 推論した行の seconds が出力の秒. 録音を分けて計
-        算したなら, 重なる所を 2 度数えないように, 録音ごとの長さで数える)
+        predict の表 (1 行が 1 件. 録音を分けたなら, 重なる所を 2 度数えない
+        ように録音ごとの長さで数える)
 
     Returns
     ----------
     conclusion: dict
-        frame (decision を足した表. 推論した行は空, しなかった行は予測
-        なし), summary (rows, predicted, skipped, seconds (推論した件の
-        出力の秒の合計)), sentences, rules (空)
+        frame (decision を足した表), summary (rows, predicted, skipped,
+        seconds (出力の秒の合計)), sentences, rules (空)
     """
-    # conclude_outputs と同じ数え方の件数と, 推論した件の秒の合計
+    # conclude_outputs と同じ件数と, 推論した件の秒の合計
     conclusion = conclude_outputs(prediction)
     ok = conclusion["frame"]["status"] == OK_STATUS
     seconds = 0.0
@@ -636,7 +628,7 @@ def number_range(arrays: list[np.ndarray]) -> Optional[tuple[float, float]]:
     """
     配列の並びの, 数である値だけの最小と最大を求める関数
 
-    点群の全ての点に答える推論では, 位置が数でない点の答えだけが空 (NaN) になる
+    点群の全ての点に答える推論では, 数でない点の答えだけが空 (NaN) になる
 
     Parameters
     ----------
@@ -673,14 +665,12 @@ def conclude_array(prediction: pd.DataFrame, output: dict) -> dict:
     Returns
     ----------
     conclusion: dict
-        frame (decision を足した表. 推論した行は空, しなかった行は予測
-        なし), summary (rows, predicted, skipped, ranges (チャンネルごとの
-        name, min, max. チャンネルが多いか 1 つなら, 全体の 1 つで name は
-        None. 数でない値は数えず, 数である値が無いチャンネルは除く. 推論した件
-        が無ければ空. 複素数の配列は大きさ (絶対値) の範囲)),
+        frame (decision を足した表), summary (rows, predicted, skipped,
+        ranges (チャンネルごとの name, min, max. チャンネルが多いか 1 つなら
+        全体の 1 つで name は None. 複素数の配列は大きさの範囲)),
         sentences, rules (空)
     """
-    # conclude_outputs と同じ数え方の件数と, 推論した件の値の範囲
+    # conclude_outputs と同じ件数と, 推論した件の値の範囲
     conclusion = conclude_outputs(prediction)
     ok = conclusion["frame"]["status"] == OK_STATUS
     arrays = [output_first(array, output)
@@ -714,7 +704,7 @@ def conclude_array(prediction: pd.DataFrame, output: dict) -> dict:
 
 def origin_sentence(target: Optional[dict]) -> Optional[str]:
     """
-    正解が今の処理の出力の場合に, 超えられないことを述べる文を返す関数
+    正解が今の処理の出力なら, 超えられないことを述べる文を返す関数
 
     Parameters
     ----------

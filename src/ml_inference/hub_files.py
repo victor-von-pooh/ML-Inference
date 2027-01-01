@@ -1,9 +1,8 @@
 """
 公開のモデル (Hugging Face) の設定を推論パッケージに写す部分
 
-学習した重みを全て写した推論パッケージでも, 層の数や前処理の決まりはモデルを組
-み立てるたびに配布元の設定のファイルから読む. その設定も隣に写し, 配布元に届かな
-い PC でも使えるようにする
+層の数や前処理の決まりは, 組み立てるたびに配布元の設定のファイルから読む. その
+設定も隣に写し, 配布元に届かない PC でも使えるようにする
 """
 import shutil
 from pathlib import Path
@@ -11,7 +10,7 @@ from typing import Optional
 
 from ml_modelcontrol import save_hub_settings
 
-# 写した設定の置き場所 (推論パッケージの中でも, 学習した実験の中でも同じ)
+# 写した設定の置き場所 (推論パッケージでも学習した実験でも同じ)
 HUB_SETTINGS = "hub_settings"
 
 
@@ -21,15 +20,15 @@ def copy_hub_settings(
     """
     モデルが使う公開のモデルの設定を, 推論パッケージに写す関数
 
-    学習した実験が設定を残していれば, 学習のときと同じ設定にするために, それを写
-    す. 無ければ, この PC の保存場所から写す. ネットワークは使わない
+    学習のときと同じ設定にするため, 実験が残した設定を先に写す. 無ければこの PC
+    の保存場所から写す (ネットワークは使わない)
 
     Parameters
     ----------
     spec: dict
         モデルの定義
     weights: Optional[Path]
-        学習した重みのファイル (重みの要らない式なら None)
+        学習した重みのファイル (要らない式なら None)
     writing: Path
         作っている推論パッケージのディレクトリ
 
@@ -45,7 +44,7 @@ def copy_hub_settings(
     try:
         missing = save_hub_settings(spec, writing)
     except ImportError:
-        # 公開のモデルを読むライブラリが無くても組み立てられたので, 写すものは無い
+        # ライブラリが無くても組み立てられたので, 写すものは無い
         return []
     notes = [
         f"公開のモデル「{'」「'.join(missing)}」の設定がこの PC に無く、推論"

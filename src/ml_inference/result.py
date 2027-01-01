@@ -61,35 +61,33 @@ from ml_inference.truth import (
 )
 from ml_inference.uplift import conclude_uplift
 
-# 結果のファイル (result.yaml) の形のバージョン (音声の出力を wav で書けば 6,
-# 入力が書き出したデータセットの分割なら 5, 混ざる列を残せば 4, 列の型を
-# 残せば 3, 表に収まらない中身があれば 2, どれも無ければ 1)
+# 結果のファイル (result.yaml) の形のバージョン (音声の出力を wav で書く結果)
 RESULT_FORMAT_VERSION = 6
 
-# 入力が書き出したデータセットの分割の結果のバージョン (wav の無い結果)
+# 入力が分割の結果のバージョン
 SPLIT_FORMAT_VERSION = 5
 
-# 混ざる列を残す結果のバージョン (入力が分割でない結果)
+# 混ざる列を残す結果のバージョン
 MIXED_FORMAT_VERSION = 4
 
 # 入力の分割の記録の項目 (dataset と name)
 SPLIT_KEY = "split"
 
-# 文, 時間の区間, 音声, 数値の配列の, 渡したデータの正解と比べた数の項目
+# 渡したデータの正解と比べた数の項目
 TRUTH_KEY = "truth_metric"
 
-# 数値の配列の結果に入れる, 出力の軸の並び, チャンネルの名前, 1 件の形の項目
-# (推論パッケージが無くなっても, 書き出した配列を読めるように)
+# 数値の配列の結果に入れる, 出力の軸の並びとチャンネルと 1 件の形の項目
+# (推論パッケージが無くても配列を読めるように)
 ARRAY_KEY = "output_array"
 
 # 式で求めた値の結果に入れる, 値の名前と式と計算の仕方の項目
 FORMULA_KEY = "formula"
 
-# 式で求めた値の結果に入れる, 件の名前が計算に使っていないファイルのものだと伝える
-# 文の項目 (画面が, 文の並びから探さずに, 名前のそばに出せるように)
+# 式で求めた値の結果に入れる, 件の名前についての文の項目 (画面が名前の
+# そばに出せるように)
 NAME_KEY = "name_note"
 
-# 列の型を残す結果のバージョン (混ざる列の無い結果)
+# 列の型を残す結果のバージョン
 COLUMN_TYPES_FORMAT_VERSION = 3
 
 # 表に収まらない中身を持つ結果のバージョン
@@ -119,18 +117,16 @@ ARTIFACT_COLUMN = "artifact"
 # 1 件の出力をファイルに書く出力の形 (配列は npy, 音声は wav)
 FILE_FORMS = (*ARRAY_FORMS, "audio")
 
-# 音声の結果に入れる, 出力のサンプリング周波数の項目 (予測の表の
-# sample_rate の列は読み込みが作る入力のファイルの周波数)
+# 音声の結果に入れる, 出力のサンプリング周波数の項目
 RATE_KEY = "output_rate"
 
-# 1 件の音のファイルに別々の音が入るときだけ結果に入れる, 音の数の項目
+# 1 件のファイルに別々の音が入るときの, 音の数の項目
 TRACKS_KEY = "output_tracks"
 
-# 文の出力の番号の並びの列 (この列のある表は文の出力)
+# 文の出力の番号の並びの列
 TOKENS_COLUMN = "tokens"
 
-# 書き出すときに result.yaml へコピーしない結果の項目 (表, 形, 読んだ場所,
-# 読んだバージョンと中身と列の型と数に見える文字の行の記録, グラフの図)
+# 書き出すときに result.yaml へコピーしない結果の項目
 RESULT_OWN_KEYS = ("frame", "form", "directory", "format_version",
                    "artifacts", COLUMN_TYPES_KEY, TEXT_ROWS_KEY, PICTURES)
 
@@ -142,7 +138,7 @@ def source_fields(bundle: Bundle, source: Any) -> dict:
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
     source: Any
         推論したデータ
 
@@ -152,7 +148,7 @@ def source_fields(bundle: Bundle, source: Any) -> dict:
         source (入力の説明). 書き出したデータセットの分割は source を空に
         し, split (dataset と name) も
     """
-    # 分割 (辞書か目印付きの Data) は読み直せるように場所と名前を別に
+    # 分割は読み直せるように場所と名前を別に
     if is_preprocessed(source):
         fields: dict = {"source": None, SPLIT_KEY: split_record(source)}
         return fields
@@ -168,17 +164,17 @@ def source_text(bundle: Bundle, source: Any) -> Optional[str]:
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
     source: Any
         推論したデータ
 
     Returns
     ----------
     text: Optional[str]
-        パスはそのまま, 雑音だけの推論パッケージは「件数 n, 種 s」, ランキングの推論パッケージは
+        パスはそのまま, 雑音だけは「件数 n, 種 s」, ランキングは
         「ユーザー n 人」, 他は None
     """
-    # 雑音だけの推論パッケージは件数と種, ランキングの推論パッケージはユーザーの人数
+    # 雑音だけは件数と種, ランキングはユーザーの人数
     if bundle.from_noise:
         count, seed = noise_request(bundle, source)
         text: Optional[str] = f"件数 {count}、種 {seed}"
@@ -208,40 +204,34 @@ def infer(
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の推論パッケージかそのディレクトリ
+        推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data, dict, list]
-        推論するデータ (雑音だけの推論パッケージは件数と種の辞書. ランキングの推論パッケージは
-        ユーザーの値の並びかユーザーの列を持つ表. 書き出したデータセットの
-        分割は {"dataset": 場所, "split": 名前}. 渡せるデータの種類は
-        predict の source)
+        推論するデータ (渡せる種類は predict の source. 雑音だけのパッケージ
+        は件数と種の辞書, ランキングはユーザーの並びか表, 分割は
+        {"dataset": 場所, "split": 名前})
     rules: Optional[dict] = None
         結論の決め方 (項目は conclude の rules). 推論パッケージの既定値に
-        上書きし, 値を None にした項目は既定値を消す. 一緒に使えない
-        positive と min_confidence は, 渡した方を使う
+        上書きし, 値を None にした項目は既定値を消す
     options: Optional[dict] = None
         読み込みの設定 (学習のときの設定に上書きする)
     batch_size: Optional[int] = None
-        1 回に渡す件数 (省くと 256. 数値の配列は 1 件の値の数が多いほど
-        減らす)
+        1 回に渡す件数 (省くと 256)
     device: str = "cpu"
         使うデバイス
     forecast: bool = False
         目的の列が空の先の行を順に予測し, 先の行だけの結論を出すか
         (何期も先の予測)
     decision: Optional[dict] = None
-        意思決定の決め方 (型と項目は decide の decision. 渡すと, 行ごとの
-        行動と見込みも出す. 省略すると推論パッケージの既定値. 空の辞書で
-        意思決定しない)
+        意思決定の決め方 (項目は decide の decision. 省くと推論パッケージの
+        既定値, 空の辞書で意思決定しない)
     k: Optional[int] = None
-        ランキングの推論パッケージの, ユーザーごとに並べる件数 (省くとパッケージの rank.k). 検索
-        の推論パッケージの, 問いごとに返す件数 (省くと検索の判断の k か推論パッケージの
-        search.k. 渡すと推論パッケージの既定の判断の k も同じ値)
+        ランキングはユーザーごとに並べる件数 (省くと rank.k), 検索は問い
+        ごとに返す件数 (省くと判断の k か search.k)
     seen: Union[str, Path, pd.DataFrame, None] = None
-        ランキングの推論パッケージの, 前に反応した品物の表 (渡すと除いて並べる)
+        ランキングの, 前に反応した品物の表 (渡すと除いて並べる)
     extend: bool = False
-        時刻でずらす列を使う推論パッケージで, 手元の値だけで答えを出せる
-        先の行 (newest_lag の期の数) を系列ごとに足して予測するか.
-        forecast とは一緒に使えない
+        手元の値だけで答えを出せる先の行を, 系列ごとに足して予測するか
+        (forecast とは一緒に使えない)
     progress: Optional[Callable[[int, int], Any]] = None
         言語モデルの推論パッケージで, 1 件を書き終えるたびに呼ぶ関数 (predict
         の progress)
@@ -249,47 +239,31 @@ def infer(
     Returns
     ----------
     result: dict
-        bundle (推論パッケージの名前と場所), source (入力. 分割は空で split に
-        dataset と name), created_at, frame
-        (予測と判断の表. 何期も先の予測は先の行だけで step 付き),
-        summary, sentences, rules, (decision を渡すと) decision
-        (summary, sentences, notes, decision. 表には action などの列).
-        列の出力の推論パッケージでは, unused_columns (推論に使わない入力の
-        列. 求められなければ None) と horizon (正解を先へずらした期の数.
-        無ければ None), newest_lag (newest_lag() が返す, 最も新しい値が
-        何期前か), added_rows (extend で足した行の数) も. 表を整える手順
-        のある推論パッケージで表を整えたときは, shaped (steps, input,
-        rows) も. 前処理が重複とみなし, 残した行の値で予測した行があれば,
-        copied_rows (自分の値が残した行と違う行の数) も. 音声の推論パッケージでは, output_rate (出力の音声の
-        サンプリング周波数) も. 式で求めた音のうち, 1 件のファイルに別々の
-        音が入るものは output_tracks (音の数) も. 数値の配列の推論パッケージで
-        は output_array (書き出す配列の channel_axis, channels, target_shape. 長さ
-        の違う件をそろえて学習したときの target_shape は, そろえた長さ.
-        複素数の配列なら dtype も) も. 1 つの .npy に並べた時刻ごとに分けて読ん
-        だデータでは, output_runs (計算ごとの name, steps (時刻の数), empty (答
-        えの無い時刻の数)) も. 録音を区間に分けて求めた音では, output_runs は録音ごと
-        で, seconds (録音の秒) も入る. データセットから作った文, 時間の区間, 音声, 数値
-        の配列の推論パッケージでは, truth_metric (truth_metric() が返す, 渡した
-        データの正解と比べた数) も. 数値の配列の 1 件ごとの誤差は truth_metric では
-        なく表の列に入れる (rmse, mae, relative_l2 と, チャンネルごとの
-        rmse:<チャンネル> など. 比べなかった件は空). 式でつないだモデルの
-        推論パッケージでは, 学習で正解とそのまま比べた値だけ truth_metric を求
-        める. formula (describe_bundle と同じ, 値の名前と式と計算の仕方) と,
-        name_note (sentences のうち, 件の名前が計算に使っていないファイルのも
-        のだと伝える文. 使ったファイルの名前なら空) も入れる. 座標の式では,
-        summary に
-        outside (学習した範囲の外の座標がある, 計算した行の数) も入る. 測った
-        データか表の列を渡す式, 表の列から予測する推論パッケージ, 写真か音か数値
-        の配列を渡す推論パッケージの outside は, 学習で見た値の範囲の外の件の数
-        (1 件を何行にも分ける時間の区間の表でも, 件を数える).
-        outside_sentences は, sentences のうち範囲を外れたことを伝える文 (外
-        れた行が無ければ空の並び). グラフの頂点の表と辺の表を渡す式では,
-        skipped_sentences (sentences のうち, 計算しなかったグラフの中で答えの表
-        に行の無いものの, 名前と理由の文. 無ければ空の並び) と,
-        graph_pictures (始めの何枚かのグラフの, 頂点の置き場所と辺の両端) も.
-        heard_sentences は, sentences のうち渡した音の使い方を伝える文 (音の一
-        部だけから答えたことと, 録音を分けて計算したこと. 伝えることが無ければ空の
-        並び)
+        - bundle, source, created_at: 推論パッケージの名前と場所, 入力の
+          説明 (分割では source が空で, split に dataset と name), 推論した時刻
+        - frame: 予測と判断の表
+        - summary, sentences, rules: 結論の要約, 文, 使った決め方
+        - decision: 渡したときの summary, sentences, notes, decision
+        列の出力の推論パッケージでは, 次も入る
+        - unused_columns: 推論に使わない入力の列
+        - horizon, newest_lag, added_rows: 正解を先へずらした期の数, 最も
+          新しい値が何期前か, extend で足した行の数
+        - shaped, copied_rows: 表を整えたときの steps, input, rows と,
+          残した行の値で予測した行の数
+        出力の形と推論パッケージの作り方ごとに, 次も入る
+        - output_rate, output_tracks: 音声のサンプリング周波数と, 1 件の
+          ファイルに入る音の数
+        - output_array: 書き出す配列の channel_axis, channels,
+          target_shape, dtype
+        - output_runs: 計算ごとの name, steps, empty, seconds
+        - truth_metric: 渡したデータの正解と比べた数 (数値の配列の 1 件
+          ごとの誤差は表の列 rmse, mae, relative_l2, rmse:<チャンネル> など)
+        - formula, name_note: 値の名前と式と計算の仕方と, 件の名前について
+          の文
+        - outside_sentences, skipped_sentences, heard_sentences:
+          sentences のうち, 学習した範囲を外れたこと, 計算しなかったグラフ,
+          渡した音の使い方を伝える文. 範囲の外の件数は summary の outside
+        - graph_pictures: 始めの何枚かのグラフの, 頂点の置き場所と辺の両端
     """
     if not isinstance(bundle, Bundle):
         bundle = load_bundle(bundle)
@@ -298,9 +272,8 @@ def infer(
     if batch_size is None:
         batch_size = default_batch(bundle)
 
-    # 推論パッケージの既定の決め方に, 渡した決め方を重ねる
-    # (陽性のクラスを消した場合は, しきい値も消す. 一緒に使えない陽性の
-    # クラスと確信の下限は渡した方を使う)
+    # 推論パッケージの既定の決め方に, 渡した決め方を重ねる (一緒に使えない
+    # 陽性のクラスと確信の下限は渡した方を使う)
     given = dict(rules or {})
     defaults = dict(bundle.info.get("conclusion") or {})
     if given.get("positive") is not None:
@@ -319,9 +292,7 @@ def infer(
                               forecast, decision, k, seen)
         return result
 
-    # 異常の度合いの推論パッケージは度合いの要約と度合いの上位から回す振り分け,
-    # 効果の推論パッケージは効果の要約と効果の上位から配る判断, 値段の推論パッケージは売れた数
-    # と弾力性の要約と値段の判断, 需要の推論パッケージは分位点の要約と発注の判断
+    # 異常の度合い, 効果, 値段, 需要の推論パッケージは, それぞれの要約と判断
     if bundle.from_anomaly or bundle.from_uplift or bundle.from_price or (
         bundle.from_demand
     ):
@@ -329,11 +300,8 @@ def infer(
                               device, forecast, decision)
         return result
 
-    # 列の出力でない推論パッケージは, 推論と件数だけ (ランキングの推論パッケージはユーザーの人数,
-    # 群分けの推論パッケージは群の要約, 時間の区間は区間の数とクラスごとの秒の合計,
-    # 音声は出力の秒の合計, 数値の配列は値の範囲も). データセットから作った文,
-    # 時間の区間, 音声, 数値の配列の推論パッケージは渡したデータの正解と
-    # 比べた数も
+    # 列の出力でない推論パッケージは, 推論と件数だけ (形ごとの要約と, 渡した
+    # データの正解と比べた数も)
     if not bundle.column_output:
         if given or decision or forecast:
             bundle.require_column("結論の決め方、意思決定、何期も先の予測")
@@ -546,7 +514,7 @@ def tell_partial(conclusion: dict, prediction: pd.DataFrame) -> None:
     if heard is None:
         return
 
-    # 答えの無い部分があると先に分かるように, 件数のすぐ後で伝える. 文を作り直す
+    # 答えの無い部分を先に伝えるため, 件数のすぐ後に入れる. 文を作り直す
     # アプリでも残せるように, 分けても渡す
     conclusion["sentences"][1:1] = heard
     conclusion[HEARD_TOLD] = [*heard]
@@ -566,8 +534,7 @@ def outside_count(prediction: pd.DataFrame, split: bool = False) -> int:
     Returns
     ----------
     count: int
-        件の数. 範囲の外の件が無い表には outside の列が無いことがあり, その場合は
-        0
+        件の数 (outside の列が無ければ 0)
     """
     if OUTSIDE_TOLD in prediction.attrs and not prediction.attrs[OUTSIDE_TOLD]:
         return 0
@@ -606,8 +573,7 @@ def extended_predict(
     added: int
         足した行の数
     """
-    # 足す行の数は newest_lag (足した行でモデルが読む値は手元の行の値だけ
-    # なので, 写した値は答えに効かない)
+    # 足す行の数は newest_lag (写した値は答えに効かない)
     count = newest_lag(bundle) if extend else None
     if not count or time_lag(bundle) is None:
         prediction = predict(bundle, source, options, batch_size, device)
@@ -645,19 +611,19 @@ def infer_search(
     source: Any
         問いの画像のファイルかディレクトリ
     given: dict
-        渡した結論の決め方 (検索の推論パッケージでは空でなければエラー)
+        渡した結論の決め方 (使えないので, 空でなければエラー)
     options: Optional[dict]
-        読み込みの設定 (検索の推論パッケージではエラー)
+        読み込みの設定 (使えない)
     device: str
         使うデバイス
     forecast: bool
-        何期も先の予測 (検索の推論パッケージではエラー)
+        何期も先の予測 (使えないので, True はエラー)
     decision: Optional[dict]
-        検索の判断 (省略すると推論パッケージの既定, 空の辞書で決めない)
+        検索の判断 (省くと推論パッケージの既定, 空の辞書で決めない)
     k: Optional[int]
         返す件数 (判断の k と違えばエラー)
     seen: Any
-        前に反応した品物の表 (検索の推論パッケージではエラー)
+        前に反応した品物の表 (使えない)
 
     Returns
     ----------
@@ -671,8 +637,7 @@ def infer_search(
         結論の決め方か何期も先の予測を渡した場合, 判断の k と渡した k が
         違う場合, 判断の決め方にエラーがある場合
     """
-    # 結論の決め方と何期も先の予測のエラー. 渡した判断の k で並べ, 推論パッケージの
-    # 既定の判断は渡した k に合わせる
+    # 結論の決め方と何期も先の予測のエラー. 既定の判断の k は渡した k に合わせる
     if given or forecast:
         bundle.require_column("結論の決め方と何期も先の予測")
     if decision is None:
@@ -716,11 +681,11 @@ def infer_ranked(
     Parameters
     ----------
     bundle: Bundle
-        異常の度合いの推論パッケージか効果の推論パッケージか値段の推論パッケージか需要の推論パッケージ
+        異常の度合いか効果か値段か需要の推論パッケージ
     source: Any
         表のファイル, 表, 表の Data
     given: dict
-        渡した結論の決め方 (使えないので空だけ)
+        渡した結論の決め方 (使えないので, 空でなければエラー)
     options: Optional[dict]
         読み込みの設定
     batch_size: int
@@ -728,10 +693,9 @@ def infer_ranked(
     device: str
         使うデバイス
     forecast: bool
-        何期も先の予測 (使えないので False だけ)
+        何期も先の予測 (使えないので, True はエラー)
     decision: Optional[dict]
-        振り分けか配る判断か値段の判断か発注の判断の決め方 (省略すると
-        推論パッケージの既定. 空の辞書で決めない)
+        判断の決め方 (省くと推論パッケージの既定, 空の辞書で決めない)
 
     Returns
     ----------
@@ -744,8 +708,7 @@ def infer_ranked(
     Raises
     ----------
     ValueError
-        結論の決め方か何期も先の予測を渡した場合と, 判断の決め方にエラーが
-        ある場合
+        結論の決め方か何期も先の予測を渡した場合と, 判断にエラーがある場合
     """
     # 結論の決め方と何期も先の予測はエラー
     if given or forecast:
@@ -790,8 +753,8 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
 
     予測と判断の表は predictions.csv に, 結論と列の型 (column_types) は
     result.yaml に書く. 配列の出力は artifacts/ に npy で, 音声の出力は
-    16 bit の wav で書き, 表の artifact の列から指す. グラフの頂点の表と辺の表
-    を渡した結果は図に使う頂点の置き場所を graphs.json に書く
+    16 bit の wav で書き, 表の artifact の列から指す. グラフの図に使う頂点の
+    置き場所は graphs.json に書く
 
     Parameters
     ----------
@@ -812,7 +775,7 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
     ValueError
         音声の出力の結果にサンプリング周波数 (output_rate) が無い場合
     """
-    # 出力の形 (infer の結果か, read_result で読んだ結果の記録から)
+    # 出力の形
     root = Path(path).expanduser()
     form = result.get("form") or (result.get("artifacts") or {}).get("form")
     frame, artifacts = result["frame"], None
@@ -825,16 +788,13 @@ def write_result(result: dict, path: Union[str, Path]) -> Path:
     else:
         root.mkdir(parents=True, exist_ok=True)
 
-    # 表は表計算のアプリで開ける BOM 付きの UTF-8 (読み直すと値の変わる列
-    # の型を残す)
+    # 表は表計算のアプリで開ける BOM 付きの UTF-8
     table = root / "predictions.csv"
     with replacing(table) as writing:
         frame.to_csv(writing, index=False, encoding="utf-8-sig")
     types, rows = column_types(frame, table)
 
-    # 表以外の説明 (形のバージョンを先頭に. wav を書けばバージョン 6, 入力が分割ならバージョン 5,
-    # 混ざる列があればバージョン 4, 型も中身も無ければバージョン 1 のまま. 読んだ結果のバージョンと
-    # 中身と型の記録は書き直し)
+    # 表以外の説明 (形のバージョンを先頭に. 読んだ結果の記録は書き直し)
     if artifacts and artifacts.get("format") == "wav":
         version = RESULT_FORMAT_VERSION
     elif result.get(SPLIT_KEY):
@@ -872,8 +832,8 @@ def replacing(path: Path) -> Iterator[Path]:
     """
     隣に書いてから置き換えるための, 書く場所を渡す関数
 
-    出来上がった結果は書き直している間も読まれる. 直接書くと, 書き始めの空のファ
-    イルや書きかけが見える
+    出来上がった結果は書き直している間も読まれるので, 直接書くと書きかけが
+    見える
 
     Parameters
     ----------
@@ -911,8 +871,7 @@ def clear_artifacts(root: Path) -> None:
     Raises
     ----------
     FileExistsError
-        artifacts/ があり, 前の結果 (artifacts を記録した result.yaml)
-        のものでない場合
+        artifacts/ があり, 前の結果のものでない場合
     """
     # 結果のものと確かめられない artifacts/ はユーザーのデータとして残す
     folder = root / ARTIFACTS_DIR
@@ -959,11 +918,9 @@ def place_artifacts(
     Raises
     ----------
     ValueError
-        表に output の列も artifact の列も無い場合と, 音声の出力の結果に
-        サンプリング周波数が無い場合
+        表に列が無い場合と, 音声の結果にサンプリング周波数が無い場合
     """
-    # 推論したばかりの配列は書き出し, 読んだ結果は配列を持ち越す (音声は
-    # 結果のサンプリング周波数で wav に書く)
+    # 推論したばかりの配列は書き出し, 読んだ結果は持ち越す
     source = result.get("directory")
     same = source is not None and Path(source).expanduser().resolve() == (
         root.resolve()
@@ -1103,12 +1060,10 @@ def column_kind(values: pd.Series) -> Optional[str]:
     Returns
     ----------
     kind: Optional[str]
-        欠けを除いた値が全て文字なら text, 全て Int64 に収まる整数 (真偽値
-        を除く) なら integer, 文字と整数と有限の小数の 2 つ以上の種類だけ
-        なら mixed, 他 (値の無い列, 小数, 真偽値などの混ざる列) は None
+        欠けを除いた値が全て文字なら text, 全て Int64 に収まる整数なら
+        integer, 文字と整数と有限の小数が混ざるなら mixed, 他は None
     """
-    # 欠けを除いた値の型で見る (値の無い列と真偽値の列は残さない. 整数の
-    # 型の列も Int64 に収まる値だけ. 値の型は列ごとにまとめて見る)
+    # 欠けを除いた値の型で見る (値の無い列と真偽値の列は残さない)
     kept = values.dropna()
     if not len(kept) or pd.api.types.is_bool_dtype(values.dtype):
         return None
@@ -1173,8 +1128,7 @@ def mixed_kind(kept: np.ndarray) -> Optional[str]:
         文字と整数と有限の小数のうち 2 つ以上の種類だけなら mixed, 他は
         None
     """
-    # 空の文字も文字の種類に数える (空の文字と整数の列の整数を, 小数に
-    # 読まないため)
+    # 空の文字も文字の種類に数える (整数を小数に読まないため)
     kinds = set()
     for value in kept:
         kind = value_kind(value)
@@ -1235,9 +1189,8 @@ def same_mixed(mine: list, back: list) -> bool:
         全ての値の種類と値が同じ (欠けと空の文字は欠損で読めれば同じ)
         なら True
     """
-    # 欠けと空の文字は欠損に戻る (空の文字は CSV で欠損と分けられない).
-    # NumPy の値は Python の値に直して比べる (float32 と Python の小数を
-    # 比べると float32 の精度で比べるため)
+    # 欠けと空の文字は欠損に戻る (CSV で分けられない). NumPy の値は Python
+    # の値に直して比べる (float32 の精度で比べないため)
     if len(mine) != len(back):
         return False
     cast = {"text": str, "integer": int, "float": float}
@@ -1299,7 +1252,7 @@ def text_positions(rows: Any, name: str) -> set:
     positions: set
         行の位置 (並びでない記録と整数でない位置は無視)
     """
-    # 壊れた記録は無視する (知らない型の名前と同じ扱い)
+    # 壊れた記録は無視する
     values = rows.get(name) if isinstance(rows, dict) else None
     if not isinstance(values, list):
         return set()
@@ -1329,8 +1282,8 @@ def column_changed(mine: pd.Series, back: pd.Series, kind: str) -> bool:
         integer は読み直した列が整数の型でないか値が違う場合, text は空で
         ない文字の値が文字のまま同じ値で読めない場合に True
     """
-    # 整数は読み直した列の型と値をまとめて比べる (読み直した列が整数の型
-    # なら欠損は無い. int64 でない整数の型と長さの違う列は 1 件ずつ)
+    # 整数は読み直した列の型と値をまとめて比べる (int64 でない型と長さの
+    # 違う列は 1 件ずつ)
     if kind == "integer":
         if not pd.api.types.is_integer_dtype(back.dtype):
             return True
@@ -1340,8 +1293,8 @@ def column_changed(mine: pd.Series, back: pd.Series, kind: str) -> bool:
             (mine.to_numpy(dtype=np.int64) != back.to_numpy()).any()
         )
 
-    # 文字は空でない文字の値だけを, 読み直した値が文字で同じかで比べる
-    # (空の文字は CSV で欠損と分けられない. 長さの違う列は 1 件ずつ)
+    # 文字は空でない値だけを, 読み直した値が文字で同じかで比べる (空の文字は
+    # CSV で欠損と分けられない)
     if len(mine) != len(back):
         return any(
             not (isinstance(b, str) and a == b)
@@ -1390,10 +1343,8 @@ def column_types(
         混ざる列の名前から, 数に見える文字の値の行の位置 (0 から) の並び
         への対応 (その行の無い列は除く)
     """
-    # 候補の列だけを, 型を知らずに読んだ値と列ごとに比べる (列は位置で
-    # 引く. 混ざる列は値の種類が 2 つ以上あり 1 つの型で読むとどれかの
-    # 種類が必ず変わるので, 同じ 1 回の読み込みで文字で読み, 値ごとの型に
-    # 戻せるかを比べる)
+    # 候補の列だけを, 型を知らずに読んだ値と列ごとに比べる (混ざる列は 1 つ
+    # の型では必ずどれかの種類が変わるので, 文字で読んで戻せるかを比べる)
     kinds = [column_kind(frame.iloc[:, i]) for i in range(frame.shape[1])]
     if not any(kinds):
         return {}, {}
@@ -1490,8 +1441,7 @@ def read_predictions(
     ValueError
         呼び手の列の型が辞書でない場合, 知らない型の名前がある場合
     """
-    # 弱い順に重ねる (呼び手の補いの型, 文の出力の文と番号, 残した列の型,
-    # 呼び手の強い型. 表に無い列と知らない残した型は無視)
+    # 弱い順に重ねる (補いの型, 文の出力の文と番号, 残した列の型, 強い型)
     strong = given_types(override_types, "override_types")
     weak = given_types(fallback_types, "fallback_types")
     known = {**COLUMN_DTYPES, MIXED: str}
@@ -1503,8 +1453,7 @@ def read_predictions(
         name: kind for name, kind in weak.items() if name not in kept
     }
 
-    # tokens の列のある表は文の出力なので, 文と番号を文字で読む (番号が 1
-    # つの並びや数に見える文を数にしない)
+    # tokens の列のある表は文の出力なので, 文と番号を文字で読む
     text = TOKENS_COLUMN in columns
     if text:
         dtype.update({"prediction": str, TOKENS_COLUMN: str})
@@ -1516,16 +1465,14 @@ def read_predictions(
         dtype=dtype or None
     )
 
-    # 混ざる列は文字で読んでから値ごとの型に戻す (呼び手の強い型を当てた
-    # 列は除く)
+    # 混ざる列は文字で読んでから値ごとの型に戻す (強い型の列は除く)
     for name, kind in (types or {}).items():
         name = str(name)
         if kind == MIXED and name in columns and name not in strong:
             frame[name] = mixed_values(frame[name],
                                        text_positions(text_rows, name))
 
-    # 予測した行の空の文 (戻すと何も残らない並び) は欠損と分ける (呼び手
-    # が文字でない型を強く当てた列は除く)
+    # 予測した行の空の文は欠損と分ける (強い型の列は除く)
     if text and "status" in frame.columns:
         done = frame["status"] == OK
         for name in ("prediction", TOKENS_COLUMN):
@@ -1548,29 +1495,27 @@ def read_result(
     path: Union[str, Path]
         結果のディレクトリ
     override_types: Optional[dict] = None
-        呼び手の都合の列の型 (列の名前から text か integer.
-        column_types と文の出力の文と番号より強く当てる)
+        呼び手の都合の列の型 (列の名前から text か integer. column_types
+        より強く当てる)
     fallback_types: Optional[dict] = None
-        呼び手の補いの列の型 (列の名前から text か integer.
-        column_types に無い列だけに, 文の出力の文と番号より弱く当てる.
-        column_types の無いバージョン 1 と 2 の結果に呼び手が残した型など)
+        呼び手の補いの列の型 (列の名前から text か integer. column_types に
+        無い列だけに弱く当てる)
 
     Returns
     ----------
     result: dict
-        result.yaml の中身と, frame (予測と判断の表. column_types の列は
-        その型. mixed の列は値ごとの型. 配列と音声は artifact の列の相対パスのまま.
-        読むのは artifact_path と, 配列は numpy.load, 音声は wav の読み込み), form
-        (配列か音声の出力の形. 無ければ None), directory (読んだ場所. 書き直す
-        ときに配列を持ち越すため)
+        result.yaml の中身と, 次の項目
+        - frame: 予測と判断の表 (column_types の列はその型. 配列と音声は
+          artifact の列の相対パスのまま)
+        - form: 配列か音声の出力の形 (無ければ None)
+        - directory: 読んだ場所 (書き直すときに配列を持ち越すため)
 
     Raises
     ----------
     FileNotFoundError
         result.yaml が無い場合
     ValueError
-        新しいバージョンの場合, 呼び手の列の型が辞書でない場合, 知らない型の
-        名前がある場合
+        新しいバージョンの場合と, 呼び手の列の型が使えない場合
     """
     # 知らない新しいバージョンの読み込みの停止
     root = Path(path).expanduser()

@@ -2,10 +2,8 @@
 写真や音などのファイルと, 一緒に置いた表 (metadata.csv) の列のうち, 式が使うものだけ
 を渡す推論パッケージ
 
-学習に使ったデータには, 式に渡さないものもある (loss だけで使う深度の写真, ほかの式だ
-けが使う列など). 新しいデータには, 式が使うものだけがあればよい. 表の列だけを使う式 (撮
-った角度や, 写真を説明する文から写真を作るモデルなど) は, ファイルが無くても, 表だけで計
-算できる
+学習に使ったデータには式に渡さないものもあるので, 新しいデータには式が使うものだけ
+があればよい. 表の列だけを使う式は, ファイルが無くても表だけで計算できる
 """
 import re
 from dataclasses import replace
@@ -42,8 +40,7 @@ BESIDE_TABLE = "metadata.csv"
 # 組にするファイルの置き方を選ぶ, 読み込みの設定
 FOLDERS_OPTION = "folders"
 
-# 名前で組にしたときの, 名前の違う所. フォルダの名前, ファイルの名前の番号のほかの部
-# 分, 件ごとのフォルダの中のファイルの名前, 拡張子 (画像と音声など, 種類の違う組)
+# 名前で組にしたときの, 名前の違う所
 NAMED_LAYOUTS = ("folder", "name", "inside", "beside")
 
 # 指紋が, 式の使う値だけで取ったものであることを表す印
@@ -53,7 +50,7 @@ USED_KEY = "used_only"
 KIND_WORDS = {"image": "画像", "audio": "音声", "array": "配列",
               "text": "文", "pointcloud": "点群"}
 
-# 種類の違う組を作れる種類から, フォルダを読む読み込みの名前と, 例に書く拡張子
+# フォルダを読む読み込みの名前と, 例に書く拡張子
 FOLDER_LOADERS = {"image": "image_folder", "audio": "audio_folder",
                   "pointcloud": "pointcloud"}
 TAILS = {"image": ".png", "audio": ".wav", "pointcloud": ".ply"}
@@ -66,23 +63,20 @@ def beside_inputs(spec: dict, dataset: Dataset) -> dict[str, dict]:
     Parameters
     ----------
     spec: dict
-        式の定義. 列を受け取る入力の source は, 表の入力データの名前か, その後に「.」と
-        列の名前を続けたもの (columns.角度) か, その並び. 表に文の列を足したデー
-        タセットでは, 列の名前だけ
+        式の定義 (列を受け取る入力の source は, 表の入力データの名前か, その後に
+        「.」と列の名前を続けたものか, その並び)
     dataset: Dataset
         データセット
 
     Returns
     ----------
     inputs: dict[str, dict]
-        入力の名前から, source (column) と columns (列の名前の並び). 列を受け取る
-        入力が無ければ空
+        入力の名前から, source (column) と columns (列の名前の並び)
 
     Raises
     ----------
     ValueError
-        データセットに無い列を使う場合, 正解の列を使う場合, 1 件の数と列の数が合わ
-        ない入力がある場合
+        使えない列がある場合と, 1 件の数と列の数が合わない入力がある場合
     """
     if not is_beside(dataset.info):
         return {}
@@ -145,8 +139,7 @@ def takes_rows(inputs: dict, info: dict) -> bool:
     Returns
     ----------
     rows: bool
-        入力が 1 つ以上あり, どれも表の列か, 表の列の文なら True (1 件が 1 つの
-        文のファイルの中身は列ではない)
+        入力が 1 つ以上あり, どれも表の列か, 表の列の文なら True
     """
     texts = {item["name"] for item in (info.get("materials") or [])[1:]
              if item["kind"] == "text"}
@@ -162,8 +155,7 @@ def column_key(name: str) -> str:
     """
     表の列を受け取る入力の値を, 出どころごとの配列に入れるときの鍵を返す関数
 
-    式の中の名前は使う人が付けるので, items のような, ほかの出どころの鍵と重なるこ
-    とがある
+    式の中の名前は使う人が付けるので, ほかの出どころの鍵と重なることがある
 
     Parameters
     ----------
@@ -186,8 +178,7 @@ def column_tensors(
     """
     表の列だけに値を入れた, 式の入力を返す関数
 
-    番号の列を確かめる所のように, 表の列だけから決まる値を計算するときに使う. 写真
-    などは学習の全ての件を読むと場所を取るので, 値を並べない 0 を入れる
+    表の列だけから決まる値を計算するときに使う (写真などは 0 を入れる)
 
     Parameters
     ----------
@@ -225,8 +216,7 @@ def needed_columns(bundle: "Bundle") -> list[str]:
     Returns
     ----------
     names: list[str]
-        元の表の列の名前 (前後の行の値を並べる式では, 続いた行かを見分ける列も. 行
-        がどの件かの列は渡す人が書くものではないので除く)
+        元の表の列の名前 (前後の行の値を並べる式では, 続いた行かを見分ける列も)
     """
     dataset, places = bundle.dataset, place_columns(bundle)
     known = known_columns(dataset) - {*places.values()}
@@ -255,8 +245,7 @@ def needed_materials(bundle: "Bundle") -> list[dict]:
     Returns
     ----------
     materials: list[dict]
-        データセットの説明の materials のうち, 新しいデータに要るもの (表の入力データは,
-        要る列だけ)
+        データセットの説明の materials のうち, 新しいデータに要るもの
     """
     inputs = [*bundle.info["inputs"].values()]
     main, *added = bundle.dataset.info["materials"]
@@ -284,8 +273,7 @@ def given_columns(bundle: "Bundle") -> list[str]:
     Returns
     ----------
     names: list[str]
-        元の表の列の名前 (文の列は, 表だけを渡す式のときだけ入れる. ファイルも渡す
-        式では, needed_materials が入力データとして返す)
+        元の表の列の名前 (文の列は, 表だけを渡す式のときだけ入れる)
     """
     texts = [item["column"] for item in bundle.added_materials.values()
              if bundle.kind in TABLE_KINDS and item["kind"] == "text"]
@@ -305,7 +293,7 @@ def near_sources(
     bundle: Bundle
         from_near の推論パッケージ
     sources: dict
-        出どころごとの, 全ての行の配列 (読めた件が無い出どころは無い)
+        出どころごとの, 全ての行の配列
     numbers: dict[str, np.ndarray]
         写真などの前後の行の値を並べる入力の名前から, 並べる行の番号
 
@@ -348,7 +336,7 @@ def near_failed(
     Returns
     ----------
     reasons: dict[str, list[str]]
-        入力の名前から, 行ごとの理由 (読めた行は空の文字)
+        入力の名前から, 行ごとの理由
     """
     plan = bundle.input_plan()
     reasons = {
@@ -366,7 +354,7 @@ def table_place(path: Path) -> Path:
     Parameters
     ----------
     path: Path
-        表のファイルか, 学習のときと同じように, 直下に metadata.csv を置いたフォルダ
+        表のファイルか, 直下に metadata.csv を置いたフォルダ
 
     Returns
     ----------
@@ -400,8 +388,7 @@ def is_value_place(path: Path) -> bool:
     Returns
     ----------
     valued: bool
-        .npz か .npy か HDF5 のファイルか, 直下に metadata.csv の無いフォルダなら
-        True
+        .npz か .npy か HDF5 か, 表の無いフォルダなら True
     """
     path = opened_place(path)
     valued = path.suffix.lower() in (".npy", ".npz") if path.is_file() else (
@@ -424,7 +411,7 @@ def read_columns(
     path: Path
         table_place に渡す場所か, 1 件に 1 つの値の .npy か .npz か HDF5 の場所
     options: Optional[dict]
-        読み込みの設定 (学習に使ったファイルの読み込みの設定は, 表には使えない)
+        読み込みの設定
 
     Returns
     ----------
@@ -434,7 +421,7 @@ def read_columns(
     Raises
     ----------
     ValueError
-        表も値の配列も無いフォルダの場合と, 表か配列を読めない場合
+        表も値の配列も無い場合と, 読めない場合
     """
     path = opened_place(path)
     frame = read_value_files(
@@ -459,11 +446,9 @@ def read_columns(
 
 def used_partners(bundle: "Bundle") -> list[dict]:
     """
-    式が, 件のファイルを使わず, 組にした相手のファイルだけを使うときの, 相手の入力データを
-    返す関数
+    組にした相手のファイルだけを使う式の, 相手の入力データを返す関数
 
-    2 台のカメラの写真の組で学習し, 片方の写真だけを重ね直す式などで, 新しいデータに
-    は相手のファイルだけがあればよい
+    新しいデータには相手のファイルだけがあればよい
 
     Parameters
     ----------
@@ -473,7 +458,7 @@ def used_partners(bundle: "Bundle") -> list[dict]:
     Returns
     ----------
     partners: list[dict]
-        データセットの説明の入力データ (name, kind, column). ほかの式なら空
+        データセットの説明の入力データ (name, kind, column)
     """
     if not bundle.from_beside or not is_filed(bundle.dataset.info):
         return []
@@ -500,8 +485,7 @@ def alone_options(bundle: "Bundle", options: dict) -> dict:
     Returns
     ----------
     alone: dict
-        組にする置き方を外した設定 (件のファイルだけを使う式で, 外すものが無いか, 式
-        が組の両方を使うなら空)
+        組にする置き方を外した設定 (外すものが無ければ空)
     """
     if len(used_partners(bundle)) != 1 and (
         not options.get(FOLDERS_OPTION) or not bundle.from_beside
@@ -517,8 +501,7 @@ def reads_other_pairs(bundle: "Bundle", data: Data) -> bool:
     """
     学習のときの組とは違うファイルを, 組にして読んだかを返す関数
 
-    写真のフォルダが 1 つだけだと, 読み込みはフォルダの中のファイルどうしを 1 件の
-    組とみなす. そのままでは, ほとんどの写真が 1 件として計算されない
+    フォルダが 1 つだけだと, 読み込みは中のファイルどうしを組とみなす
 
     Parameters
     ----------
@@ -530,7 +513,7 @@ def reads_other_pairs(bundle: "Bundle", data: Data) -> bool:
     Returns
     ----------
     other: bool
-        組にしたファイルがあり, 学習のときと同じ名前のものが 1 つも無ければ True
+        学習のときと同じ名前の組が 1 つも無ければ True
     """
     trained, read = ({
         item["column"] for item in (source or {}).get("paired_files") or []
@@ -544,8 +527,8 @@ def reads_partner_first(bundle: "Bundle") -> bool:
     """
     組のままのフォルダでも, 相手のファイルを件として読む式かを返す関数
 
-    相手だけを使う式の結果に件のファイルの名前が付くと, 使っていないファイルの答えに見
-    える. 表の列も使う式は列の値が件のファイルの行にあるので, 組のまま読む
+    相手だけを使う式の結果に件のファイルの名前が付くと, 使っていないファイルの
+    答えに見える
 
     Parameters
     ----------
@@ -555,8 +538,8 @@ def reads_partner_first(bundle: "Bundle") -> bool:
     Returns
     ----------
     first: bool
-        名前で組にしたデータで学習し, 相手 1 つだけを使う (表の列は使わない) なら
-        True
+        名前で組にしたデータで学習し, 相手 1 つだけを使う (表の列は使わない)
+        なら True
     """
     first = len(used_partners(bundle)) == 1 and bool(
         named_pairs(bundle)
@@ -569,8 +552,7 @@ def partner_loader(bundle: "Bundle") -> Optional[str]:
     """
     相手だけを使う式で, 相手のファイルを件として読む読み込みの名前を返す関数
 
-    写真と音声の組で学習し, 音声だけを使う式では, 組のままのフォルダを学習のときと同じ
-    写真の読み込みで読むと, 使わない写真が件になる
+    学習のときと同じ読み込みで読むと, 使わないファイルが件になる
 
     Parameters
     ----------
@@ -596,9 +578,7 @@ def pair_kind(
     """
     組にして読むとき, 相手を学習のときと同じ種類にする設定を返す関数
 
-    写真, 深度, 音声を一緒に置いたフォルダでは, 読み込みが写真と深度を組にする. 写真と
-    音声の組で学習した式には, 音声を相手として読む. 表に書いた音声の場所が違うときに,
-    写真どうしを組にすることも無くなる
+    学習のときと違う種類のファイルが組になると, 使わないファイルで計算する
 
     Parameters
     ----------
@@ -612,7 +592,7 @@ def pair_kind(
     Returns
     ----------
     given: dict[str, str]
-        足す設定 (組にして読まないか, 相手の種類が 1 つに決まらなければ空)
+        足す設定 (相手の種類が 1 つに決まらなければ空)
     """
     kinds = {item["kind"] for item in (
         *named_pairs(bundle), *crossed_pairs(bundle)
@@ -628,13 +608,13 @@ def with_pair_cells(bundle: "Bundle", data: Data, pairs: Data) -> Data:
     """
     件のファイルの行に書いた表の値を, 同じ組の相手の件に移して返す関数
 
-    表には件のファイルの場所だけが書いてあるので, 相手のファイルを件として読むと, 天気
-    などの列が欠損になる
+    表には件のファイルの場所だけが書いてあるので, 相手を件として読むと列が欠損
+    になる
 
     Parameters
     ----------
     bundle: Bundle
-        推論パッケージ (reads_partner_first が True のもの)
+        推論パッケージ
     data: Data
         相手のファイルを件として読んだデータ
     pairs: Data
@@ -643,7 +623,7 @@ def with_pair_cells(bundle: "Bundle", data: Data, pairs: Data) -> Data:
     Returns
     ----------
     filled: Data
-        欠損を埋めたデータ (組の無い件は欠損のまま)
+        欠損を埋めたデータ
     """
     [partner] = used_partners(bundle)
     column, frame = partner["column"], data.frame.copy()
@@ -675,8 +655,7 @@ def named_pairs(bundle: "Bundle") -> list[dict]:
     Returns
     ----------
     records: list[dict]
-        組の相手ごとの記録 (column, layout, main (1 つ目の側の名前), place (相手の名
-        前) など. 名前で組にしていなければ空)
+        組の相手ごとの記録 (column, layout, main, place など)
     """
     source = bundle.dataset.info.get("source") or {}
     records = [item for item in source.get("paired_files") or []
@@ -697,8 +676,7 @@ def crossed_pairs(bundle: "Bundle") -> list[dict]:
     Returns
     ----------
     records: list[dict]
-        組の相手ごとの記録 (named_pairs の記録に main_kind (件の種類) を足したもの. 表
-        の列に場所を書いた相手 (layout が table) も含む)
+        組の相手ごとの記録 (named_pairs の記録に main_kind を足したもの)
     """
     source = bundle.dataset.info.get("source") or {}
     records = [item for item in source.get("paired_files") or []
@@ -716,14 +694,14 @@ def pair_advice(bundle: "Bundle", column: Optional[str] = None) -> str:
     bundle: Bundle
         推論パッケージ
     column: Optional[str] = None
-        渡したデータに無かった, 組の相手の列 (省略すると, 組を 1 つも作れなかった)
+        渡したデータに無かった, 組の相手の列 (省略は, 組を 1 つも作れなかった)
 
     Returns
     ----------
     advice: str
-        画面に出す文 (名前で組にしたデータでないか, 使うのが片方だけなら空)
+        画面に出す文 (使うのが片方だけなら空)
     """
-    # 表の列に場所を書いた組でも, 種類の違う相手なら, 列に何を書くかを伝える
+    # 種類の違う相手なら, 列に何を書くかを伝える
     records = named_pairs(bundle) or crossed_pairs(bundle)
     used = {item["column"] for item in bundle.added_materials.values()}
     columns = {item["column"] for item in records}
@@ -758,14 +736,12 @@ def pair_advice(bundle: "Bundle", column: Optional[str] = None) -> str:
 
 def mixed_advice(layout: str, needs: list[tuple[str, str]]) -> str:
     """
-    画像と音声のように種類の違うファイルを組にして使う推論パッケージの, 要るものと置き
-    方の文を返す関数
+    種類の違うファイルを組にして使う推論パッケージの, 置き方の文を返す関数
 
     Parameters
     ----------
     layout: str
-        学習のときの, 名前の違う所 (NAMED_LAYOUTS のどれか. 相手の場所を書いた表の列
-        なら table)
+        学習のときの, 名前の違う所 (相手の場所を書いた表の列なら table)
     needs: list[tuple[str, str]]
         使う側ごとの, 名前と種類 (件の側が先)
 
@@ -809,7 +785,7 @@ def mixed_advice(layout: str, needs: list[tuple[str, str]]) -> str:
 
 def check_kind(bundle: "Bundle", data: Data) -> None:
     """
-    画像を使う推論パッケージに音声や点群を渡したときなどに, 要る種類を伝えて止める関数
+    渡したファイルの種類が違うときに, 要る種類を伝えて止める関数
 
     Parameters
     ----------
@@ -825,7 +801,7 @@ def check_kind(bundle: "Bundle", data: Data) -> None:
     Raises
     ----------
     ValueError
-        渡したファイルの種類 (画像, 音声, 点群) が, 使うものと食い違う場合
+        渡したファイルの種類が, 使うものと食い違う場合
     """
     partners = used_partners(bundle)
     wanted = {item["kind"] for item in partners} or {bundle.kind}
@@ -846,8 +822,7 @@ def goal_words(bundle: "Bundle", column: str) -> str:
     """
     目標の写真の列に, 何の写真を渡すかを伝える文を返す関数
 
-    実演の記録から学んだモデルの目標の写真は, 1 回の実演の最後の写真. 使うときは今
-    の写真とは別に撮って渡すが, 列の名前だけでは何の写真かが分からない
+    目標の写真は実演の最後の写真で, 列の名前だけでは何の写真かが分からない
 
     Parameters
     ----------
@@ -859,8 +834,7 @@ def goal_words(bundle: "Bundle", column: str) -> str:
     Returns
     ----------
     words: str
-        ロボットが目標の動作を終えた姿の写真を渡すことと, 学習で使った写真の文
-        (目標の写真の列でなければ空)
+        どんな写真を渡すかの文 (目標の写真の列でなければ空)
     """
     source = bundle.dataset.info.get("source") or {}
     goals = (source.get("demonstrations") or {}).get("goals") or {}
@@ -883,12 +857,12 @@ def side_names(place: str, root: str, layout: str) -> list[str]:
     root: str
         渡したフォルダの名前
     layout: str
-        学習のときの, 名前の違う所 (NAMED_LAYOUTS のどれか)
+        学習のときの, 名前の違う所
 
     Returns
     ----------
     names: list[str]
-        名前 (先に書いたものほど確か. 名前で組にしていなければ空)
+        名前 (先に書いたものほど確か)
     """
     path = PurePosixPath(place)
     words = [word.strip("_-. ") for word in re.split(r"[0-9]+", path.stem)]
@@ -905,8 +879,7 @@ def partner_data(bundle: "Bundle", data: Data) -> Data:
     """
     相手のファイルだけを渡されたデータを, 相手の列を持つ形にして返す関数
 
-    渡したフォルダに, 学習のときの組の両方の名前があれば, 相手の側だけを残す. 使わない
-    側の写真で計算すると, 止まらずに違う答えになる
+    使わない側のファイルで計算すると, 止まらずに違う答えになる
 
     Parameters
     ----------
@@ -918,7 +891,7 @@ def partner_data(bundle: "Bundle", data: Data) -> Data:
     Returns
     ----------
     given: Data
-        列を足したデータ (相手だけを使う式でないか, 列がもうあれば, 渡したまま)
+        列を足したデータ (列がもうあれば渡したまま)
 
     Raises
     ----------
@@ -931,7 +904,7 @@ def partner_data(bundle: "Bundle", data: Data) -> Data:
     if not lost or "path" not in frame.columns:
         return data
 
-    # 学習のときの組の名前のうち, 渡したファイルごとに当てはまるもの
+    # 渡したファイルごとに当てはまる, 組の名前
     records = named_pairs(bundle)
     wanted = {item["column"]: item["place"] for item in records}
     known = {item[key] for item in records for key in ("main", "place")}
@@ -943,7 +916,7 @@ def partner_data(bundle: "Bundle", data: Data) -> Data:
         ) if name in known
     ), None) for place in frame["path"]]
 
-    # 相手を 2 つ以上使う式では, 名前が合わないと, どの相手のファイルかが分からない
+    # 相手を 2 つ以上使う式では, 名前が合わないとどの相手かが分からない
     partner = next((item for item in lost if len(partners) == 1
                     or wanted.get(item["column"]) in {*sides} - {None}), None)
     if partner is None:
@@ -970,10 +943,9 @@ def partner_data(bundle: "Bundle", data: Data) -> Data:
 
 def side_sentence(bundle: "Bundle", prediction: pd.DataFrame) -> str:
     """
-    件の名前が, 計算に使っていないファイルのものであることを伝える文を返す関数
+    件の名前が, 計算に使っていないファイルのものだと伝える文を返す関数
 
-    組の相手だけを使う式でも, 表の列も使うときなどは件の名前が 1 つ目の側のファイル
-    になる. 答えを見る人は名前のファイルの答えだと受け取ってしまう
+    答えを見る人は, 件の名前のファイルの答えだと受け取ってしまう
 
     Parameters
     ----------
@@ -985,7 +957,7 @@ def side_sentence(bundle: "Bundle", prediction: pd.DataFrame) -> str:
     Returns
     ----------
     sentence: str
-        画面に出す文 (件のファイルも使う式か, 件の名前が使ったファイルのものなら空)
+        画面に出す文 (件の名前が使ったファイルのものなら空)
     """
     partners = used_partners(bundle)
     columns = [item["column"] for item in partners]
@@ -997,7 +969,7 @@ def side_sentence(bundle: "Bundle", prediction: pd.DataFrame) -> str:
     ):
         return ""
 
-    # 種類の違う相手を一緒に使う式では, 画像や音声とは言えない
+    # 種類の違う相手を一緒に使う式では種類を言えない
     words = {KIND_WORDS.get(item["kind"], "ファイル") for item in partners}
     word = "ファイル" if len(words) > 1 else words.pop()
     records = named_pairs(bundle)
@@ -1027,7 +999,7 @@ def kept_loader(loader: Optional[Callable], kept: list[int]) -> Optional[
     Parameters
     ----------
     loader: Optional[Callable]
-        元の件の番号で読む関数 (無ければ None)
+        元の件の番号で読む関数
     kept: list[int]
         残した件の, 元の番号
 
@@ -1050,7 +1022,7 @@ def require_columns(bundle: "Bundle", data: Data) -> None:
     Parameters
     ----------
     bundle: Bundle
-        ファイルと表の列の両方を使う式の推論パッケージ
+        推論パッケージ
     data: Data
         読んだデータ
 
@@ -1061,7 +1033,7 @@ def require_columns(bundle: "Bundle", data: Data) -> None:
     Raises
     ----------
     ValueError
-        列が無い場合 (表が無いか, 列が足りないかを分けて伝える)
+        列が無い場合
     """
     given = {str(name) for name in data.frame.columns}
     lost = [name for name in needed_columns(bundle) if name not in given]
@@ -1119,16 +1091,16 @@ def used_learned(
     Parameters
     ----------
     bundle: Bundle
-        is_beside のデータセットの, 式の推論パッケージ
+        式の推論パッケージ
     sources: dict
         出どころごとの配列
     reasons: list[str]
-        行ごとの計算できない理由 (計算できる行は空の文字)
+        行ごとの計算できない理由
 
     Returns
     ----------
     learned: Optional[list[str]]
-        行ごとの分割の名前 (使っていない件は空の文字. 比べる記録が無ければ None)
+        行ごとの分割の名前 (比べる記録が無ければ None)
     """
     known = read_learned(bundle.dataset.path)
     if known is None:
@@ -1138,8 +1110,8 @@ def used_learned(
     if not used_only and len(needed_materials(bundle)) < len(
         bundle.dataset.info["materials"]
     ):
-        # 式が使わないものも混ぜた指紋では, 学習に使った件も一致しない. 使っていな
-        # い件と取り違えないように, 比べない
+        # 式が使わないものも混ぜた指紋では一致しないので, 取り違えないよう
+        # 比べない
         return None
     learned = learned_splits(known, [*zip(*sources.values())], reasons)
 

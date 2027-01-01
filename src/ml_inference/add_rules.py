@@ -1,7 +1,7 @@
 """
 取り分けた評価に件を足すときの, 表の行とフォルダの件で同じ決まり
 
-表は add_items.py, 画像と音声のフォルダは add_folder_items.py, 画像と領域の組は
+表は add_items.py, フォルダは add_folder_items.py, 画像と領域の組は
 add_pair_items.py が読み書きする
 """
 import contextlib
@@ -26,28 +26,26 @@ from ml_inference.set_aside import (
 )
 from ml_inference.side_rules import MAX_NAME_BYTES
 
-# 足さなかった理由 (結果の辞書の鍵. 1 つの行に 2 つ以上当てはまれば, 先のもの
-# に数える)
+# 足さなかった理由 (2 つ以上当てはまれば, 先のものに数える)
 LEFT_OUT = ("learned", "rest", "grouped", "repeated", "undecided",
             "unlabeled", "failed")
 
-# もう評価にあるか, 学習の側にあるので, 足す候補にならない理由
+# もう評価にあるか学習の側にあるので, 足す候補にならない理由
 KNOWN = ("learned", "rest", "grouped", "repeated")
 
 # 書いた CSV かフォルダの名前の終わり
 ENDING = "_added"
 
-# 理由の文に例として出す値の長さの上限 (秒より細かい時刻と時差まで入る長さ)
+# 理由の文に例として出す値の長さの上限
 SHOWN = 32
 
-# 理由の文での, 渡されたデータの呼び方. 学習に渡したデータはモデルごとにあるので,
-# ファイルかフォルダの名前を添える (何番目のモデルかは書かない. 1 つのモデル
-# だけを渡しても, 同じ文になるようにするため)
+# 理由の文での, 渡されたデータの呼び方. 学習に渡したデータには名前を添える
+# (何番目かは書かない. モデルが 1 つでも同じ文になるように)
 EVALUATION = "今の評価"
 ADDED = "足すデータ"
 TRAINED = "学習に渡したデータ ({}) "
 
-# 取り分けの理由の文のうち, どのデータのことかを書いていない所と, 文の終わり
+# どのデータのことかを書いていない所と, 文の終わり
 UNNAMED = re.compile(r"こ(?:の表|のデータ|のフォルダ)")
 SET_ASIDE_END = re.compile(r"(?:評価に使う([行件])[をは])?取り分けられません。$")
 END = "評価に行を足せません。"
@@ -84,8 +82,7 @@ REASONS = {
     )
 }
 
-# 画像や音声のフォルダと, 画像と領域の組の, 取り分けの理由の文から, 件を足せない
-# 理由の文 ({} はデータの呼び方)
+# フォルダと組の理由の文から, 件を足せない理由の文 ({} はデータの呼び方)
 ITEM_REASONS = {
     folder_sides.NOT_FOLDER: (
         "{}で学習した推論パッケージが使うのは画像か音声のファイルを集めた"
@@ -124,13 +121,13 @@ ITEM_REASONS = {
 }
 UNMEASURED = "この種類の推論パッケージは"
 
-# 学習に使った行か件が, 渡したデータに見つからないときの理由の文
+# 学習に使った行か件が見つからないときの理由の文
 EDITED = (
     "{}が、学習のときから変わっています。学習のときのままのデータを選んで"
     "ください。"
 )
 
-# 学習のときの前処理が止まったときの文 ({} はデータの呼び方と, 例外)
+# 前処理が止まったときの文 ({} はデータの呼び方と例外)
 UNPREPARED = (
     "{}に、学習のときの前処理をかけられません ({})。学習のときと同じ列と値がある"
     "かを確かめてください。"
@@ -139,11 +136,10 @@ UNPREPARED = (
 
 class ModelDataError(ValueError):
     def __init__(self, reason: str, position: int) -> None:
-        # 親クラスのコンストラクタを呼び出す (別のプロセスへ渡せるように
-        # 引数をそのまま保存)
+        # 親クラスのコンストラクタを呼び出す (別のプロセスへ渡せるように保存)
         super(ModelDataError, self).__init__(reason, position)
 
-        # 理由の文と, models の何番目 (0 から) のモデルのデータかを保存
+        # 理由の文と, models の何番目のモデルのデータかを保存
         self.reason = reason
         self.position = position
 
@@ -166,13 +162,13 @@ class ModelDataError(ValueError):
 
 
 class NotAdded(NotSetAside):
-    """行か件を足せない理由 (position は, どのモデルのことか. 無ければ None)"""
+    """行か件を足せない理由 (position はどのモデルのことか)"""
 
     def __init__(self, reason: str, position: Optional[int]) -> None:
         # 親クラスのコンストラクタを呼び出す
         super(NotAdded, self).__init__(reason)
 
-        # models の何番目 (0 から) のモデルのことかを保存
+        # models の何番目のモデルのことかを保存
         self.position = position
 
 
@@ -208,13 +204,13 @@ class Model:
 
 @dataclass
 class Findings:
-    # 足さない理由から, 足すデータの行ごとの真偽値
+    # 足さない理由から, 行ごとの真偽値
     marks: dict[str, np.ndarray]
-    # 足すデータの中で中身が同じ行の番号 (決まりごと)
+    # 中身が同じ行の番号 (決まりごと)
     codes: list[np.ndarray]
-    # クラスを予測するモデルの, 目的変数の名前から行ごとの正解の名前
+    # 目的変数の名前から, 行ごとの正解の名前
     labels: dict[str, np.ndarray] = field(default_factory=dict)
-    # 目的変数の名前から, 今の評価とモデルの答えにあるクラス
+    # 目的変数の名前から, 評価とモデルの答えにあるクラス
     classes: dict[str, set] = field(default_factory=dict)
 
 
@@ -230,8 +226,7 @@ def trained_place(path: Path) -> str:
     Returns
     ----------
     place: str
-        ファイルかフォルダの名前を添えた呼び方 (「.」で渡したフォルダにも, その
-        名前を添える)
+        ファイルかフォルダの名前を添えた呼び方
     """
     place = TRAINED.format(Path(os.path.abspath(path)).name)
 
@@ -240,7 +235,7 @@ def trained_place(path: Path) -> str:
 
 def named_list(names: Sequence[str]) -> str:
     """
-    文に出す名前の並びを, 初めの 3 つまでつなぐ関数
+    名前の並びを, 初めの 3 つまでつなぐ関数
 
     Parameters
     ----------
@@ -259,7 +254,7 @@ def named_list(names: Sequence[str]) -> str:
 
 def added_reason(text: str, data: str) -> str:
     """
-    取り分けられない理由の文を, 行か件を足せない理由の文に直す関数
+    取り分けられない理由の文を, 足せない理由の文に直す関数
 
     Parameters
     ----------
@@ -271,7 +266,7 @@ def added_reason(text: str, data: str) -> str:
     Returns
     ----------
     reason: str
-        どのデータのことかが分かる文 (もう足せない理由の文なら, そのまま)
+        どのデータのことかが分かる文 (もう足せない理由の文ならそのまま)
     """
     known = {**REASONS, **ITEM_REASONS}
     if text in known:
@@ -291,21 +286,21 @@ def reading(
     steps: bool = False, failed: str = UNPREPARED
 ) -> Iterator[None]:
     """
-    中で止まった理由を, どのデータのことかが分かるように直す関数
+    中で止まった理由を, どのデータのことかが分かる文に直す関数
 
     Parameters
     ----------
     data: str
         中で読むデータの呼び方
     name: Optional[str] = None
-        呼び方に入れたファイルかフォルダの名前 (元の文にもあれば除く)
+        呼び方に入れた名前 (元の文にもあれば除く)
     position: Optional[int] = None
-        1 つのモデルの学習に渡したデータなら, models の何番目か (0 から)
+        モデルの学習に渡したデータなら, models の何番目か (0 から)
     steps: bool = False
-        position が無くても, 中でモデルの前処理をかけるか. 自作の手順はどの
-        例外も起こしうるので, ValueError でなくても, 読めない場合とみなす
+        position が無くても, 中でモデルの前処理をかけるか (自作の手順は
+        ValueError でなくても読めない場合とみなす)
     failed: str = UNPREPARED
-        ValueError でない例外を知らせる文 ({} は, データの呼び方と例外)
+        ValueError でない例外を知らせる文 ({} はデータの呼び方と例外)
 
     Yields
     ----------
@@ -316,12 +311,9 @@ def reading(
     NotAdded
         中で止まった場合 (理由は added_reason の文)
     ModelDataError
-        position があり, 中でどれかの例外が起きた場合. 元の例外を __cause__ に
-        持つ
+        position があり, 中でどれかの例外が起きた場合
     ValueError
-        position が無く, 中でデータを読めない場合. どちらの文も, 評価のデータか
-        このフォルダと書いてあれば呼び方を直し, ほかの文は変えない (画面の
-        アプリが, 文から足りない列の名前を読むため)
+        position が無く, 中でデータを読めない場合 (文の呼び方だけを直す)
     """
     place, folder = ("", "") if name is None else (
         f"(?: {re.escape(name)} )?", rf"(?: \({re.escape(name)}\) )?"
@@ -354,7 +346,7 @@ def check_lacking(names: Sequence[str], rows: EvaluationRows) -> None:
     Parameters
     ----------
     names: Sequence[str]
-        今の評価のファイルにある列の名前
+        評価のファイルにある列の名前
     rows: EvaluationRows
         足すデータ
 
@@ -409,7 +401,7 @@ def check_keys(
 
 def merged_options(bundle: Bundle, options: dict) -> dict:
     """
-    渡された読み込みの設定を, 学習のときの設定に上書きする関数
+    渡された読み込みの設定を, 学習の設定に上書きする関数
 
     Parameters
     ----------
@@ -463,10 +455,9 @@ def differing_labels(found: Sequence[Findings], count: int) -> np.ndarray:
 
 def check_classes(found: Sequence[Findings], rows: np.ndarray) -> None:
     """
-    足す行の正解に, 今の評価にもモデルにも無いクラスが無いかを確かめる関数
+    足す行の正解に, 評価にもモデルにも無いクラスが無いかを確かめる関数
 
-    書き方の違うクラスを黙って外すと, 1 つのクラスがまるごと抜けて評価が偏る.
-    足すと, 全て外れとして数えられる
+    書き方の違うクラスを黙って外すと, 1 つのクラスが抜けて評価が偏る
 
     Parameters
     ----------
@@ -515,8 +506,7 @@ def chosen_rows(
     Returns
     ----------
     chosen: tuple[np.ndarray, dict[str, np.ndarray]]
-        行ごとの足すかと, LEFT_OUT の理由から行ごとの真偽値 (1 つの行は 1 つ
-        の理由だけに数える)
+        行ごとの足すかと, LEFT_OUT の理由から行ごとの真偽値
 
     Raises
     ----------
@@ -530,7 +520,7 @@ def chosen_rows(
     known = np.any([marks[name] for name in KNOWN], axis=0)
     check_classes(found, ~known)
 
-    # 足すデータの中で中身が同じ行は, 足せる行のうち初めの 1 つだけを足す
+    # 中身が同じ行は, 足せる行のうち初めの 1 つだけを足す
     kept = ~np.any(list(marks.values()), axis=0)
     codes = [numbers for findings in found for numbers in findings.codes]
     for numbers in codes:
@@ -561,17 +551,17 @@ def refused_reason(
     left_out: dict[str, np.ndarray]
         chosen_rows の結果
     words: tuple[str, str, str]
-        足せる候補が 1 つも無いとき, 候補を全て外したとき ({} に候補の数が入る)
-        と, 候補の半分より多くを外したときの文
+        候補が 1 つも無いとき, 全て外したとき ({} に候補の数), 半分より多くを
+        外したときの文
     alike: Optional[np.ndarray] = None
-        行ごとの, 前からある行を書き直したものかもしれないか
+        行ごとの, 書き直した行かもしれないか
 
     Returns
     ----------
     reason: Optional[str]
         文 (足してよければ None)
     """
-    # もう評価にある行と学習の側の行を除いた候補のうち, 外した行の割合を見る
+    # 学習の側の行を除いた候補のうち, 外した行の割合を見る
     lost = np.any([rows for name, rows in left_out.items()
                    if name not in KNOWN], axis=0)
     count, (nothing, unusable, biased) = int(kept.sum()), words
@@ -589,7 +579,7 @@ def refused_reason(
 
 def added_name(path: Path) -> str:
     """
-    書く CSV かフォルダの名前を, 今の評価の名前から決める関数
+    書く CSV かフォルダの名前を, 評価の名前から決める関数
 
     Parameters
     ----------
@@ -599,8 +589,8 @@ def added_name(path: Path) -> str:
     Returns
     ----------
     name: str
-        今の評価の名前の後ろに _added を付けた名前. 2 回目からも _added は
-        重ねない. 長すぎて書けなければ, 元の名前の終わりを縮める
+        今の評価の名前の後ろに _added を付けた名前 (重ねず, 長すぎれば元の
+        名前の終わりを縮める)
     """
     # フォルダの名前の「.」から後は拡張子ではない
     folder = path.is_dir()

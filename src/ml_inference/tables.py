@@ -13,8 +13,7 @@ COLUMN_TYPES = {
     "category": ("categories",),
 }
 
-# 表の出力の列に使えない名前 (予測の表の件の番号, 種, 状態, 結論の列と,
-# 他の出力の形の列)
+# 表の出力の列に使えない名前 (予測の表の列と, 他の出力の形の列)
 RESERVED_COLUMNS = (
     "sample", "seed", "status", "reason", "decision", "output", "artifact",
     "tokens", "prediction", "confidence"
@@ -166,8 +165,7 @@ def read_table_columns(value: Union[str, Path, list, dict]) -> list:
     Parameters
     ----------
     value: Union[str, Path, list, dict]
-        列の符号化の並び, columns を持つ辞書, そのどちらかの JSON の
-        ファイル (ML-Quest の骨組みの table_columns.json など)
+        列の符号化の並び, columns を持つ辞書, そのどちらかの JSON のファイル
 
     Returns
     ----------
@@ -177,7 +175,7 @@ def read_table_columns(value: Union[str, Path, list, dict]) -> list:
     Raises
     ----------
     ValueError
-        ファイルが無い場合と, JSON として読めない場合
+        ファイルが無いか, JSON として読めない場合
     """
     # ファイルは JSON で読む
     if isinstance(value, (str, Path)):
@@ -211,10 +209,8 @@ def decode_table_rows(columns: list[dict], outputs: np.ndarray) -> dict:
     Returns
     ----------
     values: dict
-        列の名前ごとの値の並び (数の列は値 × std + mean で, 整数の列は
-        丸めた int. 種類の列はその列の区間で最も大きい値の種類. 戻せない
-        値は None. 数でない値, Int64 に入らない整数, 区間に数でない値の
-        ある種類)
+        列の名前ごとの値の並び. 数の列は値 × std + mean, 整数の列は丸めた
+        int, 種類の列はその区間で最も大きい値の種類 (戻せない値は None)
 
     Raises
     ----------

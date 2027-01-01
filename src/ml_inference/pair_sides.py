@@ -2,8 +2,7 @@
 画像と領域の組のフォルダから, 次のモデルとも比べられる評価の件を取り分ける
 
 画像と正解の領域は必ず同じ側に組のまま置く. どちらの側も images と masks を
-並べたフォルダになるので, 次の問題のデータとしても, 評価のデータとしても, 元の
-フォルダと同じように読める. 件の選び方は表と同じ (side_rules.py)
+並べたフォルダになり, 元と同じように読める. 件の選び方は表と同じ (side_rules.py)
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,15 +50,15 @@ SUFFIX_NAMES = (
 class PairStates:
     # 件ごとの, 前処理をかけた後の画素の指紋 (読めない画像は None)
     pixels: list[Optional[bytes]]
-    # 件ごとの, 学習か検証に使ったか
+    # 学習か検証に使ったか
     learned: np.ndarray
-    # 件ごとの, 評価に入れたときに 1 件として測るか
+    # 評価に入れたときに 1 件として測るか
     counted: np.ndarray
-    # 件ごとの, 正解に背景のほかのクラスの画素があるか
+    # 正解に背景のほかのクラスの画素があるか
     shown: np.ndarray
-    # 件ごとの, 正解にある領域の値 (領域が無ければ空)
+    # 正解にある領域の値 (領域が無ければ空)
     values: list[list[int]]
-    # 件ごとの, 正解の領域の指紋 (領域が無いか, 値が 1 種類だけなら None)
+    # 正解の領域の指紋 (領域が無いか, 値が 1 種類だけなら None)
     masks: list[Optional[bytes]]
     # 学習か検証に使った画像の記録のうち, フォルダに見つからないものの数
     missing: int
@@ -72,7 +71,7 @@ def is_grouped(bundle: Bundle) -> bool:
     Parameters
     ----------
     bundle: Bundle
-        領域の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
@@ -87,21 +86,19 @@ def is_grouped(bundle: Bundle) -> bool:
 
 def pair_roots(path: Path, options: dict) -> tuple[Path, list[Path]]:
     """
-    取り分けた 2 つの側の名前の元になるフォルダと, 元のデータのフォルダを返す
-    関数
+    2 つの側の名前の元になるフォルダと, 元のデータのフォルダを返す関数
 
     Parameters
     ----------
     path: Path
-        問題の元のデータ (images と masks を並べたフォルダか, 画像のフォルダ)
+        問題の元のデータ
     options: dict
         読み込みの設定
 
     Returns
     ----------
     roots: tuple[Path, list[Path]]
-        名前の元になるフォルダ (images の場所を渡されたら, その親) と, 中に
-        書き出してはいけないフォルダ
+        名前の元になるフォルダと, 中に書き出してはいけないフォルダ
 
     Raises
     ----------
@@ -122,7 +119,7 @@ def read_states(bundle: Bundle, pairs: MaskPairs) -> PairStates:
     Parameters
     ----------
     bundle: Bundle
-        領域の推論パッケージ
+        推論パッケージ
     pairs: MaskPairs
         画像と領域の組
 
@@ -189,9 +186,9 @@ def check_groups(pairs: MaskPairs, data: str = "") -> None:
     Parameters
     ----------
     pairs: MaskPairs
-        まとまりを渡された, 画像と領域の組
+        画像と領域の組
     data: str = ""
-        例外の文に書く, データの呼び方
+        エラーの文での呼び方
 
     Returns
     ----------
@@ -222,7 +219,7 @@ def pair_places(
     Parameters
     ----------
     bundle: Bundle
-        領域の推論パッケージ
+        推論パッケージ
     pairs: MaskPairs
         画像と領域の組
     states: PairStates
@@ -238,7 +235,7 @@ def pair_places(
     NotSetAside
         学習に使った画像が見つからない場合と, 評価に使う件が無い場合
     ValueError
-        領域のある画像の, まとまりが分からない場合
+        まとまりが分からない場合
     """
     if states.missing:
         raise NotSetAside(EDITED)
@@ -271,7 +268,7 @@ def place_pair(
     pairs: MaskPairs
         画像と領域の組 (元のファイルは変えない)
     target: Path
-        images と masks を並べたフォルダ
+        置くフォルダ
     index: int
         件の位置
     suffix: str
@@ -284,7 +281,7 @@ def place_pair(
     Raises
     ----------
     NotSetAside
-        置いた後に組にできなくなる名前か, 同じ名前になるファイルがある場合
+        置いた後に組にできない名前がある場合
     OSError
         書けない場合
     """
@@ -307,8 +304,7 @@ def place_pairs(
     """
     選んだ件の画像と領域を, images と masks に置く関数
 
-    領域の名前は画像にそろえる. 元の名前の終わりに付く文字を, 次の問題や別の
-    推論パッケージに伝えなくても組にできる
+    領域の名前は画像にそろえる
 
     Parameters
     ----------
@@ -319,7 +315,7 @@ def place_pairs(
     picked: np.ndarray
         件の位置
     suffix: str
-        置いた後に設定を渡さずに読むと, 領域の名前の終わりから除かれる文字
+        領域の名前の終わりから除かれる文字
 
     Returns
     ----------
@@ -328,7 +324,7 @@ def place_pairs(
     Raises
     ----------
     NotSetAside
-        置いた後に組にできなくなる名前か, 同じ名前になるファイルがある場合
+        置いた後に組にできない名前がある場合
     OSError
         書けない場合
     """
@@ -343,13 +339,12 @@ def check_pairs(
     options: dict
 ) -> None:
     """
-    書いたフォルダを読み直すと, 選んだ画像と領域が同じ組になることを確かめる
-    関数
+    書いたフォルダを読み直しても, 同じ組になるかを確かめる関数
 
     Parameters
     ----------
     bundle: Bundle
-        領域の推論パッケージ
+        推論パッケージ
     pairs: MaskPairs
         元の組
     target: Path
@@ -357,7 +352,7 @@ def check_pairs(
     picked: np.ndarray
         選んだ件の位置
     options: dict
-        書いたフォルダの読み込みの設定
+        読み込みの設定
 
     Returns
     ----------
@@ -391,9 +386,9 @@ def write_pairs(
     Parameters
     ----------
     bundle: Bundle
-        領域の推論パッケージ
+        推論パッケージ
     path: Path
-        問題の元のデータ (images と masks を並べたフォルダか, 画像のフォルダ)
+        問題の元のデータ
     directory: Path
         書くディレクトリ
     options: dict
@@ -402,8 +397,8 @@ def write_pairs(
     Returns
     ----------
     written: tuple[dict[str, dict], int]
-        evaluation と rest の, path (フォルダの名前), rows, options, loader
-        と, どちらにも入れなかった画像と領域の数
+        evaluation と rest の path, rows, options, loader と, どちらにも
+        入れなかった画像と領域の数
 
     Raises
     ----------

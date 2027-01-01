@@ -1,5 +1,5 @@
 """
-乱数から新しい値を作る式 (乱数を画像に変えるモデルなど) の推論パッケージ
+乱数から新しい値を作る式の推論パッケージ
 
 データも座標も受け取らず, 作る件数と乱数の種だけを渡す
 """
@@ -49,7 +49,7 @@ def check_draws(spec: dict, needs: list[str]) -> None:
     Raises
     ----------
     ValueError
-        乱数を引かない式の場合と, 件数を使わない式の場合
+        乱数を引かないか, 件数を使わない式の場合
     """
     text = f"式「{spec['formula']}」は"
     if "generator" not in needs:

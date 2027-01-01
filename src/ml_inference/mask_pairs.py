@@ -1,9 +1,9 @@
 """
 画像を塗り分けるモデルを, 画像と正解の領域のファイルの組で測る
 
-画像と領域は ML-EDA の書き出し (export_image_masks) と同じく, 拡張子を除いた
-名前で組にする. 1 件ごとに IoU の分子 (重なりの画素数) と分母 (和の画素数) を
-数えるので, 分子の和を分母の和で割ると, 学習の段階と同じ IoU になる
+画像と領域は ML-EDA の書き出しと同じく, 拡張子を除いた名前で組にする. 1 件ごとに
+IoU の分子 (重なりの画素数) と分母 (和の画素数) を数えるので, 分子の和を分母の和で
+割ると学習の段階と同じ IoU になる
 """
 import hashlib
 import json
@@ -32,17 +32,17 @@ from ml_inference.written import group_key
 # 画像と領域を並べて置くときの, 2 つのフォルダの名前
 IMAGES, MASKS = "images", "masks"
 
-# 読み込みの設定の名前. 領域のフォルダの場所, 領域の名前の終わりに付く文字
-# (_mask など), 画像の名前からまとまり (同じ人など) への辞書
+# 読み込みの設定の名前. 領域のフォルダの場所, 領域の名前の終わりに付く文字,
+# 画像の名前からまとまりへの辞書
 PAIR_OPTIONS = ("masks", "mask_suffix", "groups")
 
 # まとまりを入れる列の名前
 GROUP = "group"
 
-# ML-EDA の書き出しが画像と領域を探す深さ (選んだフォルダの直下が 1)
+# 画像と領域を探す深さ (選んだフォルダの直下が 1)
 PAIR_LEVELS = 2
 
-# 1 度に推論する画像の数の上限 (大きな画像の領域を溜めないため)
+# 1 度に推論する画像の数の上限
 READ_IMAGES = 16
 
 # 領域の値を, 手順をかけずに読むための説明
@@ -73,21 +73,19 @@ NO_PAIRS = (
 
 @dataclass
 class MaskPairs:
-    # 画像の名前の順の表. id (拡張子を除いた名前), path (画像の場所), mask
-    # (領域の場所. 無ければ None) と, まとまりを渡されたときの group の列
+    # 画像の名前の順の表. id (拡張子を除いた名前), path, mask と, まとまりを
+    # 渡されたときの group の列
     rows: EvaluationRows
-    # ML-EDA で読んだ画像のデータと, 件ごとの, その中の位置
+    # ML-EDA で読んだ画像のデータと, 件ごとの位置
     images: Data
     places: list[int]
     # 画像と領域のフォルダ
     folders: tuple[Path, Path]
-    # 件ごとの, 画像と領域のファイルの中身の指紋 (領域が無ければ None)
+    # 件ごとの, 画像と領域のファイルの中身の指紋
     contents: list[tuple[bytes, Optional[bytes]]]
-    # 使わなかった画像と領域の数 (画像の無い領域と, フォルダの外を指すリンク.
-    # 名前が同じものは 1 つに数える)
+    # 使わなかった画像と領域の数 (名前が同じものは 1 つに数える)
     unused: int
-    # その場所と, 探す深さより深いフォルダにあるファイルの場所 (フォルダの名前
-    # から)
+    # その場所と, 探す深さより深いファイルの場所
     spare: list[str]
 
     def image_path(self, index: int) -> Path:
@@ -130,29 +128,29 @@ class MaskPairs:
 
 @dataclass
 class PairItem:
-    # モデルに渡す画像 (予測できなければ None)
+    # モデルに渡す画像
     array: Optional[np.ndarray]
-    # 予測できない理由 (予測できれば空の文字)
+    # 予測できない理由
     reason: str
-    # 前処理の手順をかけた後の画素の指紋 (画像を読めなければ None)
+    # 前処理の手順をかけた後の画素の指紋
     pixels: Optional[bytes]
-    # 正解の領域の値 (高さ, 幅). 領域が無ければ None
+    # 正解の領域の値 (高さ, 幅)
     truth: Optional[np.ndarray]
 
 
 def mask_names(bundle: Bundle) -> dict[int, str]:
     """
-    IoU を測れるクラスの, 領域の値から名前への辞書を返す関数
+    IoU を測れるクラスの, 値から名前への辞書を返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        領域の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     names: dict[int, str]
-        背景 (値 0) を除くクラス. 学習の段階の IoU も背景を除く
+        背景 (値 0) を除くクラス
     """
     values = bundle.mask_values or []
     labels = bundle.output_info.get("classes") or values
@@ -164,17 +162,17 @@ def mask_names(bundle: Bundle) -> dict[int, str]:
 
 def mask_metrics(bundle: Bundle) -> tuple[str, ...]:
     """
-    領域の推論パッケージを評価で測れる指標の名前を返す関数
+    評価で測れる指標の名前を返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        領域の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     names: tuple[str, ...]
-        iou. 背景のほかのクラスが 1 つなら, 平均しても同じ値の miou も
+        iou (背景のほかのクラスが 1 つなら miou も)
     """
     names = ("iou", "miou") if len(mask_names(bundle)) == 1 else ("iou",)
 
@@ -188,9 +186,9 @@ def mask_value(bundle: Bundle, positive: Any) -> int:
     Parameters
     ----------
     bundle: Bundle
-        領域の推論パッケージ
+        推論パッケージ
     positive: Any
-        クラスの名前か領域の値. 背景のほかのクラスが 1 つなら省ける
+        クラスの名前か領域の値 (クラスが 1 つなら省ける)
 
     Returns
     ----------
@@ -216,7 +214,7 @@ def mask_value(bundle: Bundle, positive: Any) -> int:
             f"選んでください。選べるのは {choices} です。"
         )
 
-    # 名前を先に見る (値の数字が別のクラスの名前になっていることがある)
+    # 名前を先に見る (数字が別のクラスの名前のこともある)
     key = group_key(positive)
     found = [value for value, name in names.items() if name == key] or [
         value for value in names if str(value) == key
@@ -279,7 +277,7 @@ def pair_folders(source: Any, options: dict) -> tuple[Path, Path]:
     Returns
     ----------
     folders: tuple[Path, Path]
-        画像のフォルダと領域のフォルダ (絶対パス)
+        画像のフォルダと領域のフォルダ
 
     Raises
     ----------
@@ -314,7 +312,7 @@ def listed_images(
     folder: Path
 ) -> tuple[Data, dict[str, int], list[str], list[str]]:
     """
-    フォルダの画像のファイルを, 学習用の書き出しと同じ範囲で並べる関数
+    画像のファイルを, 書き出しと同じ範囲で並べる関数
 
     Parameters
     ----------
@@ -324,8 +322,8 @@ def listed_images(
     Returns
     ----------
     listed: tuple[Data, dict[str, int], list[str], list[str]]
-        ML-EDA で読んだデータ, フォルダからの場所からデータの中の位置への
-        辞書, フォルダの外を指すリンクの場所, 探す深さより深い画像の場所
+        ML-EDA で読んだデータ, 場所からデータの中の位置への辞書, フォルダの外を
+        指すリンクの場所, 深すぎる画像の場所
 
     Raises
     ----------
@@ -364,7 +362,7 @@ def stem_of(path: str, suffix: str) -> str:
     Returns
     ----------
     stem: str
-        拡張子と suffix を除いた名前 (suffix が付いていなければそのまま)
+        拡張子と suffix を除いた名前
     """
     stem = Path(path).stem
     if suffix and stem.endswith(suffix) and len(stem) > len(suffix):
@@ -382,7 +380,7 @@ def by_stem(paths: Any, what: str, suffix: str = "") -> dict[str, str]:
     paths: Any
         ファイルの場所の並び
     what: str
-        エラーの文に出す, ファイルの呼び名
+        エラーの文に出す呼び名
     suffix: str = ""
         名前の終わりから除く文字
 
@@ -417,14 +415,14 @@ def recorded_suffix(bundle: Bundle, options: dict) -> str:
     Parameters
     ----------
     bundle: Bundle
-        領域の推論パッケージ
+        推論パッケージ
     options: dict
         pair_options の結果
 
     Returns
     ----------
     suffix: str
-        渡された文字. 無ければ学習のデータを書き出したときの文字
+        渡された文字 (無ければ書き出したときの文字)
     """
     source = bundle.dataset.info.get("source") or {}
     suffix = str(options.get("mask_suffix") or source.get("mask_suffix")
@@ -466,12 +464,12 @@ def read_pairs(
     bundle: Bundle, source: Any, options: Optional[dict]
 ) -> MaskPairs:
     """
-    画像と領域のファイルを組にする関数 (画素はまだ読まない)
+    画像と領域のファイルを組にする関数
 
     Parameters
     ----------
     bundle: Bundle
-        領域の推論パッケージ
+        推論パッケージ
     source: Any
         images と masks を並べたフォルダか, 画像のフォルダの場所
     options: Optional[dict]
@@ -485,8 +483,8 @@ def read_pairs(
     Raises
     ----------
     ValueError
-        フォルダが決まらない場合, 組が無い場合, 同じ名前のファイルが 2 つ
-        ある場合, 読めないファイルがある場合
+        フォルダが決まらない場合, 組が無い場合, 同じ名前のファイルが 2 つある
+        場合, 読めないファイルがある場合
     """
     given = pair_options(options)
     folders = pair_folders(source, given)
@@ -509,8 +507,7 @@ def read_pairs(
             for stem in stems
         ], dtype=object)
 
-    # データの中身の印は測る画像と領域だけから (置き場所や, 組になる前の
-    # 領域の名前が違っても, 同じ組なら同じ印)
+    # データの中身の印は測る画像と領域だけから (同じ組なら同じ印)
     contents = [
         (digest_of(folders[0], path),
          None if mask is None else digest_of(folders[1], mask))
@@ -549,7 +546,7 @@ def check_upright(path: Path) -> None:
     Parameters
     ----------
     path: Path
-        画像のファイル (読めるもの)
+        画像のファイル
 
     Returns
     ----------
@@ -558,7 +555,7 @@ def check_upright(path: Path) -> None:
     Raises
     ----------
     ValueError
-        向きの記録がある場合. 画像だけが回り, 領域と画素がずれる
+        向きの記録がある場合 (画像だけが回り, 領域と画素がずれる)
     """
     from PIL import Image
 
@@ -576,12 +573,12 @@ def read_truth(
     image: Optional[np.ndarray], path: Path, mask: Path
 ) -> np.ndarray:
     """
-    正解の領域を読み, 画像と大きさが合うことを確かめる関数
+    正解の領域を読み, 画像と大きさが合うかを確かめる関数
 
     Parameters
     ----------
     image: Optional[np.ndarray]
-        画像 (読めなければ None. 大きさは比べない)
+        画像 (読めなければ None)
     path: Path
         画像のファイル
     mask: Path
@@ -595,12 +592,12 @@ def read_truth(
     Raises
     ----------
     ValueError
-        領域を読めないか, カラーの画像の場合と, 画像と画素が合わない場合
+        領域を読めないか, 画像と画素が合わない場合
     """
     try:
         truth = transform_entry(PLAIN_MASK, "mask", mask)
     except ValueError:
-        # カラーの領域などの, 直し方を書いた文
+        # 直し方を書いた文はそのまま
         raise
     except Exception as error:
         raise ValueError(f"{mask.name} を読めません ({inner(error)})。"
@@ -625,7 +622,7 @@ def read_pair(bundle: Bundle, pairs: MaskPairs, index: int) -> PairItem:
     Parameters
     ----------
     bundle: Bundle
-        領域の推論パッケージ
+        推論パッケージ
     pairs: MaskPairs
         画像と領域の組
     index: int
@@ -650,7 +647,7 @@ def read_pair(bundle: Bundle, pairs: MaskPairs, index: int) -> PairItem:
     except Exception as error:
         reason = f"中身を読めません ({inner(error)})。"
     else:
-        # 推論と同じ読み方 (読んだ画像を渡し, ファイルを 2 度読まない)
+        # 推論と同じ読み方 (ファイルを 2 度読まない)
         once = replace(pairs.images, item_loader=lambda _: image)
         array, reason = prepared(bundle, ItemReader(once, info, name), index)
     truth = None if mask is None else read_truth(image, path, mask)
@@ -666,13 +663,12 @@ def used_marks(bundle: Bundle) -> Optional[set[bytes]]:
     Parameters
     ----------
     bundle: Bundle
-        領域の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     marks: Optional[set[bytes]]
-        compared_mark の指紋の集合 (記録が無いか, 画像 1 つでは比べられなければ
-        None)
+        compared_mark の指紋の集合 (比べられなければ None)
     """
     info = bundle.dataset.info
     known = read_learned(bundle.dataset.path)
@@ -693,7 +689,7 @@ def compared_mark(
     Parameters
     ----------
     bundle: Bundle
-        領域の推論パッケージ
+        推論パッケージ
     pairs: MaskPairs
         画像と領域の組
     item: PairItem
@@ -704,8 +700,8 @@ def compared_mark(
     Returns
     ----------
     mark: Optional[bytes]
-        大きさをそろえるなどの手順をかけて学習したなら手順の後の画素の指紋,
-        ほかは元のファイルの中身の指紋 (画像を読めなければ None)
+        手順をかけて学習したなら手順の後の画素の指紋, ほかは元のファイルの
+        中身の指紋
     """
     mark = pairs.contents[index][0] if (
         stepped_image(bundle.dataset.info) is None
@@ -724,7 +720,7 @@ def overlap_counts(
     Parameters
     ----------
     bundle: Bundle
-        領域の推論パッケージ
+        推論パッケージ
     pairs: MaskPairs
         画像と領域の組
     value: int
@@ -740,8 +736,7 @@ def overlap_counts(
     ----------
     counts: tuple[dict, dict[str, int]]
         行ごとの真偽値 ok (予測できたか), has (正解があるか), learned (学習か
-        検証に使ったか) と, 数える件の pairs と, 推論パッケージの答えに無い
-        正解の領域の値ごとの画像の数
+        検証に使ったか), 数える件の pairs, 答えに無い領域の値ごとの画像の数
 
     Raises
     ----------
@@ -778,7 +773,7 @@ def overlap_counts(
                 ok[index] = False
                 continue
 
-            # 大きさをそろえて予測した領域は, 元の画像の大きさに戻す
+            # そろえて予測した領域は, 元の画像の大きさに戻す
             truth = item.truth
             if output.shape != truth.shape:
                 output = restore_size(output, truth.shape)

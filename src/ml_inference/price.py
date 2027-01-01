@@ -30,25 +30,24 @@ from ml_inference.target_unit import outcome_notes
 from ml_inference.units import check_units
 from ml_inference.uplift import read_json
 
-# 実験の中の成果物 (ML-Quest の価格の最適化の骨組みが書く名前)
+# 実験の中の成果物
 ESTIMATOR_FILE = "price_estimator.json"
 RECIPE_FILE = "price_recipe.yaml"
 EVALUATION_FILE = "evaluations/price_{split}.json"
 
-# 読める値段の決め方の成果物のバージョンと, 今の値段の決め方 (商品の id の列が
-# あれば median, 無ければ row) と, 出力の決まり
+# 読める成果物のバージョン, 今の値段の決め方, 出力の決まり
 ESTIMATOR_VERSION = 1
 CURRENT_RULES = {True: "median", False: "row"}
 LINK = "softplus"
 
-# 販売数の単位を変えて学習した場合に, 答えがどう変わるか
+# 販売数の単位を変えて学習したときの注意
 UNIT_EFFECT = ("予測する販売数と利益は元の単位ではなく、選ぶ値段も正しく"
                "なりません。")
 
-# 弾力性を数える値段の上げ幅 (今の値段の 1 %)
+# 弾力性を数える値段の上げ幅
 ELASTICITY_STEP = 0.01
 
-# 値段の決め方の成果物の鍵と, モデルの名前の鍵と, 学習用の分割の要約の鍵
+# 成果物の鍵, モデルの名前の鍵, 学習用の分割の要約の鍵
 ESTIMATOR_KEYS = ("format_version", "recipe", "choices", "features",
                   "price", "cost", "product", "id", "current", "candidates",
                   "max_change", "elasticity_step", "model", "scale", "train")
@@ -61,7 +60,7 @@ CHOICES_COLUMNS = ("split", "rows", "current_price", "cost", "change",
 CHOICES_NUMBERS = ("rows", "current_price", "change", "price", "profit",
                    "current_profit")
 
-# 実験の評価を写す分割と, 評価の行の鍵 (null にもなる鍵も含む順)
+# 実験の評価を写す分割と, 評価の行の鍵
 EVALUATION_SPLITS = ("valid", "test")
 EVALUATION_KEYS = ("rows", "products", "mae", "rmse", "elasticity",
                    "elasticity_counted", "profit", "current_profit",
@@ -74,11 +73,10 @@ PRICE_KEYS = ("estimator", "recipe", "features", "price", "units", "cost",
               "max_change", "elasticity_step", "current", "rows", "train",
               "evaluations", "check")
 
-# 推論パッケージを作るときに予測を確かめる 0 の行の数
+# 予測を確かめる 0 の行の数
 PROBE_ROWS = 2
 
-# 予測の表に足す列, 値段の判断が足す列, 同じ名前の元の列を「(入力)」に
-# する列 (結論の decision も)
+# 予測の表に足す列, 値段の判断が足す列, 元の列に「(入力)」を付ける名前
 PRICE_FRAME_COLUMNS = ("status", "reason", "current_price", "cost", "units",
                        "current_profit", "elasticity")
 DECISION_COLUMNS = ("action", "change", "price", "price_units", "profit")
@@ -90,7 +88,7 @@ BAD_PRICE = "値段が 0 より大きい数ではありません。"
 BAD_COST = "原価が 0 以上の数ではありません。"
 NOT_FINITE = "予測が数ではありません。"
 
-# 値段の判断で書ける項目, 同じ利益とみなす差の割合, 予測し直す行の数
+# 値段の判断で書ける項目, 同じ利益とみなす差, 予測し直す行の数
 PRICE_DECISION_KEYS = ("type", "candidates", "max_change")
 TIE = 1e-9
 DECIDE_BATCH = 256
@@ -111,7 +109,7 @@ def decimal_of(value: Any) -> Decimal:
     Returns
     ----------
     number: Decimal
-        表記どおりの値 (0.1 は 1/10)
+        表記どおりの値
     """
     # float の短い表記から (2 進の丸めを持ち込まない)
     number = Decimal(str(plain(value)))
@@ -126,14 +124,14 @@ def check_candidates(candidates: Any, where: str) -> list[str]:
     Parameters
     ----------
     candidates: Any
-        今の値段に対する変える割合の並び
+        変える割合の並び
     where: str
         エラーメッセージに使う項目の名前
 
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # -1 より大きい有限の数の並びで, 重ならず, 0 を含む
     if not isinstance(candidates, (list, tuple)) or not candidates or not (
@@ -159,14 +157,14 @@ def check_max_change(value: Any, where: str) -> list[str]:
     Parameters
     ----------
     value: Any
-        変える割合の絶対値の上限
+        変える割合の上限
     where: str
         エラーメッセージに使う項目の名前
 
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 0 以上の有限の数 (守る指標なので省けない)
     good = is_number(value) and math.isfinite(value) and value >= 0
@@ -180,7 +178,7 @@ def check_max_change(value: Any, where: str) -> list[str]:
 
 def check_columns(estimator: dict) -> list[str]:
     """
-    値段の決め方の成果物の列のエラーを一覧で返す関数
+    成果物の列のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -190,9 +188,9 @@ def check_columns(estimator: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
-    # 予測に使う列 (最後が値段の列), 値段と行の id の列, 原価と商品の id
+    # 予測に使う列と, 役割の列
     features = estimator["features"]
     errors = []
     if not isinstance(features, list) or not features or not all(
@@ -213,7 +211,7 @@ def check_columns(estimator: dict) -> list[str]:
         errors.append(f"features の最後は値段の列 {estimator['price']} に"
                       "してください。")
 
-    # 値段, 原価, 商品の id, 行の id の列は互いに違い, 予測に使わない
+    # 役割の列は互いに違い, 予測に使わない
     names = [estimator[key] for key in ("price", "cost", "product", "id")
              if estimator[key] is not None]
     if len(set(names)) != len(names):
@@ -227,7 +225,7 @@ def check_columns(estimator: dict) -> list[str]:
 
 def check_estimator(estimator: Any) -> list[str]:
     """
-    値段の決め方の成果物 (price_estimator.json) のエラーを一覧で返す関数
+    値段の決め方のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -237,7 +235,7 @@ def check_estimator(estimator: Any) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # バージョン, 鍵, 列, ファイルの名前
     if not isinstance(estimator, dict):
@@ -296,7 +294,7 @@ def check_estimator(estimator: Any) -> list[str]:
 
 def read_estimator(path: Path) -> dict:
     """
-    値段の決め方の成果物を読み, 形を確かめる関数
+    値段の決め方を読み, 形を確かめる関数
 
     Parameters
     ----------
@@ -313,7 +311,7 @@ def read_estimator(path: Path) -> dict:
     FileNotFoundError
         ファイルが無い場合
     ValueError
-        JSON でない場合と, 形が違う場合
+        JSON でないか形が違う場合
     """
     # JSON の外の NaN と Infinity もエラー
     if not path.is_file():
@@ -328,7 +326,7 @@ def read_estimator(path: Path) -> dict:
 
 def read_recipe(path: Path, estimator: dict) -> dict:
     """
-    値段を変えた記録の表のレシピのコピーを読んで確かめる関数
+    レシピのコピーを読んで確かめる関数
 
     Parameters
     ----------
@@ -347,8 +345,7 @@ def read_recipe(path: Path, estimator: dict) -> dict:
     FileNotFoundError
         ファイルが無い場合
     ValueError
-        値段を変えた記録の表のレシピでない場合と, 値段か売れた数の列が
-        値段の決め方と食い違う場合
+        レシピでない場合と, 値段の決め方と食い違う場合
     """
     # 手順の並びを持つ, task が price のレシピ
     if not path.is_file():
@@ -362,7 +359,7 @@ def read_recipe(path: Path, estimator: dict) -> dict:
             "ではありません。"
         )
 
-    # 値段の列と売れた数の列 (予測に使わない列)
+    # 値段の列と売れた数の列
     if recipe.get("price") != estimator["price"]:
         raise ValueError(
             f"{path} の値段の列 {recipe.get('price')} が値段の決め方の "
@@ -387,20 +384,20 @@ def read_choices(path: Path, key: str) -> pd.DataFrame:
     path: Path
         price_choices.csv
     key: str
-        鍵の列 (商品の id の列. 無ければ行の id の列) の名前
+        鍵の列 (商品の id か行の id の列) の名前
 
     Returns
     ----------
     choices: pd.DataFrame
-        鍵の列 (文字), split, rows, current_price, cost, change, price,
-        profit, current_profit, elasticity の表
+        鍵の列, split, rows, current_price, cost, change, price, profit,
+        current_profit, elasticity の表
 
     Raises
     ----------
     FileNotFoundError
         ファイルが無い場合
     ValueError
-        列が違う場合と, 数の列が数でない場合
+        列か値が決まりに合わない場合
     """
     # 鍵は文字 (先頭の 0 などを残すため)
     if not path.is_file():
@@ -414,7 +411,7 @@ def read_choices(path: Path, key: str) -> pd.DataFrame:
             f"{'、'.join(map(str, choices.columns))})。"
         )
 
-    # 空にならない数の列と, 空にもなる原価と弾力性
+    # 空にならない数の列と, 空にもなる列
     for name in CHOICES_COLUMNS[1:]:
         values = pd.to_numeric(choices[name], errors="coerce")
         numbers = values.to_numpy(dtype=np.float64)
@@ -430,7 +427,7 @@ def read_choices(path: Path, key: str) -> pd.DataFrame:
 
 def read_evaluations(root: Path) -> dict:
     """
-    実験の予測の誤差と値段の選び方の評価を読む関数
+    実験の評価を読む関数
 
     Parameters
     ----------
@@ -440,12 +437,11 @@ def read_evaluations(root: Path) -> dict:
     Returns
     ----------
     evaluations: dict
-        分割の名前から rows, products, mae, rmse, elasticity (無ければ
-        None), elasticity_counted, profit, current_profit, profit_gain,
-        profit_ratio (無ければ None), changed, max_change (評価の無い分割
-        は無い)
+        分割の名前から rows, products, mae, rmse, elasticity,
+        elasticity_counted, profit, current_profit, profit_gain,
+        profit_ratio, changed, max_change
     """
-    # ML-Found の evaluations の形の最初の行 (形の違う評価は写さずに除外)
+    # ML-Found の evaluations の形の最初の行 (形が違う評価は除外)
     evaluations = {}
     for split in EVALUATION_SPLITS:
         path = root / EVALUATION_FILE.format(split=split)
@@ -467,7 +463,7 @@ def read_evaluations(root: Path) -> dict:
 
 def run_sources(run: Union[str, Path]) -> dict:
     """
-    価格の最適化の実験のディレクトリから, 推論パッケージに要るものを読む関数
+    実験のディレクトリから, 推論パッケージに要るものを読む関数
 
     Parameters
     ----------
@@ -478,13 +474,12 @@ def run_sources(run: Union[str, Path]) -> dict:
     ----------
     sources: dict
         root, estimator, recipe_file, recipe, choices, evaluations,
-        weights, spec, run (実験の状態)
+        weights, spec, run
 
     Raises
     ----------
     ValueError
-        実験のディレクトリでない場合, 重みか定義が無い場合, 成果物の形が
-        違う場合
+        実験のディレクトリか重みか定義が無い場合と, 形が違う場合
     FileNotFoundError
         成果物が無い場合
     """
@@ -521,7 +516,7 @@ def run_sources(run: Union[str, Path]) -> dict:
 
 def check_price_info(info: dict) -> list[str]:
     """
-    バージョン 13 の推論パッケージの price の欄と, 役割と出力の形を確かめる関数
+    推論パッケージの price の欄と, 役割と出力の形を確かめる関数
 
     Parameters
     ----------
@@ -531,7 +526,7 @@ def check_price_info(info: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
     # 欄, 役割
     price = info.get("price")
@@ -562,7 +557,7 @@ def check_price_info(info: dict) -> list[str]:
 
 def check_price_spec(spec: dict, names: dict) -> None:
     """
-    売れ行きのモデルの定義の入力と出力が約束に合うかを確かめる関数
+    モデルの定義の入力と出力が約束に合うかを確かめる関数
 
     Parameters
     ----------
@@ -578,8 +573,7 @@ def check_price_spec(spec: dict, names: dict) -> None:
     Raises
     ----------
     ValueError
-        入力が成果物の入力の名前の 1 つでない場合と, 売れた数の出力の名前が
-        無い場合
+        入力か売れた数の出力が約束と違う場合
     """
     # 入力は前処理の後の行の 1 つ, 出力に売れた数の予測
     inputs = list(spec.get("inputs") or {})
@@ -603,7 +597,7 @@ def price_dataset(root: Path, recipe: dict, estimator: dict) -> Dataset:
     Parameters
     ----------
     root: Path
-        推論パッケージ (か実験) のディレクトリ
+        推論パッケージか実験のディレクトリ
     recipe: dict
         当てはめた値を含むレシピ
     estimator: dict
@@ -612,9 +606,9 @@ def price_dataset(root: Path, recipe: dict, estimator: dict) -> Dataset:
     Returns
     ----------
     dataset: Dataset
-        分割の表を持たないデータセット (transform だけに使う)
+        分割の表を持たないデータセット
     """
-    # 売れた数, 原価, 商品の id, 行の id の列は前処理の手順の外
+    # 役割の列は前処理の手順の外
     info = {"kind": "table", "task": "price",
             "target": recipe.get("target"),
             "features": [{"name": name} for name in estimator["features"]],
@@ -629,7 +623,7 @@ def raw_units(
     model: Any, x: np.ndarray, names: dict, batch_size: int, device: str
 ) -> np.ndarray:
     """
-    前処理の後の行をモデルに渡し, 売れた数の予測をまとまりごとに求める関数
+    モデルに渡して売れた数の予測をまとまりごとに求める関数
 
     Parameters
     ----------
@@ -647,16 +641,14 @@ def raw_units(
     Returns
     ----------
     units: np.ndarray
-        (件数,) の float64 の予測 (負の値は 0 に切る. 数でない値は nan)
+        (件数,) の float64 の予測 (数でない値は nan)
 
     Raises
     ----------
     ValueError
-        名前の辞書の出力に売れた数の名前が無い場合と, 予測の形が (件数,) か
-        (件数, 1) でない場合
+        出力に売れた数の名前が無い場合と, 予測の形が違う場合
     """
-    # 出力が 1 つの定義のテンソルと, 名前の辞書の売れた数 (float32 から
-    # float64 へ. 骨組みと同じ)
+    # 出力が 1 つの定義のテンソルと, 辞書の売れた数
     found = []
     model = model.to(device)
     try:
@@ -698,10 +690,9 @@ def frame_name(name: str) -> str:
     Returns
     ----------
     found: str
-        予測の列, 値段の判断の列, 結論の列と同じ名前なら「(入力)」付き,
-        他はそのまま
+        足す列と同じ名前なら「(入力)」付き
     """
-    # 足す列と同じ名前の元の列の「(入力)」付きの名前
+    # 足す列と同じ名前の元の列の名前
     found = f"{name}{INPUT_MARK}" if name in ADDED_COLUMNS else name
 
     return found
@@ -714,15 +705,14 @@ def original_frame(prediction: pd.DataFrame) -> pd.DataFrame:
     Parameters
     ----------
     prediction: pd.DataFrame
-        predict_price の表 (か結論と値段の判断の列を足した表)
+        predict_price か結論と値段の判断の列を足した表
 
     Returns
     ----------
     frame: pd.DataFrame
-        足した列を除き,「(入力)」を付けた列を元の名前に戻した表 (添字は
-        0 から)
+        足した列を除き,「(入力)」を付けた列を元の名前に戻した表
     """
-    # 足した列の除外と, 同じ名前の元の列の名前の戻し
+    # 足した列の除外と, 元の列の名前の戻し
     names = {}
     for name in prediction.columns:
         if name in ADDED_COLUMNS:
@@ -749,14 +739,14 @@ def number_values(values: pd.Series, lowest: float, open_low: bool) -> tuple:
     lowest: float
         下限
     open_low: bool
-        下限を含まないか (値段は 0 より大きい)
+        下限を含まないか
 
     Returns
     ----------
     found: tuple
         float64 の値 (読めない値は nan) と, 読めた行の目印
     """
-    # 真偽値, 数でない値, 範囲の外の値の除外
+    # 真偽値と数でない値と範囲の外の値の除外
     numbers = np.array([
         float(v) if is_number(v) else math.nan for v in values.tolist()
     ], dtype=np.float64)
@@ -788,7 +778,7 @@ def candidate_units(
     rows: np.ndarray
         予測する行の目印
     changes: list
-        今の値段に対する変える割合の並び
+        変える割合の並び
     batch_size: int
         1 回に渡す行の数
     device: str
@@ -797,10 +787,9 @@ def candidate_units(
     Returns
     ----------
     found: tuple[np.ndarray, list[str]]
-        (件数, 割合の数) の予測した数 (予測しない行は nan) と, 予測する行の
-        うち, どれかの割合で予測できない理由 (できる行は空の文字)
+        (件数, 割合の数) の予測した数と, 行ごとの予測できない理由
     """
-    # 割合ごとの値段の列の置き換えと前処理 (落ちる行と欠ける行は理由)
+    # 割合ごとの値段の列の置き換えと前処理
     estimator = bundle.cache["price_estimator"]
     name = estimator["price"]
     units = np.full((len(frame), len(changes)), math.nan)
@@ -846,10 +835,9 @@ def cost_values(
     Returns
     ----------
     found: tuple[np.ndarray, np.ndarray, Optional[str]]
-        float64 の原価 (原価の列が無い推論パッケージと表は 0), 読めた行の目印, 使った
-        原価の列の名前 (無ければ None)
+        float64 の原価, 読めた行の目印, 使った列の名前
     """
-    # 原価の列が無い推論パッケージか表は, 利益を売上で数える 0
+    # 原価の列が無い推論パッケージか表は 0 (利益は売上)
     name = bundle.info["price"]["cost"]
     if name is None or name not in frame.columns:
         found = (np.zeros(len(frame)), np.ones(len(frame), dtype=bool),
@@ -875,7 +863,7 @@ def elasticity_of(now: np.ndarray, raised: np.ndarray) -> np.ndarray:
     Returns
     ----------
     elasticity: np.ndarray
-        100 × (raised − now) / now (now が 0 の行は nan)
+        100 × (raised − now) / now
     """
     # 今の予測した数が 0 の行は変わる割合を決められない
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -892,23 +880,21 @@ def price_elasticity(now: Any, raised: Any) -> dict:
     Parameters
     ----------
     now: Any
-        今の値段での予測した数 (N,)
+        今の値段での予測した数
     raised: Any
-        1 % 上げた値段での予測した数 (N,)
+        1 % 上げた値段での予測した数
 
     Returns
     ----------
     found: dict
-        items (列 elasticity の並び), mean (nan でない行の平均. 無ければ
-        nan), counted (平均に数えた行の数)
+        items (elasticity の並び), mean (平均), counted (数えた行の数)
 
     Raises
     ----------
     ValueError
-        長さが 0 か違う場合と, 予測した数が 0 以上の有限の数でない場合
+        長さが 0 か違う場合と, 値が決まりの外の場合
     """
-    # 0 以上の有限の数の, 同じ長さの並び (ML-Found の price_elasticity と
-    # 同じ決まり)
+    # 形と値の確認 (ML-Found の price_elasticity と同じ決まり)
     now = np.asarray(now, dtype=np.float64).reshape(-1)
     raised = np.asarray(raised, dtype=np.float64).reshape(-1)
     if not len(now) or now.shape != raised.shape:
@@ -936,7 +922,7 @@ def choose(
     profits: np.ndarray, changes: list, max_change: Optional[float]
 ) -> np.ndarray:
     """
-    行ごとに, 上限の中で見込みの利益が最も大きい候補の番号を返す関数
+    行ごとに見込みの利益が最も大きい候補の番号を返す関数
 
     Parameters
     ----------
@@ -952,7 +938,7 @@ def choose(
     chosen: np.ndarray
         行ごとの選んだ候補の番号
     """
-    # 上限の中の候補 (10 進の表記どおりに比べる. 今の値段はいつも選べる)
+    # 上限の中の候補 (今の値段はいつも選べる)
     exact = [decimal_of(c) for c in changes]
     allowed = np.array([
         max_change is None or abs(c) <= decimal_of(max_change)
@@ -961,7 +947,7 @@ def choose(
     masked = np.where(allowed, profits, -math.inf)
     best = masked.max(axis=1)
 
-    # 最も大きい利益との差が小さい候補のうち, 今の値段に近い候補
+    # 利益の差が小さい候補のうち, 今の値段に近い候補
     tolerance = TIE * np.maximum(1.0, np.abs(best))
     near = allowed & (profits >= (best - tolerance)[:, None])
     order = sorted(range(len(exact)), key=lambda j: (abs(exact[j]),
@@ -983,22 +969,21 @@ def profit_lift(
     Parameters
     ----------
     price: Any
-        行ごとの今の値段 (N,)
+        行ごとの今の値段
     candidates: list
-        今の値段に対する変える割合の候補 (0 を含む)
+        変える割合の候補 (0 を含む)
     units: Any
-        (N, 候補の数) の候補ごとの予測した数
+        (行の数, 候補の数) の候補ごとの予測した数
     cost: Any = None
-        行ごとの原価 (None は全て 0. 利益は売上)
+        行ごとの原価 (None は全て 0)
     max_change: Optional[float] = None
         変える幅の上限 (None は上限無し)
 
     Returns
     ----------
     found: dict
-        items (change, price, profit, current_profit の並び), total,
-        current_total, gain, ratio (current_total が 0 以下なら nan),
-        changed
+        items (change, price, profit, current_profit), total,
+        current_total, gain, ratio (数えられなければ nan), changed
 
     Raises
     ----------
@@ -1057,14 +1042,14 @@ def predict_price(
     batch_size: int = 256, device: str = "cpu"
 ) -> pd.DataFrame:
     """
-    新しい行の今の値段での売れた数と弾力性を返す関数
+    今の値段での売れた数と弾力性を返す関数
 
     Parameters
     ----------
     bundle: Bundle
         値段の推論パッケージ
     source: Any
-        表のファイル, 表, 表の ML-EDA の Data
+        表のファイルか表
     options: Optional[dict] = None
         ファイルの読み込みの設定 (load_data に渡す)
     batch_size: int = 256
@@ -1075,13 +1060,13 @@ def predict_price(
     Returns
     ----------
     result: pd.DataFrame
-        元の列 (足す列と同じ名前は「(入力)」付き) と, status, reason,
-        current_price, cost, units, current_profit, elasticity
+        元の列と, status, reason, current_price, cost, units,
+        current_profit, elasticity
 
     Raises
     ----------
     ValueError
-        表でない場合と, 値段の列か前処理に要る列が無い場合
+        表でない場合と, 要る列が無い場合
     """
     # 表の読み込みと, 表を整える手順
     frame = read_table(source, options, "値段を選ぶ表")
@@ -1100,14 +1085,14 @@ def price_rows(
     bundle: Bundle, frame: pd.DataFrame, batch_size: int, device: str
 ) -> pd.DataFrame:
     """
-    整えた後の表の行ごとに, 今の値段での売れた数と弾力性を返す関数
+    行ごとに今の値段での売れた数と弾力性を返す関数
 
     Parameters
     ----------
     bundle: Bundle
         値段の推論パッケージ
     frame: pd.DataFrame
-        表 (レシピに表を整える手順があれば, 整えた後の表)
+        整えた後の表
     batch_size: int
         1 回に渡す行の数
     device: str
@@ -1121,7 +1106,7 @@ def price_rows(
     Raises
     ----------
     ValueError
-        値段の列か前処理に要る列が無い場合
+        要る列が無い場合
     """
     # 値段と原価の確認
     price = bundle.info["price"]
@@ -1135,7 +1120,7 @@ def price_rows(
         for p, c in zip(priced, costed)
     ]
 
-    # 今の値段と, 弾力性の上げ幅だけ上げた値段での予測した数
+    # 今の値段と 1 % 上げた値段での予測した数
     rows = np.array([not r for r in reasons], dtype=bool)
     units, lost = candidate_units(
         bundle, frame, current, rows, [0, price["elasticity_step"]],
@@ -1145,7 +1130,7 @@ def price_rows(
         reasons[row] = lost[row]
     ok = np.array([not r for r in reasons], dtype=bool)
 
-    # 元の列の後ろに予測の列 (同じ名前の元の列は「(入力)」)
+    # 元の列の後ろに予測の列
     now = np.where(ok, units[:, 0], math.nan)
     result = frame.rename(columns={c: frame_name(c) for c in frame.columns})
     result["status"] = np.where(ok, OK, SKIPPED)
@@ -1170,16 +1155,16 @@ def column_in(name: Optional[str], prediction: pd.DataFrame) -> Optional[str]:
     Parameters
     ----------
     name: Optional[str]
-        元の列の名前 (無ければ None)
+        元の列の名前
     prediction: pd.DataFrame
         predict_price の表
 
     Returns
     ----------
     found: Optional[str]
-        予測の表の列の名前 (「(入力)」付きも. 表に無ければ None)
+        予測の表の列の名前 (表に無ければ None)
     """
-    # 足す列と同じ名前の元の列の「(入力)」付きの名前
+    # 足す列と同じ名前の元の列の名前
     if name is None:
         return None
     key = frame_name(name)
@@ -1193,7 +1178,7 @@ def group_choices(
     batch_size: int
 ) -> tuple[pd.Index, dict, np.ndarray]:
     """
-    元の表の行を鍵でまとめ, 実験と同じまとめ方で鍵ごとの値段を選ぶ関数
+    元の表の行を鍵でまとめ, 鍵ごとの値段を選ぶ関数
 
     Parameters
     ----------
@@ -1202,7 +1187,7 @@ def group_choices(
     frame: pd.DataFrame
         元の表の, 推論パッケージで出せる行
     keys: pd.Series
-        行ごとの鍵 (文字)
+        行ごとの鍵
     batch_size: int
         1 回に渡す行の数
 
@@ -1211,7 +1196,7 @@ def group_choices(
     found: tuple[pd.Index, dict, np.ndarray]
         比べられる鍵, その鍵の profit_lift の結果, 鍵ごとの行の数
     """
-    # 鍵ごとの今の値段 (元の値段の中央値. 行ごとなら行の値段) と原価の平均
+    # 鍵ごとの今の値段 (元の値段の中央値) と原価の平均
     price = bundle.info["price"]
     codes, names = pd.factorize(keys, sort=False)
     raw, _ = number_values(frame[price["price"]], 0.0, True)
@@ -1220,7 +1205,7 @@ def group_choices(
     current = medians[codes]
     rows = np.ones(len(frame), dtype=bool)
 
-    # 候補ごとの行の予測した数の鍵ごとの平均 (予測できない行のある鍵は除く)
+    # 候補ごとの予測した数の, 鍵ごとの平均
     units, lost = candidate_units(bundle, frame, current, rows,
                                   price["candidates"], batch_size, "cpu")
     counts = np.bincount(codes, minlength=len(names))
@@ -1251,7 +1236,7 @@ def choice_check(
     bundle: Bundle
         作っている推論パッケージ
     data: Any
-        学習に使った元の表 (ファイル, 表, 表の Data)
+        学習に使った元の表
     options: Optional[dict]
         ファイルの読み込みの設定
     sources: dict
@@ -1264,7 +1249,7 @@ def choice_check(
     found: tuple[Optional[dict], list[str]]
         rows, agreement, max_diff (比べられなければ None) と注意の文
     """
-    # 鍵の列 (商品の id の列. 無ければ行の id の列) と推論パッケージで出せる行
+    # 鍵の列と, 推論パッケージで出せる行
     estimator = sources["estimator"]
     key = estimator["product"] or estimator["id"]
     frame = read_table(data, options, "元の表")
@@ -1279,7 +1264,7 @@ def choice_check(
     frame = frame[ok].reset_index(drop=True)
     keys = frame[key].astype(str)
 
-    # 実験の表に 1 つの分割の 1 行だけがあり, 行の数が同じ鍵
+    # 実験の表に 1 行だけあり, 行の数が同じ鍵
     expected = sources["choices"]
     single = expected.drop_duplicates(expected.columns[0], keep=False)
     single = single.set_index(single.columns[0])
@@ -1295,7 +1280,7 @@ def choice_check(
         found = (None, [note])
         return found
 
-    # 選んだ割合が同じ割合と, 1 行あたりの見込みの利益の差の最大
+    # 選んだ割合が同じ鍵と, 見込みの利益の差の最大
     recorded = single.loc[names[matched]]
     change = np.array(lift["items"]["change"])[matched]
     profit = np.array(lift["items"]["profit"])[matched]
@@ -1329,7 +1314,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
     Parameters
     ----------
     bundle: Bundle
-        値段の推論パッケージ (cache に price_estimator)
+        値段の推論パッケージ
     width: int
         予測に使う列の数
     batch_size: int
@@ -1344,7 +1329,7 @@ def probe_model(bundle: Bundle, width: int, batch_size: int) -> None:
     ValueError
         予測が件数の数でない場合
     """
-    # 予測の形の確認 (raw_units の中) と, 値が数かの確認
+    # 予測の形と値が数かの確認
     units = raw_units(
         bundle.model(), np.zeros((PROBE_ROWS, width), dtype=np.float32),
         bundle.cache["price_estimator"]["model"], batch_size, "cpu"
@@ -1367,8 +1352,7 @@ def price_section(sources: dict) -> dict:
     price: dict
         price の欄 (check は None)
     """
-    # 成果物のコピー (loss で割った値と出力の決まりは price_estimator.json
-    # の中だけ)
+    # 成果物のコピー
     estimator = sources["estimator"]
     model = estimator["model"]
     price = {
@@ -1403,29 +1387,26 @@ def make_price_bundle(
     batch_size: int = 256
 ) -> dict:
     """
-    新しい行の値段を選ぶ推論パッケージを, 価格の最適化の実験から作る関数
+    値段を選ぶ推論パッケージを実験から作る関数
 
     Parameters
     ----------
     path: Union[str, Path]
         作るディレクトリ
     run: Union[str, Path]
-        ML-Found の実験のディレクトリ (price_estimator.json,
-        price_recipe.yaml, price_choices.csv, evaluations の
-        price_<分割>.json, final_model.pt, model_spec.yaml を使い, 実験
-        の状態を記録する)
+        ML-Found の実験のディレクトリ
     name: Optional[str] = None
-        推論パッケージの名前 (省略するとディレクトリの名前)
+        推論パッケージの名前 (省略はディレクトリの名前)
     data: Any = None
-        学習に使った元の表 (渡すと値段を選んで実験の選んだ値段と比べる)
+        学習に使った元の表 (渡すと実験の選んだ値段と比べる)
     options: Optional[dict] = None
-        data のファイルの読み込みの設定 (load_data に渡す)
+        data の読み込みの設定 (load_data に渡す)
     copy_weights: bool = True
-        重みを推論パッケージに写すか (コピーしない場合は絶対パスで指す)
+        重みを推論パッケージに写すか
     overwrite: bool = False
         既にある推論パッケージを上書きするか
     pretrained: Optional[dict] = None
-        ノードの名前ごとの重みのライセンスの情報 (make_bundle と同じ)
+        重みのライセンスの情報 (make_bundle と同じ)
     batch_size: int = 256
         1 回に渡す行の数
 
@@ -1437,8 +1418,8 @@ def make_price_bundle(
     Raises
     ----------
     FileExistsError
-        ディレクトリが既にあり, overwrite が False の場合と, 推論パッケージではない
-        ディレクトリを上書きしようとした場合
+        既にあるディレクトリが推論パッケージでないか, overwrite が False
+        の場合
     FileNotFoundError
         成果物が無い場合
     ValueError
@@ -1464,7 +1445,7 @@ def make_price_bundle(
         spec_dict, sources["weights"], pretrained, copy_weights
     )
 
-    # 隣の一時ディレクトリに作り, 確かめてから入れ替え
+    # 一時ディレクトリに作り, 確かめてから入れ替え
     writing = final.with_name(f".{final.name}.writing")
     if writing.exists():
         shutil.rmtree(writing)
@@ -1512,7 +1493,7 @@ def make_price_bundle(
             "price": section,
         }
 
-        # 0 の行の予測と, 元の表で選んだ値段と実験の選んだ値段の比べ
+        # 0 の行の予測と, 実験の選んだ値段との比べ
         building = Bundle(path=writing, info=info, spec=spec_dict,
                           dataset=empty)
         building.cache["price_estimator"] = estimator
@@ -1542,7 +1523,7 @@ def make_price_bundle(
 
 def check_price_bundle(bundle: Bundle) -> None:
     """
-    値段の推論パッケージの成果物を確かめて cache に置く関数
+    成果物を確かめて cache に置く関数
 
     Parameters
     ----------
@@ -1558,7 +1539,7 @@ def check_price_bundle(bundle: Bundle) -> None:
     FileNotFoundError
         成果物のコピーが無い場合
     ValueError
-        成果物の形が違う場合と, 成果物と推論パッケージの欄が食い違う場合
+        成果物の形が違うか, 推論パッケージの欄と食い違う場合
     """
     # 値段の決め方とレシピのコピー (推論パッケージの外はエラー)
     price = bundle.info["price"]
@@ -1593,7 +1574,7 @@ def check_price_bundle(bundle: Bundle) -> None:
 
 def measure(bundle: Bundle, prediction: pd.DataFrame) -> Optional[dict]:
     """
-    渡した表の売れた数で, 今の値段での予測の誤差を数え直す関数
+    渡した表の売れた数で予測の誤差を数え直す関数
 
     Parameters
     ----------
@@ -1605,15 +1586,14 @@ def measure(bundle: Bundle, prediction: pd.DataFrame) -> Optional[dict]:
     Returns
     ----------
     measured: Optional[dict]
-        rows, excluded, mae, rmse (売れた数の列が無いか数える行が無ければ
-        None)
+        rows, excluded, mae, rmse (数えられなければ None)
     """
     # 売れた数の列 (無ければ数えない)
     name = column_in(bundle.info["price"]["units"], prediction)
     if name is None:
         return None
 
-    # 予測した行のうち, 売れた数が 0 以上の有限の数の行
+    # 予測した行のうち, 売れた数の読める行
     ok = prediction[prediction["status"] == OK]
     actual, good = number_values(ok[name], 0.0, False)
     if not good.any():
@@ -1640,8 +1620,7 @@ def evaluation_sentences(evaluations: dict) -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        分割ごとの誤差, 弾力性, 見込みの利益の比べの文 (無ければ, 予測した
-        数と弾力性を見て確かめる文)
+        分割ごとの誤差, 弾力性, 見込みの利益の比べの文
     """
     # 評価の無い実験の, 予測した数と弾力性を見る文
     if not evaluations:
@@ -1683,9 +1662,9 @@ def cost_sentence(bundle: Bundle, prediction: pd.DataFrame) -> Optional[str]:
     Returns
     ----------
     sentence: Optional[str]
-        原価の列が無い推論パッケージか表の文 (原価の列を使えば None)
+        原価の列が無いことを述べる文 (使えれば None)
     """
-    # 推論パッケージに原価の列が無いか, 表に原価の列が無い
+    # 推論パッケージか表に原価の列が無い
     name = bundle.info["price"]["cost"]
     if name is None:
         sentence = "原価の列が無いので、利益は売上 (原価 0) で数える。"
@@ -1700,7 +1679,7 @@ def cost_sentence(bundle: Bundle, prediction: pd.DataFrame) -> Optional[str]:
 
 def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     """
-    今の値段での売れた数と弾力性から, 件数と要約の結論を出す関数
+    売れた数と弾力性から, 件数と要約の結論を出す関数
 
     Parameters
     ----------
@@ -1712,12 +1691,11 @@ def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     Returns
     ----------
     conclusion: dict
-        frame (decision を足した表. 予測した行は空, しなかった行は予測
-        なし), summary (rows, predicted, skipped, id, product, cost,
-        units, elasticity, train, evaluations, measured), sentences, rules
-        (空)
+        frame (decision を足した表), summary (rows, predicted, skipped,
+        id, product, cost, units, elasticity, train, evaluations,
+        measured), sentences, rules (空)
     """
-    # 予測したかと, 今の値段での予測した数と弾力性
+    # 予測したかと, 予測した数と弾力性
     price = bundle.info["price"]
     frame = prediction.copy()
     ok = (frame["status"] == OK).to_numpy()
@@ -1744,7 +1722,7 @@ def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
         "measured": measure(bundle, prediction),
     }
 
-    # 件数, 予測した数, 弾力性, 原価, 実験の評価, 数え直しの文
+    # 件数, 予測した数, 弾力性, 原価, 評価, 数え直しの文
     head = (f"{summary['rows']:,} 行のうち {summary['predicted']:,} 行の"
             "販売数を今の値段 (行の値段の列) で予測した")
     if summary["skipped"]:
@@ -1783,7 +1761,7 @@ def conclude_price(bundle: Bundle, prediction: pd.DataFrame) -> dict:
 
 def check_price_decision(decision: dict) -> list[str]:
     """
-    値段の推論パッケージの値段の判断の決め方のエラーを一覧で返す関数
+    値段の判断の決め方のエラーを一覧で返す関数
 
     Parameters
     ----------
@@ -1793,9 +1771,9 @@ def check_price_decision(decision: dict) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーの一覧 (無ければ空)
+        エラーの一覧
     """
-    # 値段の判断の型と書ける項目 (type, candidates, max_change)
+    # 値段の判断の型と書ける項目
     if decision.get("type") != "price":
         return ["値段の推論パッケージの意思決定は値段の判断 (type: price) だけです。"]
     errors = [
@@ -1815,7 +1793,7 @@ def limited_rows(
     profits: np.ndarray, chosen: np.ndarray
 ) -> int:
     """
-    上限を超える候補の方が見込みの利益の大きい行の数を返す関数
+    上限を超える候補の方が利益の大きい行の数を返す関数
 
     Parameters
     ----------
@@ -1827,10 +1805,9 @@ def limited_rows(
     Returns
     ----------
     count: int
-        全ての候補の中の最も大きい利益が, 同じ利益とみなす差を超えて選んだ
-        値段の利益より大きい行の数
+        最も大きい利益が, 選んだ値段の利益より大きい行の数
     """
-    # 同じ利益とみなす差 (選び方と同じ)
+    # 同じ利益とみなす差
     best = profits.max(axis=1) if len(profits) else np.zeros(0)
     count = int((best - chosen > TIE * np.maximum(1.0, np.abs(best))).sum())
 
@@ -1849,9 +1826,9 @@ def decision_sentences(summary: dict) -> list[str]:
     Returns
     ----------
     sentences: list[str]
-        値段を変える行の数と見込みの利益, 上限で選ばない行, 決めない行の文
+        値段を変える行の数, 見込みの利益, 上限, 決めない行の文
     """
-    # 値段を変える行の数, 候補と上限, 見込みの利益の和と比べ
+    # 値段を変える行の数, 候補と上限, 見込みの利益
     candidates = ", ".join(f"{c:g}" for c in summary["candidates"])
     ratio = (f"比 {summary['ratio']:.4g}" if summary["ratio"] is not None
              else "今の値段の利益の和が 0 以下なので比は無し")
@@ -1879,14 +1856,14 @@ def decide_price(
     bundle: Bundle, prediction: pd.DataFrame, decision: dict
 ) -> dict:
     """
-    予測した行ごとに, 上限の中で見込みの利益が最も大きい値段を選ぶ関数
+    行ごとに見込みの利益が最も大きい値段を選ぶ関数
 
     Parameters
     ----------
     bundle: Bundle
         値段の推論パッケージ
     prediction: pd.DataFrame
-        predict_price の表 (か conclude_price の表)
+        predict_price か conclude_price の表
     decision: dict
         {type: price, candidates, max_change}
 
@@ -1896,7 +1873,7 @@ def decide_price(
         frame (action, change, price, price_units, profit を足した表),
         summary (rows, undecided, changed, raised, lowered, total,
         current_total, gain, ratio, candidates, max_change, limited),
-        sentences, notes (前提), decision (使った決め方)
+        sentences, notes, decision
 
     Raises
     ----------
@@ -1913,7 +1890,7 @@ def decide_price(
     if errors:
         raise ValueError("意思決定の決め方のエラー: " + "".join(errors))
 
-    # 予測した行の候補ごとの予測した数 (元の列から求め直す)
+    # 候補ごとの予測した数 (元の列から求め直す)
     changes = list(decision["candidates"])
     ok = (prediction["status"] == OK).to_numpy()
     current = prediction["current_price"].to_numpy(dtype=np.float64)
@@ -1922,7 +1899,7 @@ def decide_price(
                                   current, ok, changes, DECIDE_BATCH, "cpu")
     rows = np.flatnonzero(ok & np.array([not r for r in lost], dtype=bool))
 
-    # 上限の中の見込みの利益が最も大きい値段 (決めない行は空)
+    # 上限の中で見込みの利益が最も大きい値段
     values = {key: np.full(len(prediction), math.nan)
               for key in DECISION_COLUMNS[1:]}
     action = pd.array([None] * len(prediction), dtype="boolean")
@@ -1960,7 +1937,7 @@ def decide_price(
         "limited": limited,
     }
 
-    # 前提, 値段を変える行の数と見込みの利益の文 (前提は notes にも)
+    # 前提と, 値段を変える行の数と見込みの利益の文
     notes = [
         "販売数は値段を入力に入れたモデルの予測で、試しに値段を変えた記録"
         " (無作為に近い) を前提にしている (売れ行きに合わせて値段を決めた記録"
@@ -1982,19 +1959,19 @@ def decide_price(
 
 def price_of_bundle(bundle: Bundle) -> Optional[dict]:
     """
-    値段の推論パッケージの price の欄を, 説明の形で返す関数
+    price の欄を説明の形で返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     price: Optional[dict]
-        price の欄のコピー (値段の推論パッケージでなければ None)
+        price の欄のコピー (他の推論パッケージは None)
     """
-    # 画面が値段の候補と実験の評価を出すためのコピー
+    # 画面が値段の候補と評価を出すためのコピー
     if not bundle.from_price:
         return None
     price = copy.deepcopy(bundle.info["price"])

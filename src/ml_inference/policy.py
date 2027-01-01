@@ -1,9 +1,9 @@
 """
 強化学習の方策の推論パッケージ (ML-Found の policy/) の読み込みと守りの適用
 
-推論パッケージの形と守りの決まりは ML-Found の方策の推論パッケージ (バージョン 1) と同じで, ML-Found の
-コードに頼らずに読む. モデルは渡されたものか, 推論パッケージに写したモデルの定義
-(ML-ModelControl の形) から組み立てたものを使う
+推論パッケージの形と守りの決まりは ML-Found のバージョン 1 と同じで, ML-Found
+のコードに頼らずに読む. モデルは渡されたものか, 推論パッケージに写した定義から
+組み立てたものを使う
 """
 import hashlib
 import json
@@ -20,7 +20,7 @@ from ml_inference.bundle import inside
 from ml_inference.sentences import inner
 from ml_inference.units import check_units
 
-# 読める方策の推論パッケージ (policy.json) の形のバージョン
+# 読める policy.json の形のバージョン
 POLICY_FORMAT_VERSION = 1
 
 # 推論パッケージのファイルの名前
@@ -30,8 +30,7 @@ WEIGHTS_FILE = "policy.pt"
 # 外れたときの動き
 FALLBACK_KINDS = {"stop", "handover", "action"}
 
-# 空間, 守り, 外れたときの動きに書ける項目 (書き損じを見つけるため,
-# 他の項目はエラー)
+# 空間, 守り, 外れたときの動きに書ける項目 (他はエラー)
 SPACE_KEYS = {
     "discrete": {"type", "n", "start"},
     "box": {"type", "shape", "low", "high"}
@@ -42,7 +41,7 @@ GUARD_KEYS = {
 }
 FALLBACK_KEYS = {"kind", "action"}
 
-# 数として読める配列の種類 (真偽値, 整数, 小数)
+# 数として読める配列の種類
 NUMERIC_KINDS = "biuf"
 
 
@@ -58,7 +57,7 @@ def is_int(value: Any) -> bool:
     Returns
     ----------
     result: bool
-        int (と NumPy の整数) で, 真偽値でない場合は True
+        整数で, 真偽値でない場合は True
     """
     # bool は int の子なので除外
     result = isinstance(value, (int, np.integer)) and not isinstance(
@@ -77,11 +76,11 @@ def bounds_from_json(
     Parameters
     ----------
     items: Optional[list]
-        範囲の値のリスト, None の場合は全て制限なし
+        範囲の値のリスト (None なら全て制限なし)
     size: int
         要素の数
     fill: float
-        制限なしの値 (下限は -inf, 上限は inf)
+        制限なしの値
     name: str
         エラーメッセージに出す名前
 
@@ -95,7 +94,7 @@ def bounds_from_json(
     ValueError
         要素の数が違うか, 有限の数と null 以外の要素がある場合
     """
-    # 無い場合は全て制限なし, ある場合は要素の数の確認
+    # 無ければ制限なし, あれば要素の数の確認
     if items is None:
         bounds = np.full(size, fill, dtype=np.float64)
         return bounds
@@ -104,7 +103,7 @@ def bounds_from_json(
             f"{name} は要素が {size} 個のリストにしてください: {items!r}。"
         )
 
-    # 要素は有限の数か None だけ (nan, 無限大, 真偽値, 文字はエラー)
+    # 要素は有限の数か None だけ
     for value in items:
         is_number = isinstance(value, (int, float)) and not isinstance(
             value, bool
@@ -135,7 +134,7 @@ def space_size(space: dict) -> int:
     size: int
         shape の積
     """
-    # 各次元の大きさの積
+    # 次元の大きさの積
     size = int(np.prod(space["shape"])) if space["shape"] else 1
 
     return size
@@ -159,7 +158,7 @@ def check_space(space: Any) -> None:
     ValueError
         辞書でない, 種類が違う, 知らない項目がある, 値が合わない場合
     """
-    # 辞書であることと, 種類ごとに書ける項目だけであることの確認
+    # 辞書かと, 書ける項目だけかの確認
     if not isinstance(space, dict):
         raise ValueError(f"空間は辞書にしてください: {space!r}。")
     if space.get("type") not in SPACE_KEYS:
@@ -230,10 +229,10 @@ def float32_inside(
     values: np.ndarray, low: np.ndarray, high: np.ndarray
 ) -> Optional[np.ndarray]:
     """
-    行動を float32 にし, 丸めで範囲の外に出た要素を内側に寄せる関数
+    行動を float32 にし, 範囲の外に出た要素を内側に寄せる関数
 
-    0.1 のような範囲は float32 で少し大きな値 (0.10000000149) になるので,
-    丸めた後に範囲を確かめ直し, 外に出た要素は内側の隣の float32 に寄せる
+    float32 の丸めで範囲の外に出ることがあるので, 丸めた後に確かめ直して内側の
+    隣の float32 に寄せる
 
     Parameters
     ----------
@@ -247,22 +246,22 @@ def float32_inside(
     Returns
     ----------
     action: Optional[np.ndarray]
-        float32 の行動, 有限でないか範囲の中に表せない場合は None
+        float32 の行動 (範囲の中に表せなければ None)
     """
-    # 大きすぎる値は無限大になるので, 警告を出さずに丸めて確認
+    # 大きすぎる値は無限大になるので, 警告を出さずに確認
     with np.errstate(over="ignore"):
         action = np.asarray(values, dtype=np.float64).astype(np.float32)
     if not np.all(np.isfinite(action)):
         action = None
         return action
 
-    # 丸めで外に出た要素を, 内側の隣の float32 に移動
+    # 外に出た要素を内側の隣の float32 に移動
     above = action.astype(np.float64) > high
     action[above] = np.nextafter(action[above], np.float32(-np.inf))
     below = action.astype(np.float64) < low
     action[below] = np.nextafter(action[below], np.float32(np.inf))
 
-    # それでも外の要素 (範囲に float32 が無い場合) は表せない
+    # それでも外の要素は表せない
     widened = action.astype(np.float64)
     if np.any((widened > high) | (widened < low)):
         action = None
@@ -291,10 +290,9 @@ def check_guards(guards: Any, obs_space: dict, act_space: dict) -> None:
     Raises
     ----------
     ValueError
-        知らない項目がある, 範囲が空間と合わない, 外れたときの動きが
-        違う場合
+        知らない項目がある, 範囲や外れたときの動きが空間と合わない場合
     """
-    # 守りと外れたときの動きは辞書で, 書ける項目だけ
+    # 守りと外れたときの動きは辞書で書ける項目だけ
     if not isinstance(guards, dict):
         raise ValueError(f"guards は辞書にしてください: {guards!r}。")
     unknown = sorted(set(guards) - GUARD_KEYS)
@@ -307,7 +305,7 @@ def check_guards(guards: Any, obs_space: dict, act_space: dict) -> None:
     if unknown:
         raise ValueError(f"fallback に知らない項目 {unknown} があります。")
 
-    # 観測は box に限り, 止める条件の要素の数と向きを確認
+    # 観測は box だけ. 止める条件の数と向きを確認
     if obs_space["type"] != "box":
         raise ValueError("観測の空間は box にしてください。")
     size = space_size(obs_space)
@@ -320,7 +318,7 @@ def check_guards(guards: Any, obs_space: dict, act_space: dict) -> None:
     if np.any(low > high):
         raise ValueError("observation_low が observation_high より大きい要素があります。")
 
-    # 行動の範囲は空間の中で, 空間の種類に合うものだけ
+    # 行動の範囲は空間の種類に合うものだけ
     if act_space["type"] == "discrete":
         check_discrete_guards(guards, act_space)
     else:
@@ -401,14 +399,14 @@ def check_box_guards(guards: dict, act_space: dict) -> None:
     ValueError
         選んでよい行動がある, 範囲が逆向き, 決めた行動が範囲の外の場合
     """
-    # 選んでよい行動は書けず, 範囲は空間の範囲の中
+    # 選んでよい行動は書けず, 範囲は空間の中
     if guards.get("allowed_actions") is not None:
         raise ValueError("box の行動には allowed_actions を書けません。")
     low, high = action_limits(guards, act_space)
     if np.any(low > high):
         raise ValueError("action_low が action_high より大きい要素があります。")
 
-    # 決めた行動は範囲の中で, float32 でも範囲の中に表せること
+    # 決めた行動は float32 でも範囲の中に表せること
     fallback = guards["fallback"]
     if fallback.get("kind") != "action":
         return
@@ -446,9 +444,9 @@ def check_policy_spec(spec: Any) -> None:
     Raises
     ----------
     ValueError
-        バージョンが無いか新しい, 形が違う場合 (守りを読み違えないように止める)
+        バージョンが無いか新しい, 形が違う場合
     """
-    # バージョンが無いものと新しいバージョンは, 守りを読み違えないように停止
+    # 守りを読み違えないように, 無いか新しいバージョンは停止
     if not isinstance(spec, dict):
         raise ValueError("policy.json は辞書にしてください。")
     version = spec.get("format_version")
@@ -467,7 +465,7 @@ def check_policy_spec(spec: Any) -> None:
             f"policy.json の kind は policy にしてください: {spec.get('kind')!r}。"
         )
 
-    # 出力の読み方と行動の空間の組み合わせ, 空間と守り
+    # 出力の読み方と空間の組み合わせ, 空間と守り
     obs_space = spec.get("observation_space")
     act_space = spec.get("action_space")
     check_space(obs_space)
@@ -482,7 +480,7 @@ def check_policy_spec(spec: Any) -> None:
         )
     check_guards(spec.get("guards"), obs_space, act_space)
 
-    # 重みは推論パッケージの中の決まったファイルだけで, 中身の sha256 を持つこと
+    # 重みは決まったファイルだけで, sha256 を持つこと
     if spec.get("weights") != WEIGHTS_FILE:
         raise ValueError(
             f"policy.json の weights は {WEIGHTS_FILE} にしてください: "
@@ -515,7 +513,7 @@ def reject_constant(name: str) -> Any:
     Raises
     ----------
     ValueError
-        常に (守りの範囲を黙って外さないため)
+        常に
     """
     # 守りの範囲を黙って外さないための停止
     raise ValueError(f"policy.json に {name} は書けません (制限なしは null)。")
@@ -523,7 +521,7 @@ def reject_constant(name: str) -> Any:
 
 def read_policy_spec(path: Union[str, Path]) -> dict[str, Any]:
     """
-    方策の推論パッケージのディレクトリから policy.json を読んで確かめる関数
+    推論パッケージから policy.json を読んで確かめる関数
 
     Parameters
     ----------
@@ -538,10 +536,9 @@ def read_policy_spec(path: Union[str, Path]) -> dict[str, Any]:
     Raises
     ----------
     ValueError
-        policy.json が推論パッケージの外を指す場合と, バージョンか形が違う場合
+        推論パッケージの外を指す場合と, バージョンか形が違う場合
     """
-    # 推論パッケージの外を指すリンクは読まず, NaN と Infinity は JSON の外なので
-    # 拒んで読み, バージョンと形を確認
+    # 推論パッケージの外を指すリンクと, JSON の外の NaN と Infinity は拒む
     spec = json.loads(
         inside(Path(path), SPEC_FILE).read_text(encoding="utf-8"),
         parse_constant=reject_constant
@@ -565,10 +562,9 @@ def check_observation(spec: dict, observation: Any) -> list[str]:
     Returns
     ----------
     reasons: list[str]
-        当たった条件, 当たらなければ空
+        当たった条件 (無ければ空)
     """
-    # 数の配列にできること, 形と有限であることの確認
-    # 形は空間と同じか, 同じ大きさの平らな配列だけ
+    # 数の配列にできるか, 形と有限かの確認
     obs_space = spec["observation_space"]
     size = space_size(obs_space)
     try:
@@ -587,8 +583,7 @@ def check_observation(spec: dict, observation: Any) -> list[str]:
         ]
         return reasons
 
-    # モデルには float32 で渡すので, 丸めた後も有限であることを確認
-    # (1e39 は float64 では有限でも float32 では無限大)
+    # モデルには float32 で渡すので, 丸めた後の有限も確認
     obs = obs.reshape(-1)
     with np.errstate(over="ignore"):
         obs32 = obs.astype(np.float32)
@@ -629,7 +624,7 @@ def to_action(spec: dict, value: Any) -> Union[int, np.ndarray]:
     action: Union[int, np.ndarray]
         discrete なら整数, box なら shape の形の float32 の配列
     """
-    # 空間の種類ごとの型, box は float32 にしても範囲の中に収める
+    # 空間の種類ごとの型. box は float32 でも範囲の中に収める
     act_space = spec["action_space"]
     if act_space["type"] == "discrete":
         action = int(value)
@@ -659,10 +654,9 @@ def fallback_result(spec: dict, reasons: list[str]) -> dict[str, Any]:
     Returns
     ----------
     result: dict[str, Any]
-        action (stop と handover は None), status (stop, handover,
-        fallback), reasons
+        action (stop と handover は None), status, reasons
     """
-    # 止める, 元の制御に戻す, 決めた行動にする, のどれか
+    # 止めるか, 元の制御に戻すか, 決めた行動にする
     fallback = spec["guards"]["fallback"]
     action = None
     status = fallback["kind"]
@@ -676,7 +670,7 @@ def fallback_result(spec: dict, reasons: list[str]) -> dict[str, Any]:
 
 def guard_discrete(spec: dict, scores: np.ndarray) -> dict[str, Any]:
     """
-    discrete の行動を, 選んでよい行動の中の最もスコアの高いものにする関数
+    discrete の行動を, 選んでよい行動で最もスコアの高いものにする関数
 
     Parameters
     ----------
@@ -699,7 +693,7 @@ def guard_discrete(spec: dict, scores: np.ndarray) -> dict[str, Any]:
         )
         return result
 
-    # 選んでよい行動以外を除いて最もスコアの高い行動
+    # 選んでよい行動の中で最もスコアの高いもの
     start = act_space["start"]
     best = int(np.argmax(scores)) + start
     allowed = spec["guards"].get("allowed_actions")
@@ -727,7 +721,7 @@ def guard_box(spec: dict, values: np.ndarray) -> dict[str, Any]:
     spec: dict
         policy.json の中身
     values: np.ndarray
-        モデルが出した行動 (平均)
+        モデルが出した行動
 
     Returns
     ----------
@@ -743,7 +737,7 @@ def guard_box(spec: dict, values: np.ndarray) -> dict[str, Any]:
         )
         return result
 
-    # 範囲の中に clip し, float32 にしても有限で範囲の中であることを確認
+    # 範囲の中に clip し, float32 でも範囲の中かを確認
     clipped = np.clip(values, low, high)
     inside_values = float32_inside(clipped, low, high)
     if inside_values is None:
@@ -775,7 +769,7 @@ def apply_guards(
     Parameters
     ----------
     spec: dict
-        policy.json の中身 (read_policy_spec で読んだもの)
+        policy.json の中身
     observation: Any
         環境の観測
     output: Any
@@ -784,16 +778,16 @@ def apply_guards(
     Returns
     ----------
     result: dict[str, Any]
-        action (行動. 止めるか元の制御に戻す場合は None), status (ok,
-        clipped, fallback, stop, handover), reasons (守りが働いた理由)
+        action (止めるか元の制御に戻す場合は None), status (ok, clipped,
+        fallback, stop, handover), reasons (守りが働いた理由)
     """
-    # 止める条件に当たった場合は外れたときの動き
+    # 止める条件に当たれば外れたときの動き
     reasons = check_observation(spec, observation)
     if reasons:
         result = fallback_result(spec, reasons)
         return result
 
-    # 出力が数の配列でないか, 有限でない場合も外れたときの動き
+    # 出力が数でないか有限でなければ外れたときの動き
     try:
         values = np.asarray(output, dtype=np.float64).reshape(-1)
     except (TypeError, ValueError, OverflowError) as exc:
@@ -817,8 +811,7 @@ class GuardedPolicy:
         self, model: nn.Module, spec: dict,
         unused_keys: Optional[list[str]] = None
     ):
-        # cpu の推論のモードのモデル, policy.json の中身, 推論パッケージの重みのうち
-        # モデルに無く読まなかったキー (log_std, 価値の関数など) を保存
+        # 推論のモードのモデル, policy.json の中身, 読まなかったキーを保存
         self.model = model.cpu().eval()
         self.spec = spec
         self.unused_keys = list(unused_keys or [])
@@ -837,14 +830,14 @@ class GuardedPolicy:
         result: dict[str, Any]
             action, status (ok, clipped, fallback, stop, handover), reasons
         """
-        # 止める条件に当たる場合はモデルを動かさずに外れたときの動き
+        # 止める条件に当たればモデルを動かさない
         reasons = check_observation(self.spec, observation)
         if reasons:
             result = fallback_result(self.spec, reasons)
             return result
 
-        # 勾配を記録せずにモデルを動かし, forward の出力に守りを適用.
-        # モデルの予測誤差も外れたときの動き
+        # 勾配を記録せずに動かし, 出力に守りを適用 (モデルの計算の失敗も
+        # 外れたときの動き)
         shape = self.spec["observation_space"]["shape"]
         obs = torch.as_tensor(
             np.asarray(observation, dtype=np.float32).reshape(shape)
@@ -890,7 +883,7 @@ def file_sha256(path: Path) -> str:
 
 def policy_model(directory: Path, spec: dict) -> nn.Module:
     """
-    推論パッケージに写したモデルの定義 (metadata.model.spec) からモデルを組み立てる関数
+    写したモデルの定義 (metadata.model.spec) からモデルを組み立てる関数
 
     Parameters
     ----------
@@ -902,16 +895,14 @@ def policy_model(directory: Path, spec: dict) -> nn.Module:
     Returns
     ----------
     model: nn.Module
-        組み立てたモデル (重みはまだ読まない)
+        組み立てたモデル
 
     Raises
     ----------
     ValueError
-        定義の場所が無い, 推論パッケージの外を指す, ファイルでない, 入力か出力が
-        1 つでない場合
+        定義の場所が無い, 外を指す, ファイルでない, 入力か出力が 1 つでない場合
     """
-    # 組み立て方は推論パッケージに写したモデルの定義だけ (クラスの名前からは
-    # コードを読み込まない)
+    # 組み立ては写した定義だけから (クラスの名前からコードを読み込まない)
     metadata = spec.get("metadata")
     how = metadata.get("model") if isinstance(metadata, dict) else None
     relative = how.get("spec") if isinstance(how, dict) else None
@@ -949,30 +940,29 @@ def load_policy(
     """
     方策の推論パッケージを読み, 守りを当てて行動を返す方策を作る関数
 
-    実機での実行はしない. 返す方策は観測から行動と守りの結果を返すだけで,
-    環境や機械には触れない
+    返す方策は観測から行動と守りの結果を返すだけで, 環境や機械には触れない
 
     Parameters
     ----------
     path: Union[str, Path]
         方策の推論パッケージのディレクトリ
     model: Optional[nn.Module] = None
-        書き出したときと同じ組み立てのモデル (重みは推論パッケージから読む), None の
-        場合は推論パッケージに写したモデルの定義 (metadata.model.spec) から組み立てる
+        書き出したときと同じ組み立てのモデル (None なら推論パッケージの
+        metadata.model.spec から組み立てる)
 
     Returns
     ----------
     policy: GuardedPolicy
-        act(observation) で行動を返す方策 (cpu で動かす). unused_keys に
-        推論パッケージの重みのうち読まなかったキー
+        act(observation) で行動を返す方策 (cpu で動かす). unused_keys は
+        読まなかったキー
 
     Raises
     ----------
     ValueError
-        推論パッケージの形が違う, 推論パッケージの外を指す, 重みの sha256 が違う, 重みが
-        モデルと合わない (足りないか形が違う) 場合
+        推論パッケージの形が違う, 外を指す, 重みの sha256 が違う, 重みがモデル
+        と合わない場合
     """
-    # バージョンと形と, 重みのファイルの sha256 を確かめてから読み込み
+    # バージョン, 形, 重みの sha256 を確かめてから読み込み
     directory = Path(path)
     spec = read_policy_spec(directory)
     weights = inside(directory, spec["weights"])
@@ -983,8 +973,7 @@ def load_policy(
         )
     state = torch.load(weights, map_location="cpu", weights_only=True)
 
-    # 重みはモデルの state_dict 全体なので, 行動に使わない重み (log_std,
-    # 価値の関数など) は余ってよく, モデルの重みが足りなければエラー
+    # 行動に使わない重みは余ってよい. 足りなければエラー
     if model is None:
         model = policy_model(directory, spec)
     model = model.cpu()

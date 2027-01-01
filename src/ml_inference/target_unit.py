@@ -24,9 +24,7 @@ SAME_UNIT_STEPS = (
     "clip", "one_hot", "datetime_parts", "lag", "neighbor_rows"
 )
 
-# 予測を元の単位に戻す決まりの番号. 作ったときに測った値 (予測誤差と, 実験の
-# 記録との比べ) に残し, 戻す決まりを変えたら上げる. 番号の無い記録は正解の
-# 列と同じ名前の列にかけた UNIT_STEPS を全て戻していたバージョンのもの
+# 予測を元の単位に戻す決まりの番号 (戻す決まりを変えたら上げる)
 UNIT_RULE = 2
 
 
@@ -59,9 +57,8 @@ def target_steps(recipe: dict, name: str) -> list[tuple[dict, str]]:
     """
     正解の列の値に関わる手順を, かけた順に返す関数
 
-    1 期先から N 期先までの全てを当てるデータセットでは, 正解の列
-    (y_lead1 など) は先へずらす手順が元の目的変数 (y) から作る. それより前
-    の手順は元の目的変数の名前で, 後の手順は正解の列の名前で探す
+    1 期先から N 期先までを当てるデータセットでは, 正解の列を先へずらす手順が
+    元の目的変数から作る. それより前の手順は元の目的変数の名前で探す
 
     Parameters
     ----------
@@ -101,8 +98,7 @@ def is_unrestorable(op: str) -> bool:
     Returns
     ----------
     unrestorable: bool
-        値を作り直す手順か, 値をどう変えるかが分からない手順 (後から登録した
-        手順) か
+        値を作り直す手順か, 値をどう変えるかが分からない手順か
     """
     unrestorable = op not in (*UNIT_STEPS, *SAME_UNIT_STEPS)
 
@@ -124,8 +120,7 @@ def unit_steps(recipe: dict, name: str) -> list[tuple[dict, str]]:
     ----------
     steps: list[tuple[dict, str]]
         手順と, その手順をかけたときの列の名前の組. 前の値に戻せない手順が
-        あれば, その後の手順だけ (それより前の手順を戻しても, 元の値にも
-        手順の後の値にもならない)
+        あれば, その後の手順だけ
     """
     steps = target_steps(recipe, name)
     start = max((place + 1 for place, (spec, _) in enumerate(steps)
@@ -151,7 +146,7 @@ def original_unit(recipe: dict, values: Any, name: str) -> np.ndarray:
     Returns
     ----------
     result: np.ndarray
-        元の単位の値 (float64. 複素数の値は虚部が消えないように complex128)
+        元の単位の値 (float64. 複素数は complex128)
     """
     # かけた順の逆に戻す
     result = np.array(values)
@@ -173,8 +168,7 @@ def restoring_changed(recipe: dict, names: Sequence[str]) -> bool:
     前のバージョンと今とで, 予測の単位が違うデータセットかを返す関数
 
     前のバージョンは正解の列と同じ名前の列にかけた UNIT_STEPS を全て戻して
-    いた. 先へずらして正解の列を作る前の手順は戻さず, 前の値に戻せない手順
-    より前の手順は戻していたので, そのときに測った値を見分けるために使う
+    いた. そのときに測った値を見分けるために使う
 
     Parameters
     ----------
@@ -266,22 +260,22 @@ def unit_notes(recipe: dict, names: Sequence[str]) -> list[str]:
 
 def outcome_notes(recipe: dict, effect: str) -> list[str]:
     """
-    値段と効果の推論パッケージが, 元の単位で答えられない理由の文を返す関数
+    値段と効果の予測を, 元の単位で答えられない理由の文を返す関数
 
-    選ぶ値段と配る相手は実験と同じ単位の予測から決める. 予測だけを元の
-    単位に戻すと実験の答えと食い違うので, 戻さずに理由を伝える
+    選ぶ値段と配る相手は実験と同じ単位の予測から決める. 予測だけを戻すと
+    実験の答えと食い違うので, 戻さずに理由を伝える
 
     Parameters
     ----------
     recipe: dict
-        値段を変えた記録か, 介入の記録のデータセットのレシピ
+        データセットのレシピ
     effect: str
         答えがどう変わるかの文
 
     Returns
     ----------
     notes: list[str]
-        理由の文 (目的変数の単位を変えていなければ空)
+        理由の文 (単位を変えていなければ空)
     """
     target = str(recipe.get("target"))
     changed = list(dict.fromkeys(

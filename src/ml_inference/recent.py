@@ -1,11 +1,9 @@
 """
 どの推論パッケージも学習に使っていない, いちばん新しい期間を選ぶ
 
-時刻の順に分けて学習したモデルは学習に使った最後の時刻より後のデータを見て
-いない. 比べる推論パッケージの全てが見ていない期間をデータから選び, その期間に
-出した予測だけを数えれば, 評価に使う行を前もって取り分けなくても公平に比べ
-られる. 近い日の予測は似た外れ方をするので, 期間を 1 週間などのまとまりに区切り,
-1 行ずつを別々の件として数えないようにする
+比べる推論パッケージの全てが見ていない期間をデータから選び, その期間に出した予測
+だけを数えれば, 評価に使う行を前もって取り分けなくても公平に比べられる. 近い日の
+予測は似た外れ方をするので, 期間を 1 週間などのまとまりに区切る
 """
 from dataclasses import dataclass
 from typing import Any, Optional, Sequence
@@ -27,9 +25,8 @@ from ml_inference.written import read_times
 # 評価のデータの行の位置を, 前処理の間だけ運ぶ列の名前
 PLACE = "__evaluation_place"
 
-# まとまりの長さを切り上げる単位 (曜日の違いと, 1 日の中の時間帯の違いが, どの
-# まとまりにも同じだけ入るように). 1 日以上先を予測するなら週, 1 日に満たない
-# なら日
+# まとまりの長さを切り上げる単位 (曜日と時間帯の違いが, どのまとまりにも同じだけ
+# 入るように)
 DAY = pd.Timedelta(days=1)
 WEEK = pd.Timedelta(days=7)
 
@@ -79,8 +76,7 @@ class NoRecentPeriod(ValueError):
         # 親クラスのコンストラクタを呼び出す
         super(NoRecentPeriod, self).__init__(reason)
 
-        # 理由のある推論パッケージの, 渡された並びの中の位置を保存 (全体の
-        # 理由なら None)
+        # 理由のある推論パッケージの位置を保存 (全体の理由なら None)
         self.place = place
 
 
@@ -172,8 +168,8 @@ def ahead_form(bundle: Bundle) -> Ahead:
     Raises
     ----------
     NoRecentPeriod
-        時刻の順に分けて学習し, 時刻の列で数えた先の数を予測する推論
-        パッケージでない場合と, 学習に使った行の記録が残らない前処理の場合
+        時刻の順に分けて学習し, 先の数を予測する推論パッケージでない場合と,
+        学習に使った行の記録が残らない前処理の場合
     """
     step = lead_step(bundle)
     recipe = bundle.dataset.recipe if bundle.dataset is not None else {}
@@ -194,14 +190,13 @@ def ahead_form(bundle: Bundle) -> Ahead:
     if shape_steps(bundle.dataset):
         raise NoRecentPeriod(SHAPED_RECORD)
 
-    # 全ての先の期を予測するデータセットの正解の列 (y_lead1 など) は, 元の
-    # 目的変数から作ったもの
+    # 全ての先の期を予測するデータセットの正解の列は, 元の目的変数から作ったもの
     mode = str(step.get("mode", "point"))
     targets = [recipe["target"]] if mode == "range" else bundle.targets
     truths = {*targets, *bundle.targets}
     if any(spec["op"] == FILTER and spec.get("column") in truths
            for spec in recipe["steps"][recipe["steps"].index(step):]):
-        # (先の期の正解で絞っているので, 予測を出す日には絞れない)
+        # 先の期の正解で絞るので, 予測を出す日には絞れない
         raise NoRecentPeriod(
             "この推論パッケージは目的変数を先へずらした後に、目的変数の値で行を"
             "絞っています。先の値で絞る行は予測を出す日に分からないので、測りま"
@@ -220,20 +215,19 @@ def learned_shape(bundle: Bundle, frame: pd.DataFrame) -> pd.DataFrame:
     """
     正解を先へずらす手順より前の手順を, 学習のときと同じようにかける関数
 
-    前処理で除いた行の値は学習では正解にならない. 休業日を除いて学習した
-    モデルを, 休業日の売上の 0 と比べないように, 正解を探す前に同じ行を除く
+    前処理で除いた行の値は学習では正解にならないので, 正解を探す前に同じ行を除く
 
     Parameters
     ----------
     bundle: Bundle
         正解を先へずらした推論パッケージ
     frame: pd.DataFrame
-        予測するデータの表 (行の名前は 0 からの位置)
+        予測するデータの表
 
     Returns
     ----------
     result: pd.DataFrame
-        手順をかけた表 (残った行の名前は元のまま)
+        手順をかけた表
     """
     dataset = bundle.dataset
     steps = dataset.recipe["steps"]
@@ -242,11 +236,11 @@ def learned_shape(bundle: Bundle, frame: pd.DataFrame) -> pd.DataFrame:
     shaped = shape_steps(dataset)
     result = frame
     for spec in steps[:steps.index(lead_step(bundle))]:
-        # 表を整える手順はデータを読んだときにかけてある
+        # 表を整える手順は読んだときにかけてある
         if spec["op"] in shaped:
             continue
         if spec["op"] == "drop_duplicates":
-            # 学習のときは, 正解の分かる行だけの中から残す行を選ぶ
+            # 学習のときは正解の分かる行から残す行を選ぶ
             result = result.loc[
                 result.index[np.argsort(~known[result.index], kind="stable")]
             ]
@@ -257,7 +251,7 @@ def learned_shape(bundle: Bundle, frame: pd.DataFrame) -> pd.DataFrame:
                   if key not in ("op", "state")}
         state = dict(spec.get("state") or {})
         if isinstance(state.get("columns"), list):
-            # (落とす列は, 渡されたデータに無くてよい)
+            # 落とす列は, 渡されたデータに無くてよい
             params["columns"] = [name for name in state["columns"]
                                  if name in result.columns]
         result = STEPS[spec["op"]].apply(result, params, state)
@@ -283,8 +277,8 @@ def shifted_places(
     Returns
     ----------
     targets: np.ndarray
-        (data の行の数, 予測する期の数) の, 正解のある行の位置 (予測する期の
-        どれかの行が無いか, 前処理で除く行なら, その行は全て -1)
+        (data の行の数, 予測する期の数) の, 正解のある行の位置 (正解の無い行は
+        -1)
 
     Raises
     ----------
@@ -323,21 +317,19 @@ def learned_until(
     """
     推論パッケージが学習に使った, 最後の正解の時刻を返す関数
 
-    学習用と検証用の行の記録をデータの行と照らし, いちばん新しい行を探す.
-    正解はその行から先の期にある. 記録の無い行を 1 行ずつ学習に使っていない
-    とみなすと, 分割の境目で外した行 (学習した時期の途中にある) まで数えて
-    しまうので, 時刻で区切る
+    学習用と検証用の行の記録をデータの行と照らし, いちばん新しい行を探す. 記録の
+    無い行を 1 行ずつ数えると分割の境目で外した行まで入るので, 時刻で区切る
 
     Parameters
     ----------
     bundle: Bundle
         時刻の順に分けて学習した推論パッケージ
     form: Ahead
-        何期先の何を予測するか
+        予測するもの
     data: Data
         予測するデータ
     texts: pd.DataFrame
-        データの行ごとの, CSV に書かれている文字 (CSV でなければ空)
+        データの行ごとの, CSV に書かれている文字
     same: bool
         学習のデータと同じ形式のファイルか
 
@@ -349,8 +341,7 @@ def learned_until(
     Raises
     ----------
     NoRecentPeriod
-        学習に使った行の記録が無いか, いちばん新しい行がデータに見つから
-        ない場合
+        学習に使った行の記録が無いか, いちばん新しい行が見つからない場合
     """
     # 時刻の列も比べる記録だけ (時刻が違えば別の行と分かる)
     known = read_learned(bundle.dataset.path)
@@ -372,8 +363,7 @@ def learned_until(
     )
 
     # 時刻の順の分割では, 最後の分割にいちばん新しい行がある. 1 行でも見つから
-    # なければ, その行のほうが新しいかもしれない (前の分割の古い行は, データから
-    # 消えていてもよい)
+    # なければ, その行のほうが新しいかもしれない
     newest = next((
         known[name] for name in reversed(LEARNED_SPLITS) if known.get(name)
     ), set())
@@ -395,20 +385,19 @@ def block_length(form: Ahead) -> pd.Timedelta:
     """
     1 つのまとまりとして数える期間の長さを返す関数
 
-    先の期の予測は出した時刻が近いと同じ日を予測するので一緒に外れる.
-    まとまりは予測する先の期より短くしない
+    先の期の予測は出した時刻が近いと一緒に外れるので, まとまりは先の期より
+    短くしない
 
     Parameters
     ----------
     form: Ahead
-        何期先の何を予測するか
+        予測するもの
 
     Returns
     ----------
     length: pd.Timedelta
-        最も先の期までの長さを, 1 日以上なら 1 週間の倍数に, 1 日に満たな
-        ければ 1 日に切り上げたもの. 1 週間以上の間隔の記録なら, そのままの
-        長さ
+        最も先の期までの長さを, 1 日以上なら 1 週間の倍数に, 1 日に満たなければ
+        1 日に切り上げたもの
     """
     if form.step >= WEEK:
         return form.reach
@@ -427,11 +416,11 @@ def period_of(
     Parameters
     ----------
     form: Ahead
-        何期先の何を予測するか
+        予測するもの
     ends: Sequence[pd.Timestamp]
         推論パッケージごとの, 学習に使った最後の正解の時刻
     times: Sequence[pd.Series]
-        推論パッケージごとの, 予測を出した時刻 (正解の分からない行は欠損)
+        推論パッケージごとの, 予測を出した時刻
 
     Returns
     ----------
@@ -443,8 +432,7 @@ def period_of(
     NoRecentPeriod
         まとまりを 1 つも作れない場合
     """
-    # 後ろから区切り, 1 つに足りない古い側の端は使わない (正解が 1 つも無ければ
-    # last は欠損)
+    # 後ろから区切り, 1 つに足りない古い側の端は使わない
     lasts = pd.Series([one.max() for one in times])
     last = pd.NaT if lasts.isna().any() else lasts.min()
     length = block_length(form)
@@ -460,8 +448,7 @@ def period_of(
             "要ります。新しい行を足したファイルで測り直してください。"
         )
 
-    # 記録の間隔が 1 期と違うと, 区切りのすぐ後に行があるとは限らないので,
-    # 始まりは行のある時刻から取る
+    # 区切りのすぐ後に行があるとは限らないので, 始まりは行のある時刻から取る
     edge = last - length * blocks
     period = {
         "start": min(one[one > edge].min() for one in times).isoformat(),
@@ -485,7 +472,7 @@ def check_period(
     period: dict[str, Any]
         recent_period の値
     form: Ahead
-        何期先の何を予測するか
+        予測するもの
     until: pd.Timestamp
         学習に使った最後の正解の時刻
     version: str
@@ -522,8 +509,8 @@ def period_blocks(
     """
     予測を出した時刻ごとに, どのまとまりに入るかを返す関数
 
-    まとまりは期間の最後から数えて区切るので, 期間の長さが違っても, 同じ時刻は
-    同じ名前のまとまりに入る
+    期間の最後から数えて区切るので, 期間の長さが違っても同じ時刻は同じ名前の
+    まとまりに入る
 
     Parameters
     ----------
@@ -535,7 +522,7 @@ def period_blocks(
     Returns
     ----------
     names: list[Optional[str]]
-        まとまりの最後の時刻 (ISO 8601 の文字. 期間に入らない時刻は None)
+        まとまりの最後の時刻 (期間に入らない時刻は None)
     """
     end = pd.Timestamp(period["end"])
     length = pd.Timedelta(days=period["days"])
@@ -550,7 +537,7 @@ def period_blocks(
 
 def series_columns(step: dict) -> list[str]:
     """
-    正解を先へずらす手順の, 系列 (店など) を分ける列を並びにして返す関数
+    正解を先へずらす手順の, 系列を分ける列を並びにして返す関数
 
     Parameters
     ----------
@@ -584,7 +571,7 @@ def period_series(
     frame: pd.DataFrame
         予測するデータ
     times: pd.Series
-        行ごとの, 予測を出した時刻 (正解の分からない行は欠損)
+        行ごとの, 予測を出した時刻
 
     Returns
     ----------

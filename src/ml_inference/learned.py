@@ -16,11 +16,10 @@ from ml_eda import (
 # 推論パッケージの dataset の中に置く指紋のファイル
 LEARNED_FILE = "learned.npz"
 
-# 指紋を取る分割 (学習用と, 学習を止める時点と最良の重みを選んだ検証用)
+# 指紋を取る分割 (学習用と検証用)
 LEARNED_SPLITS = ("train", "valid")
 
-# 表の指紋の形のバージョン, 学習用と検証用の行の数, 重なりを除いた指紋の
-# 数を入れる配列の名前 (この順)
+# 形のバージョン, 行の数, 重なりを除いた指紋の数を入れる配列の名前 (この順)
 COUNT_KEYS = ("format_version", "rows", "unique")
 
 # 指紋の長さ (SHA-256 の先頭のバイト数)
@@ -29,7 +28,7 @@ DIGEST_BYTES = 16
 # 表の指紋で比べる列の名前を入れる配列の名前
 COLUMNS_KEY = "columns"
 
-# ファイルを読む大きさ (大きなファイルも少しずつ指紋に足す)
+# ファイルを読む大きさ
 READ_BYTES = 1 << 20
 
 
@@ -40,8 +39,7 @@ def item_digest(array: Any) -> bytes:
     Parameters
     ----------
     array: Any
-        1 件の配列. 入力データが 2 つ以上なら, 入力データごとの配列の組 (全ての入力データが
-        同じ件だけを, 学習に使った件とみなすため. 入力データの順には依らない)
+        1 件の配列 (入力データが 2 つ以上なら, 入力データごとの配列の組)
 
     Returns
     ----------
@@ -71,15 +69,14 @@ def material_rows(info: dict, sources: dict) -> Any:
     Parameters
     ----------
     info: dict
-        データセットの説明 (入力データが 2 つ以上なら materials を持つ)
+        データセットの説明
     sources: dict
-        features, items と足した入力データの配列 (入力データが 2 つ以上なら, items が無く
-        ても表の列の配列と写真の配列の組にする)
+        features, items と足した入力データの配列
 
     Returns
     ----------
     rows: Any
-        1 件ごとの配列 (入力データが 2 つ以上なら, 1 件ごとの入力データの組)
+        1 件ごとの配列 (入力データが 2 つ以上なら, 入力データの組)
     """
     if info.get("materials"):
         rows = list(zip(*sources.values()))
@@ -93,13 +90,13 @@ def photo_table(info: dict) -> bool:
     """
     表が先頭の入力データで, 写真を足したデータセットかを返す関数
 
-    このデータセットは学習に使った件を列の値と写真の中身で比べる. 元の行の
-    指紋 (ML-EDA が書く) は写真の場所の文字で比べるため使わない
+    このデータセットは学習に使った件を列の値と写真の中身で比べる. 元の行の指紋は
+    写真の場所の文字で比べるため使わない
 
     Parameters
     ----------
     info: dict
-        データセットの説明 (入力データが 2 つ以上なら materials を持つ)
+        データセットの説明
 
     Returns
     ----------
@@ -121,7 +118,7 @@ def compared_by_rows(dataset_dir: Path) -> bool:
     Parameters
     ----------
     dataset_dir: Path
-        推論パッケージの dataset のディレクトリ
+        推論パッケージの dataset
 
     Returns
     ----------
@@ -144,17 +141,17 @@ def write_learned(dataset: Any, directory: Path) -> bool:
     Parameters
     ----------
     dataset: Any
-        分割の表まで読んだ ML-EDA のバージョン 1 のデータセット
+        分割の表まで読んだバージョン 1 のデータセット
     directory: Path
         書くディレクトリ (推論パッケージの dataset)
 
     Returns
     ----------
     written: bool
-        書いたか (中身の配列のある分割が無ければ書かない)
+        書いたか
     """
-    # 中身の配列 (items) を持つ分割だけ. 表が先頭で写真を足した分割は学習に
-    # 使う列の配列と写真の配列の組で比べる
+    # 中身の配列 (items) を持つ分割だけ. 表が先頭で写真を足した分割は, 列の
+    # 配列と写真の配列の組で比べる
     splits = dataset.info.get("splits") or {}
     photos = photo_table(dataset.info)
     arrays = {}
@@ -182,20 +179,20 @@ def read_learned(dataset_dir: Path) -> Optional[dict[str, set]]:
     Parameters
     ----------
     dataset_dir: Path
-        推論パッケージの dataset のディレクトリ
+        推論パッケージの dataset
 
     Returns
     ----------
     learned: Optional[dict[str, set]]
-        分割の名前ごとの指紋の集合 (ファイルが無ければ None)
+        分割の名前ごとの指紋の集合
     """
     # 読むのは決まった名前の配列だけ (pickle は読まない)
     path = dataset_dir / LEARNED_FILE
     if not path.is_file():
         return None
     with np.load(path, allow_pickle=False) as stored:
-        # numpy の固定長のバイト列は末尾の 0 のバイトを落として返すので,
-        # 指紋の長さまで 0 で埋め戻す (末尾が 0 の指紋も同じ値で比べるため)
+        # numpy の固定長のバイト列は末尾の 0 を落として返すので, 指紋の
+        # 長さまで 0 で埋め戻す
         learned = {
             name: {
                 bytes(value).ljust(DIGEST_BYTES, b"\x00")
@@ -218,14 +215,14 @@ def learned_splits(
     learned: dict[str, set]
         分割の名前ごとの指紋の集合
     items: np.ndarray
-        前処理をかけた後の (件数, ...) の配列
+        前処理をかけた後の配列
     reasons: list[str]
-        行ごとの予測できない理由 (理由のある行は比べない)
+        行ごとの予測できない理由
 
     Returns
     ----------
     splits: list[str]
-        行ごとの分割の名前 (学習に使っていない件と比べない件は空の文字)
+        行ごとの分割の名前 (無ければ空の文字)
     """
     # 学習用を先に見る (両方にある件は学習用として示す)
     splits = []
@@ -244,8 +241,7 @@ def learned_splits(
 
 def original_inputs(info: dict) -> Optional[list[str]]:
     """
-    バージョン 2 のデータセットで, 元のファイルの中身で比べられる入力の項目を
-    返す関数
+    バージョン 2 で, 元のファイルの中身で比べられる入力の項目を返す関数
 
     Parameters
     ----------
@@ -255,8 +251,7 @@ def original_inputs(info: dict) -> Optional[list[str]]:
     Returns
     ----------
     names: Optional[list[str]]
-        入力の項目の名前 (名前の順). 書き出しが元のファイルをそのまま
-        写していない項目 (1 件ごとの前処理をかけた項目と, 正規化した撮影)
+        入力の項目の名前 (名前の順). 元のファイルをそのまま写していない項目
         があれば None
     """
     # 正解の項目は推論に無いので入力の項目だけ
@@ -279,11 +274,10 @@ def original_inputs(info: dict) -> Optional[list[str]]:
 
 def stepped_image(info: dict) -> Optional[str]:
     """
-    バージョン 3 のデータセットで, 大きさをそろえるなどの手順をかけた後の画素で
-    比べる入力の項目を返す関数
+    バージョン 3 で, 手順をかけた後の画素で比べる入力の項目を返す関数
 
     書き出した画像は元のファイルと中身が違うので, 元のファイルの指紋では
-    学習に使った件を見分けられない
+    見分けられない
 
     Parameters
     ----------
@@ -293,7 +287,7 @@ def stepped_image(info: dict) -> Optional[str]:
     Returns
     ----------
     name: Optional[str]
-        入力の項目の名前 (入力が手順をかけた画像 1 つでなければ None)
+        入力の項目の名前
     """
     inputs = [
         (name, spec) for name, spec in (info.get("entries") or {}).items()
@@ -320,7 +314,7 @@ def file_digest(path: Path) -> bytes:
     ----------
     digest: bytes
         中身の SHA-256 の先頭 16 バイト. ディレクトリは中のファイルを
-        相対パスの部品ごとの順に, 相対パス, 大きさ, 中身の順で足したもの
+        相対パス, 大きさ, 中身の順で足したもの
 
     Raises
     ----------
@@ -358,7 +352,7 @@ def files_digest(paths: list[Path]) -> bytes:
     Parameters
     ----------
     paths: list[Path]
-        入力の項目ごとの場所 (original_inputs の順)
+        入力の項目ごとの場所
 
     Returns
     ----------
@@ -377,11 +371,10 @@ def files_digest(paths: list[Path]) -> bytes:
 
 def write_item_learned(dataset: ItemDataset, directory: Path) -> bool:
     """
-    バージョン 2 と 3 のデータセットの学習用と検証用の件の指紋をファイルに書く
-    関数
+    バージョン 2 と 3 の学習用と検証用の件の指紋をファイルに書く関数
 
-    指紋は入力の元のファイルの中身から取る. 1 件ごとの前処理の手順をかけて
-    書き出した画像は手順の後の画素から取る (stepped_image)
+    指紋は入力の元のファイルの中身から取る. 手順をかけて書き出した画像は,
+    手順の後の画素から取る (stepped_image)
 
     Parameters
     ----------
@@ -393,8 +386,8 @@ def write_item_learned(dataset: ItemDataset, directory: Path) -> bool:
     Returns
     ----------
     written: bool
-        書いたか (元のファイルでも手順の後の画素でも比べられない項目がある
-        か, 指紋を取れる学習用と検証用の件が無ければ書かない)
+        書いたか (比べられない項目があるか, 指紋を取れる件が無ければ
+        書かない)
     """
     # 場所は ML-EDA の読み方で求める (データセットの外を指す場所を読まない)
     names = original_inputs(dataset.info)
@@ -416,7 +409,6 @@ def write_item_learned(dataset: ItemDataset, directory: Path) -> bool:
         digests = set()
         for index in range(len(part)):
             # 場所を求められない件, 無い場所, 空のディレクトリは書かない
-            # (読む側の item_places と learned_files と同じ扱い)
             try:
                 item = part[index]
                 digests.add(
@@ -441,22 +433,21 @@ def learned_files(
     reasons: list[str]
 ) -> list[str]:
     """
-    推論した件ごとに, 入力の元のファイルの中身で学習に使った分割の名前を
-    返す関数
+    入力の元のファイルの中身で, 件ごとに学習に使った分割の名前を返す関数
 
     Parameters
     ----------
     learned: dict[str, set]
         分割の名前ごとの指紋の集合
     paths: list[Optional[list[Path]]]
-        件ごとの入力の場所 (入力の項目の名前の順. 分からない件は None)
+        件ごとの入力の場所 (入力の項目の名前の順)
     reasons: list[str]
-        件ごとの予測できない理由 (理由のある件は比べない)
+        件ごとの予測できない理由
 
     Returns
     ----------
     splits: list[str]
-        件ごとの分割の名前 (学習に使っていない件と比べない件は空の文字)
+        件ごとの分割の名前 (無ければ空の文字)
     """
     # 学習用を先に見る (両方にある件は学習用として示す)
     splits = []
@@ -479,8 +470,7 @@ def learned_files(
 
 def copy_table_learned(dataset_dir: Path, directory: Path) -> bool:
     """
-    表と時系列のデータセットが持つ元の行の指紋を, 推論パッケージに写す
-    関数
+    表と時系列のデータセットが持つ元の行の指紋を推論パッケージに写す関数
 
     Parameters
     ----------
@@ -492,7 +482,7 @@ def copy_table_learned(dataset_dir: Path, directory: Path) -> bool:
     Returns
     ----------
     written: bool
-        写したか (データセットに指紋が無いか, 形が違えば写さない)
+        写したか
     """
     # 決まった名前の配列だけを持つファイルか (pickle は読まない)
     path = dataset_dir / LEARNED_FILE
@@ -528,14 +518,13 @@ def read_learned_columns(dataset_dir: Path) -> Optional[list[str]]:
     Parameters
     ----------
     dataset_dir: Path
-        推論パッケージの dataset のディレクトリ
+        推論パッケージの dataset
 
     Returns
     ----------
     columns: Optional[list[str]]
         比べる列 (ファイルが無いか, 元の行で比べる指紋でないか, 知らない
-        format_version か, 指紋で行を見分けられない表 (ML-EDA の
-        distinguishable) なら None)
+        format_version か, 行を見分けられない表なら None)
     """
     path = dataset_dir / LEARNED_FILE
     if not path.is_file():
@@ -545,12 +534,11 @@ def read_learned_columns(dataset_dir: Path) -> Optional[list[str]]:
             name not in stored.files for name in COUNT_KEYS
         ):
             return None
-        # 推論パッケージを作った後に ML-EDA を新しくすると, 指紋の作り方が
-        # 変わり, 全ての行が黙って一致しなくなるので比べない
+        # ML-EDA を新しくすると指紋の作り方が変わり, 全ての行が黙って
+        # 一致しなくなるので比べない
         if int(stored["format_version"]) != LEARNED_FORMAT_VERSION:
             return None
-        # ID の列が無く値の種類が少ない表は, 新しい行の多くが学習に使った
-        # 行と同じ指紋になるので, 学習に使った行を示さない
+        # 値の種類が少ない表は, 新しい行の多くが同じ指紋になるので示さない
         if not distinguishable(int(stored["rows"]), int(stored["unique"])):
             return None
         columns = [str(name) for name in stored[COLUMNS_KEY]]
@@ -569,20 +557,19 @@ def learned_rows(
     learned: dict[str, set]
         分割の名前ごとの指紋の集合
     frame: pd.DataFrame
-        推論するデータを学習のときの読み込みで読んだ表 (前処理の前)
+        学習のときの読み込みで読んだ表 (前処理の前)
     columns: list[str]
         比べる列
 
     Returns
     ----------
     splits: Optional[list[str]]
-        行ごとの分割の名前 (学習に使っていない行は空の文字). 比べる列の
-        どれかが無ければ None (比べられないため)
+        行ごとの分割の名前 (学習に使っていない行は空の文字). 比べる列が
+        無ければ None
     """
     if any(name not in frame.columns for name in columns):
         return None
-    # 学習用を先に見る (両方にある行は学習用として示す). 指紋の作り方は
-    # 書き出し (ML-EDA) と同じ関数
+    # 学習用を先に見る (両方にある行は学習用として示す)
     splits = [
         next((name for name in LEARNED_SPLITS
               if digest in learned.get(name, set())), "")

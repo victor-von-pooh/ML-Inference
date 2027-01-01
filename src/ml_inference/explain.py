@@ -30,7 +30,7 @@ def sample_rows(
     rng: np.random.Generator
 ) -> pd.DataFrame:
     """
-    列の重要度を求めるのに使う行を選ぶ関数
+    列の重要度に使う行を選ぶ関数
 
     Parameters
     ----------
@@ -56,8 +56,7 @@ def sample_rows(
         chosen = frame.iloc[rows].reset_index(drop=True)
         return chosen
 
-    # 過去の値の列は前の行が要るので, 系列ごとに最後の続いた行を選ぶ (全て
-    # の系列を残す. 系列を分ける列が無ければ 1 つの系列)
+    # 過去の値の列は前の行が要るので, 系列ごとに最後の続いた行を選ぶ
     by = [c for c in settings["by"] if c in frame.columns]
     if not by:
         chosen = frame.iloc[-max_rows:].reset_index(drop=True)
@@ -74,12 +73,12 @@ def measure_of(
     bundle: Bundle, table: pd.DataFrame, chosen: np.ndarray
 ) -> np.ndarray:
     """
-    予測の表から, 並べ替える前に予測したクラスの確率か予測の値を返す関数
+    予測の表から, 予測したクラスの確率か予測の値を返す関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
     table: pd.DataFrame
         predict の表
     chosen: np.ndarray
@@ -90,7 +89,7 @@ def measure_of(
     values: np.ndarray
         行ごとの値 (予測しなかった行は欠損)
     """
-    # 回帰と予測は値, 分類は行ごとに並べ替える前に予測したクラスの確率
+    # 回帰と予測は値, 分類は予測したクラスの確率
     if bundle.task != "classification":
         values = pd.to_numeric(
             table["prediction"], errors="coerce"
@@ -122,8 +121,7 @@ def shuffled(
     target: Optional[str]
         目的の列
     series: bool
-        系列を分ける列か (系列の名前だけを入れ替え, 系列の中の前後関係は
-        残す)
+        系列を分ける列か (名前だけを入れ替える)
     rng: np.random.Generator
         乱数
 
@@ -170,9 +168,8 @@ def column_kinds(
     Returns
     ----------
     kinds: list[tuple[str, str, str]]
-        (列, 種類, 名前) の並び. 種類は column, past (目的の列の過去の
-        値), series (系列を分ける列), time (時刻でずらす時刻の列). 目的の
-        列は過去の値の列が読む場合だけ
+        (列, 種類, 名前) の並び. 種類は column, past (目的の列の過去の値),
+        series (系列を分ける列), time (時刻の列)
     """
     # 目的の列は過去の値として, 系列を分ける列と時刻の列は目印を付ける
     kinds = []
@@ -202,7 +199,7 @@ def column_effect(
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
     frame: pd.DataFrame
         渡したデータ
     column: str
@@ -222,14 +219,13 @@ def column_effect(
     device: str
         使うデバイス
     data: Optional[Data] = None
-        read_source で読んだデータ (表を整えた記録を引き継ぐため)
+        read_source で読んだデータ
 
     Returns
     ----------
     effect: dict
-        effect (変わり方の平均), spread (並べ替えの乱数による揺れ. 回数の
-        標準偏差), rows (平均に使った行の数の平均), lost (並べ替えた後に
-        予測できなくなった行の数の平均), error (推論できなかった理由)
+        effect (変わり方の平均), spread (乱数による揺れ), rows (使った行の
+        数の平均), lost (予測できなくなった行の数の平均), error (理由)
     """
     # 予測できた行での変わり方と, 予測できなくなった行の数
     target = bundle.dataset.info.get("target")
@@ -273,13 +269,12 @@ def explain(
     device: str = "cpu"
 ) -> dict:
     """
-    渡したデータの元の列ごとに, 予測を動かす大きさ (並べ替えの重要度) を
-    求める関数
+    元の列ごとに, 予測を動かす大きさ (並べ替えの重要度) を求める関数
 
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の推論パッケージかそのディレクトリ
+        推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data]
         推論するデータ (表か時系列)
     options: Optional[dict] = None
@@ -287,8 +282,7 @@ def explain(
     repeats: int = 3
         列ごとに並べ替える回数
     max_rows: int = 2000
-        求めるのに使う行の上限 (多い場合は選ぶ. 過去の値の列を作る
-        レシピは系列ごとに選ぶ)
+        求めるのに使う行の上限 (多い場合は選ぶ)
     seed: int = 0
         乱数のシード
     batch_size: int = 256
@@ -299,10 +293,10 @@ def explain(
     Returns
     ----------
     result: dict
-        measure (分類は probability, 回帰と予測は value), rows (使った
-        行の数), columns (列ごとの column, kind, effect, spread, rows,
-        lost, error の並び. 並べ替えると推論できない列が先頭, 次に効きの
-        大きい順, 求めない時刻の列 (kind が time) は最後)
+        measure (分類は probability, 回帰と予測は value), rows (使った行の
+        数), columns (列ごとの column, kind, effect, spread, rows, lost,
+        error の並び. 推論できない列が先頭, 次に効きの大きい順, 時刻の列は
+        最後)
 
     Raises
     ----------
@@ -334,8 +328,7 @@ def explain(
     chosen = base["prediction"].to_numpy()
     reference = measure_of(bundle, base, chosen)
 
-    # 列ごとの効き. 目的の列は過去の値の列が読む場合だけ「過去の値」.
-    # 系列を分ける列は名前の入れ替え, 時刻でずらす時刻の列は求めない
+    # 列ごとの効き (系列を分ける列は名前の入れ替え, 時刻の列は求めない)
     target = bundle.dataset.info.get("target")
     columns: list[dict[str, Any]] = []
     for column, kind, name in column_kinds(frame, target, settings):
@@ -352,8 +345,7 @@ def explain(
         )
         columns.append({"column": name, "kind": kind, **effect})
 
-    # 並べ替えると推論できない列を先頭 (最も頼っている), 残りは効きの大きい
-    # 順, 求めない時刻の列は最後
+    # 推論できない列を先頭, 残りは効きの大きい順, 時刻の列は最後
     columns.sort(key=lambda item: (
         2 if item["kind"] == "time" else 1 if item["effect"] is not None
         else 0,
@@ -376,13 +368,12 @@ def row_effect(
     data: Optional[Data] = None
 ) -> tuple[np.ndarray, Optional[str]]:
     """
-    1 つの列を並べ替えて推論し直し, 行ごとに予測がどれだけその列の値に
-    よるかを求める関数
+    1 つの列を並べ替えて推論し直し, 行ごとの効きを求める関数
 
     Parameters
     ----------
     bundle: Bundle
-        推論の推論パッケージ
+        推論パッケージ
     frame: pd.DataFrame
         渡したデータ
     column: str
@@ -402,14 +393,13 @@ def row_effect(
     device: str
         使うデバイス
     data: Optional[Data] = None
-        read_source で読んだデータ (表を整えた記録を引き継ぐため)
+        read_source で読んだデータ
 
     Returns
     ----------
     result: tuple[np.ndarray, Optional[str]]
-        行ごとの効き (並べ替える前の値 − 並べ替えた後の値の平均. 正なら
-        その列の値が予測を上げた. 予測できなかった行は欠損) と, 推論
-        できなかった理由
+        行ごとの効き (正ならその列の値が予測を上げた. 予測できなかった行は
+        欠損) と, 推論できなかった理由
     """
     # 並べ替えた後に予測できた回だけの平均
     target = bundle.dataset.info.get("target")
@@ -451,8 +441,7 @@ def reason_text(names: list[str], values: np.ndarray) -> Optional[str]:
     Returns
     ----------
     text: Optional[str]
-        「a (+1.2), b (-0.3)」の形 (効きの絶対値の大きい 3 列. 0 と欠損は
-        除く. 無ければ None)
+        「a (+1.2), b (-0.3)」の形 (絶対値の大きい 3 列. 無ければ None)
     """
     # 絶対値の大きい順
     order = [
@@ -477,20 +466,18 @@ def explain_rows(
     batch_size: int = 256, device: str = "cpu"
 ) -> dict:
     """
-    渡したデータの行ごとに, 元の列ごとの予測を動かした向きと大きさを求め,
-    予測の表に足す関数
+    行ごとに, 列ごとの予測を動かした向きと大きさを求めて表に足す関数
 
     Parameters
     ----------
     bundle: Union[str, Path, Bundle]
-        推論の推論パッケージかそのディレクトリ
+        推論パッケージかそのディレクトリ
     source: Union[str, Path, pd.DataFrame, Data]
         推論するデータ (表か時系列. 全ての行で求める)
     options: Optional[dict] = None
         読み込みの設定 (学習のときの設定に上書きする)
     repeats: int = 10
-        列ごとに並べ替える回数 (多いほど揺れが小さい. 推論の回数は列の
-        数 × 回数)
+        列ごとに並べ替える回数 (多いほど揺れが小さい)
     seed: int = 0
         乱数のシード
     batch_size: int = 256
@@ -501,17 +488,15 @@ def explain_rows(
     Returns
     ----------
     result: dict
-        measure (分類は probability, 回帰と予測は value), frame (predict
-        の表に, 列ごとの effect:<名前> と, 効きの大きい 3 列の文 reason
-        を足したもの. effect が正なら, その行の列の値が予測を上げた),
-        columns (effect の列の名前の並び), errors (並べ替えると推論
+        measure (分類は probability, 回帰と予測は value), frame (predict の
+        表に列ごとの effect:<名前> と, 効きの大きい 3 列の文 reason を足した
+        もの), columns (effect の列の名前の並び), errors (推論
         できない列と時刻の列の, 名前から理由)
 
     Raises
     ----------
     ValueError
-        表と時系列でない推論パッケージの場合, 予測できる行が無い場合, 回数が 1 より
-        少ない場合
+        表と時系列でない, 予測できる行が無い, 回数が 1 より少ない場合
     """
     # 表と時系列の元の列だけ
     if not isinstance(bundle, Bundle):

@@ -1,9 +1,8 @@
 """
-画像や音声のほかに表の列も使うモデルで, 列の値のために評価に足せない件を見つける
+画像や音声のほかに表の列も使うモデルで, 列の値のため評価に足せない件を見つける
 
-空の値を平均で埋める前処理や, 知らない番号をどの番号でもないとみなす前処理があると,
-値が空の件や, 番号の列に「不明」と書いた件も予測できてしまう. 予測できるかだけでは
-見つからないので, モデルが学習した値と比べる
+空の値を平均で埋める前処理などがあると, 値が空の件も予測できてしまう. 予測できるか
+だけでは見つからないので, モデルが学習した値と比べる
 """
 from collections.abc import Callable
 from typing import Any
@@ -33,7 +32,7 @@ def number_marks(values: pd.Series) -> np.ndarray:
     Returns
     ----------
     marks: np.ndarray
-        真偽値 (空の値と, 無限大は False)
+        真偽値 (空の値と無限大は False)
     """
     marks = np.isfinite(pd.to_numeric(values, errors="coerce").to_numpy(
         dtype=np.float64, na_value=np.nan
@@ -46,12 +45,12 @@ def value_faults(
     known: pd.Series, values: pd.Series, text: bool = False
 ) -> dict[str, np.ndarray]:
     """
-    モデルが学習した値とは種類の違う値を見つける関数
+    学習した値とは種類の違う値を見つける関数
 
     Parameters
     ----------
     known: pd.Series
-        モデルが学習した件の, 1 つの列の値
+        学習した件の, 1 つの列の値
     values: pd.Series
         足す件の, 同じ列の値
     text: bool = False
@@ -60,9 +59,8 @@ def value_faults(
     Returns
     ----------
     faults: dict[str, np.ndarray]
-        「空の」「数でない」「日付でない」から, 件ごとの, 当てはまるか. 文の列で
-        なければ, 学習した値にも空があるとき, 空は違いとみなさない. 学習した値が
-        全て数か日付でなければ, 空のほかは見ない
+        「空の」「数でない」「日付でない」から, 件ごとの, 当てはまるか. 学習した
+        値が全て数か日付でなければ, 空のほかは見ない
     """
     past = known.map(is_blank).to_numpy(dtype=bool)
     blank = values.map(is_blank).to_numpy(dtype=bool)
@@ -97,10 +95,9 @@ def column_marks(
     Returns
     ----------
     found: tuple[dict[str, np.ndarray], dict[tuple[str, str], np.ndarray]]
-        add_item_reasons.CAUSES の columns (値が空か, 種類が違う) と dropped
-        (値の種類は同じなのに, 前処理で除かれるか, 前処理をかけられない) の, 件
-        ごとの真偽値と, 列の名前と value_faults の鍵の組から, 当てはまる件. 列を
-        使わないモデルでは, どちらも空の辞書
+        add_item_reasons.CAUSES の columns (値が空か種類が違う) と dropped
+        (種類は同じなのに, 前処理で除かれるかかけられない) の件ごとの真偽値と, 列の名前と
+        value_faults の鍵の組から当てはまる件. 列を使わないモデルでは空
     """
     names = material_columns(bundle)
     if not names:
@@ -129,7 +126,7 @@ def column_example(
     folder: ReadFolder, faults: dict[tuple[str, str], np.ndarray]
 ) -> Callable[[int], str]:
     """
-    値が空か種類の違う件の, 列と値を書く関数を作る関数
+    値が空か種類の違う件の, 列と値を書く関数を返す関数
 
     Parameters
     ----------
@@ -154,7 +151,7 @@ def column_example(
 
 def dropped_example(folder: ReadFolder) -> Callable[[int], str]:
     """
-    前処理をかけられない件の, 予測できない理由を書く関数を作る関数
+    前処理をかけられない件の, 理由を書く関数を返す関数
 
     Parameters
     ----------

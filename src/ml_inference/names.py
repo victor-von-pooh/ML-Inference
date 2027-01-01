@@ -1,12 +1,10 @@
 """
 段階をまたいで出す名前の表
 
-分割, 異常の度合いの決め方, 推論パッケージの種類, 出力の形, 方策の外れた
-ときの動き, 群の割り当ての表の列と状態の名前はここに 1 つだけ置き, 各タスク
-の文と他の段階の画面はここから読む. 他の段階の画面が PyTorch を読まずに
-読めるように, このモジュールは他のモジュールを読まない. ただし推論パッケージ
-の種類の名前 (BUNDLE_KIND_NAMES) だけは, 初めて使うときに ML-EDA の名前の表を
-読む
+分割, 異常の度合いの決め方, 推論パッケージの種類, 出力の形, 方策の外れたときの
+動き, 群の割り当ての表の列と状態の名前をここに 1 つだけ置く. 他の段階の画面が
+PyTorch を読まずに済むよう, 他のモジュールを読まない (BUNDLE_KIND_NAMES だけは
+初めて使うときに ML-EDA の表を読む)
 """
 
 from typing import Optional
@@ -19,20 +17,15 @@ SPLIT_NAMES = {
     "unlabeled": "正解なし",
 }
 
-# 異常の度合いの決め方 (config の anomaly.score) の日本語の名前. キーは
-# 異常の検知の骨組み (ML-Quest) の選択肢と同じ
+# 異常の度合いの決め方 (config の anomaly.score) の日本語の名前
 SCORE_NAMES = {
     "autoencoder": "オートエンコーダーの再構成誤差",
     "distance": "学習用の正常の行の中心からの距離",
 }
 
-# 推論パッケージの種類 (bundle.py が kind に書く値) のうち, データの種類
-# (ML-EDA の KIND_NAMES) にもタスク (ML-Quest の TASK_NAMES) にも無いものの
-# 日本語の名前. 画面はタスクに当たる種類はタスクの名前で, データの種類は
-# ML-EDA の名前で出し, 残りをこの表から引く. items (ファイルの組) の名前の
-# 持ち主はデータセットの形を決める ML-EDA の DATASET_FORM_NAMES. ML-EDA は
-# pandas などを読み, 他の名前の表だけを使う画面が重くなるので, 表は初めて
-# 使うときに作る (下の __getattr__)
+# 推論パッケージの種類 (kind) のうち, データの種類にもタスクにも無いものの
+# 日本語の名前. items の名前の持ち主は ML-EDA の DATASET_FORM_NAMES. ML-EDA は
+# pandas などを読んで重いので, 表は初めて使うときに作る (下の __getattr__)
 BUNDLE_KIND_NAMES: dict[str, str]
 
 # ML-EDA に名前の無い種類の名前
@@ -44,14 +37,12 @@ OWN_BUNDLE_KIND_NAMES = {
     "takes": "測ったデータ",
 }
 
-# 名前だけを決めた出力の形. この形の推論パッケージは作れず, 読めない
-# (bundle.py の FORMS に無い). テンプレートの無い課題の出力にも, 問題の設定と推論の
-# 段階で同じ名前を使えるように, 名前だけを決めてある
+# 名前だけを決めた出力の形 (この形の推論パッケージは作れず, 読めない).
+# テンプレートの無い課題の出力にも, 段階をまたいで同じ名前を使うため
 NAME_ONLY_FORMS = ("action", "boxes", "structured")
 
-# 出力の形 (output.form. bundle.py の FORMS と NAME_ONLY_FORMS) の日本語の
-# 名前. 学習のプロジェクトの出力の形と同じ値 (class, value, distribution,
-# action など) は, ML-Quest の OUTPUT_NAMES と同じ名前にする
+# 出力の形 (output.form) の日本語の名前. 学習のプロジェクトと同じ値は
+# ML-Quest の OUTPUT_NAMES と同じ名前にする
 FORM_NAMES = {
     "class": "クラス",
     "value": "値",
@@ -74,16 +65,15 @@ FORM_NAMES = {
     "structured": "構造化された生成物",
 }
 
-# 方策の外れたときの動き (policy.json の guards.fallback.kind. policy.py の
-# FALLBACK_KINDS の全て) の日本語の名前
+# 方策の外れたときの動き (guards.fallback.kind) の日本語の名前
 FALLBACK_NAMES = {
     "stop": "止める",
     "handover": "元の制御に戻す",
     "action": "決めた行動にする",
 }
 
-# 群の割り当ての表 (群分けの推論パッケージの予測の表) の, 元の列でない列の
-# 日本語の名前. far は遠さの上限を持つ推論パッケージだけが書く列
+# 群の割り当ての表の, 元の列でない列の日本語の名前 (far は遠さの上限を持つ
+# 推論パッケージだけが書く列)
 CLUSTER_COLUMN_NAMES = {
     "group": "グループ",
     "distance": "距離",

@@ -2,7 +2,7 @@
 クラス, 値, 文の出力の, 1 件ごとの数と学習しない相手の答えを求める
 
 学習のスクリプトと推論の段階が同じ数を数えるための関数. 値の予測と
-正解はデータセットの目的変数の単位 (レシピの変換の後) で受ける
+正解は目的変数の単位 (レシピの変換の後) で受ける
 """
 from collections import Counter
 from typing import Optional, Sequence
@@ -12,14 +12,13 @@ import numpy as np
 # 1 件ごとの数を求められる指標 (ML-Quest の問題の設定の指標の名前)
 ITEM_SCORE_METRICS = ("accuracy", "loss", "mae", "rmse")
 
-# 分類の出力の種類 (推論パッケージの出力の形 class の output.kind と同じ
-# 名前)
+# 分類の出力の種類 (推論パッケージの output.kind と同じ名前)
 CLASS_OUTPUT_KINDS = ("logits", "probabilities")
 
 # -log p が無限大にならないように, 確率を下から切る値
 SMALLEST_PROBABILITY = 1e-12
 
-# 最頻値を値の相手に加える下限 (最頻値の件数が学習用の件数に占める割合)
+# 最頻値を値の相手に加える下限 (学習用の件数に占める割合)
 MODE_SHARE = 0.1
 
 # これより差の小さい答えは同じとみなす
@@ -70,7 +69,7 @@ def finite_values(values: np.ndarray, name: str) -> np.ndarray:
     values: np.ndarray
         値
     name: str
-        エラーの文に出す値の呼び方 (正解, 学習用の値など)
+        エラーの文に出す呼び方
 
     Returns
     ----------
@@ -101,14 +100,14 @@ def class_labels(
     classes: Optional[int]
         クラスの数. None なら上の端は確かめない
     name: str
-        エラーの文に出す番号の呼び方 (正解, 学習用の正解など)
+        エラーの文に出す呼び方
 
     Returns
     ----------
     labels: np.ndarray
         int64 の番号
     """
-    # 整数の値で, 0 以上かつクラスの数より小さい番号だけを受ける
+    # 0 以上でクラスの数より小さい整数だけを受ける
     values = np.asarray(target)
     if values.dtype == np.bool_ or not np.issubdtype(values.dtype,
                                                      np.number):
@@ -140,13 +139,10 @@ def item_scores(
     metric: str
         指標 (accuracy, loss, mae, rmse のどれか. loss は cross-entropy)
     prediction: np.ndarray
-        予測. 分類 (accuracy と loss) は (件数, クラスの数) の出力. 値 (mae
-        と rmse) は target と同じ形の, データセットの目的変数の単位 (レシピ
-        の変換の後) の予測. 予測の NaN はそのまま数に出す
+        予測. 分類は (件数, クラスの数) の出力, 値は target と同じ形
     target: np.ndarray
-        正解. 分類は (件数,) のクラスの番号 (0 以上, クラスの数より小さい
-        整数). 値は prediction と同じ形の, データセットの目的変数の単位
-        (レシピの変換の後) の値. どちらも有限でない値 (NaN, inf) は受けない
+        正解. 分類は (件数,) のクラスの番号, 値は目的変数の単位 (レシピの
+        変換の後) の値. 有限でない値 (NaN, inf) は受けない
     kind: str = "logits"
         分類の出力の種類 (logits か probabilities). 値では使わない
 
@@ -154,9 +150,8 @@ def item_scores(
     ----------
     scores: np.ndarray
         1 件ごとの数 (float64). accuracy は当たりなら 1, 外れなら 0. loss は
-        正解のクラスの -log p (probabilities では確率を 1e-12 で下から
-        切る). mae は絶対誤差, rmse は二乗誤差 (RMSE は二乗誤差の平均の
-        平方根)
+        正解のクラスの -log p. mae は絶対誤差, rmse は二乗誤差 (平均の平方根
+        を取ると RMSE)
     """
     # 指標と出力の種類の確認
     if metric not in ITEM_SCORE_METRICS:
@@ -214,11 +209,10 @@ def class_rivals(target: np.ndarray, classes: int) -> dict:
     Returns
     ----------
     rivals: dict
-        常に返す答え. mode は最頻値のクラスの番号 (同じ数なら番号の小さい
-        方). share はクラスの番号の順の学習用の割合 (float64. 長さは
-        classes と, 正解の最も大きい番号 + 1 の大きい方). 割合を全ての
-        件の出力として item_scores に渡すと (kind は probabilities),
-        常に割合を返す相手の 1 件ごとの数になる
+        常に返す答え. mode は最頻値のクラスの番号, share はクラスの番号の
+        順の学習用の割合 (float64). share を全ての件の出力として
+        item_scores に渡すと (kind は probabilities), 常に割合を返す相手の
+        1 件ごとの数になる
     """
     # クラスごとの件数 (学習用に無いクラスは 0)
     labels = class_labels(np.reshape(target, -1), None, "学習用の正解")
@@ -237,25 +231,22 @@ def value_rivals(
     target: np.ndarray, mean: Optional[float] = None
 ) -> list[tuple[str, float]]:
     """
-    学習用の分割の 1 つの列から, 値の学習しない相手 (常に同じ値を返す
-    モデル) の答えを求める関数
+    学習用の分割の 1 つの列から, 常に同じ値を返す相手の答えを求める関数
 
     Parameters
     ----------
     target: np.ndarray
-        学習用の分割の 1 つの列の値 (データセットの目的変数の単位. レシピ
-        の変換の後). 有限でない値 (NaN, inf) は受けない
+        学習用の分割の 1 つの列の値 (目的変数の単位). 有限でない値
+        (NaN, inf) は受けない
     mean: Optional[float] = None
-        平均値の相手が返す値 (標準化の中心と同じ値で比べるときに渡す).
-        None なら target の float64 の平均
+        平均値の相手が返す値. None なら target の平均
 
     Returns
     ----------
     rivals: list[tuple[str, float]]
-        (相手の種類, 返す値) の並び. 種類は mean (平均値), median (中央値.
-        件数が偶数なら真ん中の 2 つの小さい方), mode (最頻値. 学習用の
-        1 割以上を占める場合だけ. 同じ数なら小さい値) の順. 前の相手との
-        差が 1e-9 より小さい相手は除く
+        (相手の種類, 返す値) の並び. 種類は mean, median, mode の順 (mode は
+        学習用の 1 割以上を占める場合だけ). 前の相手との差が 1e-9 より小さい
+        相手は除く
     """
     # 中央値は小さい順の真ん中 (偶数なら小さい方)
     known = finite_values(target, "学習用の値").reshape(-1)
@@ -283,8 +274,7 @@ def value_rivals(
 
 def edit_distance(prediction: str, target: str) -> int:
     """
-    2 つの文の, 文字の編集の数 (置き換え, 足りない文字, 余分な文字の
-    最も少ない数) を求める関数
+    2 つの文の, 文字の編集の数を求める関数
 
     Parameters
     ----------
@@ -319,9 +309,8 @@ def text_errors(
     """
     文の出力の 1 件ごとの, 誤った文字の数と正解の文字の数を求める関数
 
-    cer (文字の誤りの率) は比の指標なので, 件ごとの分子と分母を返す. 全体
-    の cer は分子の和を分母の和で割る. 文は渡した文字のまま比べる (大文字
-    と小文字, 句読点, 空白をそろえない. そろえ方は課題で違うため)
+    cer (文字の誤りの率) は比の指標なので, 件ごとの分子と分母を返す. 文は
+    渡した文字のまま比べる (そろえ方は課題で違うため)
 
     Parameters
     ----------
@@ -377,7 +366,7 @@ def text_rivals(targets: Sequence[str]) -> str:
     Returns
     ----------
     answer: str
-        最も多い正解の文 (同じ数なら先に出た文. どれも 1 回なら最初の文)
+        最も多い正解の文 (同じ数なら先に出た文)
     """
     if isinstance(targets, str) or getattr(targets, "ndim", 1) == 0:
         raise ValueError("正解は文 (str) の並びで渡してください。")

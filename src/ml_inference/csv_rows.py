@@ -1,9 +1,8 @@
 """
 CSV の行を, 書いてある文字のまま取り出す
 
-表として読んだ値を書き直すと, 001 が 1 に, 1,200 が 1200 に変わる. そこで
-ファイルのバイト列を行ごとに切り分け, 選んだ行をそのままつなぐ. 引用符の中の
-改行では切らない
+表として読んだ値を書き直すと 001 が 1 に変わるので, ファイルのバイト列を行ごとに
+切り分け, 選んだ行をそのままつなぐ
 """
 import csv
 import re
@@ -13,7 +12,7 @@ from typing import Any, Optional, Sequence
 # UTF-8 のファイルの先頭に付くことのある印 (BOM)
 BOM = b"\xef\xbb\xbf"
 
-# 読み込みの設定のうち, 列の名前の行やデータの始まる行を選ぶもの
+# 列の名前の行やデータの始まる行を選ぶ設定
 SHAPE_OPTIONS = ("header_row", "data_start", "columns", "names", "headers")
 
 
@@ -27,9 +26,9 @@ class CsvRecord:
 
 @dataclass
 class CsvRows:
-    # データの行より前のバイト列 (説明の行と空行も含む. 印は除く)
+    # データの行より前のバイト列 (印は除く)
     before: bytes
-    # 列の名前の行 (無ければ None. before には含まない)
+    # 列の名前の行 (無ければ None)
     header: Optional[CsvRecord]
     # 列の名前の行とデータの行の間のバイト列
     between: bytes
@@ -39,7 +38,7 @@ class CsvRows:
     width: int
     # 文字コード (先頭の印を読まないもの)
     encoding: str
-    # 区切り文字 (空白は連続した空白を 1 つの区切りとして扱う)
+    # 区切り文字
     sep: str
     # 先頭の印 (無ければ空)
     mark: bytes = b""
@@ -52,7 +51,7 @@ def csv_records(raw: bytes, encoding: str, sep: str) -> list[CsvRecord]:
     Parameters
     ----------
     raw: bytes
-        ファイルの中身 (先頭の印は除く)
+        ファイルの中身
     encoding: str
         文字コード
     sep: str
@@ -134,10 +133,9 @@ def header_places(
     Raises
     ----------
     ValueError
-        列の名前の行がファイルに無い場合
+        列の名前の行が無い場合
     """
-    # 行を選ぶ設定は空行も数え, header は空行を数えない (ML-EDA と pandas の
-    # 読み方)
+    # 行を選ぶ設定は空行も数え, header は空行を数えない
     if is_shaped(options):
         first, start = options.get("header_row"), options.get("data_start")
         header = None if first in (None, "") else int(first)
@@ -169,7 +167,7 @@ def read_rows(raw: bytes, encoding: str, sep: str, options: dict) -> CsvRows:
     sep: str
         区切り文字
     options: dict
-        読み込みの設定 (header_row, data_start, header など)
+        読み込みの設定
 
     Returns
     ----------
@@ -193,8 +191,7 @@ def read_rows(raw: bytes, encoding: str, sep: str, options: dict) -> CsvRows:
     if not body:
         raise ValueError("データの行がありません。")
 
-    # 列の数は列の名前の行を読み込みに任せる場合はその行, 他は最初の
-    # データの行で決まる
+    # 列の数は, 列の名前の行を読み込みに任せるならその行, 他は最初の行
     named = None if header is None else records[header]
     counted = body[0] if named is None or is_shaped(options) else named
     rows = CsvRows(
@@ -230,7 +227,7 @@ def quoted(value: str, sep: str) -> str:
     Raises
     ----------
     ValueError
-        空白で区切る CSV に, 空の値か空白のある値を書く場合
+        空白で区切る CSV に空の値か空白のある値を書く場合
     """
     if sep == " ":
         if len(value.split()) != 1:
@@ -250,14 +247,14 @@ def cell_spans(text: str, sep: str) -> list[tuple[int, int]]:
     Parameters
     ----------
     text: str
-        1 件の文字 (行の終わりの文字は除く)
+        1 件の文字
     sep: str
         区切り文字
 
     Returns
     ----------
     spans: list[tuple[int, int]]
-        欄の順の位置 (囲む引用符も含む)
+        欄の順の位置
     """
     if sep == " ":
         spans = [found.span() for found in re.finditer(r"\S+", text)]
@@ -288,7 +285,7 @@ def with_cell(rows: CsvRows, record: CsvRecord, place: int,
     record: CsvRecord
         件
     place: int
-        書き換える欄の位置 (無い位置なら, 間に空の欄を足す)
+        書き換える欄の位置
     value: str
         書く値
 
@@ -300,8 +297,7 @@ def with_cell(rows: CsvRows, record: CsvRecord, place: int,
     Raises
     ----------
     ValueError
-        文字コードで書けない値の場合と, 空白で区切る CSV に欄を足せない
-        場合
+        書けない値の場合と, 空白で区切る CSV に欄を足せない場合
     """
     # 行の終わりの文字は残す
     text = record.raw.decode(rows.encoding)
@@ -337,7 +333,7 @@ def with_added(rows: CsvRows, record: CsvRecord,
     rows: CsvRows
         件のある CSV
     record: CsvRecord
-        件 (欄が足りなければ, 間に空の欄を足す)
+        件
     values: Sequence[str]
         足す値
 
@@ -349,8 +345,7 @@ def with_added(rows: CsvRows, record: CsvRecord,
     Raises
     ----------
     ValueError
-        列の数より欄の多い件の場合, 文字コードで書けない値の場合と, 空白で
-        区切る CSV に書けない値の場合
+        列の数と欄の数が合わない場合と, 書けない値の場合
     """
     lacking = rows.width - record.width
     if lacking < 0 or (lacking and rows.sep == " "):
@@ -383,7 +378,7 @@ def in_utf8(rows: CsvRows) -> CsvRows:
     Returns
     ----------
     result: CsvRows
-        UTF-8 の CSV (先頭の印は付けない)
+        UTF-8 の CSV
     """
     def rewritten(raw: bytes) -> bytes:
         return raw.decode(rows.encoding).encode("utf-8")
@@ -404,7 +399,7 @@ def in_utf8(rows: CsvRows) -> CsvRows:
 def joined(rows: CsvRows, records: list[CsvRecord],
            header: Optional[CsvRecord]) -> bytes:
     """
-    選んだ件を, 元の説明の行と列の名前の行の後につないだ中身を返す関数
+    選んだ件を, 説明の行と列の名前の行の後につなぐ関数
 
     Parameters
     ----------
@@ -441,14 +436,14 @@ def added_options(
     options: dict
         足す前の読み込みの設定
     names: list[str]
-        足す前の列の名前 (使う列の順)
+        足す前の列の名前
     added: list[str]
         足した列の名前
 
     Returns
     ----------
     result: dict
-        読み込みの設定 (列の名前の行から名前が決まるなら, 元のまま)
+        読み込みの設定 (名前が列の名前の行から決まるなら元のまま)
     """
     # 列の位置や名前を設定で決めている場合だけ, 足した列も設定に書く
     result: dict[str, Any] = dict(options)

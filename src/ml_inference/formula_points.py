@@ -1,8 +1,8 @@
 """
 座標から値を求める式 (場所と時刻から温度を返すモデルなど) の推論パッケージ
 
-学習では座標を範囲の中から引くので, データセットが無い. 新しいデータは値を
-知りたい座標を 1 行に 1 つ書いた表で, 答えは同じ表に足す列になる
+学習では座標を範囲の中から引くのでデータセットが無い. 新しいデータは座標を
+1 行に 1 つ書いた表で, 答えは同じ表に足す列になる
 """
 import ast
 from math import prod
@@ -28,7 +28,7 @@ OUTSIDE = "outside"
 # 答えを表の列にする個数の上限 (多いと表を読めないため)
 COLUMN_LIMIT = 100
 
-# 範囲の端とみなす差の割合 (0.1 を 10 回足した 1 などを, 外としないため)
+# 範囲の端とみなす差の割合 (丸めの差で外としないため)
 EDGE = 1e-6
 
 # 複素数の答えの列の名前の終わり
@@ -60,8 +60,7 @@ def free_places(model: Any, places: Iterable[str]) -> set[str]:
     式の書き方から, 答えが変わりうる座標を見分ける関数
 
     at(d(u, x), x=0) の x のように, 式が値を決めている座標は渡しても答えに
-    効かない. モデルやその出力の名前がどの座標を使うかは, ML-ModelControl が
-    式を読んだ結果 (book) から取る
+    効かない
 
     Parameters
     ----------
@@ -73,7 +72,7 @@ def free_places(model: Any, places: Iterable[str]) -> set[str]:
     Returns
     ----------
     names: set[str]
-        座標の名前 (繰り返しのある式では, 全ての座標)
+        座標の名前
     """
     book, known = model.book, {name: {name} for name in places}
     if book.loops:
@@ -86,7 +85,7 @@ def free_places(model: Any, places: Iterable[str]) -> set[str]:
         Parameters
         ----------
         name: str
-            座標, 途中の量, モデル, モデルの出力, 決まった値の名前
+            式の中の名前
 
         Returns
         ----------
@@ -144,9 +143,8 @@ def point_inputs(spec: dict) -> dict:
     Returns
     ----------
     inputs: dict
-        入力の名前から, source (column) と columns (列の名前の並び. 1 つの
-        数の座標は座標と同じ名前で, 2 つ以上の数なら番号も付ける). 渡しても
-        答えが変わらない座標の列は, 確かめてから空にする (settle_places)
+        入力の名前から, source (column) と columns (答えに効かない座標の列は
+        settle_places で空にする)
     """
     inputs = {}
     for name, item in spec["inputs"].items():
@@ -173,7 +171,7 @@ def same_points(spec: dict, inputs: Any) -> bool:
     Returns
     ----------
     same: bool
-        合えば True (答えに効かないと確かめた座標の列は空でよい)
+        合えば True (答えに効かない座標の列は空でよい)
     """
     expected = point_inputs(spec)
     same = isinstance(inputs, dict) and inputs.keys() == expected.keys() and (
@@ -200,8 +198,7 @@ def point_output(name: str, shape: tuple, dtype: str) -> Optional[dict]:
     Returns
     ----------
     output: Optional[dict]
-        form (table), columns, shape. 1 点の値が縦横のある配列か, 数が多くて表に
-        できなければ None
+        form (table), columns, shape. 表にできなければ None
     """
     width = len(column_names(name, shape, dtype))
     if len(shape) > 1 or width > COLUMN_LIMIT:
@@ -236,8 +233,7 @@ def column_names(name: str, shape: Sequence[int], dtype: str) -> list[str]:
     Returns
     ----------
     columns: list[str]
-        後ろの軸から先に進む順の列の名前 (2 つ以上の数なら番号も付け, 複素数は
-        実部と虚部の 2 列ずつ)
+        後ろの軸から先に進む順の列の名前
     """
     parts, count = PARTS if dtype.startswith("complex") else ("",), prod(shape)
     names = [name] if count == 1 else [
@@ -290,7 +286,7 @@ def read_table(source: Any, options: dict, wanted: str) -> pd.DataFrame:
     options: dict
         読み込みの設定
     wanted: str
-        表でないものを渡されたときの文の, 「を渡してください。」の前の部分
+        表でないときの文の, 「を渡してください。」の前
 
     Returns
     ----------
@@ -326,12 +322,11 @@ def chosen_columns(
     Parameters
     ----------
     bundle: Bundle
-        座標の式の推論パッケージ
+        推論パッケージ
     frame: pd.DataFrame
         座標の表
     chosen: Any
-        座標の名前から, 使う列の名前 (2 つ以上の数の座標は並び. 書かない座標は
-        推論パッケージに書いた名前)
+        座標の名前から, 使う列の名前
 
     Returns
     ----------
@@ -341,8 +336,7 @@ def chosen_columns(
     Raises
     ----------
     ValueError
-        知らない座標を書いた場合, 列の数が座標と合わない場合, 列が表に無い
-        場合
+        知らない座標, 数の合わない列, 表に無い列を渡された場合
     """
     chosen = chosen or {}
     inputs = {name: item for name, item in bundle.info["inputs"].items()
@@ -392,9 +386,9 @@ def column_numbers(
     column: str
         列の名前
     name: str
-        渡す値の呼び名. 例: 座標 x
+        渡す値の呼び名
     reasons: list[str]
-        行ごとの, 計算しない理由 (空なら計算する. 書き足す)
+        行ごとの, 計算しない理由 (書き足す)
 
     Returns
     ----------
@@ -428,11 +422,11 @@ def read_points(
     Parameters
     ----------
     bundle: Bundle
-        座標の式の推論パッケージ
+        推論パッケージ
     source: Any
         座標の表かファイルの場所
     options: Optional[dict]
-        読み込みの設定と, points (座標の名前から, 使う列の名前)
+        読み込みの設定と points (使う列の名前)
 
     Returns
     ----------
@@ -441,9 +435,9 @@ def read_points(
     points: dict[str, np.ndarray]
         座標の名前から, 式の入力の形の値
     reasons: list[str]
-        行ごとの, 計算しない理由 (空なら計算する)
+        行ごとの, 計算しない理由
     outside: list[str]
-        行ごとの, 学習した範囲の外の座標の名前 (無ければ空)
+        行ごとの, 範囲の外の座標の名前
 
     Raises
     ----------
@@ -497,8 +491,7 @@ def with_outside(
     Returns
     ----------
     result: pd.DataFrame
-        outside の列を足した表 (渡した表に同じ名前の列があれば「(入力)」を付け
-        て残す)
+        outside の列を足した表 (同じ名前の列は「(入力)」を付けて残す)
     """
     result = result.rename(columns={OUTSIDE: f"{OUTSIDE} (入力)"})
     result[OUTSIDE] = outside
@@ -513,12 +506,12 @@ def range_text(bundle: "Bundle") -> str:
     Parameters
     ----------
     bundle: Bundle
-        座標の式の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     text: str
-        「x は 0〜1、t は 0〜2」の形 (答えに効く座標だけ. 無ければ空)
+        「x は 0〜1、t は 0〜2」の形 (無ければ空)
     """
     text = "、".join(
         f"{item['name']} は {item['low']:g}〜{item['high']:g}"
@@ -535,9 +528,9 @@ def outside_sentence(bundle: "Bundle", count: int) -> str:
     Parameters
     ----------
     bundle: Bundle
-        座標の式の推論パッケージ
+        推論パッケージ
     count: int
-        範囲の外の座標がある, 計算した行の数
+        範囲の外の座標がある行の数
 
     Returns
     ----------
@@ -568,13 +561,12 @@ def points_of(bundle: "Bundle") -> list[dict]:
     Parameters
     ----------
     bundle: Bundle
-        座標の式の推論パッケージ
+        推論パッケージ
 
     Returns
     ----------
     points: list[dict]
-        式の順の, 答えに効く座標の name, columns (使う列の名前), low, high
-        (学習した範囲)
+        式の順の, 答えに効く座標の name, columns, low, high
     """
     points = [
         {"name": name, "columns": [*bundle.info["inputs"][name]["columns"]],

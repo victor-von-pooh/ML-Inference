@@ -2,8 +2,7 @@
 画像と領域の組の評価に, 後から集めた件を足す
 
 images と masks を並べた新しいフォルダに, 今の評価の組と足す組を置く. 領域の名前は
-画像にそろえる (pair_sides.py と同じ). 件の選び方は画像や音声のフォルダと同じ
-(add_folder_items.py)
+画像にそろえる. 件の選び方は画像や音声のフォルダと同じ (add_folder_items.py)
 """
 import contextlib
 from collections.abc import Iterator
@@ -67,11 +66,11 @@ def reading_pairs(
     Parameters
     ----------
     data: str
-        中で読むデータの, 理由の文での呼び方
+        理由の文での呼び方
     path: Path
         その場所
     position: Optional[int] = None
-        1 つのモデルの学習に渡したデータなら, models の何番目か (0 から)
+        学習に渡したデータなら, models の何番目か (0 から)
 
     Yields
     ----------
@@ -98,7 +97,7 @@ def check_grouped(
     model: Model, pairs: MaskPairs, keys: Sequence[str], data: str
 ) -> None:
     """
-    まとまりが要るのに, まとまりの分かる画像が 1 枚も無いデータを断る関数
+    まとまりの分かる画像が 1 枚も無いデータを断る関数
 
     Parameters
     ----------
@@ -109,7 +108,7 @@ def check_grouped(
     keys: Sequence[str]
         同じ人や物を表す列の名前
     data: str
-        読んだデータの, 理由の文での呼び方
+        理由の文での呼び方
 
     Returns
     ----------
@@ -136,15 +135,13 @@ def mask_twins(
     """
     足す件ごとに, 領域が全く同じ, 前からある件を探す関数
 
-    画像を保存し直して名前を変えても, 領域は同じまま残る. 前からある 2 枚以上の
-    画像が持つ領域は決まった場所だけを塗ったものか, 1 枚の画像の明るさだけを
-    変えた写しで, 同じ画像の手がかりになるとは限らないので分けて返す. 足すデータ
-    の中では, 同じ領域の件が何件あっても全て見つけたとみなす
+    前からある 2 枚以上の画像が持つ領域は, 同じ画像の手がかりになるとは限らない
+    ので分けて返す
 
     Parameters
     ----------
     masks: Sequence[Optional[bytes]]
-        前からある件と足す件の, PairStates の masks
+        PairStates の masks
     images: np.ndarray
         同じ件の, 画像の中身の番号
     start: int
@@ -153,8 +150,8 @@ def mask_twins(
     Returns
     ----------
     twins: tuple[np.ndarray, np.ndarray]
-        足す件ごとの, 前からある件の位置 (無ければ -1). 前からある 1 枚の画像だけ
-        が持つ領域のものと, 2 枚以上の画像が持つ領域のもの
+        足す件ごとの, 前からある件の位置 (無ければ -1). 1 枚の画像だけが持つ
+        領域のものと, 2 枚以上の画像が持つ領域のもの
     """
     codes = distinct_codes(masks)
     counts = pd.Series(images[:start]).groupby(codes[:start]).transform(
@@ -177,7 +174,7 @@ def compare_pairs(
     model: Model, before: MaskPairs, pairs: MaskPairs, keys: Sequence[str]
 ) -> tuple[ItemFindings, list[PairStates]]:
     """
-    足すデータの組を, 1 つのモデルの学習に渡したデータと今の評価に照らす関数
+    足すデータの組を, 学習に渡したデータと今の評価に照らす関数
 
     Parameters
     ----------
@@ -188,23 +185,20 @@ def compare_pairs(
     pairs: MaskPairs
         足すデータ
     keys: Sequence[str]
-        同じ人や物を表す列の名前 (まとまりで分けて学習したモデルなら, 書かな
-        くてもまとまりを見る)
+        同じ人や物を表す列の名前
 
     Returns
     ----------
     found: tuple[ItemFindings, list[PairStates]]
-        件ごとの, 足さない理由と, 学習に渡したデータ, 今の評価, 足すデータの
-        件ごとの状態
+        件ごとの足さない理由と, 3 つのデータの件ごとの状態
 
     Raises
     ----------
     NotAdded
         足す件が学習に使われていないと言い切れない場合
     ValueError
-        領域を読めないか, 画像と画素が合わない場合と, まとまりの分からない画像
-        が学習に渡したデータか今の評価にある場合 (学習に渡したデータなら
-        ModelDataError)
+        領域を読めない場合, 画像と画素が合わない場合, まとまりの分からない画像
+        がある場合
     """
     with reading_pairs(model.place, model.path, model.position):
         trained = read_pairs(model.bundle, model.path, model.options)
@@ -277,10 +271,10 @@ def check_mask_values(
     kept: np.ndarray
 ) -> None:
     """
-    足す領域に, モデルも前からあるデータも使っていない値が無いかを確かめる関数
+    足す領域に, モデルも前からあるデータも知らない値が無いかを見る関数
 
-    0 と 1 の代わりに 0 と 255 で書くなど, 書き方の違う領域を足すと, 全て外れ
-    として数えられる
+    書き方の違う領域 (0 と 1 の代わりに 0 と 255) を足すと, 全て外れとして
+    数えられる
 
     Parameters
     ----------
@@ -318,8 +312,7 @@ def check_longer_pairs(
     parts: Sequence[tuple[MaskPairs, np.ndarray]]
 ) -> None:
     """
-    書いたフォルダを読み直すと, 前からある件も足した件も, 同じ名前と中身の組に
-    なることを確かめる関数
+    書いたフォルダを読み直しても, 同じ名前と中身の組になるかを確かめる関数
 
     Parameters
     ----------
@@ -382,10 +375,9 @@ def add_pairs(
     options: dict
         足すデータの読み込みの設定
     keys: Sequence[str]
-        同じ人や物を表す列の名前 (組にあるのは group だけ)
+        同じ人や物を表す列の名前
     result: dict
-        add_evaluation_items の値 (before, given, left_out, unused_columns,
-        notes を書き込む)
+        add_evaluation_items の値 (before, given などを書き込む)
 
     Returns
     ----------
@@ -397,8 +389,7 @@ def add_pairs(
     NotSetAside
         件を足せない場合
     ValueError
-        画像と領域を組にできない場合と, まとまりか領域の値が合わない場合 (学習に
-        渡したデータのことなら ModelDataError)
+        画像と領域を組にできない場合と, まとまりか領域の値が合わない場合
     """
     others = [name for name in keys if name != GROUP]
     if others:
