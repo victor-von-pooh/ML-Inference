@@ -13,7 +13,9 @@ import torch
 from ml_eda import Data, load_data
 from ml_modelcontrol import get_unit
 
-from ml_inference import extract_features, item_features, read_features
+from ml_inference import (
+    extract_features, item_features, layers, read_features
+)
 from ml_inference.item_features import ItemSource, chosen_layer
 from ml_inference.layers import PublicModel
 
@@ -286,6 +288,56 @@ def test_stopped_run_continues(
     np.testing.assert_allclose(found.values, fresh.values, atol=1e-5)
 
 
+def test_new_revision_continues(
+    tmp_path: Path, songs: Path, counted: list[str],
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    配布元のモデルが新しくなった後に途中で止めても, 続きから始まることを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    songs: Path
+        音のフォルダ
+    counted: list[str]
+        読んだ件の場所
+    monkeypatch: pytest.MonkeyPatch
+        保存する件数と, 配布元での変更の番号を替える
+
+    Returns
+    ----------
+    None
+    """
+    monkeypatch.setattr(item_features, "SAVE_EVERY", 2)
+    monkeypatch.setattr(layers, "read_commit", lambda *_: "old")
+    model = {"name": str(save_model(tmp_path / "model"))}
+    data, path = load_data(songs), tmp_path / "features.npz"
+    first = extract_features(model, data, path, places=[0, 1])
+
+    # 保存済みの件だけなら, 新しい番号を調べずに使う
+    monkeypatch.setattr(layers, "read_commit", lambda *_: "new")
+    assert extract_features(
+        model, data, path, places=[1]
+    ).settings["commit"] == "old"
+
+    def stop(done: int, count: int) -> None:
+        if done >= 5:
+            raise KeyboardInterrupt
+
+    counted.clear()
+    with pytest.raises(KeyboardInterrupt):
+        extract_features(model, data, path, batch_size=1, progress=stop)
+    assert len(counted) == 5
+    counted.clear()
+    found = extract_features(model, data, path)
+    assert sorted(counted) == ["4.wav", "5.wav", "6.wav", "7.wav"]
+    assert found.settings["commit"] == "new"
+    np.testing.assert_allclose(found.values[:2], first.values, atol=1e-5)
+
+
 @pytest.mark.parametrize("change", ["layer", "seconds", "weights"])
 def test_changed_settings_start_over(
     tmp_path: Path, songs: Path, counted: list[str], change: str
@@ -366,7 +418,8 @@ def test_middle_of_the_sound(tmp_path: Path) -> None:
 
 def test_texts(tmp_path: Path) -> None:
     """
-    文でも特徴を取り出し, 同じ文は 1 度だけ計算することを確かめる関数
+    文でも特徴を取り出し, 同じ文は 1 度だけ計算し, 読めない文は理由を残すことを確か
+    める関数
 
     Parameters
     ----------
@@ -399,10 +452,50 @@ def test_texts(tmp_path: Path) -> None:
     np.testing.assert_array_equal(found.values[0], found.values[2])
     assert not np.allclose(found.values[0], found.values[1])
 
+    # 読めない文が混ざっても, ほかの文は進む
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "notes" / "a.txt").write_text("red", encoding="utf-8")
+    (tmp_path / "notes" / "b.txt").write_text("blue", encoding="utf-8")
+    (tmp_path / "notes" / "c.txt").symlink_to(tmp_path / "vocab.txt")
+    mixed = extract_features(
+        {"name": str(tmp_path / "words")}, load_data(tmp_path / "notes"),
+        tmp_path / "notes.npz"
+    )
+    assert mixed.reasons[:2] == ["", ""] and "リンク" in mixed.reasons[2]
+    np.testing.assert_allclose(mixed.values[0], found.values[0], atol=1e-5)
+
+
+def test_names_with_dots(tmp_path: Path, songs: Path) -> None:
+    """
+    名前に点があっても別のファイルに保存し, 渡したのと同じ場所で読めることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    songs: Path
+        音のフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    name = str(save_model(tmp_path / "model"))
+    data = load_data(songs)
+    for layer in (1, 3):
+        extract_features({"name": name, "layer": np.int64(layer)}, data,
+                         tmp_path / f"hubert.layer{layer}",
+                         np.float32(0.5), places=np.array([0, 2]))
+    for layer in (1, 3):
+        found = read_features(tmp_path / f"hubert.layer{layer}")
+        assert found.settings["layer"] == layer
+        assert found.settings["seconds"] == 0.5 and len(found.values) == 2
+
 
 def test_wrong_requests_stop(tmp_path: Path, songs: Path) -> None:
     """
-    使えない頼み方を, 直し方の分かる文で断ることを確かめる関数
+    使えない指定を, 直し方の分かる文で断ることを確かめる関数
 
     Parameters
     ----------
@@ -421,7 +514,12 @@ def test_wrong_requests_stop(tmp_path: Path, songs: Path) -> None:
     for request, given, more, told in (
         ({}, data, {}, "名前"), (model, table, {}, "画像、音声、文"),
         (model, data, {"seconds": 0}, "0 より大きい"),
+        (model, data, {"seconds": "10"}, "0 より大きい"),
         (model, data, {"places": []}, "件がありません"),
+        (model, data, {"places": [8]}, "0 から 7 の整数"),
+        (model, data, {"places": [-1]}, "0 から 7 の整数"),
+        (model, data, {"places": [0.5]}, "0 から 7 の整数"),
+        ({**model, "layer": "2"}, data, {}, "整数で書いて"),
         ({**model, "layer": 9}, data, {}, "0 から 3 の間"),
         (model, data, {"places": [7]}, "取り出せた件がありません.*読めません"),
     ):
@@ -431,6 +529,8 @@ def test_wrong_requests_stop(tmp_path: Path, songs: Path) -> None:
     with pytest.raises(ValueError, match="features.npz がありません"):
         read_features(path)
     path.write_bytes(b"broken")
+    with pytest.raises(ValueError, match="フォルダを作れません"):
+        extract_features(model, data, path / "features.npz")
     with pytest.raises(ValueError, match="特徴のファイルとして読めません"):
         read_features(path)
 

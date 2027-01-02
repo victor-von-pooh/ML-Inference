@@ -7,6 +7,7 @@
 """
 import hashlib
 import json
+import operator
 import os
 from collections import Counter
 from dataclasses import dataclass
@@ -25,7 +26,7 @@ FEATURES_FORMAT_VERSION = 1
 # 途中の結果を 1 つのファイルに保存する件数
 SAVE_EVERY = 64
 
-# 前に保存した特徴を使い回せるかを比べる設定. commit は組み立てた後に比べる
+# 前に保存した特徴を使い回せるかを比べる設定 (commit を比べるのは組み立てた後)
 SAME_KEYS = (
     "format_version", "name", "revision", "files", "kind", "wanted", "seconds"
 )
@@ -53,8 +54,6 @@ class ItemSource:
             )
         if seconds is not None and data.kind != "audio":
             raise ValueError("読む長さ (seconds) を選べるのは音声だけです。")
-        if seconds is not None and not 0 < seconds < float("inf"):
-            raise ValueError("読む長さ (seconds) は 0 より大きい数にしてください。")
         if data.kind != "text" and "path" not in data.roles:
             raise ValueError("ファイルの場所の列が無いデータからは、特徴を取り出せません。")
         self.data, self.seconds = data, seconds
@@ -92,7 +91,11 @@ class ItemSource:
             印 (ファイルは場所, 大きさ, 更新の時刻から, 文は中身から作る)
         """
         if self.data.kind == "text":
-            parts = [str(self.data.load_item(index))]
+            try:
+                parts = [str(self.data.load_item(index))]
+            except Exception:
+                # 読めない理由は, 中身を読むときに 1 件ずつ残る
+                parts = ["unread", str(index)]
         else:
             place = self.place(index)
             root = self.data.source.get("root") or self.data.source.get("path")
@@ -128,7 +131,7 @@ class ItemSource:
             return item
         item = self.data.load_item(index)
         if self.seconds is not None:
-            # 長さが分からないファイルと, 録音の区間は, 読んでから切り出す
+            # 長さが分からないファイルと, 録音の区間の切り出し
             count = round(self.seconds * item["sample_rate"])
             first = max((len(item["samples"]) - count) // 2, 0)
             item = {**item, "samples": item["samples"][first:first + count]}
@@ -159,7 +162,7 @@ class ItemSource:
         if length <= self.seconds:
             return None
 
-        # 1 秒の単位で始めると, どの件も標本の数がそろう
+        # どの件も標本の数がそろうように, 始まりは 1 秒の単位
         start = round((length - self.seconds) / 2)
         part = f"{place}#t={start},{start + self.seconds:.6f}"
 
@@ -238,6 +241,28 @@ def model_files(name: str) -> Optional[str]:
     return mark
 
 
+def features_file(path: Union[str, Path]) -> Path:
+    """
+    特徴を保存するファイルの場所を返す関数
+
+    Parameters
+    ----------
+    path: Union[str, Path]
+        渡された場所
+
+    Returns
+    ----------
+    file: Path
+        名前の終わりが .npz の場所
+    """
+    file = Path(path)
+    if file.suffix != ".npz":
+        # 名前の中の点を残すため, 置き換えずに足す
+        file = file.with_name(f"{file.name}.npz")
+
+    return file
+
+
 def write_features(path: Path, features: ItemFeatures) -> None:
     """
     特徴を 1 つのファイルに書く関数
@@ -255,7 +280,7 @@ def write_features(path: Path, features: ItemFeatures) -> None:
     ----------
     None
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(exist_ok=True)
     writing = path.with_name(f".{path.name}.writing")
     with writing.open("wb") as file:
         np.savez(
@@ -275,7 +300,7 @@ def read_features(path: Union[str, Path]) -> ItemFeatures:
     Parameters
     ----------
     path: Union[str, Path]
-        ファイル (.npz)
+        extract_features に渡した場所
 
     Returns
     ----------
@@ -287,7 +312,7 @@ def read_features(path: Union[str, Path]) -> ItemFeatures:
     ValueError
         ファイルが無い場合と, 特徴のファイルでない場合
     """
-    path = Path(path)
+    path = features_file(path)
     try:
         with np.load(path, allow_pickle=False) as found:
             features = ItemFeatures(
@@ -323,11 +348,13 @@ def kept_features(path: Path, settings: dict) -> tuple[dict, Optional[dict]]:
     """
     values: dict[str, np.ndarray] = {}
     earlier: Optional[dict] = None
-    for file in [path, *part_files(path)]:
+
+    # 途中の結果は, 保存し終えたファイルより新しい
+    for file in [*part_files(path), path]:
         try:
             found = read_features(file)
         except ValueError:
-            # 無いファイルと壊れたファイルの分は, 取り出し直す
+            # 無いファイルと壊れたファイルの分は取り出し直し
             continue
         if any(found.settings.get(key) != settings[key] for key in SAME_KEYS):
             continue
@@ -408,7 +435,7 @@ def chosen_layer(
     """
     if wanted is None:
         # 音のモデルの最後の層は, 学習のときの問題 (隠した音を当てるなど) に寄りや
-        # すいので, 真ん中の層にする
+        # すいので, 真ん中の層
         layer = numbers[len(numbers) // 2] if kind == "audio" else numbers[-1]
         return layer
     if wanted not in numbers:
@@ -420,6 +447,87 @@ def chosen_layer(
     return wanted
 
 
+def asked_settings(
+    model: dict, data: Data, seconds: Optional[float]
+) -> dict:
+    """
+    頼まれた取り出し方を, 保存する設定の形にする関数
+
+    Parameters
+    ----------
+    model: dict
+        公開のモデル (name, revision, layer)
+    data: Data
+        読んだデータ
+    seconds: Optional[float]
+        音の真ん中から読む秒
+
+    Returns
+    ----------
+    settings: dict
+        SAME_KEYS の設定
+
+    Raises
+    ----------
+    ValueError
+        モデルの名前が無い場合と, 数で書く設定が数でない場合
+    """
+    name = model.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("公開のモデルの名前 (name) を書いてください。")
+    layer = model.get("layer")
+    try:
+        layer = None if layer is None else operator.index(layer)
+    except TypeError as error:
+        raise ValueError("層の番号 (layer) は整数で書いてください。") from error
+    if seconds is not None:
+        if isinstance(seconds, str) or not 0 < seconds < float("inf"):
+            raise ValueError("読む長さ (seconds) は 0 より大きい数にしてください。")
+        seconds = float(seconds)
+    settings = {
+        "format_version": FEATURES_FORMAT_VERSION, "name": name,
+        "revision": str(model.get("revision") or "main"),
+        "files": model_files(name), "kind": data.kind, "wanted": layer,
+        "seconds": seconds,
+    }
+
+    return settings
+
+
+def asked_places(places: Optional[Sequence[int]], count: int) -> list[int]:
+    """
+    取り出す件の位置を確かめる関数
+
+    Parameters
+    ----------
+    places: Optional[Sequence[int]]
+        位置 (None は全ての件)
+    count: int
+        データの件数
+
+    Returns
+    ----------
+    checked: list[int]
+        位置
+
+    Raises
+    ----------
+    ValueError
+        件が無い場合と, データに無い位置の場合
+    """
+    found = np.asarray(range(count) if places is None else places)
+    if not found.size:
+        raise ValueError("特徴を取り出す件がありません。")
+    if (not np.issubdtype(found.dtype, np.integer)
+            or found.min() < 0 or found.max() >= count):
+        raise ValueError(
+            f"件の位置 (places) は 0 から {count - 1} の整数で書いてください。"
+        )
+    checked = found.tolist()
+
+    return checked
+
+
 def extract_features(
     model: dict, data: Data, path: Union[str, Path],
     seconds: Optional[float] = None, places: Optional[Sequence[int]] = None,
@@ -429,8 +537,10 @@ def extract_features(
     """
     公開のモデルで 1 件ごとの特徴を取り出し, 保存する関数
 
-    前に同じ設定で取り出した件は計算し直さない. ファイルに残るのは places の件だけな
-    ので, 一部の件で試すときは別のファイルに保存する
+    前に同じ設定で取り出した件は計算し直さない. 同じ件かは, 読み込んだフォルダからの
+    場所, 大きさ, 更新の時刻で見分けるので, 別のフォルダのデータは別のファイルに保存
+    する. ファイルに残るのは places の件だけなので, 一部の件で試すときも別のファイルに
+    する
 
     Parameters
     ----------
@@ -440,7 +550,7 @@ def extract_features(
     data: Data
         ML-EDA で読んだデータ (画像, 音声, 文)
     path: Union[str, Path]
-        保存するファイル (.npz)
+        保存するファイル (名前の終わりに .npz が無ければ足す)
     seconds: Optional[float] = None
         音の真ん中から読む秒 (None は全て)
     places: Optional[Sequence[int]] = None
@@ -464,28 +574,26 @@ def extract_features(
     LayerError
         途中の層を選べないモデルの場合
     """
-    name = model.get("name")
-    if not isinstance(name, str) or not name.strip():
-        raise ValueError("公開のモデルの名前 (name) を書いてください。")
-    path = Path(path).with_suffix(".npz")
-    source = ItemSource(data, seconds)
-    places = range(len(data.frame)) if places is None else places
-    if not len(places):
-        raise ValueError("特徴を取り出す件がありません。")
-    settings = {
-        "format_version": FEATURES_FORMAT_VERSION, "name": name,
-        "revision": str(model.get("revision") or "main"),
-        "files": model_files(name), "kind": data.kind,
-        "wanted": model.get("layer"), "seconds": seconds,
-    }
+    settings = asked_settings(model, data, seconds)
+    source = ItemSource(data, settings["seconds"])
+    places = asked_places(places, len(data.frame))
+    path = features_file(path)
+    try:
+        # 長い計算の後で保存できないと分かるのを避ける
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise ValueError(
+            f"{path.name} を保存するフォルダを作れません。別の場所にしてください。"
+        ) from error
 
     # 前に取り出した件を除いた, 残りの件. 同じファイルの行は 1 度だけ計算
-    marks = [source.mark(int(place)) for place in places]
+    marks = [source.mark(place) for place in places]
     kept, earlier = kept_features(path, settings)
     waiting = waiting_items(marks, places, kept)
     reasons: dict[str, str] = {}
     if waiting:
-        public = PublicModel(name, data.kind, settings["revision"])
+        public = PublicModel(settings["name"], data.kind,
+                             settings["revision"])
         module = public.build().to(device)
         layer = chosen_layer(
             settings["wanted"], public.layer_numbers(module), public.kind
@@ -504,7 +612,7 @@ def extract_features(
     else:
         settings = earlier or settings
         if progress is not None:
-            progress(len(kept), len(kept))
+            progress(len(set(marks)), len(set(marks)))
 
     # 渡された順に並べて 1 つのファイルに保存
     if not kept or not set(marks) & set(kept):
@@ -546,7 +654,7 @@ def waiting_items(
     waiting: dict[str, int] = {}
     for mark, place in zip(marks, places):
         if mark not in kept:
-            waiting.setdefault(mark, int(place))
+            waiting.setdefault(mark, place)
 
     return waiting
 
