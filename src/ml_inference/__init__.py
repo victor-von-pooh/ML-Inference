@@ -21,6 +21,7 @@ if TYPE_CHECKING:
         BUNDLE_FORMAT_VERSION, FORMS, ROLES, Bundle, load_bundle, make_bundle,
         make_ready_bundle
     )
+    from ml_inference.clusters import Clusters, compare_sets, split_clusters
     from ml_inference.conclude import (
         NO_PREDICTION, RULE_KEYS, UNDECIDED, check_rules, conclude,
         conclude_array, conclude_audio, conclude_outputs, conclude_segments,
@@ -118,6 +119,9 @@ SOURCES = {
     "load_bundle": "ml_inference.bundle",
     "make_bundle": "ml_inference.bundle",
     "make_ready_bundle": "ml_inference.bundle",
+    "Clusters": "ml_inference.clusters",
+    "compare_sets": "ml_inference.clusters",
+    "split_clusters": "ml_inference.clusters",
     "add_language_bundle": "ml_inference.formula_bundles",
     "make_formula_bundles": "ml_inference.formula_bundles",
     "read_formula_bundles": "ml_inference.formula_bundles",
