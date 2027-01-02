@@ -14,10 +14,11 @@ from ml_inference.bundle import (
 from ml_inference.decision import amount_text, label_text
 from ml_inference.forecast import forecast
 from ml_inference.predict import (
-    lag_settings, predict, read_source, refuse_preprocessed, refuse_rebuilt,
-    rows_source
+    is_preprocessed, lag_settings, predict, read_source, refuse_preprocessed,
+    refuse_rebuilt, rows_source
 )
 from ml_inference.shaped import SHAPED, check_row_marks
+from ml_inference.target_unit import source_values
 from ml_inference.uncertainty import (
     adjusted_levels, class_calibration, interval, residual_quantiles,
     residual_values
@@ -201,7 +202,8 @@ def measure_groups(
     ----------
     groups: dict
         column, values (種類ごとの分位点), rows (種類ごとの行の数), few (行が
-        少なく測らなかった種類の数)
+        少なく測らなかった種類の数), source_values (種類の名前が前処理の前の
+        値という印)
 
     Raises
     ----------
@@ -227,7 +229,8 @@ def measure_groups(
             f"{column} の種類に {REMEASURE_MIN_ROWS} 行以上のものが無いので、"
             "種類ごとの予測誤差を測れません。"
         )
-    groups = {"column": column, "values": values, "rows": rows, "few": few}
+    groups = {"column": column, "values": values, "rows": rows, "few": few,
+              "source_values": True}
 
     return groups
 
@@ -667,8 +670,9 @@ def remeasure(
     ----------
     ValueError
         目的の列が無い場合, 目印の数が行の数と違う場合, 測れる行が少ない場合,
-        horizon が使えない場合, groups の列が無いか目的の列の場合, 分類の推論
-        パッケージに groups を渡した場合, 20 行以上の種類が無い場合
+        horizon が使えない場合, groups の列が無いか目的の列の場合, 分割の
+        groups の列を前処理の前の値に戻せない場合, 分類の推論パッケージに
+        groups を渡した場合, 20 行以上の種類が無い場合
     """
     # 予測と, 測る行
     if not isinstance(bundle, Bundle):
@@ -691,6 +695,16 @@ def remeasure(
             raise ValueError(
                 f"groups の列 {groups} が渡した実績に無いか、目的変数の列です。"
             )
+        if is_preprocessed(data):
+            # 分割の値は前処理の後の値なので, 新しい表と同じ元の値に戻す
+            kinds = source_values(bundle.dataset, part[groups], groups)
+            if kinds is None:
+                raise ValueError(
+                    f"列 {groups} は前処理で値を作り直した列で、前処理の前の値"
+                    "が分からないので、書き出したデータセットの分割では種類ごと"
+                    "に測れません。前処理の前の表を渡してください。"
+                )
+            part = part.assign(**{groups: kinds})
 
     # 回帰は予測誤差の分位点, 分類は確率の当たり具合
     uncertainty: dict[str, Any] = {"split": "recent"}

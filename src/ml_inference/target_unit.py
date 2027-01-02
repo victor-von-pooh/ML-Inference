@@ -3,9 +3,10 @@
 
 戻せない手順があれば, その理由を伝える文も返す
 """
-from typing import Any, Sequence
+from typing import Any, Optional, Sequence
 
 import numpy as np
+import pandas as pd
 from ml_eda import STEP_NAMES
 
 # 学習用の行に当てはめた 2 つの数で値を変える手順
@@ -23,6 +24,9 @@ SAME_UNIT_STEPS = (
     "drop_duplicates", "normalize_text", "filter_rows", "cast", "impute",
     "clip", "one_hot", "datetime_parts", "lag", "neighbor_rows"
 )
+
+# 予測の列と同じ名前の, 元の列の名前に付ける印
+INPUT_MARK = " (入力)"
 
 # 予測を元の単位に戻す決まりの番号 (戻す決まりを変えたら上げる)
 UNIT_RULE = 2
@@ -159,6 +163,158 @@ def original_unit(recipe: dict, values: Any, name: str) -> np.ndarray:
         else:
             center, scale = spec["state"]["values"][column]
             result = result * scale + center
+
+    return result
+
+
+def is_rewritten(recipe: dict, name: str) -> bool:
+    """
+    前処理が, 列の値を違う単位か番号に書き換えたかを返す関数
+
+    Parameters
+    ----------
+    recipe: dict
+        データセットのレシピ
+    name: str
+        目的変数でない列の名前
+
+    Returns
+    ----------
+    rewritten: bool
+        SAME_UNIT_STEPS でない手順が値を書いた列か
+    """
+    rewritten = any(
+        spec["op"] not in SAME_UNIT_STEPS and name in written_columns(spec)
+        for spec in recipe.get("steps") or []
+    )
+
+    return rewritten
+
+
+def original_values(
+    recipe: dict, values: pd.Series, name: str
+) -> Optional[pd.Series]:
+    """
+    前処理を済ませた入力の列の値を, 前処理の前の値に戻す関数
+
+    店や天気のような行の種類を, 新しい表と同じ値で見分けるために使う. 番号に
+    した列は元の値の名前に戻す. 単位も番号も変えていない列はそのまま返す
+
+    Parameters
+    ----------
+    recipe: dict
+        データセットのレシピ (当てはめた値を持つ)
+    values: pd.Series
+        前処理の後の値
+    name: str
+        目的変数でない列の名前
+
+    Returns
+    ----------
+    result: Optional[pd.Series]
+        前の値. 値を作り直した列か, 値をどう変えたかが分からない列なら None
+    """
+    result = values
+    scaled: list[dict] = []
+    for spec in reversed(recipe.get("steps") or []):
+        if spec["op"] in SAME_UNIT_STEPS or name not in written_columns(spec):
+            continue
+        if spec["op"] == "label_encode":
+            # 番号から元の値の名前が分かる
+            codes = unscaled(result, scaled, name).round()
+            names = dict(enumerate(spec["state"]["categories"][name]))
+            result, scaled = codes.map(names), []
+        elif is_unrestorable(spec["op"]):
+            return None
+        else:
+            scaled = [spec, *scaled]
+    if scaled:
+        result = unscaled(result, scaled, name)
+
+    return result
+
+
+def unscaled(values: pd.Series, steps: list[dict], name: str) -> pd.Series:
+    """
+    単位を変える手順をかけた値を, かける前の数に戻す関数
+
+    逆に計算しただけの数は, 計算の誤差で元の数と少し違う. 同じ手順をかけ直す
+    と今の値とちょうど同じになる数のうち, 最も桁の少ない数を元の数とみなす
+
+    Parameters
+    ----------
+    values: pd.Series
+        手順をかけた後の値
+    steps: list[dict]
+        UNIT_STEPS の手順 (かけた順)
+    name: str
+        列の名前
+
+    Returns
+    ----------
+    result: pd.Series
+        かける前の数 (欠けた値と無限大はそのまま. かけ直しても同じになる数が
+        無ければ, 有効数字 12 桁に丸めた数)
+    """
+    scales = [None if spec["op"] == "log" else spec["state"]["values"][name]
+              for spec in steps]
+    after = values.to_numpy(dtype=float, na_value=np.nan, copy=True)
+    finite = np.isfinite(after)
+    kinds, places = np.unique(after[finite], return_inverse=True)
+    before = kinds
+    for scale in reversed(scales):
+        before = np.expm1(before) if scale is None else (
+            before * scale[1] + scale[0]
+        )
+
+    # 桁の少ない数から順に, かけ直して確かめる
+    found = np.array([float(f"{number:.12g}") for number in before])
+    left = np.arange(len(kinds))
+    for digits in range(1, 18):
+        tried = np.array([float(f"{n:.{digits}g}") for n in before[left]])
+        again = tried
+        for scale in scales:
+            again = np.log1p(again) if scale is None else (
+                (again - scale[0]) / scale[1]
+            )
+        same = again == kinds[left]
+        found[left[same]] = tried[same]
+        left = left[~same]
+        if not len(left):
+            break
+    after[finite] = found[places]
+    result = pd.Series(after, index=values.index)
+
+    return result
+
+
+def source_values(
+    dataset: Any, values: pd.Series, name: str
+) -> Optional[pd.Series]:
+    """
+    分割の予測の表の入力の列の値を, 新しい表と同じ値に戻す関数
+
+    Parameters
+    ----------
+    dataset: Any
+        推論パッケージのデータセット (info と recipe を使う)
+    values: pd.Series
+        分割の予測の表の列の値
+    name: str
+        予測の表の列の名前 (予測の列と重なる列は「 (入力)」付き)
+
+    Returns
+    ----------
+    result: Optional[pd.Series]
+        元の表の値. 前処理が作った列は元の表に無いので, そのまま返す. 元の値
+        が分からない列なら None
+    """
+    columns = (dataset.info.get("source") or {}).get("columns")
+    if isinstance(columns, list) and name not in columns:
+        name = name.removesuffix(INPUT_MARK)
+        if name not in columns:
+            return values
+    result = original_values(dataset.recipe, values, name)
 
     return result
 

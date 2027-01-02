@@ -3380,6 +3380,8 @@ def predict(
     result.attrs["unused_columns"] = unused_columns(
         bundle, list(data.frame.columns)
     )
+    if is_preprocessed(data):
+        result.attrs[PREPROCESSED] = True
     if split_runs(data.source):
         result.attrs[RUNS_KEY] = True
     if apart:
