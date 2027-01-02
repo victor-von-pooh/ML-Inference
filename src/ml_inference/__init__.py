@@ -44,6 +44,9 @@ if TYPE_CHECKING:
     from ml_inference.grouping import (
         group_far, group_representatives, group_summary, make_group_bundle
     )
+    from ml_inference.item_features import (
+        ItemFeatures, extract_features, read_features
+    )
     from ml_inference.items import POINT_KINDS, backproject, describe_items
     from ml_inference.language import make_language_bundle
     from ml_inference.layer_measure import layer_items, measure_layers
@@ -153,6 +156,9 @@ SOURCES = {
     "group_representatives": "ml_inference.grouping",
     "group_summary": "ml_inference.grouping",
     "make_group_bundle": "ml_inference.grouping",
+    "ItemFeatures": "ml_inference.item_features",
+    "extract_features": "ml_inference.item_features",
+    "read_features": "ml_inference.item_features",
     "POINT_KINDS": "ml_inference.items",
     "backproject": "ml_inference.items",
     "describe_items": "ml_inference.items",
