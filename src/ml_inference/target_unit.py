@@ -239,7 +239,7 @@ def unscaled(values: pd.Series, steps: list[dict], name: str) -> pd.Series:
     単位を変える手順をかけた値を, かける前の数に戻す関数
 
     逆に計算しただけの数は, 計算の誤差で元の数と少し違う. 同じ手順をかけ直す
-    と今の値とちょうど同じになる数のうち, 最も桁の少ない数を元の数とみなす
+    と今の値に戻る数のうち, 最も桁の少ない数を元の数とみなす
 
     Parameters
     ----------
@@ -253,7 +253,7 @@ def unscaled(values: pd.Series, steps: list[dict], name: str) -> pd.Series:
     Returns
     ----------
     result: pd.Series
-        かける前の数 (欠けた値と無限大はそのまま. かけ直しても同じになる数が
+        かける前の数 (欠けた値と無限大はそのまま. かけ直して今の値に戻る数が
         無ければ, 有効数字 12 桁に丸めた数)
     """
     scales = [None if spec["op"] == "log" else spec["state"]["values"][name]
@@ -267,7 +267,8 @@ def unscaled(values: pd.Series, steps: list[dict], name: str) -> pd.Series:
             before * scale[1] + scale[0]
         )
 
-    # 桁の少ない数から順に, かけ直して確かめる
+    # 桁の少ない数から順に, かけ直して確かめる. 対数の最後の桁は計算機で変わる
+    # ことがあるので, 12 桁までの数は最後の桁の違いを許す
     found = np.array([float(f"{number:.12g}") for number in before])
     left = np.arange(len(kinds))
     for digits in range(1, 18):
@@ -277,7 +278,8 @@ def unscaled(values: pd.Series, steps: list[dict], name: str) -> pd.Series:
             again = np.log1p(again) if scale is None else (
                 (again - scale[0]) / scale[1]
             )
-        same = again == kinds[left]
+        allowed = 4 * np.spacing(np.abs(kinds[left])) if digits <= 12 else 0
+        same = np.abs(again - kinds[left]) <= allowed
         found[left[same]] = tried[same]
         left = left[~same]
         if not len(left):

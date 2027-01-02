@@ -178,6 +178,28 @@ def test_numbers_come_back_exactly(
     ]
 
 
+@pytest.mark.parametrize("side", [-np.inf, np.inf])
+def test_last_digit_of_another_computer(side: float) -> None:
+    """
+    対数の最後の桁が違う計算機で書き出した分割でも, 元の数の名前に戻ることを
+    確かめる関数
+
+    Parameters
+    ----------
+    side: float
+        最後の桁をずらす向き
+
+    Returns
+    ----------
+    None
+    """
+    numbers = np.array([1.0, 7.0, 12.0, 0.3, 2500.0])
+    after = pd.Series(np.nextafter(np.log1p(numbers), side))
+    steps = [{"op": "log", "columns": ["g"], "state": {"columns": ["g"]}}]
+    before = original_values({"steps": steps}, after, "g")
+    assert before is not None and before.tolist() == numbers.tolist()
+
+
 def test_rebuilt_columns_need_the_source_table(tmp_path: Path) -> None:
     """
     前処理が値を作り直した列では, 分割で種類ごとに測らずに断り, 元の表なら
