@@ -123,6 +123,10 @@ OK, SKIPPED = "ok", "skipped"
 BATCH_ITEMS = 256
 BATCH_VALUES = 65536
 
+# 公開のモデルで特徴を取り出すときに, 1 回に渡す件数 (曲のように長い件をまとめて
+# 渡すと, メモリに載りきらないため)
+FEATURE_ITEMS = 8
+
 # 時間の区間の予測の表で, 1 つの区間を 1 行にしたときに足す列
 SEGMENT_COLUMNS = ("item", "start", "end", "label", "score")
 
@@ -2223,8 +2227,11 @@ def default_batch(bundle: Bundle) -> int:
     Returns
     ----------
     count: int
-        既定は 256. 数値の配列と音声の出力では 1 件の値の数に応じて減らす
+        既定は 256. 数値の配列と音声の出力では 1 件の値の数に応じて減らし, 公開の
+        モデルの特徴の群分けは特徴の取り出しと同じ件数
     """
+    if bundle.form == "cluster" and bundle.from_features:
+        return FEATURE_ITEMS
     if bundle.form not in ("array", "audio"):
         return BATCH_ITEMS
     output = bundle.output_info

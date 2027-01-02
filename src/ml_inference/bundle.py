@@ -78,14 +78,14 @@ from ml_inference.target_unit import (
 from ml_inference.texts import target_tokenizer_step
 from ml_inference.units import check_units, is_formula
 from ml_inference.weights import (
-    INFO_KEYS, PLACES, external_records, layers_weights, place_weights,
-    lookup_pretrained, node_items, node_keys, pin_spec, state_hash,
-    unchecked_notes
+    INFO_KEYS, PLACES, external_records, layers_weights, license_notes,
+    lookup_pretrained, node_items, node_keys, pin_spec, place_weights,
+    state_hash, unchecked_notes
 )
 
 # 推論パッケージの形のバージョン (読める最も新しいバージョン). 種類ごとの
 # 番号は下の定数で, どれで書くかは bundle_version と form_version が決める
-BUNDLE_FORMAT_VERSION = 31
+BUNDLE_FORMAT_VERSION = 33
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -143,6 +143,10 @@ LANGUAGE_VERSIONS = (LANGUAGE_BUNDLE_VERSION, JOINED_LANGUAGE_VERSION)
 # 頂点を 1 件とみなして計算し, 違う答えを出さないように番号を分ける)
 TABLES_BUNDLE_VERSION = 31
 
+# 公開のモデルで取り出した特徴で, 画像, 音声, 文を群に割り当てる推論パッケージ
+# のバージョン
+FEATURE_GROUP_BUNDLE_VERSION = 33
+
 # 式でつないだモデルの推論パッケージのバージョン (formula_version で選ぶ順)
 FORMULA_VERSIONS = (FORMULA_BUNDLE_VERSION, TAKES_BUNDLE_VERSION,
                     NEAR_BUNDLE_VERSION, TABLES_BUNDLE_VERSION)
@@ -169,7 +173,8 @@ ROW_KIND_NAMES = {"text": "文", "audio": "音声"}
 
 # 群分けの推論パッケージのバージョン
 GROUP_VERSIONS = (GROUP_BUNDLE_VERSION, READY_GROUP_BUNDLE_VERSION,
-                  FAR_GROUP_BUNDLE_VERSION, READY_FAR_GROUP_BUNDLE_VERSION)
+                  FAR_GROUP_BUNDLE_VERSION, READY_FAR_GROUP_BUNDLE_VERSION,
+                  FEATURE_GROUP_BUNDLE_VERSION)
 
 # 学習済みの埋め込みの群分けの推論パッケージのバージョン
 READY_GROUP_VERSIONS = (READY_GROUP_BUNDLE_VERSION,
@@ -186,7 +191,7 @@ DATASETLESS_VERSIONS = (
     ANOMALY_BUNDLE_VERSION, UPLIFT_BUNDLE_VERSION, PRICE_BUNDLE_VERSION,
     DEMAND_BUNDLE_VERSION, SEARCH_BUNDLE_VERSION, FAR_GROUP_BUNDLE_VERSION,
     READY_FAR_GROUP_BUNDLE_VERSION, SINGLE_UPLIFT_BUNDLE_VERSION,
-    *FORMULA_VERSIONS, *LANGUAGE_VERSIONS
+    FEATURE_GROUP_BUNDLE_VERSION, *FORMULA_VERSIONS, *LANGUAGE_VERSIONS
 )
 
 # 出力の形 ranking の推論パッケージのバージョン (ランキングの推論パッケージと検索の推論パッケージ)
@@ -730,10 +735,31 @@ class Bundle:
         group: bool
             group を持てば True
         """
-        # バージョン 9, 10, 16, 17 の group の有無
+        # バージョン 9, 10, 16, 17, 33 の group の有無
         group = self.info.get("group") is not None
 
         return group
+
+    @property
+    def from_features(self) -> bool:
+        """
+        公開のモデルで取り出した特徴で群に割り当てる推論パッケージかを返す
+        関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        features: bool
+            group に特徴の取り出し方 (extract) があれば True
+        """
+        features = self.from_group and (
+            self.info["group"].get("extract") is not None
+        )
+
+        return features
 
     @property
     def from_anomaly(self) -> bool:
@@ -1300,7 +1326,8 @@ class Bundle:
             self.cache["pretrained_warnings"] = list(
                 self.cache.get("source_warnings") or []
             ) + load_sourced(
-                model, state, sourced, self.spec, self.from_ready
+                model, state, sourced, self.spec,
+                self.from_ready or self.from_features
             )
         else:
             # 値が丸められないように, 型ごと置き換える
@@ -1666,8 +1693,9 @@ def check_info(info: Any) -> list[str]:
         errors.append(
             f"group がある推論パッケージはバージョン {GROUP_BUNDLE_VERSION} (学習済みの埋め込みは"
             f"バージョン {READY_GROUP_BUNDLE_VERSION}、遠さの上限を持てばバージョン "
-            f"{FAR_GROUP_BUNDLE_VERSION} と {READY_FAR_GROUP_BUNDLE_VERSION})"
-            " にしてください。"
+            f"{FAR_GROUP_BUNDLE_VERSION} と {READY_FAR_GROUP_BUNDLE_VERSION}、"
+            "公開のモデルの特徴で分けたものはバージョン "
+            f"{FEATURE_GROUP_BUNDLE_VERSION}) にしてください。"
         )
     if version in GROUP_VERSIONS:
         # 群分けの推論パッケージの決まりは群分けのモジュールが持つ
@@ -3928,14 +3956,7 @@ def ready_record(
         f"{version} を出どころから読み、hash "
         f"({record['sha256'][:12]}…) で確認します。"
     ]
-    if info.get("status") != "commercial":
-        notes.append(
-            f"重みのライセンスは {info.get('license') or '分からない'} "
-            f"({info.get('status') or 'unknown'}) です。商用で使う前に配布"
-            "元で確認してください。"
-        )
-    if info.get("gated"):
-        notes.append("重みは申請制です。使う人ごとに配布元で申請してください。")
+    notes += license_notes(info)
 
     return record, ready, notes, built
 

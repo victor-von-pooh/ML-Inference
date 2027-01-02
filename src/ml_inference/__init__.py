@@ -33,6 +33,9 @@ if TYPE_CHECKING:
     )
     from ml_inference.demand import make_demand_bundle
     from ml_inference.explain import explain, explain_rows
+    from ml_inference.feature_groups import (
+        make_feature_group, summarize_clusters
+    )
     from ml_inference.forecast import forecast
     from ml_inference.formula_bundles import (
         add_language_bundle, make_formula_bundles, read_formula_bundles
@@ -145,6 +148,8 @@ SOURCES = {
     "make_demand_bundle": "ml_inference.demand",
     "explain": "ml_inference.explain",
     "explain_rows": "ml_inference.explain",
+    "make_feature_group": "ml_inference.feature_groups",
+    "summarize_clusters": "ml_inference.feature_groups",
     "forecast": "ml_inference.forecast",
     "blank_future": "ml_inference.future",
     "future_rows": "ml_inference.future",
@@ -314,6 +319,7 @@ __all__ = [
     "make_anomaly_bundle",
     "make_bundle",
     "make_demand_bundle",
+    "make_feature_group",
     "make_formula_bundles",
     "make_generator",
     "make_group_bundle",
@@ -354,6 +360,7 @@ __all__ = [
     "set_aside_rows",
     "si_sdr",
     "start_noise",
+    "summarize_clusters",
     "summary_sentences",
     "target_of",
     "text_errors",

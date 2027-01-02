@@ -28,6 +28,9 @@ FEATURE_UNITS = {
     "text": "hf.TextFeatures",
 }
 
+# 特徴を取り出す部品の, モデルの定義の中の名前
+FEATURE_NODE = "features"
+
 # 同じ形の件がたまるのを待つ間に持つ, 件数と値の数の上限
 WAITING_TIMES = 4
 WAITING_VALUES = 2 ** 26
@@ -352,8 +355,32 @@ class PublicModel:
         """
         # 番号を 1 つ書くと, 層を選べないモデルは計算の前に止まる. 取り出すのは
         # 全ての層
+        model = self.assemble(self.definition(pretrained, 1), seed)
+        module = model.nodes[FEATURE_NODE].eval()
+        if pretrained:
+            self.commit = read_commit(self.name, self.revision)
+        self.fit_length(module)
+
+        return module
+
+    def definition(self, pretrained: bool = True, layer: int = 1) -> dict:
+        """
+        特徴を取り出す部品だけの, モデルの定義を返す関数
+
+        Parameters
+        ----------
+        pretrained: bool = True
+            配布元の重みを読むか
+        layer: int = 1
+            特徴を取り出す層の番号
+
+        Returns
+        ----------
+        spec: dict
+            モデルの定義
+        """
         params: dict = {"model_name": self.name, "revision": self.revision,
-                        "pretrained": pretrained, "layer": 1}
+                        "pretrained": pretrained, "layer": layer}
         shape: list = [1, 1]
         if self.kind == "audio":
             params["sampling_rate"] = self.rate or DEFAULT_RATE
@@ -361,16 +388,41 @@ class PublicModel:
             params["resize"], shape = True, [1, 3, 1, 1]
         else:
             shape = [1, 2, 1]
+        spec = {
+            "format_version": 3, "inputs": {"x": {
+                "shape": shape,
+                "dtype": "int64" if self.kind == "text" else "float32"
+            }}, "nodes": {FEATURE_NODE: {
+                "unit": FEATURE_UNITS[self.kind], "params": params,
+                "inputs": "x"
+            }}, "outputs": {"y": f"{FEATURE_NODE}:summary"}
+        }
+
+        return spec
+
+    def assemble(self, spec: dict, seed: int = 0) -> Any:
+        """
+        特徴を取り出す部品の定義から, モデルを組み立てる関数
+
+        Parameters
+        ----------
+        spec: dict
+            definition の定義
+        seed: int = 0
+            重みの乱数の種
+
+        Returns
+        ----------
+        model: Any
+            組み立てたモデル
+
+        Raises
+        ----------
+        ValueError
+            モデルを読めない場合と, 種類に合わないモデルの場合
+        """
         try:
-            model = build_model({
-                "format_version": 3, "inputs": {"x": {
-                    "shape": shape,
-                    "dtype": "int64" if self.kind == "text" else "float32"
-                }}, "nodes": {"features": {
-                    "unit": FEATURE_UNITS[self.kind], "params": params,
-                    "inputs": "x"
-                }}, "outputs": {"y": "features:summary"}
-            }, seed=seed)
+            model = build_model(spec, seed=seed)
         except ValueError as error:
             # 定義の中の場所でなく, 部品が伝えた理由だけを見せる
             origin = getattr(error, "origin", error)
@@ -385,16 +437,25 @@ class PublicModel:
             raise ValueError(
                 f"公開のモデル {self.name} を使えません ({reason})。"
             ) from error
-        module = model.nodes["features"].eval()
-        if pretrained:
-            self.commit = read_commit(self.name, self.revision)
 
-        # 番号の並びを切る長さは, 部品が 1 度に読める長さまで
+        return model
+
+    def fit_length(self, module: Any) -> None:
+        """
+        文の番号の並びを切る長さを, 部品が 1 度に読める長さまでにする関数
+
+        Parameters
+        ----------
+        module: Any
+            特徴を取り出す部品
+
+        Returns
+        ----------
+        None
+        """
         limit = getattr(module, "limit", None)
         if self.kind == "text" and limit is not None:
             self.most = min(limit, self.most or limit)
-
-        return module
 
     def layer_numbers(self, module: Any) -> list[int]:
         """
