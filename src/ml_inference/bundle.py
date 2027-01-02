@@ -80,7 +80,7 @@ from ml_inference.units import check_units, is_formula
 from ml_inference.weights import (
     INFO_KEYS, PLACES, external_records, layers_weights, license_notes,
     lookup_pretrained, node_items, node_keys, pin_spec, place_weights,
-    state_hash, unchecked_notes
+    restore_made, state_hash, unchecked_notes
 )
 
 # 推論パッケージの形のバージョン (読める最も新しいバージョン). 種類ごとの
@@ -1394,6 +1394,7 @@ def load_sourced(
     messages = []
     for record in sourced:
         node = str(record["node"])
+        restore_made(built, record)
         found = state_hash(built, node_keys(built, node))
         if found != record.get("sha256") and layers_weights(spec, node):
             raise ValueError(
@@ -2433,6 +2434,11 @@ def check_pretrained(records: Any) -> list[str]:
         elif record["place"] == "source" and not record.get("sha256"):
             errors.append(
                 f"model.pretrained の {record['node']} は sha256 が必要です。"
+            )
+        elif not isinstance(record.get("made") or {}, dict):
+            errors.append(
+                f"model.pretrained の {record['node']} の made は、値の名前ごとの"
+                "数の並びにしてください。"
             )
 
     return errors

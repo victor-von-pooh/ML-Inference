@@ -19,6 +19,14 @@ INFO_KEYS = (
     "attribution", "credit"
 )
 
+# 組み立てるときに計算で作る値の名前. 出どころの重みではなく, PyTorch などのバージョ
+# ンで最後の桁が変わる値
+MADE_VALUES = {"hf.ImageFeatures": ("color", "base", "pooled")}
+
+# 記録の値と, 読む側で計算した値の差の上限. 最後の桁の違いは通し, 書き換えた値は断る
+# ための境
+MADE_MARGIN = 1e-4
+
 # 分からない理由 (unknown_reason) の文を出せない場合の, 確認の手順
 UNKNOWN_STEPS = "配布元のページでライセンスを確認する。"
 
@@ -67,15 +75,106 @@ def node_keys(state: dict, node: str) -> list[str]:
     keys: list[str]
         ノードの重みのキー (並べた順)
     """
-    # ML-ModelControl でのノードの重みのキーの先頭
+    prefix = node_prefix(state, node)
+    keys = sorted(k for k in state if k.startswith(prefix))
+
+    return keys
+
+
+def node_prefix(state: dict, node: str) -> str:
+    """
+    ML-ModelControl でのノードの重みのキーの先頭を返す関数
+
+    Parameters
+    ----------
+    state: dict
+        state_dict
+    node: str
+        ノードの名前 (node_keys と同じ書き方)
+
+    Returns
+    ----------
+    prefix: str
+        キーの先頭
+    """
     parts = node.split(".")
     head = f"models.{parts.pop(0)}." if any(
         key.startswith("models.") for key in state
     ) else ""
     prefix = f"{head}nodes." + ".nodes.".join(parts) + "."
-    keys = sorted(k for k in state if k.startswith(prefix))
 
-    return keys
+    return prefix
+
+
+def made_values(state: dict, node: str, unit: Any) -> dict[str, Any]:
+    """
+    出どころから読むノードの記録に残す, 計算で作った値を返す関数
+
+    読む側の環境で計算し直すと最後の桁が変わり, 出どころの重みが同じでも hash が合わ
+    なくなるので, 作ったときの値を記録に残す
+
+    Parameters
+    ----------
+    state: dict
+        state_dict
+    node: str
+        ノードの名前
+    unit: Any
+        ノードの部品の名前
+
+    Returns
+    ----------
+    values: dict[str, Any]
+        値の名前ごとの, 数の並び (計算で作る値の無い部品は空)
+    """
+    prefix = node_prefix(state, node)
+    values = {name: state[f"{prefix}{name}"].tolist()
+              for name in MADE_VALUES.get(str(unit), ())
+              if f"{prefix}{name}" in state}
+
+    return values
+
+
+def restore_made(state: dict, record: dict) -> None:
+    """
+    記録に残した, 計算で作った値を, 組み立てたモデルに入れる関数
+
+    Parameters
+    ----------
+    state: dict
+        組み立てたモデルの state_dict (中身を書き換えるとモデルの値も変わる)
+    record: dict
+        ノードの記録 (made が無ければ何もしない)
+
+    Returns
+    ----------
+    None
+
+    Raises
+    ----------
+    ValueError
+        記録の値の名前か形が部品と合わない場合と, 計算し直した値から離れている場合
+    """
+    node, made = str(record["node"]), record.get("made") or {}
+    prefix = node_prefix(state, node)
+    for name, value in made.items():
+        kept = state.get(f"{prefix}{name}")
+        try:
+            found = None if kept is None else torch.tensor(
+                value, dtype=kept.dtype
+            )
+        except (TypeError, ValueError, RuntimeError):
+            found = None
+        if found is None or found.shape != kept.shape or (
+            name not in MADE_VALUES.get(str(record.get("unit")), ())
+        ) or not torch.allclose(
+            found.double(), kept.double(), rtol=0, atol=MADE_MARGIN
+        ):
+            raise ValueError(
+                f"推論パッケージの model.pretrained の {node} に書いた {name} の値が、"
+                "部品と合いません。推論パッケージを作り直してください。"
+            )
+        kept.copy_(found)
 
 
 def state_hash(state: dict, keys: list[str]) -> str:
@@ -652,6 +751,9 @@ def place_weights(
         record["place"] = place
         record["sha256"] = state_hash(state, keys)
         record["keys"] = len(keys)
+        made = made_values(state, node, info.get("unit"))
+        if place == "source" and made:
+            record["made"] = made
         records.append(record)
 
     return records, kept, notes

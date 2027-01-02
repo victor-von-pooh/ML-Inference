@@ -6,7 +6,7 @@ import os
 import shutil
 import wave
 from pathlib import Path
-from typing import Any, NamedTuple, Optional
+from typing import Any, Callable, NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
@@ -14,6 +14,7 @@ import pytest
 import torch
 import yaml
 from ml_eda import Data, load_data
+from ml_modelcontrol.external import ImageFeatures
 
 from ml_inference import (
     compare_sets, describe_bundle, extract_features, feature_groups,
@@ -525,6 +526,107 @@ def test_conclusion(music: Made, tmp_path: Path) -> None:
     assert group_representatives(bundle, kept["frame"]) == groups
 
 
+def make_photos(folder: Path) -> dict:
+    """
+    小さい画像のモデルと, 暗い画像と明るい画像を作り, 推論パッケージを作る関数
+
+    Parameters
+    ----------
+    folder: Path
+        モデル (eyes), 画像 (photos), 推論パッケージ (bundle) を置くディレクトリ
+
+    Returns
+    ----------
+    info: dict
+        inference.yaml の中身
+    """
+    image = pytest.importorskip("PIL.Image")
+    torch.manual_seed(0)
+    transformers.Dinov2Model(transformers.Dinov2Config(
+        **SIZES, image_size=32, patch_size=8, mlp_ratio=2
+    )).save_pretrained(folder / "eyes")
+    transformers.BitImageProcessor(
+        size={"shortest_edge": 32}, crop_size={"height": 32, "width": 32},
+        image_mean=[0.5] * 3, image_std=[0.5] * 3
+    ).save_pretrained(folder / "eyes")
+    rng = np.random.default_rng(0)
+    for number in range(12):
+        place = folder / "photos" / ["dark", "light"][number % 2]
+        place.mkdir(parents=True, exist_ok=True)
+        pixels = rng.integers(0, 60, (40, 36, 3)) + 190 * (number % 2)
+        image.fromarray(pixels.astype(np.uint8)).save(
+            place / f"{number:02d}.png"
+        )
+    data = load_data(folder / "photos")
+    features = extract_features({"name": str(folder / "eyes")}, data,
+                                folder / "features")
+    clusters = split_clusters(features.values, [2])
+    info = make_feature_group(folder / "bundle", features, clusters, data)
+
+    return info
+
+
+@pytest.mark.parametrize("made, told", [
+    (lambda kept: kept, None),
+    (lambda kept: None, "hash が推論パッケージと違います"),
+    (lambda kept: {**kept, "color": [[9.0] * 3] * 3},
+     "color の値が、部品と合いません"),
+    (lambda kept: {**kept, "pooled": False}, "pooled の値が、部品と合いません"),
+    (lambda kept: {**kept, "base": [
+        value + 1e-5 for value in kept["base"]
+    ]}, "hash が推論パッケージと違います"),
+    (lambda kept: {**kept, "color": [1.0]}, "color の値が、部品と合いません"),
+    (lambda kept: {**kept, "color": "赤"}, "color の値が、部品と合いません"),
+    (lambda kept: {"body": 0}, "body の値が、部品と合いません"),
+    (lambda kept: [1], "made は、値の名前ごとの数の並び"),
+])
+def test_made_values_are_restored(
+    made: Callable, told: Optional[str], tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    画像の値の直し方の最後の桁が読む側の環境で変わっても, 作ったときの値で推論でき
+    ることを確かめる関数. 記録が無いか, 記録の値が違う推論パッケージは使わない
+
+    Parameters
+    ----------
+    made: Callable
+        記録に残した値の変え方
+    told: Optional[str]
+        エラーの文の一部 (推論できるなら None)
+    tmp_path: Path
+        一時ディレクトリ
+    monkeypatch: pytest.MonkeyPatch
+        pytest の差し替え
+
+    Returns
+    ----------
+    None
+    """
+    record = make_photos(tmp_path)["model"]["pretrained"][0]
+    assert sorted(record["made"]) == ["base", "color", "pooled"]
+
+    # 読む側だけ, 直し方の最後の桁が違う環境
+    rule = ImageFeatures.color_rule
+    monkeypatch.setattr(ImageFeatures, "color_rule", staticmethod(
+        lambda *given: (rule(*given)[0] * (1 + 2 ** -23), *rule(*given)[1:])
+    ))
+    place = tmp_path / "bundle" / "inference.yaml"
+    info = yaml.safe_load(place.read_text(encoding="utf-8"))
+    kept = info["model"]["pretrained"][0].pop("made")
+    changed = made(kept)
+    if changed is not None:
+        info["model"]["pretrained"][0]["made"] = changed
+    place.write_text(yaml.safe_dump(info, allow_unicode=True),
+                     encoding="utf-8")
+    if told is not None:
+        with pytest.raises(ValueError, match=told):
+            load_bundle(tmp_path / "bundle").model()
+        return
+    model = load_bundle(tmp_path / "bundle").model()
+    assert model.nodes["features"].color.tolist() == kept["color"]
+
+
 def test_images(tmp_path: Path, computed: list[str]) -> None:
     """
     画像でも分けて推論でき, 表を渡さなくてよいことを確かめる関数
@@ -541,27 +643,7 @@ def test_images(tmp_path: Path, computed: list[str]) -> None:
     None
     """
     image = pytest.importorskip("PIL.Image")
-    torch.manual_seed(0)
-    transformers.Dinov2Model(transformers.Dinov2Config(
-        **SIZES, image_size=32, patch_size=8, mlp_ratio=2
-    )).save_pretrained(tmp_path / "eyes")
-    transformers.BitImageProcessor(
-        size={"shortest_edge": 32}, crop_size={"height": 32, "width": 32},
-        image_mean=[0.5] * 3, image_std=[0.5] * 3
-    ).save_pretrained(tmp_path / "eyes")
-    rng = np.random.default_rng(0)
-    for number in range(12):
-        folder = tmp_path / "photos" / ["dark", "light"][number % 2]
-        folder.mkdir(parents=True, exist_ok=True)
-        pixels = rng.integers(0, 60, (40, 36, 3)) + 190 * (number % 2)
-        image.fromarray(pixels.astype(np.uint8)).save(
-            folder / f"{number:02d}.png"
-        )
-    data = load_data(tmp_path / "photos")
-    features = extract_features({"name": str(tmp_path / "eyes")}, data,
-                                tmp_path / "features")
-    clusters = split_clusters(features.values, [2])
-    info = make_feature_group(tmp_path / "bundle", features, clusters, data)
+    info = make_photos(tmp_path)
     assert info["group"]["columns"] == info["group"]["shown"] == []
     assert info["group"]["table"] is None
     assert list(info["group"]["summary"][0]) == ["group", "rows", "share"]
