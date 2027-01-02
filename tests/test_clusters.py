@@ -1,4 +1,4 @@
-# 1 件ごとの特徴をまとまりに分け, 挙げた 2 組が離れているかを測る関数
+# 1 件ごとの特徴をグループに分け, 挙げた 2 組が離れているかを測る関数
 import warnings
 
 import numpy as np
@@ -15,23 +15,23 @@ def make_values(
     sizes: tuple[int, ...], width: int = 20, gap: float = 8.0, seed: int = 0
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    まとまりのある特徴を作る関数
+    グループに分かれる特徴を作る関数
 
     Parameters
     ----------
     sizes: tuple[int, ...]
-        まとまりごとの件数
+        グループごとの件数
     width: int = 20
         特徴の数
     gap: float = 8.0
-        まとまりの中心のばらつき (件のばらつきは 1)
+        グループの中心のばらつき (件のばらつきは 1)
     seed: int = 0
         乱数の種
 
     Returns
     ----------
     made: tuple[np.ndarray, np.ndarray]
-        (件数, 特徴) の値と, 件ごとの本当のまとまりの番号
+        (件数, 特徴) の値と, 件ごとの本当のグループの番号
     """
     rng = np.random.default_rng(seed)
     truth = rng.permutation(np.repeat(np.arange(len(sizes)), sizes))
@@ -44,7 +44,7 @@ def make_values(
 
 def test_clusters_are_found() -> None:
     """
-    本当のまとまりの数と分け方を見つけ, 件の多い順に番号を付けることを確かめる関数
+    本当のグループの数と分け方を見つけ, 件の多い順に番号を付けることを確かめる関数
 
     Parameters
     ----------
@@ -88,12 +88,12 @@ def test_clusters_are_found() -> None:
 @pytest.mark.parametrize("count", [6, 8, 10, 12])
 def test_many_clusters_are_found(count: int) -> None:
     """
-    まとまりが多くても, 数と分け方を見つけることを確かめる関数
+    グループが多くても, 数と分け方を見つけることを確かめる関数
 
     Parameters
     ----------
     count: int
-        本当のまとまりの数
+        本当のグループの数
 
     Returns
     ----------
@@ -131,7 +131,7 @@ def test_constant_feature_does_not_move_new_items() -> None:
 
 def test_data_without_clusters() -> None:
     """
-    はっきりしたまとまりの無い件を分けたことが分かることを確かめる関数
+    はっきりしたグループの無い件を分けたことが分かることを確かめる関数
 
     Parameters
     ----------
@@ -151,7 +151,7 @@ def test_data_without_clusters() -> None:
         split_clusters(np.ones((30, 4)))
     two = np.repeat([[0.0, 1.0], [1.0, 0.0]], 15, axis=0)
     assert [item["count"] for item in split_clusters(two).tried] == [2]
-    with pytest.raises(ValueError, match="3 つのまとまりに分けられません"):
+    with pytest.raises(ValueError, match="3 つのグループに分けられません"):
         split_clusters(two, [3, 4])
 
 
@@ -177,7 +177,7 @@ def test_infinite_values_are_left_out() -> None:
 
 def test_count_can_be_chosen() -> None:
     """
-    まとまりの数を 1 つだけ渡すと, その数に分けることを確かめる関数
+    グループの数を 1 つだけ渡すと, その数に分けることを確かめる関数
 
     Parameters
     ----------
@@ -238,7 +238,7 @@ def test_scores_match_the_definitions() -> None:
     assert adjusted_rand(first, np.array([0, 0, 1, 2])) == pytest.approx(4 / 7)
     assert adjusted_rand(first, np.array([0, 1, 0, 1])) == pytest.approx(-0.5)
 
-    # 1 件ずつの, 自分のまとまりまでと, 最も近い別のまとまりまでの平均の距離の比較
+    # 1 件ずつの, 自分のグループまでと, 最も近い別のグループまでの平均の距離の比較
     values, truth = make_values((6, 5, 1), width=3, gap=2)
     distance = np.linalg.norm(values[:, None] - values[None, :], axis=2)
     scores = []
@@ -277,7 +277,7 @@ def test_sets_apart_and_mixed() -> None:
     assert result["counts"] == result["units"] == [40, 160]
     assert result["clusters"] == [{1: 40}, {0: 160}]
 
-    # 1 つのまとまりの中の, 件数の違う 2 組
+    # 1 つのグループの中の, 件数の違う 2 組
     mixed = compare_sets(points, second[:20], second[20:])
     assert mixed["apart"] is False and "clusters" not in mixed
     assert mixed["same"] == pytest.approx(0.5, abs=0.1)

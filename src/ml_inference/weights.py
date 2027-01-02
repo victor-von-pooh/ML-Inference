@@ -657,6 +657,33 @@ def place_weights(
     return records, kept, notes
 
 
+def license_notes(info: dict) -> list[str]:
+    """
+    配布元から読む重みのライセンスについて, 使う前の注意を返す関数
+
+    Parameters
+    ----------
+    info: dict
+        pretrained_info の形の情報
+
+    Returns
+    ----------
+    notes: list[str]
+        注意の文 (商用で使えて申請の要らない重みは空)
+    """
+    notes = []
+    if info.get("status") != "commercial":
+        notes.append(
+            f"重みのライセンスは {info.get('license') or '分からない'} "
+            f"({info.get('status') or 'unknown'}) です。商用で使う前に配布"
+            "元で確認してください。"
+        )
+    if info.get("gated"):
+        notes.append("重みは申請制です。使う人ごとに配布元で申請してください。")
+
+    return notes
+
+
 def license_entry(
     record: dict, node: Optional[str], name: str, trained: bool
 ) -> dict:
@@ -740,7 +767,9 @@ def weight_licenses(info: dict) -> list[dict]:
         return entries
 
     # 学習した推論パッケージはノードごと. 学習済みの部品の重みの後に, 重ねた
-    # 外部の重み
+    # 外部の重み. 公開のモデルの特徴の群分けは, 重みを学習していない
+    group = info.get("group")
+    trained = not (isinstance(group, dict) and group.get("extract"))
     model = info.get("model")
     model = model if isinstance(model, dict) else {}
     entries = []
@@ -754,7 +783,8 @@ def weight_licenses(info: dict) -> list[dict]:
                 or record.get("unit") or record.get("node")
             )
             entries.append({
-                **license_entry(record, str(record.get("node")), name, True),
+                **license_entry(record, str(record.get("node")), name,
+                                trained),
                 "external": external
             })
 

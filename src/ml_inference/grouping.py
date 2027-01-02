@@ -14,7 +14,8 @@ from ml_eda import Data, Dataset, describe_groups, load_data
 from ml_modelcontrol import dump_spec, load_spec
 
 from ml_inference.bundle import (
-    FAR_GROUP_BUNDLE_VERSION, FAR_GROUP_VERSIONS, GROUP_BUNDLE_VERSION,
+    FAR_GROUP_BUNDLE_VERSION, FAR_GROUP_VERSIONS,
+    FEATURE_GROUP_BUNDLE_VERSION, GROUP_BUNDLE_VERSION,
     READY_FAR_GROUP_BUNDLE_VERSION, READY_GROUP_BUNDLE_VERSION,
     READY_GROUP_VERSIONS, Bundle, bundle_notes, check_sourced, inside,
     load_bundle, plan_weights, ready_record, ready_spec, run_summary
@@ -507,11 +508,20 @@ def check_group_info(info: dict) -> list[str]:
     # group が要り, データセット, items, 手順, 正解, 意思決定を持たない
     version = info.get("format_version")
     ready = version in READY_GROUP_VERSIONS
+    featured = version == FEATURE_GROUP_BUNDLE_VERSION
     group = info.get("group")
     if not isinstance(group, dict):
         return [f"バージョン {version} の推論パッケージには group (グループの中心) が必要です。"]
     errors = []
-    unknown = [str(k) for k in group if k not in GROUP_KEYS]
+    known = GROUP_KEYS
+    if featured:
+        from ml_inference.feature_groups import (
+            FEATURE_GROUP_KEYS, check_feature_group
+        )
+
+        known = (*GROUP_KEYS, *FEATURE_GROUP_KEYS)
+        errors.extend(check_feature_group(info))
+    unknown = [str(k) for k in group if k not in known]
     if unknown:
         errors.append(f"group の知らない項目: {'、'.join(unknown)}。")
     name = group.get("centers")
@@ -520,11 +530,13 @@ def check_group_info(info: dict) -> list[str]:
                       "ください。")
     if not is_whole(group.get("k"), 2):
         errors.append("group.k は 2 以上の整数にしてください。")
-    for key in ("width", "rows") if ready else ("features", "width", "rows"):
+    for key in ("width", "rows") if ready or featured else (
+        "features", "width", "rows"
+    ):
         if not is_whole(group.get(key), 1):
             errors.append(f"group.{key} は 1 以上の整数にしてください。")
     columns = group.get("columns")
-    if not isinstance(columns, list) or not columns or not all(
+    if not isinstance(columns, list) or not (columns or featured) or not all(
         isinstance(c, str) for c in columns
     ) or len(set(columns)) != len(columns):
         errors.append("group.columns は重ならない列の名前の並びにして"
@@ -542,7 +554,7 @@ def check_group_info(info: dict) -> list[str]:
     ):
         errors.append("group.check は rows と agreement の辞書か null に"
                       "してください。")
-    if version in FAR_GROUP_VERSIONS:
+    if version in FAR_GROUP_VERSIONS or featured:
         errors.extend(check_far(group.get("far"), group.get("k")))
     elif group.get("far") is not None:
         errors.append(
@@ -1041,7 +1053,8 @@ def predict_group(
     bundle: Bundle
         群分けの推論パッケージ
     source: Any
-        表のファイル, 表, 表の Data (学習済みの埋め込みは画像)
+        表のファイル, 表, 表の Data (学習済みの埋め込みは画像, 公開のモデルの特徴
+        は画像, 音声, 文)
     options: Optional[dict] = None
         ファイルの読み込みの設定 (load_data に渡す)
     batch_size: int = 256
@@ -1060,8 +1073,14 @@ def predict_group(
     ValueError
         表 (学習済みの埋め込みは画像) でない場合と, 群を作る列が無い場合
     """
-    # 表か写真の読み込みと割り当て
-    if bundle.from_ready:
+    # 表か写真, 公開のモデルの特徴の読み込みと割り当て
+    if bundle.from_features:
+        from ml_inference.feature_groups import assign_items
+
+        frame, reasons, labels, distance = assign_items(
+            bundle, source, options, batch_size, device
+        )
+    elif bundle.from_ready:
         if options:
             raise ValueError(
                 "学習済みの埋め込みのグループ分けの推論パッケージは画像を推論パッケージの前処理で読むので、"
@@ -1721,6 +1740,12 @@ def check_group_bundle(bundle: Bundle) -> None:
     ValueError
         定義, 列の符号化, 群の中心の大きさが group の欄と違う場合
     """
+    if bundle.from_features:
+        from ml_inference.feature_groups import check_feature_bundle
+
+        check_feature_bundle(bundle)
+        return
+
     # 群の数, 列, 符号化した行の幅, 埋め込みの幅
     group = bundle.info["group"]
     found = read_centers(inside(bundle.path, group["centers"]))
@@ -1860,6 +1885,11 @@ def group_summary(
     done = prediction[prediction["status"] == OK]
     if done.empty:
         return []
+    if bundle.from_features:
+        from ml_inference.feature_groups import feature_summary
+
+        rows = feature_summary(bundle, done)
+        return rows
 
     # 一時の名前の列で作る ML-EDA の群の要約
     numeric = READY_COLUMNS if bundle.from_ready else (
@@ -1947,7 +1977,8 @@ def group_representatives(
     ----------
     groups: list[dict]
         群の番号の順の group と rows (row (予測の表の行の位置), distance,
-        values (群を作る列の元の値)) の辞書. 割り当てた行が無ければ空
+        values (群を作る列の元の値. 公開のモデルの特徴の群分けは, ファイルの場所
+        か文と, 件ごとの情報)) の辞書. 割り当てた行が無ければ空
 
     Raises
     ----------
@@ -1976,6 +2007,10 @@ def group_representatives(
     names = [READY_ID, *group["columns"]] if bundle.from_ready else (
         group["columns"]
     )
+    if bundle.from_features:
+        from ml_inference.feature_groups import shown_columns
+
+        names = shown_columns(bundle, prediction)
     added = frame_columns(bundle)
     columns = {name: frame_column(prediction, name, added)
                for name in names}
@@ -2057,7 +2092,7 @@ def group_far(
     return far
 
 
-def far_sentence(far: dict) -> str:
+def far_sentence(far: dict, unit: str = "行") -> str:
     """
     群の中心から遠い行の件数を述べる文を返す関数
 
@@ -2065,6 +2100,8 @@ def far_sentence(far: dict) -> str:
     ----------
     far: dict
         group_far の結果
+    unit: str = "行"
+        件数の数え方
 
     Returns
     ----------
@@ -2074,13 +2111,13 @@ def far_sentence(far: dict) -> str:
     # 分位点は百分率
     point = f"{far['quantile'] * 100:g} % 点"
     if not far["rows"]:
-        sentence = ("グループの中心から学習のときより遠い行は無い (グループごとの学習の"
-                    f"行の距離の {point}まで)。")
+        sentence = (f"グループの中心から学習のときより遠い{unit}は無い (グループごとの"
+                    f"学習の{unit}の距離の {point}まで)。")
         return sentence
-    counts = "、".join(f"グループ {row['group']} {row['rows']:,} 行"
+    counts = "、".join(f"グループ {row['group']} {row['rows']:,} {unit}"
                        for row in far["groups"] if row["rows"])
-    sentence = (f"{far['rows']:,} 行はグループの中心から学習のときより遠い (グループごと"
-                f"の学習の行の距離の {point}を超える、{counts})。")
+    sentence = (f"{far['rows']:,} {unit}はグループの中心から学習のときより遠い "
+                f"(グループごとの学習の{unit}の距離の {point}を超える、{counts})。")
 
     return sentence
 
@@ -2132,7 +2169,8 @@ def conclude_groups(bundle: Bundle, prediction: pd.DataFrame) -> dict:
     ----------
     conclusion: dict
         frame (decision を足した表), summary (rows, predicted, skipped, k,
-        groups, representatives, stability, far), sentences, rules (空)
+        groups, representatives, stability, far. 公開のモデルの特徴の群分けは
+        compared も), sentences, rules (空)
     """
     # 割り当てたかと, 群ごとの行の数
     frame = prediction.copy()
@@ -2148,19 +2186,26 @@ def conclude_groups(bundle: Bundle, prediction: pd.DataFrame) -> dict:
         "stability": copy.deepcopy(group["stability"]),
         "far": group_far(bundle, prediction),
     }
-    head = (f"{summary['rows']:,} 行のうち {summary['predicted']:,} 行を "
+    unit = "件" if bundle.from_features else "行"
+    head = (f"{summary['rows']:,} {unit}のうち {summary['predicted']:,} {unit}を "
             f"{group['k']} 個のグループに割り当てた")
     if summary["skipped"]:
-        head += f" ({summary['skipped']:,} 行は割り当てられず)"
+        head += f" ({summary['skipped']:,} {unit}は割り当てられず)"
     sentences = [f"{head}。"]
     if groups:
         sentences.append("、".join(
-            f"グループ {row['group']} {row['rows']:,} 行 "
+            f"グループ {row['group']} {row['rows']:,} {unit} "
             f"({row['share'] * 100:.1f} %)" for row in groups[:-1]
         ) + "。")
         if summary["far"] is not None:
-            sentences.append(far_sentence(summary["far"]))
-    sentences.append(stability_sentence(group["stability"]))
+            sentences.append(far_sentence(summary["far"], unit))
+    if bundle.from_features:
+        from ml_inference.feature_groups import feature_sentences
+
+        summary["compared"] = copy.deepcopy(group["compared"])
+        sentences.extend(feature_sentences(group))
+    else:
+        sentences.append(stability_sentence(group["stability"]))
     conclusion = {"frame": frame, "summary": summary,
                   "sentences": sentences, "rules": {}}
 
