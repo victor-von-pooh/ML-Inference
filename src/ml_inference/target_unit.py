@@ -3,9 +3,10 @@
 
 戻せない手順があれば, その理由を伝える文も返す
 """
-from typing import Any, Sequence
+from typing import Any, Optional, Sequence
 
 import numpy as np
+import pandas as pd
 from ml_eda import STEP_NAMES
 
 # 学習用の行に当てはめた 2 つの数で値を変える手順
@@ -16,6 +17,9 @@ UNIT_STEPS = (*SCALE_STEPS, "log")
 
 # 値を作り直すので, 前の値に戻せない手順
 REBUILT_STEPS = ("condition", "label_encode")
+
+# 値の単位は変わらないが, 違う値を同じ値にするので, 前の値が分からない手順
+MERGING_STEPS = ("clip", "normalize_text")
 
 # 目的変数の列を選んでも, 値の単位は変わらない手順
 SAME_UNIT_STEPS = (
@@ -161,6 +165,83 @@ def original_unit(recipe: dict, values: Any, name: str) -> np.ndarray:
             result = result * scale + center
 
     return result
+
+
+def original_values(
+    recipe: dict, values: pd.Series, name: str
+) -> Optional[pd.Series]:
+    """
+    前処理を済ませた入力の列の値を, 前処理の前の値に戻す関数
+
+    店や天気のような行の種類を, 新しい表と同じ値で見分けるために使う. 番号に
+    した列は元の値の名前に戻す
+
+    Parameters
+    ----------
+    recipe: dict
+        データセットのレシピ (当てはめた値を持つ)
+    values: pd.Series
+        前処理の後の値
+    name: str
+        目的変数でない列の名前
+
+    Returns
+    ----------
+    result: Optional[pd.Series]
+        前の値. 前の値が分からない手順をかけた列なら None
+    """
+    steps = [
+        spec for spec in recipe.get("steps") or []
+        if spec["op"] != "drop_columns" and name in written_columns(spec)
+    ]
+    # 番号にした列だけは, 番号から元の値の名前が分かる
+    if any(
+        spec["op"] != "label_encode" and (
+            spec["op"] in MERGING_STEPS or is_unrestorable(spec["op"])
+        ) for spec in steps
+    ):
+        return None
+
+    # かけた順の逆に戻す. 途中で丸めないように, 番号に戻すときと最後にだけ
+    # 計算の誤差を除く
+    result = values
+    for spec in reversed(steps):
+        if spec["op"] == "label_encode":
+            names = dict(enumerate(spec["state"]["categories"][name]))
+            result = result.map(clean_number).map(names)
+        elif spec["op"] == "log":
+            result = np.expm1(result.astype(float))
+        elif spec["op"] in SCALE_STEPS:
+            center, scale = spec["state"]["values"][name]
+            result = result.astype(float) * scale + center
+    if pd.api.types.is_float_dtype(result):
+        result = result.map(clean_number)
+
+    return result
+
+
+def clean_number(value: float) -> float:
+    """
+    標準化などから戻した数の, 小数の計算の誤差を除く関数
+
+    Parameters
+    ----------
+    value: float
+        戻した数
+
+    Returns
+    ----------
+    number: float
+        整数との差が計算の誤差の大きさなら整数, 他は有効数字 12 桁に丸めた数
+        (欠けた値と無限大はそのまま)
+    """
+    if not np.isfinite(value):
+        return value
+    nearest = float(round(value))
+    if abs(value - nearest) <= 1e-9 * max(1.0, abs(value)):
+        return nearest
+
+    return float(f"{value:.12g}")
 
 
 def restoring_changed(recipe: dict, names: Sequence[str]) -> bool:

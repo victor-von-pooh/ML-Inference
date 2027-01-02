@@ -14,10 +14,13 @@ from ml_inference.bundle import Bundle, load_bundle
 from ml_inference.conclude import is_number, plain
 from ml_inference.demand import check_order_decision, decide_order
 from ml_inference.names import SPLIT_NAMES
-from ml_inference.predict import lag_settings, predict, refuse_rebuilt
+from ml_inference.predict import (
+    PREPROCESSED, lag_settings, predict, refuse_rebuilt
+)
 from ml_inference.price import check_price_decision, decide_price
 from ml_inference.search import check_search_decision, decide_search
 from ml_inference.shaped import SHAPED, check_row_marks
+from ml_inference.target_unit import original_values
 from ml_inference.uplift import check_uplift_decision, decide_uplift
 from ml_inference.written import group_key
 
@@ -525,7 +528,13 @@ def group_quantiles(
         else:
             used["broken"].append(str(key))
     counts = groups.get("rows") or {}
-    for position, value in enumerate(frame[column].tolist()):
+    # 種類の名前は元の値なので, 前処理を済ませた分割の値も元の値に戻して探す
+    # (戻せない列は, どの種類にも当てない)
+    kinds: Optional[pd.Series] = frame[column]
+    if frame.attrs.get(PREPROCESSED):
+        kinds = original_values(bundle.dataset.recipe, kinds, column)
+    names = [None] * len(frame) if kinds is None else kinds.tolist()
+    for position, value in enumerate(names):
         key = group_key(value)
         if key in values:
             rows[position] = values[key]
