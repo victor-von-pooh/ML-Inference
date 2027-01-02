@@ -40,7 +40,8 @@ from ml_inference.layers import (
 )
 from ml_inference.units import check_units
 from ml_inference.weights import (
-    INFO_KEYS, license_notes, lookup_pretrained, node_keys, state_hash
+    INFO_KEYS, license_notes, lookup_pretrained, made_values, node_keys,
+    state_hash
 )
 
 # 推論パッケージの中の, 中心, 学習の件の特徴, 件ごとの情報の表のファイル
@@ -390,6 +391,9 @@ def prepared_model(
         "place": "source", "sha256": state_hash(state, keys),
         "keys": len(keys),
     }
+    made = made_values(state, FEATURE_NODE, FEATURE_UNITS[settings["kind"]])
+    if made:
+        record["made"] = made
     told = f" のリビジョン {commit}" if commit else ""
     notes = [
         *notes, f"重みは推論パッケージにコピーせず、使うときに {name}{told} を出どころ"
