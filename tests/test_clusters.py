@@ -157,7 +157,7 @@ def test_data_without_clusters() -> None:
 
 def test_infinite_values_are_left_out() -> None:
     """
-    無限大を含む件を, 警告を出さずに残すことを確かめる関数
+    無限大を含む件を, 警告を出さずに, 分けないで残すことを確かめる関数
 
     Parameters
     ----------
@@ -238,7 +238,7 @@ def test_scores_match_the_definitions() -> None:
     assert adjusted_rand(first, np.array([0, 0, 1, 2])) == pytest.approx(4 / 7)
     assert adjusted_rand(first, np.array([0, 1, 0, 1])) == pytest.approx(-0.5)
 
-    # 1 件ずつの, 自分のまとまりと最も近い別のまとまりまでの平均の距離の比べ
+    # 1 件ずつの, 自分のまとまりまでと, 最も近い別のまとまりまでの平均の距離の比較
     values, truth = make_values((6, 5, 1), width=3, gap=2)
     distance = np.linalg.norm(values[:, None] - values[None, :], axis=2)
     scores = []
@@ -335,7 +335,7 @@ def test_items_made_together_are_left_out() -> None:
 
 def test_few_albums_are_not_decided() -> None:
     """
-    アルバムが少なくて偶然と言い切れないときは, 決めないことを確かめる関数
+    アルバムが少なくて偶然でないと言い切れないときは, 決めないことを確かめる関数
 
     Parameters
     ----------
@@ -357,10 +357,10 @@ def test_few_albums_are_not_decided() -> None:
         assert result["same"] == 1.0 and result["apart"] is apart
         assert result["units"] == [albums, albums]
 
-    # 割合が足りない 2 組は, アルバムが少なくても離れていない
+    # アルバムが少なく, 割合も足りない 2 組
     mixed = compare_sets(points, first[::2], first[1::2], together=[
         f"{row % 2} {row % 4}" for row in range(len(side))
-    ])
+    ], wanted=np.float64(0.8))
     assert mixed["same"] < 0.8 and mixed["apart"] is False
 
 

@@ -220,7 +220,7 @@ def spread_centers(
     """
     互いに離れた件を, まとまりの中心の始めの位置に選ぶ関数 (k-means++)
 
-    1 つ選ぶたびに幾つかの候補を引き, 中心までの二乗距離の和が最も減る件を選ぶ. 候補
+    1 つ選ぶたびに幾つかの候補を出し, 中心までの二乗距離の和が最も減る件を選ぶ. 候補
     が 1 つだと, 2 つの中心が同じまとまりに入りやすい
 
     Parameters
@@ -242,7 +242,7 @@ def spread_centers(
     chosen: list[int] = []
     closest = np.ones(len(points))
     while len(chosen) < count:
-        # 選んだ件から遠いほど引かれやすい候補 (全て同じ値なら無作為)
+        # 選んだ件から遠いほど選ばれやすい候補 (全て同じ値なら無作為)
         total = closest.sum()
         drawn = rng.choice(
             len(points), tries if chosen else 1,
@@ -459,13 +459,13 @@ def split_clusters(
             f"件以上必要です。今は {int(usable.sum())} 件しかありません。"
         )
 
-    # 特徴ごとの大きさ (丸め誤差の標準偏差で割ると新しい件の値が桁違いに大きくなるた
-    # め, どの件でも同じ値の列は 1)
+    # 特徴ごとの割る値 (どの件でも同じ値の列は 1. 丸め誤差の標準偏差で割ると, 新しい
+    # 件の値が桁違いに大きくなるため)
     mean, scale = values[usable].mean(axis=0), values[usable].std(axis=0)
     scale = np.where(np.ptp(values[usable], axis=0) > 0, scale, 1.0)
     points = scaled(values[usable], mean, scale)
 
-    # 分けられる数だけの候補
+    # 分けられる数への, 候補の絞り込み
     kinds = len(np.unique(points.round(9), axis=0))
     if kinds < counts[0]:
         raise ValueError(
@@ -476,7 +476,7 @@ def split_clusters(
         count for count in counts if count < len(points) and count <= kinds
     ]
 
-    # まとまりの数ごとの, 一部の件で分け直した結果の比べ
+    # まとまりの数ごとの, 一部の件で分け直した結果の比較
     rng = np.random.default_rng(seed)
     part = points
     if len(part) > TRIED_ROWS:
@@ -585,7 +585,7 @@ def compare_sets(
     shares = near_shares(side, order)
     mixed, enough = mixed_shares(side, made, order, seed)
     same, high = float(shares.mean()), float(np.quantile(mixed, CHANCE))
-    apart: Optional[bool] = same >= wanted and same > high
+    apart: Optional[bool] = bool(same >= wanted and same > high)
     if same >= wanted and not enough:
         apart = None
     result = {
@@ -654,7 +654,7 @@ def mixed_shares(
     """
     組を混ぜたときの, 近い件のうち同じ組の割合を求める関数
 
-    一緒に作られた件どうしは似ているので, 1 件ずつ混ぜると偶然の割合を低く見積もる.
+    一緒に作られた件どうしは似ているので, 1 件ずつ混ぜると偶然の上限を低く見積もる.
     一緒に作られた件は, まとめて同じ組に移す
 
     Parameters
@@ -692,7 +692,8 @@ def mixed_shares(
         mixes = [rng.permutation(kinds[1]) for _ in range(SHUFFLES)]
     shares = np.array([near_shares(mix[unit], order).mean() for mix in mixes])
 
-    # 実際と同じ分け方の数 (2 組の数が同じなら, 組を入れ替えただけの混ぜ方も同じ)
+    # 実際と同じ割合になる混ぜ方の数 (一緒に作られた物の数が 2 組で同じなら, 2 組を
+    # 入れ替えた混ぜ方も同じ割合)
     same_ways = 2 if 2 * first == total else 1
     mixed = (shares, same_ways / ways < 1 - CHANCE)
 
