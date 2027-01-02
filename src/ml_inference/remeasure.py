@@ -18,7 +18,7 @@ from ml_inference.predict import (
     refuse_rebuilt, rows_source
 )
 from ml_inference.shaped import SHAPED, check_row_marks
-from ml_inference.target_unit import original_values
+from ml_inference.target_unit import source_values
 from ml_inference.uncertainty import (
     adjusted_levels, class_calibration, interval, residual_quantiles,
     residual_values
@@ -202,7 +202,8 @@ def measure_groups(
     ----------
     groups: dict
         column, values (種類ごとの分位点), rows (種類ごとの行の数), few (行が
-        少なく測らなかった種類の数)
+        少なく測らなかった種類の数), source_values (種類の名前が前処理の前の
+        値という印)
 
     Raises
     ----------
@@ -228,7 +229,8 @@ def measure_groups(
             f"{column} の種類に {REMEASURE_MIN_ROWS} 行以上のものが無いので、"
             "種類ごとの予測誤差を測れません。"
         )
-    groups = {"column": column, "values": values, "rows": rows, "few": few}
+    groups = {"column": column, "values": values, "rows": rows, "few": few,
+              "source_values": True}
 
     return groups
 
@@ -695,18 +697,12 @@ def remeasure(
             )
         if is_preprocessed(data):
             # 分割の値は前処理の後の値なので, 新しい表と同じ元の値に戻す
-            known = (bundle.dataset.info.get("source") or {}).get("columns")
-            kinds = None
-            if not isinstance(known, list) or groups in known:
-                kinds = original_values(
-                    bundle.dataset.recipe, part[groups], groups
-                )
+            kinds = source_values(bundle.dataset, part[groups], groups)
             if kinds is None:
                 raise ValueError(
-                    f"列 {groups} は前処理が作ったか値をまとめた列で、"
-                    "前処理の前の値が分からないので、書き出したデータセットの"
-                    "分割では種類ごとに測れません。前処理の前の表を渡して"
-                    "ください。"
+                    f"列 {groups} は前処理で値を作り直した列で、前処理の前の値"
+                    "が分からないので、書き出したデータセットの分割では種類ごと"
+                    "に測れません。前処理の前の表を渡してください。"
                 )
             part = part.assign(**{groups: kinds})
 

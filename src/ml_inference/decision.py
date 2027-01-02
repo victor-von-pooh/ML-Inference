@@ -20,7 +20,7 @@ from ml_inference.predict import (
 from ml_inference.price import check_price_decision, decide_price
 from ml_inference.search import check_search_decision, decide_search
 from ml_inference.shaped import SHAPED, check_row_marks
-from ml_inference.target_unit import original_values
+from ml_inference.target_unit import is_rewritten, source_values
 from ml_inference.uplift import check_uplift_decision, decide_uplift
 from ml_inference.written import group_key
 
@@ -504,13 +504,15 @@ def group_quantiles(
         - absent: 予測の表に分ける列が無いか
         - broken: 分位点が 99 個の数でない種類の名前
         - few: 少ない行で測った種類の名前から行の数
+        - unsure: 種類の名前が前処理の前の値か後の値か分からない記録を, 前処理
+          の前の表に当てたか
     """
     # 記録に無い種類と記録の壊れた種類の行は, 全ての行の予測誤差のまま
     groups = (bundle.info.get("uncertainty") or {}).get("groups") or {}
     column = groups.get("column")
     used: dict[str, Any] = {
         "column": column, "grouped": 0, "fallback": 0, "absent": False,
-        "broken": [], "few": {},
+        "broken": [], "few": {}, "unsure": False,
     }
     if not column:
         return used
@@ -528,11 +530,15 @@ def group_quantiles(
         else:
             used["broken"].append(str(key))
     counts = groups.get("rows") or {}
-    # 種類の名前は元の値なので, 前処理を済ませた分割の値も元の値に戻して探す
-    # (戻せない列は, どの種類にも当てない)
+    # 種類の名前が元の値の記録なら, 前処理を済ませた分割の値も元の値に戻して
+    # 探す (戻せない列は, どの種類にも当てない)
     kinds: Optional[pd.Series] = frame[column]
-    if frame.attrs.get(PREPROCESSED):
-        kinds = original_values(bundle.dataset.recipe, kinds, column)
+    if not frame.attrs.get(PREPROCESSED):
+        used["unsure"] = not groups.get("source_values") and is_rewritten(
+            bundle.dataset.recipe, column
+        )
+    elif groups.get("source_values"):
+        kinds = source_values(bundle.dataset, kinds, column)
     names = [None] * len(frame) if kinds is None else kinds.tolist()
     for position, value in enumerate(names):
         key = group_key(value)
@@ -628,6 +634,12 @@ def group_notes(grouped: dict) -> list[str]:
            if grouped.get("fallback") else "")
         + ")。"
     )
+    if grouped.get("unsure"):
+        notes.append(
+            f"{column} ごとの予測誤差は前のバージョンで測った記録で、書き出した"
+            "データセットの分割で測ったものなら、違う種類の予測誤差を当てている"
+            "ことがある。予測誤差を測り直すと正しく当たる。"
+        )
     if grouped.get("broken"):
         notes.append(
             f"{column} の {'、'.join(sorted(grouped['broken']))} の予測誤差の"
@@ -1450,7 +1462,9 @@ def decide(
     bundle: Union[str, Path, Bundle]
         推論パッケージかそのディレクトリ
     prediction: pd.DataFrame
-        predict (か forecast) の表
+        predict (か forecast) の表. 分割の予測の表をファイルに保存して読み直し
+        たときは, attrs["preprocessed"] を True にして渡す (前処理を済ませた
+        値という印は, CSV には残らないため)
     decision: dict
         意思決定の決め方. type で型を選び, 型ごとの損得と制約を書く. 損得の
         値は数か予測の表の列の名前で, 列なら行ごとの値を使う
