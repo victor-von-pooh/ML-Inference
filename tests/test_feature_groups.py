@@ -357,6 +357,63 @@ def test_new_sounds(
     )
 
 
+def test_same_named_columns_are_not_mixed(tmp_path: Path) -> None:
+    """
+    音声の読み込みの表と同じ名前で別の情報の列 (レーベルなど) が, フォルダの名前や秒数
+    に置き換わらず, 同じ情報の列は新しい件にも付くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for number in range(12):
+        folder = "rock" if number < 6 else "jazz"
+        write_sound(tmp_path / "songs" / folder / f"{number:02d}.wav",
+                    (200 if number < 6 else 2500) + 20 * number)
+    data = load_data(tmp_path / "songs")
+    features = extract_features(
+        {"name": str(save_sound_model(tmp_path / "model"))}, data,
+        tmp_path / "features", seconds=0.5
+    )
+    clusters = split_clusters(features.values, [2])
+    given = data.frame["label"].tolist()
+    company = [{"rock": "A 社", "jazz": "B 社"}[name] for name in given]
+    for folder in ("folk", "pop"):
+        write_sound(tmp_path / "new" / folder / "high.wav", 2700)
+
+    # 別の情報の列
+    table = pd.DataFrame({"label": company, "duration": ["3:00"] * 12})
+    info = make_feature_group(tmp_path / "apart", features, clusters, data,
+                              table)
+    assert info["group"]["reading"]["columns"] == []
+    assert any("フォルダを移すか名前を変えると" in note for note in info["notes"])
+    for place, wanted in (("songs", company), ("songs/rock", ["A 社"] * 6)):
+        found = predict(tmp_path / "apart", tmp_path / place)
+        assert found["label"].tolist() == wanted
+        assert set(found["duration"]) == {"3:00"}
+    found = predict(tmp_path / "apart", tmp_path / "songs")
+    assert found["label (入力)"].tolist() == given
+    assert group_summary(tmp_path / "apart", found) == info["group"]["summary"]
+    found = predict(tmp_path / "apart", tmp_path / "new")
+    assert found["label"].isna().all()
+    assert found["label (入力)"].tolist() == ["folk", "pop"]
+
+    # 読み込みの表から取った同じ情報の列 (欠けた値は空の文字でもよい)
+    table = pd.DataFrame({"label": given, "error": [""] * 12})
+    info = make_feature_group(tmp_path / "same", features, clusters, data,
+                              table)
+    assert info["group"]["reading"]["columns"] == ["label", "error"]
+    found = predict(tmp_path / "same", tmp_path / "songs")
+    assert found["label"].tolist() == given and "label (入力)" not in found
+    found = predict(tmp_path / "same", tmp_path / "new")
+    assert found["label"].tolist() == ["folk", "pop"]
+
+
 def test_same_looking_file_elsewhere(
     music: Made, computed: list[str], tmp_path: Path
 ) -> None:

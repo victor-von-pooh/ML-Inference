@@ -735,7 +735,7 @@ class Bundle:
         group: bool
             group を持てば True
         """
-        # バージョン 9, 10, 16, 17, 33 の group の有無
+        # バージョン 9, 10, 16, 17, 32 の group の有無
         group = self.info.get("group") is not None
 
         return group

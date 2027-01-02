@@ -146,6 +146,11 @@ def make_feature_group(
                 json.dumps(table.to_dict("split", index=False),
                            ensure_ascii=False), encoding="utf-8"
             )
+        if table is not None and data.kind != "text":
+            notes.append(
+                "件ごとの情報が付くのは、学習で読んだフォルダの中の件だけです。フォルダ"
+                "を移すか名前を変えると、付かなくなります。"
+            )
         notes.append(
             f"学習に使った {len(features.values):,} 件の特徴"
             f"{'' if table is None else 'と、件ごとの情報の表'}が、推論パッケージに"
@@ -248,6 +253,7 @@ def group_fields(
             "root": None if data.kind == "text" or place is None
             else os.path.realpath(place),
             "text_column": column,
+            "columns": read_columns(table, data.frame),
         },
         "items": ITEMS_FILE,
         "table": None if table is None else TABLE_FILE,
@@ -497,6 +503,67 @@ def plain_table(
     }, index=result.index)
 
     return result
+
+
+def read_columns(
+    table: Optional[pd.DataFrame], frame: pd.DataFrame
+) -> list[str]:
+    """
+    件ごとの情報のうち, 読み込みの表と同じ値の列の名前を返す関数
+
+    音声の読み込みの表は label (フォルダの名前) や duration (秒) を持つ. 曲の表にあ
+    る同じ名前の列 (レーベルなど) と取り違えないように, 値で見分ける
+
+    Parameters
+    ----------
+    table: Optional[pd.DataFrame]
+        plain_table の結果
+    frame: pd.DataFrame
+        読み込みの表
+
+    Returns
+    ----------
+    names: list[str]
+        全ての件で値が同じ列
+    """
+    if table is None:
+        return []
+    frame = apart_names(frame)
+    names = [
+        key for key in table.columns if key in frame.columns and all(
+            same_value(value, finite_value(given))
+            for value, given in zip(table[key], frame[key])
+        )
+    ]
+
+    return names
+
+
+def same_value(value: Any, given: Any) -> bool:
+    """
+    2 つの値が同じかを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        finite_value の値
+    given: Any
+        比べる値
+
+    Returns
+    ----------
+    same: bool
+        数どうしは数で, ほかは前後の空白を除いた文字で比べた結果 (欠けた値と空の文字
+        は同じとみなす)
+    """
+    if is_number(value) and is_number(given):
+        same = bool(value == given)
+        return same
+    left, right = ("" if item is None else str(item).strip()
+                   for item in (value, given))
+    same = left == right
+
+    return same
 
 
 def finite_value(value: Any) -> Any:
@@ -837,11 +904,13 @@ def check_feature_group(info: dict) -> list[str]:
     ) or not all(
         isinstance(reading.get(key), (str, type(None)))
         for key in ("loader", "root", "text_column")
+    ) or not isinstance(reading.get("columns"), list) or not all(
+        isinstance(key, str) for key in reading["columns"]
     ) or (extract["kind"] == "text") != (
         reading.get("text_column") is not None
     ):
-        errors.append("group.reading は loader、options、root、text_column の辞書に"
-                      "してください (text_column は文だけ)。")
+        errors.append("group.reading は loader、options、root、text_column、"
+                      "columns の辞書にしてください (text_column は文だけ)。")
 
     return errors
 
@@ -1291,7 +1360,8 @@ def with_table(
     Returns
     ----------
     result: pd.DataFrame
-        列を足した表 (読み込みの表に同じ名前の列があれば足さない. 学習に無い件は欠け)
+        列を足した表 (学習に無い件は欠け). 読み込みの表にある同じ名前の列は, 値も同じ
+        なら読み込みの表から取り, 別の情報なら「(入力)」を付けて残す
     """
     table = bundle.cache["group_table"]
     if table is None:
@@ -1313,6 +1383,12 @@ def with_table(
         found = places.get(mark, [-1])
         rows.append(found[min(seen[mark], len(found) - 1)])
         seen[mark] += 1
+    group = bundle.info["group"]
+    read = {group["id"], *group["reading"]["columns"]}
+    frame = frame.rename(columns={
+        key: f"{key} (入力)" for key in table
+        if key in frame.columns and key not in read
+    })
     added = table[[key for key in table if key not in frame.columns]]
     result = pd.concat(
         [frame, added.reindex(rows).reset_index(drop=True)], axis=1
