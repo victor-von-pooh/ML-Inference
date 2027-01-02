@@ -3,6 +3,7 @@
 持つ新しい表に当てられることのテスト
 """
 
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -139,15 +140,22 @@ def test_split_groups_match_new_tables(
     )
 
 
-@pytest.mark.parametrize("numbers", [
+# 最後の列は, 計算の誤差で 0.3 や 0.6 と少しだけ違う数
+NUMBERS = [
     [0.1, 0.2, 0.3], [1e-10, 2e-10, 5e-10], [0.01, 0.05, 100000.0],
     [1000000000.25, 1000000000.5, 1000000000.75],
     [-3.0, 0.333333, np.nan],
     [1234567890123451.0, 1234567890123452.0, 1234567890123459.0],
-])
-@pytest.mark.parametrize("ops", [
-    [], ["standardize"], ["minmax", "standardize"], ["label_encode"],
-    ["standardize", "label_encode", "standardize"],
+    [0.1 * 3, 0.1 * 6, 0.1 * 7],
+]
+
+
+@pytest.mark.parametrize(("numbers", "ops"), [
+    *product(NUMBERS, [
+        [], ["standardize"], ["minmax", "standardize"], ["label_encode"],
+        ["standardize", "label_encode", "standardize"],
+    ]),
+    ([123456789012000.0, 123456789012001.0, 123456789012003.0], ["log"]),
 ])
 def test_numbers_come_back_exactly(
     numbers: list[float], ops: list[str]
@@ -176,28 +184,6 @@ def test_numbers_come_back_exactly(
     assert [group_key(value) for value in before] == [
         group_key(value) for value in frame["g"]
     ]
-
-
-@pytest.mark.parametrize("side", [-np.inf, np.inf])
-def test_last_digit_of_another_computer(side: float) -> None:
-    """
-    対数の最後の桁が違う計算機で書き出した分割でも, 元の数の名前に戻ることを
-    確かめる関数
-
-    Parameters
-    ----------
-    side: float
-        最後の桁をずらす向き
-
-    Returns
-    ----------
-    None
-    """
-    numbers = np.array([1.0, 7.0, 12.0, 0.3, 2500.0])
-    after = pd.Series(np.nextafter(np.log1p(numbers), side))
-    steps = [{"op": "log", "columns": ["g"], "state": {"columns": ["g"]}}]
-    before = original_values({"steps": steps}, after, "g")
-    assert before is not None and before.tolist() == numbers.tolist()
 
 
 def test_rebuilt_columns_need_the_source_table(tmp_path: Path) -> None:
