@@ -396,6 +396,39 @@ class PublicModel:
 
         return module
 
+    def layer_numbers(self, module: Any) -> list[int]:
+        """
+        選べる層の番号を, 短い見本を 1 件通して求める関数
+
+        Parameters
+        ----------
+        module: Any
+            build の部品
+
+        Returns
+        ----------
+        numbers: list[int]
+            層の番号 (小さい順)
+
+        Raises
+        ----------
+        LayerError
+            途中の層を選べないモデルの場合
+        """
+        samples: dict[str, Any] = {
+            "image": np.zeros((32, 32, 3), dtype=np.uint8), "text": "a",
+            "audio": {"samples": np.zeros((self.rate or DEFAULT_RATE, 1),
+                                          dtype=np.float32),
+                      "sample_rate": self.rate or DEFAULT_RATE},
+        }
+        array = self.prepare(samples[self.kind])
+        place = next(module.parameters()).device
+        numbers = sorted(layer_features(
+            module, torch.from_numpy(array[None]).to(place)
+        ))
+
+        return numbers
+
     def prepare(self, item: Any) -> np.ndarray:
         """
         1 件の中身を, 部品に渡す形にする関数
@@ -672,17 +705,64 @@ def public_layers(
     LayerError
         途中の層を選べないモデルの場合
     """
+    modules = [model.build()]
+    if untrained:
+        modules.append(model.build(False, seed))
+    found = passed_layers(
+        model, modules, data.load_item, places, None, batch_size, device,
+        progress
+    )
+
+    return found
+
+
+def passed_layers(
+    model: PublicModel, modules: list, load: Callable[[int], Any],
+    places: Sequence[int], layer: Optional[int] = None, batch_size: int = 32,
+    device: str = "cpu",
+    progress: Optional[Callable[[int, int], None]] = None
+) -> LayerValues:
+    """
+    組み立てた公開のモデルに件を通し, 層の特徴を集める関数
+
+    Parameters
+    ----------
+    model: PublicModel
+        公開のモデル
+    modules: list
+        build の部品 (1 つ目は配布元の重み, 2 つ目があれば乱数の重み)
+    load: Callable[[int], Any]
+        件の位置から中身を読む関数
+    places: Sequence[int]
+        通す件の位置
+    layer: Optional[int] = None
+        集める層の番号 (None は全ての層)
+    batch_size: int = 32
+        1 回に渡す件数の上限
+    device: str = "cpu"
+        使うデバイス
+    progress: Optional[Callable[[int, int], None]] = None
+        終わった件数と全ての件数を受け取る関数 (始めは 0 件)
+
+    Returns
+    ----------
+    found: LayerValues
+        層ごとの特徴と読めなかった理由
+
+    Raises
+    ----------
+    LayerError
+        途中の層を選べないモデルの場合
+    """
     def compute(module: Any, batch: torch.Tensor) -> ModelLayers:
         layers = ModelLayers(found={
             ("", number): value
             for number, value in layer_features(module, batch).items()
+            if layer is None or number == layer
         })
         return layers
 
-    models = [model.build()]
-    if untrained:
-        models.append(model.build(False, seed))
-    side = LayerSide(len(places), models, compute, device, progress)
+    side = LayerSide(len(places), modules, compute, device, progress)
     side.tell(0)
     waiting: dict[tuple, list[tuple[int, np.ndarray]]] = {}
 
@@ -694,7 +774,7 @@ def public_layers(
     # 同じ形の件がたまるか待つ件が増えたら, 件の多い形から計算
     for spot, place in enumerate(places):
         try:
-            array = model.prepare(data.load_item(int(place)))
+            array = model.prepare(load(int(place)))
         except Exception as error:
             side.refuse(spot, unread_reason(error))
             continue
