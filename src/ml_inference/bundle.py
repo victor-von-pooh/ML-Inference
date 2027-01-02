@@ -85,7 +85,7 @@ from ml_inference.weights import (
 
 # 推論パッケージの形のバージョン (読める最も新しいバージョン). 種類ごとの
 # 番号は下の定数で, どれで書くかは bundle_version と form_version が決める
-BUNDLE_FORMAT_VERSION = 33
+BUNDLE_FORMAT_VERSION = 32
 COLUMN_BUNDLE_VERSION = 3
 ITEMS_BUNDLE_VERSION = 4
 NOISE_BUNDLE_VERSION = 5
@@ -145,7 +145,7 @@ TABLES_BUNDLE_VERSION = 31
 
 # 公開のモデルで取り出した特徴で, 画像, 音声, 文を群に割り当てる推論パッケージ
 # のバージョン
-FEATURE_GROUP_BUNDLE_VERSION = 33
+FEATURE_GROUP_BUNDLE_VERSION = 32
 
 # 式でつないだモデルの推論パッケージのバージョン (formula_version で選ぶ順)
 FORMULA_VERSIONS = (FORMULA_BUNDLE_VERSION, TAKES_BUNDLE_VERSION,

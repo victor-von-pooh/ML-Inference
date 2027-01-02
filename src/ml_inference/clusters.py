@@ -1,8 +1,8 @@
 """
-1 件ごとの特徴をまとまりに分け, 挙げた 2 組が離れているかを測る
+1 件ごとの特徴をグループに分け, 挙げた 2 組が離れているかを測る
 
-音声, 画像, 文のどれから取り出した特徴でも使える. まとまりの数は, 分け直しても同じ
-分け方になるかと, まとまりどうしが離れているかで決める
+音声, 画像, 文のどれから取り出した特徴でも使える. グループの数は, 分け直しても同じ
+分け方になるかと, グループどうしが離れているかで決める
 """
 import math
 from dataclasses import dataclass
@@ -14,13 +14,13 @@ import pandas as pd
 
 from ml_inference.grouping import assign
 
-# まとまりの数の候補
+# グループの数の候補
 COUNTS = tuple(range(2, 13))
 
-# 分け直したときの一致がこれ以上の数だけを, まとまりの数の候補に残す
+# 分け直したときの一致がこれ以上の数だけを, グループの数の候補に残す
 STABLE = 0.8
 
-# まとまりの数を比べるときに使う件数の上限 (計算に掛かる時間を抑える)
+# グループの数を比べるときに使う件数の上限 (計算に掛かる時間を抑える)
 TRIED_ROWS = 2000
 
 # 分け直す回数と, そのたびに引き直す件の割合
@@ -41,21 +41,21 @@ SHUFFLES = 1000
 # 混ぜたときの割合のうち, 偶然の上限とみなす位置
 CHANCE = 0.99
 
-# まとまりに入れなかった件の番号
+# グループに入れなかった件の番号
 LEFT_OUT = -1
 
 
 @dataclass
 class Clusters:
-    # まとまりの中心 (まとまりの数, 特徴)
+    # グループの中心 (グループの数, 特徴)
     centers: np.ndarray
     # 特徴をそろえるときに引く値と割る値
     mean: np.ndarray
     scale: np.ndarray
-    # 件ごとの, まとまりの番号 (特徴の無い件は -1) と中心までの距離
+    # 件ごとの, グループの番号 (特徴の無い件は -1) と中心までの距離
     labels: np.ndarray
     distance: np.ndarray
-    # 試したまとまりの数ごとの count, stability, silhouette
+    # 試したグループの数ごとの count, stability, silhouette
     tried: list[dict]
 
     @property
@@ -70,7 +70,7 @@ class Clusters:
         Returns
         ----------
         stable: bool
-            同じ分け方になるか (False なら, はっきりしたまとまりが無い)
+            同じ分け方になるか (False なら, はっきりしたグループが無い)
         """
         chosen = next(
             item for item in self.tried if item["count"] == len(self.centers)
@@ -81,7 +81,7 @@ class Clusters:
 
     def points(self, values: np.ndarray) -> np.ndarray:
         """
-        特徴を, まとまりを分けたときと同じ大きさにそろえる関数
+        特徴を, グループを分けたときと同じ大きさにそろえる関数
 
         Parameters
         ----------
@@ -96,12 +96,12 @@ class Clusters:
         Raises
         ----------
         ValueError
-            特徴の数が, まとまりを分けたときと違う場合
+            特徴の数が, グループを分けたときと違う場合
         """
         values = np.asarray(values, dtype=np.float64)
         if values.ndim != 2 or values.shape[1] != len(self.mean):
             raise ValueError(
-                f"特徴は (件数, {len(self.mean)}) の表で渡してください。まとまりを"
+                f"特徴は (件数, {len(self.mean)}) の表で渡してください。グループを"
                 "分けたときと同じ数の特徴が必要です。"
             )
 
@@ -115,7 +115,7 @@ class Clusters:
 
     def assign(self, values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
-        新しい件を, 最も近いまとまりに入れる関数
+        新しい件を, 最も近いグループに入れる関数
 
         Parameters
         ----------
@@ -125,7 +125,7 @@ class Clusters:
         Returns
         ----------
         assigned: tuple[np.ndarray, np.ndarray]
-            件ごとの, まとまりの番号 (特徴の無い件は -1) と中心までの距離
+            件ごとの, グループの番号 (特徴の無い件は -1) と中心までの距離
         """
         points = self.points(values)
         usable = np.isfinite(points).all(axis=1)
@@ -174,14 +174,14 @@ def kmeans(
     inits: int = INITS
 ) -> np.ndarray:
     """
-    k-means でまとまりの中心を求める関数
+    k-means でグループの中心を求める関数
 
     Parameters
     ----------
     points: np.ndarray
         (件数, 特徴) の値
     count: int
-        まとまりの数
+        グループの数
     rng: np.random.Generator
         中心の始めの置き方の乱数
     inits: int = INITS
@@ -190,7 +190,7 @@ def kmeans(
     Returns
     ----------
     centers: np.ndarray
-        中心までの二乗距離の和が最も小さかった (まとまりの数, 特徴) の中心
+        中心までの二乗距離の和が最も小さかった (グループの数, 特徴) の中心
     """
     best, smallest = points[:count], np.inf
     for _ in range(inits):
@@ -198,7 +198,7 @@ def kmeans(
         for _ in range(ITERATIONS):
             labels, _ = assign(points, centers)
 
-            # 新しい中心 (件の無いまとまりは前の中心)
+            # 新しい中心 (件の無いグループは前の中心)
             moved = np.stack([
                 points[labels == number].mean(axis=0)
                 if (labels == number).any() else centers[number]
@@ -218,24 +218,24 @@ def spread_centers(
     points: np.ndarray, count: int, rng: np.random.Generator
 ) -> np.ndarray:
     """
-    互いに離れた件を, まとまりの中心の始めの位置に選ぶ関数 (k-means++)
+    互いに離れた件を, グループの中心の始めの位置に選ぶ関数 (k-means++)
 
     1 つ選ぶたびに幾つかの候補を出し, 中心までの二乗距離の和が最も減る件を選ぶ. 候補
-    が 1 つだと, 2 つの中心が同じまとまりに入りやすい
+    が 1 つだと, 2 つの中心が同じグループに入りやすい
 
     Parameters
     ----------
     points: np.ndarray
         (件数, 特徴) の値
     count: int
-        まとまりの数
+        グループの数
     rng: np.random.Generator
         選ぶ乱数
 
     Returns
     ----------
     centers: np.ndarray
-        (まとまりの数, 特徴) の値
+        (グループの数, 特徴) の値
     """
     tries = 2 + int(math.log(count))
     squared = (points ** 2).sum(axis=1)
@@ -266,19 +266,19 @@ def spread_centers(
 
 def silhouette(points: np.ndarray, labels: np.ndarray) -> float:
     """
-    まとまりどうしが離れているか (シルエット係数) を求める関数
+    グループどうしが離れているか (シルエット係数) を求める関数
 
     Parameters
     ----------
     points: np.ndarray
         (件数, 特徴) の値
     labels: np.ndarray
-        件ごとのまとまりの番号
+        件ごとのグループの番号
 
     Returns
     ----------
     score: float
-        -1 から 1 (大きいほど離れている. まとまりが 1 つなら 0)
+        -1 から 1 (大きいほど離れている. グループが 1 つなら 0)
     """
     numbers, own = np.unique(labels, return_inverse=True)
     if len(numbers) < 2:
@@ -288,7 +288,7 @@ def silhouette(points: np.ndarray, labels: np.ndarray) -> float:
         squared[:, None] + squared[None, :] - 2 * points @ points.T, 0.0
     ))
 
-    # 自分のまとまりの他の件までの平均と, 最も近い別のまとまりの件までの平均
+    # 自分のグループの他の件までの平均と, 最も近い別のグループの件までの平均
     member = own[:, None] == np.arange(len(numbers))
     sums, sizes = distance @ member, member.sum(axis=0)
     rows = np.arange(len(points))
@@ -300,7 +300,7 @@ def silhouette(points: np.ndarray, labels: np.ndarray) -> float:
         np.maximum(inside, outside), 1e-12
     )
 
-    # 1 件だけのまとまりの係数は 0 (シルエット係数の定義)
+    # 1 件だけのグループの係数は 0 (シルエット係数の定義)
     scores[sizes[own] == 1] = 0.0
     score = float(scores.mean())
 
@@ -314,9 +314,9 @@ def adjusted_rand(first: np.ndarray, second: np.ndarray) -> float:
     Parameters
     ----------
     first: np.ndarray
-        件ごとのまとまりの番号
+        件ごとのグループの番号
     second: np.ndarray
-        件ごとのまとまりの番号 (番号の付け方は first と違ってよい)
+        件ごとのグループの番号 (番号の付け方は first と違ってよい)
 
     Returns
     ----------
@@ -328,7 +328,7 @@ def adjusted_rand(first: np.ndarray, second: np.ndarray) -> float:
     table = np.zeros((rows.max() + 1, columns.max() + 1))
     np.add.at(table, (rows, columns), 1)
 
-    # 同じまとまりに入る 2 件の組の数
+    # 同じグループに入る 2 件の組の数
     same, every = count_pairs(table), count_pairs(np.array([len(rows)]))
     left = count_pairs(table.sum(axis=1))
     right = count_pairs(table.sum(axis=0))
@@ -341,7 +341,7 @@ def adjusted_rand(first: np.ndarray, second: np.ndarray) -> float:
 
 def count_pairs(counts: np.ndarray) -> float:
     """
-    まとまりごとの件数から, 同じまとまりの 2 件を選ぶ選び方の数を求める関数
+    グループごとの件数から, 同じグループの 2 件を選ぶ選び方の数を求める関数
 
     Parameters
     ----------
@@ -369,7 +369,7 @@ def stability(
     points: np.ndarray
         (件数, 特徴) の値
     count: int
-        まとまりの数
+        グループの数
     rng: np.random.Generator
         件を引き直す乱数
 
@@ -394,7 +394,7 @@ def stability(
 
 def best_count(tried: Sequence[dict]) -> int:
     """
-    試した中から, まとまりの数を選ぶ関数
+    試した中から, グループの数を選ぶ関数
 
     Parameters
     ----------
@@ -404,7 +404,7 @@ def best_count(tried: Sequence[dict]) -> int:
     Returns
     ----------
     count: int
-        分け直しても同じになる数のうち, まとまりどうしが最も離れている数 (同じに
+        分け直しても同じになる数のうち, グループどうしが最も離れている数 (同じに
         なる数が無ければ, 最も同じになりやすい数)
     """
     stable = [item for item in tried if item["stability"] >= STABLE]
@@ -422,14 +422,14 @@ def split_clusters(
     progress: Optional[Callable[[int, int], None]] = None
 ) -> Clusters:
     """
-    1 件ごとの特徴をまとまりに分ける関数
+    1 件ごとの特徴をグループに分ける関数
 
     Parameters
     ----------
     values: np.ndarray
         (件数, 特徴) の値 (NaN のある件は分けずに残す)
     counts: Sequence[int] = COUNTS
-        まとまりの数の候補 (1 つだけ渡すと, その数に分ける)
+        グループの数の候補 (1 つだけ渡すと, その数に分ける)
     seed: int = 0
         乱数の種
     progress: Optional[Callable[[int, int], None]] = None
@@ -438,7 +438,7 @@ def split_clusters(
     Returns
     ----------
     clusters: Clusters
-        まとまり
+        グループ
 
     Raises
     ----------
@@ -451,11 +451,11 @@ def split_clusters(
         raise ValueError("特徴は (件数, 特徴の数) の表で渡してください。")
     counts = sorted(set(counts))
     if not counts or counts[0] < 2:
-        raise ValueError("まとまりの数の候補は 2 以上の整数にしてください。")
+        raise ValueError("グループの数の候補は 2 以上の整数にしてください。")
     usable = np.isfinite(values).all(axis=1)
     if usable.sum() <= counts[0]:
         raise ValueError(
-            f"{counts[0]} つのまとまりに分けるには、特徴のある件が {counts[0] + 1} "
+            f"{counts[0]} つのグループに分けるには、特徴のある件が {counts[0] + 1} "
             f"件以上必要です。今は {int(usable.sum())} 件しかありません。"
         )
 
@@ -469,14 +469,14 @@ def split_clusters(
     kinds = len(np.unique(points.round(9), axis=0))
     if kinds < counts[0]:
         raise ValueError(
-            f"同じ特徴の件ばかりで、{counts[0]} つのまとまりに分けられません。違いの"
+            f"同じ特徴の件ばかりで、{counts[0]} つのグループに分けられません。違いの"
             "ある件を足してください。"
         )
     counts = [
         count for count in counts if count < len(points) and count <= kinds
     ]
 
-    # まとまりの数ごとの, 一部の件で分け直した結果の比較
+    # グループの数ごとの, 一部の件で分け直した結果の比較
     rng = np.random.default_rng(seed)
     part = points
     if len(part) > TRIED_ROWS:
@@ -491,7 +491,7 @@ def split_clusters(
         if progress is not None:
             progress(number + 1, len(counts))
 
-    # 選んだ数での, 全ての件のまとまり (番号は件の多い順)
+    # 選んだ数での, 全ての件のグループ (番号は件の多い順)
     centers = kmeans(points, best_count(tried), rng)
     sizes = np.bincount(assign(points, centers)[0], minlength=len(centers))
     clusters = Clusters(
@@ -524,7 +524,7 @@ def compare_sets(
     second: Sequence[int]
         2 つ目の組の件の位置
     labels: Optional[np.ndarray] = None
-        件ごとのまとまりの番号 (渡すと clusters も返す)
+        件ごとのグループの番号 (渡すと clusters も返す)
     together: Optional[Sequence[Any]] = None
         件ごとの, 一緒に作られた物の名前 (アルバムなど). 名前が同じ件は近くて当然な
         ので数えない. 名前の無い件は, どの件とも別の物とみなす
@@ -546,7 +546,7 @@ def compare_sets(
           ときは None
         - counts, units: 組ごとの, 使った件数と一緒に作られた物の数
         - near, wanted: 使った設定
-        - clusters: 組ごとの, まとまりの番号ごとの件数
+        - clusters: 組ごとの, グループの番号ごとの件数
 
     Raises
     ----------

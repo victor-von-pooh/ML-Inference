@@ -1,4 +1,4 @@
-# 公開のモデルの特徴で分けたまとまりの推論パッケージ. ネットワークは使わず, 重みが
+# 公開のモデルの特徴で分けたグループの推論パッケージ. ネットワークは使わず, 重みが
 # 乱数の小さなモデルを保存して読む
 import copy
 import json
@@ -31,7 +31,7 @@ SIZES = {"hidden_size": 16, "num_hidden_layers": 2, "num_attention_heads": 2}
 
 
 class Made(NamedTuple):
-    # 読んだフォルダかファイル, 特徴, まとまり, 件ごとの情報, 推論パッケージ
+    # 読んだフォルダかファイル, 特徴, グループ, 件ごとの情報, 推論パッケージ
     place: Path
     data: Data
     features: ItemFeatures
@@ -760,7 +760,8 @@ def test_summary_of_clusters() -> None:
     )
     table = pd.DataFrame({
         "title": list("abcdef"), "number": range(1, 7), "empty": [None] * 6,
-        "artist": ["A", "A", None, "B", "B", "C"], "live": [True] * 6,
+        "artist": ["A", "A", None, "B", "B", "C"],
+        "live": [True, True, True, False, False, True],
         "year": [1990, 1991, None, 2000, 2000, 1800]
     })
     rows = summarize_clusters(clusters, table)
@@ -776,6 +777,37 @@ def test_summary_of_clusters() -> None:
     assert summarize_clusters(clusters) == [
         {key: row[key] for key in ("group", "rows", "share")} for row in rows
     ]
+
+
+def test_summary_without_same_values() -> None:
+    """
+    どのグループでも同じ値になる列を, 要約から除くことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    clusters = Clusters(
+        np.eye(2), np.zeros(2), np.ones(2),
+        np.array([0, 0, 0, 1, 1, -1]), np.zeros(6), []
+    )
+    table = pd.DataFrame({
+        "format": ["m4a"] * 6, "rate": [44100] * 6,
+        "mixed": [44100, 44100.0, None, 44100, 44100, 44100],
+        "unused": ["A"] * 5 + ["B"],
+        "prize": ["金", "金", None, None, None, None],
+        "year": [1990, 1990, 1990, 2000, 2000, 2000]
+    })
+    rows = summarize_clusters(clusters, table)
+
+    # 賞のように欠けた件がある列は, 値が 1 種類でもグループごとの割合が違う
+    assert all(list(row) == ["group", "rows", "share", "prize", "year"]
+               for row in rows)
+    assert rows[0]["prize"] == "金 (67 %)" and rows[1]["prize"] is None
 
 
 def test_commit_is_pinned(

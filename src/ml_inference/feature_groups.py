@@ -1,5 +1,5 @@
 """
-公開のモデルの特徴で分けたまとまりを, 新しい件にも使える推論パッケージにする
+公開のモデルの特徴で分けたグループを, 新しい件にも使える推論パッケージにする
 
 画像, 音声, 文を扱う. 学習に使った件の特徴も入れておき, 同じ件をもう一度推論する
 ときは計算し直さない
@@ -17,13 +17,13 @@ import numpy as np
 import pandas as pd
 import torch
 import yaml
-from ml_eda import Data, Dataset
+from ml_eda import Data
 from ml_modelcontrol import dump_spec, load_spec
 
 from ml_inference.bundle import (
     FEATURE_GROUP_BUNDLE_VERSION, Bundle, check_sourced, inside, load_bundle
 )
-from ml_inference.clusters import FRACTION, LEFT_OUT, REPEATS, STABLE, Clusters
+from ml_inference.clusters import FRACTION, LEFT_OUT, REPEATS, Clusters
 from ml_inference.conclude import plain
 from ml_inference.formula_beside import KIND_WORDS
 from ml_inference.grouping import (
@@ -76,7 +76,7 @@ def make_feature_group(
     overwrite: bool = False
 ) -> dict:
     """
-    公開のモデルの特徴で分けたまとまりから, 推論パッケージを作る関数
+    公開のモデルの特徴で分けたグループから, 推論パッケージを作る関数
 
     Parameters
     ----------
@@ -202,14 +202,14 @@ def group_fields(
     table: Optional[pd.DataFrame], model: str
 ) -> dict:
     """
-    特徴の取り出し方とまとまりから, group の欄を作る関数
+    特徴の取り出し方とグループから, group の欄を作る関数
 
     Parameters
     ----------
     features: ItemFeatures
         特徴
     clusters: Clusters
-        まとまり
+        グループ
     data: Data
         特徴を取り出したデータ
     table: Optional[pd.DataFrame]
@@ -263,14 +263,14 @@ def check_given(
     features: ItemFeatures, clusters: Clusters, data: Data
 ) -> ItemSource:
     """
-    特徴, まとまり, データが同じ件のものかを確かめる関数
+    特徴, グループ, データが同じ件のものかを確かめる関数
 
     Parameters
     ----------
     features: ItemFeatures
         特徴
     clusters: Clusters
-        まとまり
+        グループ
     data: Data
         特徴を取り出したデータ
 
@@ -405,7 +405,7 @@ def check_again(
     features: ItemFeatures, clusters: Clusters
 ) -> tuple[Optional[dict], list[str]]:
     """
-    学習の件の一部から特徴を取り出し直し, 同じまとまりに入るかを確かめる関数
+    学習の件の一部から特徴を取り出し直し, 同じグループに入るかを確かめる関数
 
     Parameters
     ----------
@@ -418,14 +418,14 @@ def check_again(
     features: ItemFeatures
         保存した特徴
     clusters: Clusters
-        まとまり
+        グループ
 
     Returns
     ----------
     found: tuple[Optional[dict], list[str]]
         rows と agreement (読み直せる件が無ければ None) と注意の文
     """
-    # まとまりに入れた始めと終わりの件
+    # グループに入れた始めと終わりの件
     usable = np.flatnonzero(clusters.labels != LEFT_OUT)
     rows = [int(usable[0]), int(usable[-1])]
     values, reasons = passed_values(
@@ -545,7 +545,7 @@ def summarize_clusters(
     clusters: Clusters, table: Optional[pd.DataFrame] = None
 ) -> list[dict]:
     """
-    まとまりごとの件数と, 表の列の要約を返す関数
+    グループごとの件数と, 表の列の要約を返す関数
 
     Parameters
     ----------
@@ -557,8 +557,9 @@ def summarize_clusters(
     Returns
     ----------
     rows: list[dict]
-        番号の順のまとまりと最後に「全体」の, group, rows, share と, 数の列の平均
-        か最も多い値. 曲名のように件ごとにほぼ違う列は除く
+        番号の順のグループと最後に「全体」の, group, rows, share と, 数の列の平均
+        か最も多い値. 曲名のように件ごとにほぼ違う列と, 全ての件が同じ値の列は
+        除く
 
     Raises
     ----------
@@ -602,29 +603,34 @@ def holds_numbers(column: pd.Series) -> bool:
 
 def tells_group(column: pd.Series) -> bool:
     """
-    まとまりごとに要約して意味のある列かを返す関数
+    グループごとに要約して意味のある列かを返す関数
 
     Parameters
     ----------
     column: pd.Series
-        まとまりに入った件の値
+        グループに入った件の値
 
     Returns
     ----------
     useful: bool
-        値の無い列, 件ごとにほぼ違う文字の列, 通し番号の列でなければ True
+        次のどれでもなければ True
+        - 値の無い列と, 全ての件が同じ値の列
+        - 件ごとにほぼ違う文字の列
+        - 通し番号の列
     """
     given = column.dropna()
     kinds = given.map(str).nunique()
     if not holds_numbers(column):
-        useful = 0 < kinds <= len(column) * MANY_VALUES
+        # 欠けた件があれば, 1 種類の値でもグループごとの割合が違う
+        varied = kinds > 1 or 0 < len(given) < len(column)
+        useful = varied and kinds <= len(column) * MANY_VALUES
         return useful
     numbers = given.astype(float)
     serial = len(given) > 1 and kinds == len(given) and (
         (numbers % 1 == 0).all()
         and numbers.max() - numbers.min() == len(given) - 1
     )
-    useful = not serial
+    useful = not serial and numbers.nunique() > 1
 
     return useful
 
@@ -633,16 +639,16 @@ def summary_rows(
     frame: pd.DataFrame, labels: np.ndarray, k: int, numeric: Sequence[str]
 ) -> list[dict]:
     """
-    まとまりごとの件数, 割合, 列の要約を作る関数
+    グループごとの件数, 割合, 列の要約を作る関数
 
     Parameters
     ----------
     frame: pd.DataFrame
         割り当てた件の, 要約する列
     labels: np.ndarray
-        件ごとのまとまりの番号
+        件ごとのグループの番号
     k: int
-        まとまりの数
+        グループの数
     numeric: Sequence[str]
         平均を求める列 (他の列は最も多い値)
 
@@ -672,7 +678,7 @@ def column_summary(
     Parameters
     ----------
     column: pd.Series
-        1 つのまとまりの値
+        1 つのグループの値
     numeric: bool
         数の列か
 
@@ -709,7 +715,7 @@ def stability_fields(clusters: Clusters) -> dict:
     Parameters
     ----------
     clusters: Clusters
-        まとまり
+        グループ
 
     Returns
     ----------
@@ -723,7 +729,7 @@ def stability_fields(clusters: Clusters) -> dict:
         "k": k, "method": "sample", "repeats": REPEATS,
         "fraction": FRACTION, "ari": float(chosen["stability"]),
         "silhouette": float(chosen["silhouette"]),
-        "stable": bool(chosen["stability"] >= STABLE),
+        "stable": clusters.stable,
     }
 
     return stability
@@ -773,7 +779,7 @@ def check_compared(compared: Any) -> list[str]:
 
 def check_feature_group(info: dict) -> list[str]:
     """
-    公開のモデルの特徴の群分けだけが持つ group の欄を確かめる関数
+    公開のモデルの特徴のグループ分けだけが持つ group の欄を確かめる関数
 
     Parameters
     ----------
@@ -901,7 +907,7 @@ def check_feature_bundle(bundle: Bundle) -> None:
 
 def read_points(path: Path) -> Clusters:
     """
-    まとまりの中心と, 特徴をそろえる値を読む関数
+    グループの中心と, 特徴をそろえる値を読む関数
 
     Parameters
     ----------
@@ -911,7 +917,7 @@ def read_points(path: Path) -> Clusters:
     Returns
     ----------
     clusters: Clusters
-        新しい件を割り当てられるまとまり (学習の件の番号は持たない)
+        新しい件を割り当てられるグループ (学習の件の番号は持たない)
 
     Raises
     ----------
@@ -972,12 +978,12 @@ def assign_items(
     device: str
 ) -> tuple[pd.DataFrame, list[str], np.ndarray, np.ndarray]:
     """
-    画像, 音声, 文を読み, 特徴の最も近いまとまりに割り当てる関数
+    画像, 音声, 文を読み, 特徴の最も近いグループに割り当てる関数
 
     Parameters
     ----------
     bundle: Bundle
-        公開のモデルの特徴の群分けの推論パッケージ
+        公開のモデルの特徴のグループ分けの推論パッケージ
     source: Any
         ファイルかディレクトリ, 読んだ Data, 文の列を持つ表
     options: Optional[dict]
@@ -990,7 +996,7 @@ def assign_items(
     Returns
     ----------
     assigned: tuple[pd.DataFrame, list[str], np.ndarray, np.ndarray]
-        読み込みの表に件ごとの情報を足した表, 割り当てない理由, まとまりの番号,
+        読み込みの表に件ごとの情報を足した表, 割り当てない理由, グループの番号,
         距離
 
     Raises
@@ -1040,7 +1046,7 @@ def read_contents(
     """
     from ml_inference.predict import read_source
 
-    # 群分けでなく, データの種類の推論パッケージに見せた写し (読み方が bundle.kind
+    # グループ分けでなく, データの種類の推論パッケージに見せた写し (読み方が bundle.kind
     # で分かれるため)
     reader = replace(
         bundle, info={**bundle.info, "group": None, "dataset": "."}, cache={}
@@ -1344,7 +1350,7 @@ def shown_columns(bundle: Bundle, prediction: pd.DataFrame) -> list[str]:
 
 def feature_summary(bundle: Bundle, done: pd.DataFrame) -> list[dict]:
     """
-    割り当てた件の, まとまりごとの要約を返す関数
+    割り当てた件の, グループごとの要約を返す関数
 
     Parameters
     ----------
